@@ -25,9 +25,54 @@ namespace Rebellion.Tests.ContentEditor.Publishing
             Assert.That(credentials.HasCredential, Is.True);
         }
 
+        [TestCase(HttpStatusCode.OK, true)]
+        [TestCase(HttpStatusCode.NotFound, false)]
+        public async Task IsVersionPublishedAsync_ExactRelease_ReturnsAvailabilityAsync(
+            HttpStatusCode status,
+            bool published
+        )
+        {
+            using ResponseHandler handler = new();
+            using ThunderstorePublisher publisher = new(handler, new MemoryCredentialStore());
+            await publisher.ConnectAsync("fixture-token", CancellationToken.None);
+            handler.Status = status;
+
+            bool result = await publisher.IsVersionPublishedAsync(
+                "Fixture",
+                "Sample",
+                "1.0.1",
+                CancellationToken.None
+            );
+
+            Assert.That(result, Is.EqualTo(published));
+            Assert.That(
+                handler.LastRequest,
+                Is.EqualTo("GET /api/experimental/package/Fixture/Sample/1.0.1/")
+            );
+            Assert.That(handler.Requests, Is.EqualTo(2));
+        }
+
+        [Test]
+        public async Task IsVersionPublishedAsync_ServerUnavailable_PropagatesLookupFailureAsync()
+        {
+            using ResponseHandler handler = new();
+            using ThunderstorePublisher publisher = new(handler, new MemoryCredentialStore());
+            await publisher.ConnectAsync("fixture-token", CancellationToken.None);
+            handler.Status = HttpStatusCode.ServiceUnavailable;
+
+            Assert.ThrowsAsync<HttpRequestException>(() =>
+                publisher.IsVersionPublishedAsync(
+                    "Fixture",
+                    "Sample",
+                    "1.0.1",
+                    CancellationToken.None
+                )
+            );
+        }
+
         [TestCase(HttpStatusCode.Unauthorized)]
         [TestCase(HttpStatusCode.Forbidden)]
-        public async Task PublishAsync_RejectedSession_ClearsTeamsAndRetainsSavedCredentialAsync(
+        public async Task IsVersionPublishedAsync_RejectedSession_ClearsTeamsAndRetainsSavedCredentialAsync(
             HttpStatusCode status
         )
         {
@@ -40,12 +85,10 @@ namespace Rebellion.Tests.ContentEditor.Publishing
             handler.Status = status;
 
             Assert.ThrowsAsync<InvalidOperationException>(() =>
-                publisher.PublishAsync(
-                    "unused.zip",
+                publisher.IsVersionPublishedAsync(
                     "Fixture",
                     "Sample",
                     "1.0.0",
-                    null,
                     CancellationToken.None
                 )
             );
@@ -130,6 +173,7 @@ namespace Rebellion.Tests.ContentEditor.Publishing
             internal HttpStatusCode Status = HttpStatusCode.OK;
             internal string Team = "Fixture";
             internal int Requests;
+            internal string LastRequest;
 
             /// <summary>
             /// Supplies the next account response without retaining request credentials.
@@ -144,11 +188,14 @@ namespace Rebellion.Tests.ContentEditor.Publishing
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 Requests++;
+                LastRequest = request.Method + " " + request.RequestUri.AbsolutePath;
                 return Task.FromResult(
                     new HttpResponseMessage(Status)
                     {
                         Content = new StringContent(
-                            "{\"username\":\"fixture\",\"teams\":[\"" + Team + "\"]}",
+                            request.RequestUri.AbsolutePath.Contains("/package/")
+                                ? "{\"name\":\"Sample\",\"version_number\":\"1.0.1\"}"
+                                : "{\"username\":\"fixture\",\"teams\":[\"" + Team + "\"]}",
                             Encoding.UTF8,
                             "application/json"
                         ),

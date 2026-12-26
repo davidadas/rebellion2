@@ -1070,6 +1070,9 @@ namespace Rebellion.Multiplayer
                         $"{id}@{(index < (summary.ModVersions?.Length ?? 0) ? summary.ModVersions[index] : "?")}"
                 )
             );
+            if (summary.ModProjectFolders.Length > 0)
+                mods +=
+                    "|" + string.Join(",", summary.ModProjectFolders.Select(Uri.EscapeDataString));
             return $"{summary.PackID}|{summary.PackVersion}|{summary.ScenarioID}|{mods}";
         }
 

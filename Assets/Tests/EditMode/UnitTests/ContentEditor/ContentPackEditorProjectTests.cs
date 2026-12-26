@@ -28,6 +28,90 @@ namespace Rebellion.Tests.ContentEditor
             "InTransitSmallImagePath",
         };
 
+        [Test]
+        public void GetRequiredPacks_DerivedPack_OnlyIncludesParents()
+        {
+            using var project = CreateLoadableProject();
+            var required = project.GetRequiredPacks().Single();
+
+            Assert.That(required.ID, Is.EqualTo(project.BasePackID));
+            Assert.That(required.Version, Is.EqualTo("1.0.0"));
+        }
+
+        [Test]
+        public void GetRequiredPacks_AddOn_IncludesTargetAndInheritedReleases()
+        {
+            using var pack = CreateLoadableProject();
+            using var mod = ContentPackEditorStorage.CreateInFolder(
+                contentRoot,
+                pack.ID,
+                Path.Combine(contentRoot, "source"),
+                "example-mod",
+                "Example mod",
+                "2.0.0",
+                asMod: true
+            );
+
+            var requirements = mod.GetRequiredPacks().Select(item => (item.ID, item.Version));
+            CollectionAssert.AreEqual(
+                new[] { (pack.ID, pack.Version), (pack.BasePackID, "1.0.0") },
+                requirements
+            );
+        }
+
+        [Test]
+        public void GetRequiredPacks_UniversalMod_ExcludesPreviewPack()
+        {
+            using var pack = CreateLoadableProject();
+            using var mod = ContentPackEditorStorage.CreateInFolder(
+                contentRoot,
+                pack.BasePackID,
+                Path.Combine(contentRoot, "source"),
+                "example-mod",
+                "Example mod",
+                "2.0.0",
+                asMod: true,
+                clientOnly: true,
+                allPacks: true
+            );
+
+            Assert.That(mod.GetRequiredPacks(), Is.Empty);
+        }
+
+        [Test]
+        public void SetReleaseVersion_InvalidVersion_LeavesProjectUnchanged()
+        {
+            using var project = CreateLoadableProject();
+            string original = project.Version;
+
+            Assert.Throws<ArgumentException>(() => project.SetReleaseVersion("1.2"));
+
+            Assert.That(project.Version, Is.EqualTo(original));
+        }
+
+        [Test]
+        public void SetReleaseVersion_ModChange_UndoesWithoutEditingBasePack()
+        {
+            using var basis = CreateLoadableProject();
+            using var mod = ContentPackEditorStorage.CreateInFolder(
+                contentRoot,
+                basis.BasePackID,
+                Path.Combine(contentRoot, "source"),
+                "example-mod",
+                "Example mod",
+                "1.0.0",
+                asMod: true
+            );
+            string original = mod.Definition.Version;
+
+            mod.SetReleaseVersion("2.0.0");
+
+            Assert.That(mod.Version, Is.EqualTo("2.0.0"));
+            Assert.That(mod.Definition.Version, Is.EqualTo(original));
+            Assert.That(mod.Undo(), Is.True);
+            Assert.That(mod.Version, Is.EqualTo("1.0.0"));
+        }
+
         [TestCase(true, "0")]
         [TestCase(true, "-10")]
         [TestCase(false, "0")]
@@ -1804,6 +1888,234 @@ namespace Rebellion.Tests.ContentEditor
         }
 
         [Test]
+        public void AddFaction_FirstInNewUniverse_BecomesDefaultPlayer()
+        {
+            using var project = ContentPackEditorStorage.Create(
+                contentRoot,
+                null,
+                "draft",
+                "Draft",
+                "1.0.0"
+            );
+            string first = project.AddFaction().ID;
+            Assert.That(
+                (string)ReadScenario(project).Element("DefaultPlayerFactionID"),
+                Is.EqualTo(first)
+            );
+        }
+
+        [Test]
+        public void AddFaction_ReopenedUniverse_OnlyFirstTwoJoinStartingRoster()
+        {
+            using var project = ContentPackEditorStorage.Create(
+                contentRoot,
+                null,
+                "draft",
+                "Draft",
+                "1.0.0"
+            );
+            string first = project.AddFaction().ID;
+            ContentPackEditorStorage.Save(project);
+            using var reopened = ContentPackEditorStorage.OpenFolder(
+                contentRoot,
+                project.ProjectRootPath
+            );
+            string second = reopened.AddFaction().ID;
+            reopened.AddFaction();
+            Assert.That(
+                ReadScenario(reopened).Descendants("FactionID").Select(id => id.Value),
+                Is.EqualTo(new[] { first, second })
+            );
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void SetField_StartingFactionRenamed_ReopeningKeepsPlayableIdentity(bool renameFirst)
+        {
+            using var project = ContentPackEditorStorage.Create(
+                contentRoot,
+                null,
+                "draft",
+                "Draft",
+                "1.0.0"
+            );
+            var first = project.AddFaction();
+            if (renameFirst)
+                project.SetField(first.GetField("InstanceID"), "RENAMED");
+            var second = project.AddFaction();
+            if (!renameFirst)
+                project.SetField(second.GetField("InstanceID"), "RENAMED");
+            ContentPackEditorStorage.Save(project);
+            using var reopened = ContentPackEditorStorage.OpenFolder(
+                contentRoot,
+                project.ProjectRootPath
+            );
+            var scenario = ReadScenario(reopened);
+            var expected = new[] { first.ID, second.ID };
+            Assert.That(
+                scenario.Descendants("FactionID").Select(id => id.Value),
+                Is.EqualTo(expected)
+            );
+            Assert.That(
+                (string)scenario.Element("DefaultPlayerFactionID"),
+                Is.EqualTo(expected[0])
+            );
+            Assert.That(
+                reopened
+                    .GetCatalogs()
+                    .Where(item => item.DocumentRecord.Element.Element("FactionDataPath") != null)
+                    .Select(item => item.DocumentRecord.ID),
+                Is.EquivalentTo(expected)
+            );
+            Assert.That(
+                reopened
+                    .GetCatalogs()
+                    .SelectMany(item => item.Records)
+                    .Any(record =>
+                        (string)record.Element.Element("FactionInstanceID") == "RENAMED"
+                    ),
+                Is.True
+            );
+        }
+
+        [TestCase(1, 0)]
+        [TestCase(2, 0)]
+        [TestCase(2, 1)]
+        public void RemoveRecord_StartingFactionReplaced_ReopeningPreservesStartingSlots(
+            int count,
+            int removed
+        )
+        {
+            using var project = ContentPackEditorStorage.Create(
+                contentRoot,
+                null,
+                "draft",
+                "Draft",
+                "1.0.0"
+            );
+            var ids = Enumerable.Range(0, count).Select(_ => project.AddFaction().ID).ToList();
+            ContentPackEditorStorage.Save(project);
+            var faction = project
+                .GetCatalogs()
+                .SelectMany(c => c.Records)
+                .Single(record =>
+                    record.Kind == "Faction"
+                    && (string)record.Element.Element("InstanceID") == ids[removed]
+                );
+            project.RemoveRecord(faction);
+            ids.RemoveAt(removed);
+            Assert.That(
+                ReadScenario(project).Descendants("FactionID").Select(id => id.Value),
+                Is.EqualTo(ids)
+            );
+            ids.Add(project.AddFaction().ID);
+            ContentPackEditorStorage.Save(project);
+            using var reopened = ContentPackEditorStorage.OpenFolder(
+                contentRoot,
+                project.ProjectRootPath
+            );
+            var scenario = ReadScenario(reopened);
+            Assert.That(scenario.Descendants("FactionID").Select(id => id.Value), Is.EqualTo(ids));
+            Assert.That((string)scenario.Element("DefaultPlayerFactionID"), Is.EqualTo(ids[0]));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void SetField_CustomStartingRoster_RenamesOnlyMatchingPlayerReferences(
+            bool renameDefault
+        )
+        {
+            using var project = ContentPackEditorStorage.Create(
+                contentRoot,
+                null,
+                "draft",
+                "Draft",
+                "1.0.0"
+            );
+            string first = project.AddFaction().ID;
+            string second = project.AddFaction().ID;
+            var scenario = ReadScenario(project);
+            scenario.SetElementValue("DefaultPlayerFactionID", second);
+            scenario.Element("PlayableFactionIDs").ReplaceNodes(new XElement("FactionID", second));
+            project.SetDocumentText(
+                project.Documents.Single(item => item.Address == "Pack/scenario.xml"),
+                scenario.ToString()
+            );
+            string oldID = renameDefault ? second : first;
+            var record = project
+                .GetCatalogs()
+                .SelectMany(c => c.Records)
+                .Single(r =>
+                    r.Kind == "Faction" && (string)r.Element.Element("InstanceID") == oldID
+                );
+            project.SetField(record.GetField("InstanceID"), "RENAMED");
+            ContentPackEditorStorage.Save(project);
+            using var reopened = ContentPackEditorStorage.OpenFolder(
+                contentRoot,
+                project.ProjectRootPath
+            );
+            var saved = ReadScenario(reopened);
+            string expected = renameDefault ? "RENAMED" : second;
+            Assert.That(
+                saved.Descendants("FactionID").Select(item => item.Value),
+                Is.EqualTo(new[] { expected })
+            );
+            Assert.That((string)saved.Element("DefaultPlayerFactionID"), Is.EqualTo(expected));
+            Assert.That(
+                reopened
+                    .GetCatalogs()
+                    .Where(item => item.DocumentRecord.Element.Element("FactionDataPath") != null)
+                    .Select(item => item.DocumentRecord.ID),
+                Is.EquivalentTo(reopened.GetFactionOptions().Keys)
+            );
+        }
+
+        [Test]
+        public void RemoveRecord_CustomStartingRoster_PreservesAuthoredMembership()
+        {
+            using var project = ContentPackEditorStorage.Create(
+                contentRoot,
+                null,
+                "draft",
+                "Draft",
+                "1.0.0"
+            );
+            string first = project.AddFaction().ID;
+            string second = project.AddFaction().ID;
+            project.AddFaction();
+            var scenario = ReadScenario(project);
+            scenario.SetElementValue("DefaultPlayerFactionID", second);
+            scenario.Element("PlayableFactionIDs").ReplaceNodes(new XElement("FactionID", second));
+            var document = project.Documents.Single(item => item.Address == "Pack/scenario.xml");
+            project.SetDocumentText(document, scenario.ToString());
+            var faction = project
+                .GetCatalogs()
+                .SelectMany(c => c.Records)
+                .Single(record =>
+                    record.Kind == "Faction"
+                    && (string)record.Element.Element("InstanceID") == first
+                );
+            project.RemoveRecord(faction);
+            Assert.That(XNode.DeepEquals(scenario, ReadScenario(project)), Is.True);
+        }
+
+        [Test]
+        public void AddFaction_UndoFirstInNewUniverse_RestoresEmptyScenario()
+        {
+            using var project = ContentPackEditorStorage.Create(
+                contentRoot,
+                null,
+                "draft",
+                "Draft",
+                "1.0.0"
+            );
+            var initial = ReadScenario(project);
+            project.AddFaction();
+            project.Undo();
+            Assert.That(XNode.DeepEquals(initial, ReadScenario(project)), Is.True);
+        }
+
+        [Test]
         public void AddFaction_RepeatedCreation_UsesIndependentIdentitiesAndCatalogs()
         {
             ContentPackEditorProject project = CreateWorkingProject();
@@ -3072,5 +3384,15 @@ namespace Rebellion.Tests.ContentEditor
                 .GetCatalogs()
                 .Single(catalog => catalog.Name == "Officers")
                 .Records.First(record => record.ID == "OFF1");
+
+        /// <summary>
+        /// Reads the authored starting scenario through the project document collection.
+        /// </summary>
+        /// <param name="project">The independent universe under test.</param>
+        /// <returns>The current scenario contents.</returns>
+        private static XElement ReadScenario(ContentPackEditorProject project) =>
+            XElement.Parse(
+                project.Documents.Single(item => item.Address == "Pack/scenario.xml").Text
+            );
     }
 }

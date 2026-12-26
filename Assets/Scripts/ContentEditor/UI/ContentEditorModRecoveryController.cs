@@ -25,9 +25,9 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
     private Action recoveryCompleted;
     private string requiredPackageReference;
     private string sourcePackageID;
-    private int recoveryGeneration;
     private bool disposed;
 
+    internal int Generation { get; private set; }
     internal bool IsBusy => operation.IsRunning;
     internal ContentPackDependency Requirement => recoveryPack;
     internal Action Continuation => recoveryCompleted;
@@ -42,6 +42,8 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
         string
     > InstallRequested;
     internal event Action<ContentPackDependency, Action, string> ImportRequested;
+    internal event Action<IReadOnlyList<ContentPackDependency>, Action> ReviewRequested;
+    internal event Action<IReadOnlyList<string>, Action> PackageReviewRequested;
     internal event Action<ModPackageStore.InstallationConflict, Action> ConflictRemovalRequested;
     internal event Action<ModPackageStore.DependencyConflict> DependencyConflictRequested;
 
@@ -117,14 +119,45 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
         bool automatic = false
     )
     {
+        string bundled = store.BundledPackID;
+        var requiredGame = missing.MissingPacks.FirstOrDefault(pack => pack.ID == bundled);
+        if (requiredGame != null)
+        {
+            ShowError(
+                new InvalidOperationException(
+                    $"This project requires the bundled game pack {bundled} {requiredGame.Version}. Install the matching game files and try again."
+                )
+            );
+            return;
+        }
         Run(
             async token =>
             {
-                ReportProgress("Finding required pack", 0);
-                catalog = store.GetAvailablePackages().ToArray();
+                ReportProgress("Finding required packs", 0);
+                catalog = store.GetAvailablePackages(out var receipts).ToArray();
+                var recorded = ContentEditorModCatalog.IndexPackSources(receipts);
+                var recordedIDs = recorded
+                    .Select(group => group.Key.ID)
+                    .ToHashSet(StringComparer.Ordinal);
+                bool includeAdult = view.Filters.Read().ShowNsfw;
+                var available = catalog
+                    .Where(item => !item.has_nsfw_content || includeAdult)
+                    .SelectMany(item =>
+                        item.versions.Select(version =>
+                            (ContentEditorModCatalog.MatchKey(item.name), version.version_number)
+                        )
+                    )
+                    .ToHashSet();
                 if (
-                    FindRecoveryCandidates(missing.PackID, out _).Count == 0
-                    && store.FindPackSources(missing.PackID, missing.RequiredVersion).Count == 0
+                    missing.MissingPacks.Any(pack =>
+                        string.IsNullOrEmpty(pack.Version)
+                            ? !recordedIDs.Contains(pack.ID)
+                                && FindRecoveryCandidates(pack.ID, out _).Count == 0
+                            : !recorded.Contains((pack.ID, pack.Version))
+                                && !available.Contains(
+                                    (ContentEditorModCatalog.MatchKey(pack.ID), pack.Version)
+                                )
+                    )
                 )
                 {
                     try
@@ -144,7 +177,13 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
                     }
                 }
             },
-            succeeded: () => ShowRecovery(missing, continued, automatic)
+            succeeded: () =>
+            {
+                if (missing.MissingPacks.Count > 1)
+                    ReviewRequested?.Invoke(missing.MissingPacks, continued);
+                else
+                    ShowRecovery(missing, continued, automatic);
+            }
         );
     }
 
@@ -156,26 +195,16 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
     /// <returns>Ranked candidate listings; a name match alone does not verify native content.</returns>
     private IReadOnlyList<ContentEditorModEntry> FindRecoveryCandidates(string id, out string query)
     {
-        query = id;
         var filters = new ContentEditorModFilterOptions { ShowDeprecated = true };
-        var results = ContentEditorModCatalog.Find(
-            catalog,
-            Array.Empty<InstalledModPackage>(),
-            false,
-            id,
-            filters,
-            ContentEditorModSort.Relevance
-        );
-        if (results.Count > 0)
-            return results;
-        foreach (
-            string term in System
-                .Text.RegularExpressions.Regex.Split(id, @"[^\p{L}\p{N}]+")
-                .Where(term => term.Length >= 3)
-                .OrderByDescending(term => term.Length)
-        )
+        var terms = System
+            .Text.RegularExpressions.Regex.Split(id, @"[^\p{L}\p{N}]+")
+            .Where(term => term.Length >= 3)
+            .OrderByDescending(term => term.Length)
+            .Prepend(id)
+            .Distinct(StringComparer.Ordinal);
+        foreach (string term in terms)
         {
-            results = ContentEditorModCatalog.Find(
+            var results = ContentEditorModCatalog.Find(
                 catalog,
                 Array.Empty<InstalledModPackage>(),
                 false,
@@ -189,7 +218,8 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
                 return results;
             }
         }
-        return results;
+        query = id;
+        return Array.Empty<ContentEditorModEntry>();
     }
 
     /// <summary>
@@ -211,10 +241,11 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
             source == null
                 ? null
                 : catalog.FirstOrDefault(package => package.full_name == source.PackageID);
-        IReadOnlyList<ContentEditorModEntry> candidates = FindRecoveryCandidates(
-            missing.PackID,
-            out string query
-        );
+        var required = new ContentPackDependency
+        {
+            ID = missing.PackID,
+            Version = missing.RequiredVersion,
+        };
         string sourceVersion = source?.Version;
         ThunderstorePackageVersion release = listing?.versions.FirstOrDefault(version =>
             version.version_number == sourceVersion
@@ -229,13 +260,7 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
             );
         if (automatic && direct)
         {
-            recoveryPack = new ContentPackDependency
-            {
-                ID = missing.PackID,
-                Version = missing.RequiredVersion,
-            };
-            recoveryCompleted = continued;
-            InstallRequested?.Invoke(listing, release, recoveryPack, continued, null);
+            InstallRequested?.Invoke(listing, release, required, continued, null);
             return;
         }
         recoveryDialog(
@@ -243,41 +268,25 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
             direct ? "Install and continue" : "Find required pack",
             () =>
             {
-                if (!direct)
-                    navigate(ContentEditorPage.Browse);
-                recoveryPack = new ContentPackDependency
-                {
-                    ID = missing.PackID,
-                    Version = missing.RequiredVersion,
-                };
-                recoveryCompleted = continued;
                 if (direct)
                 {
-                    InstallRequested?.Invoke(listing, release, recoveryPack, continued, null);
+                    InstallRequested?.Invoke(listing, release, required, continued, null);
+                    return;
                 }
-                else
-                {
-                    view.SearchForDependency(query);
-                    refresh();
-                    if (candidates.Count == 1)
-                        view.SelectPackage(candidates[0].ID);
-                    view.SetStatus(
-                        candidates.Count == 0
-                            ? "No matching package was found. Try another name or import the required pack from file."
-                            : "Choose the required pack and release, then install to continue. Its content will be verified before installation."
-                    );
-                }
+                var candidates = FindRecoveryCandidates(required.ID, out string query);
+                navigate(ContentEditorPage.Browse);
+                Begin(required, continued);
+                view.SearchForDependency(query);
+                refresh();
+                if (candidates.Count == 1)
+                    view.SelectPackage(candidates[0].ID);
+                view.SetStatus(
+                    candidates.Count == 0
+                        ? "No matching package was found. Try another name or import the required pack from file."
+                        : "Choose the required pack and release, then install to continue. Its content will be verified before installation."
+                );
             },
-            () =>
-            {
-                recoveryPack = new ContentPackDependency
-                {
-                    ID = missing.PackID,
-                    Version = missing.RequiredVersion,
-                };
-                recoveryCompleted = continued;
-                ImportRequested?.Invoke(recoveryPack, recoveryCompleted, null);
-            },
+            () => ImportRequested?.Invoke(required, continued, null),
             direct
                 ? "Downloading "
                     + listing.DisplayName
@@ -350,6 +359,7 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
     {
         if (IsBusy || disposed)
             return;
+        int generation = Generation;
         bool saved = false;
         Exception failure = null;
         await operation.RunAsync(
@@ -365,7 +375,7 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
         );
         if (disposed)
             return;
-        if (failure != null)
+        if (failure != null && generation == Generation)
             ShowSelectionError(failure, retry);
         else if (saved)
         {
@@ -385,18 +395,27 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
     /// </summary>
     /// <param name="missing">The unavailable distribution release.</param>
     /// <param name="continued">The original action to resume after a verified installation.</param>
+    /// <param name="refreshIfMissing">Whether this operation still needs to check the online catalog.</param>
     internal void RecoverMissingPackage(
         ModPackageStore.DependencyUnavailable missing,
-        Action continued
+        Action continued,
+        bool refreshIfMissing = true
     )
     {
-        (ThunderstorePackage Package, ThunderstorePackageVersion Version) match = default;
         Run(
             async token =>
             {
                 catalog = store.GetAvailablePackages().ToArray();
-                match = ContentEditorModCatalog.FindPackageRelease(catalog, missing.Reference);
-                if (match.Package != null)
+                if (!refreshIfMissing)
+                    return;
+                var available = catalog
+                    .SelectMany(package =>
+                        package.versions.Select(version =>
+                            package.full_name + "-" + version.version_number
+                        )
+                    )
+                    .ToHashSet(StringComparer.Ordinal);
+                if (missing.References.All(available.Contains))
                     return;
 
                 try
@@ -409,12 +428,16 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
                     GameLogger.Warning(exception.ToString());
                     return;
                 }
-
-                match = ContentEditorModCatalog.FindPackageRelease(catalog, missing.Reference);
             },
             false,
             succeeded: () =>
             {
+                if (missing.References.Count > 1)
+                {
+                    PackageReviewRequested?.Invoke(missing.References, continued);
+                    return;
+                }
+                var match = ContentEditorModCatalog.FindPackageRelease(catalog, missing.Reference);
                 if (match.Package != null)
                     recoveryDialog(
                         missing.Message,
@@ -519,10 +542,8 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
     {
         if (IsBusy || disposed)
             return;
-        int generation = recoveryGeneration;
+        int generation = Generation;
         string operationResult = "No active downloads";
-        ModPackageStore.InstallationConflict installConflict = null;
-        ModPackageStore.DependencyConflict dependencyConflict = null;
         bool successful = false;
         bool retryRefresh = false;
         Exception failure = null;
@@ -541,9 +562,10 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
             exception =>
             {
                 failure = exception;
-                installConflict = exception as ModPackageStore.InstallationConflict;
-                dependencyConflict = exception as ModPackageStore.DependencyConflict;
-                operationResult = dependencyConflict?.Message ?? "Content operation failed";
+                operationResult =
+                    exception is ModPackageStore.DependencyConflict
+                        ? exception.Message
+                        : "Content operation failed";
                 view.SetStatus(exception.Message);
             },
             () =>
@@ -568,46 +590,46 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
                     retryRefresh = successful;
                     successful = false;
                     failure = exception;
-                    installConflict = null;
-                    dependencyConflict = null;
                     retry = refresh;
                     view.SetStatus(exception.Message);
                 }
             },
             lifetime.Token
         );
+        if (disposed || generation != Generation)
+            return;
         if (retryRefresh)
         {
-            if (!disposed && generation == recoveryGeneration)
-                ShowError(
-                    failure,
-                    "Retry operation",
-                    () =>
-                    {
-                        if (disposed || generation != recoveryGeneration)
-                            return;
-                        Begin(
-                            recoveryPack,
-                            recoveryCompleted,
-                            sourcePackageID,
-                            requiredPackageReference
-                        );
-                        Run(
-                            _ => Task.CompletedTask,
-                            changesFiles: false,
-                            succeeded: succeeded,
-                            refreshAfterSuccess: refreshAfterSuccess
-                        );
-                    },
-                    "Retry to update the library and continue."
-                );
+            ShowError(
+                failure,
+                "Retry operation",
+                () =>
+                {
+                    if (disposed || generation != Generation)
+                        return;
+                    Begin(
+                        recoveryPack,
+                        recoveryCompleted,
+                        sourcePackageID,
+                        requiredPackageReference
+                    );
+                    Run(
+                        _ => Task.CompletedTask,
+                        changesFiles: false,
+                        succeeded: succeeded,
+                        refreshAfterSuccess: refreshAfterSuccess
+                    );
+                },
+                "Retry to update the library and continue."
+            );
             return;
         }
-        if (successful && !disposed && generation == recoveryGeneration)
+        if (successful)
         {
             try
             {
                 succeeded?.Invoke();
+                return;
             }
             catch (Exception exception)
             {
@@ -615,32 +637,24 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
                 retry = null;
             }
         }
-        if (installConflict != null && !disposed)
+        if (failure == null)
+            return;
+        if (failure is ModPackageStore.InstallationConflict installConflict)
         {
             Clear();
             ConflictRemovalRequested?.Invoke(installConflict, retry);
         }
-        if (dependencyConflict != null && !disposed)
+        else if (failure is ModPackageStore.DependencyConflict dependencyConflict)
         {
             Clear();
             DependencyConflictRequested?.Invoke(dependencyConflict);
         }
-        else if (
-            failure != null
-            && !disposed
-            && installConflict == null
-            && !UserSettingsManager.TryReadContentSelection(out _, out Exception settingsError)
-        )
+        else if (!UserSettingsManager.TryReadContentSelection(out _, out Exception settingsError))
         {
             Clear();
             ShowSelectionError(settingsError, retry);
         }
-        else if (
-            failure is InvalidDataException
-            && (recoveryPack != null || requiredPackageReference != null)
-            && installConflict == null
-            && !disposed
-        )
+        else if (failure is InvalidDataException && HasRequirement)
         {
             ContentPackDependency required = recoveryPack;
             string reference = requiredPackageReference;
@@ -669,13 +683,16 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
                 "Previously installed content was retained."
             );
         }
-        else if (failure != null && !disposed && installConflict == null)
+        else
         {
             Clear();
-            if (ContentPackNotFoundException.FromException(failure) is { } missing)
+            if (failure is ModPackageStore.RejectedSources && retry != null)
+                retry();
+            else if (ContentPackNotFoundException.FromException(failure) is { } missing)
                 RecoverMissingPack(missing, retry);
             else if (failure is ModPackageStore.DependencyUnavailable unavailable)
-                RecoverMissingPackage(unavailable, retry);
+                // InstallWithCatalogRefreshAsync already attempted the refresh, even when offline.
+                RecoverMissingPackage(unavailable, retry, refreshIfMissing: false);
             else if (failure is ModPackageStore.ContentInUse && releaseProject != null)
                 ShowError(
                     failure,
@@ -700,7 +717,7 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
     /// </summary>
     internal void Clear()
     {
-        recoveryGeneration++;
+        Generation++;
         recoveryPack = null;
         recoveryCompleted = null;
         requiredPackageReference = null;

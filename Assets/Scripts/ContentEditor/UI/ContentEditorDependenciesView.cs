@@ -37,6 +37,34 @@ public sealed class ContentEditorDependenciesView : MonoBehaviour
     internal string[] Read() => references.ToArray();
 
     /// <summary>
+    /// Includes indirect downloads when checking whether an authored pack is already supplied.
+    /// </summary>
+    /// <returns>Selected package releases and their known transitive requirements.</returns>
+    internal HashSet<string> GetIncludedReleases()
+    {
+        var included = new HashSet<string>(StringComparer.Ordinal);
+        if (references.Count == 0)
+            return included;
+        var packages = catalog.ToDictionary(item => item.full_name, StringComparer.Ordinal);
+        var pending = new Stack<string>(references);
+        while (pending.Count > 0)
+        {
+            string reference = pending.Pop();
+            if (!included.Add(reference))
+                continue;
+            string id = GetPackageID(reference);
+            if (!packages.TryGetValue(id, out var package))
+                continue;
+            var release = package.versions?.FirstOrDefault(item =>
+                id + "-" + item.version_number == reference
+            );
+            foreach (string dependency in release?.dependencies ?? Array.Empty<string>())
+                pending.Push(dependency);
+        }
+        return included;
+    }
+
+    /// <summary>
     /// Loads a draft without changing its pinned versions or discarding unavailable packages.
     /// </summary>
     /// <param name="values">The saved references.</param>

@@ -53,6 +53,10 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
     private ScrollAreaLayout packages;
 
     [SerializeField]
+    private ContentEditorPackRecoveryView packRecovery;
+    internal ContentEditorPackRecoveryView PackRecovery => packRecovery;
+
+    [SerializeField]
     private ContentEditorModCardView rowTemplate;
 
     [SerializeField]
@@ -186,6 +190,7 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
     private const int _columns = 1;
     private bool bound;
     private bool busy;
+    private bool activationAllowed;
 
     internal event Action<string, string> ActivePackRequested;
     internal event Action LoadOrderRequested;
@@ -193,6 +198,7 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
     internal event Action RefreshRequested;
     internal event Action ImportRequested;
     internal event Action CloseRequested;
+    internal event Action<bool> Hidden;
     internal event Action CancelRequested;
     internal event Action InstallRequested;
     internal event Action<string> QuickInstallRequested;
@@ -365,6 +371,7 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
     internal void SetContentZoom(float zoom)
     {
         contentZoom = zoom;
+        packRecovery.SetZoom(zoom);
         OnRectTransformDimensionsChange();
     }
 
@@ -453,27 +460,15 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
     }
 
     /// <summary>
-    /// Hides the manager after its controller has canceled pending network work.
+    /// Ends the current page on every route back to Projects, including direct navigation.
     /// </summary>
     internal void Hide()
     {
+        if (!IsOpen)
+            return;
         modOrder.Close();
         gameObject.SetActive(false);
-    }
-
-    /// <summary>
-    /// Returns to the editor unless an installation must first finish or be canceled.
-    /// </summary>
-    /// <returns>Whether the host may continue navigation.</returns>
-    internal bool TryLeave()
-    {
-        if (browseLocked)
-        {
-            SetStatus("Finish or cancel the current operation before leaving Mods.");
-            return false;
-        }
-        CloseRequested?.Invoke();
-        return true;
+        Hidden?.Invoke(browseLocked);
     }
 
     /// <summary>
@@ -668,32 +663,24 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
     )
     {
         activePackReleases = packs;
-        activePack.ClearOptions();
-        activePack.AddOptions(
-            packs.Count == 0
-                ? new List<string> { "No game packs installed" }
-                : packs
-                    .Select(pack =>
-                        packs.Count(other => other.ID == pack.ID) > 1
-                            ? pack.DisplayName + " " + pack.Version
-                            : pack.DisplayName
-                    )
-                    .ToList()
-        );
-        activePack.SetValueWithoutNotify(
-            Mathf.Max(
-                0,
-                packs
-                    .ToList()
-                    .FindIndex(pack =>
-                        pack.ID == selectedID
-                        && (
-                            string.IsNullOrEmpty(selectedVersion) || pack.Version == selectedVersion
-                        )
-                    )
+        var byID = packs.ToLookup(pack => pack.ID, StringComparer.Ordinal);
+        var labels = new List<string>(packs.Count);
+        int selected = -1;
+        foreach (var pack in packs)
+        {
+            if (
+                selected < 0
+                && pack.ID == selectedID
+                && (string.IsNullOrEmpty(selectedVersion) || pack.Version == selectedVersion)
             )
-        );
-        activePack.RefreshShownValue();
+                selected = labels.Count;
+            labels.Add(
+                byID[pack.ID].Count() > 1 ? pack.DisplayName + " " + pack.Version : pack.DisplayName
+            );
+        }
+        if (labels.Count == 0)
+            labels.Add("No game packs installed");
+        SetChoices(activePack, labels, selected);
         activePack.interactable = !busy && packs.Count > 0;
         loadOrderButton.interactable = activePack.interactable;
     }
@@ -721,6 +708,30 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
     /// Requests the load order for the library's current game pack.
     /// </summary>
     private void RequestLoadOrder() => LoadOrderRequested?.Invoke();
+
+    /// <summary>
+    /// Closes the old popup before rebinding its row numbers to new choices.
+    /// </summary>
+    /// <param name="picker">The dropdown whose options are being replaced.</param>
+    /// <param name="choices">The new labels in selection order.</param>
+    /// <param name="selected">The selected index, or a negative value for the first choice.</param>
+    /// <param name="visible">Whether the new choices need a visible selector.</param>
+    private static void SetChoices(
+        TMP_Dropdown picker,
+        List<string> choices,
+        int selected,
+        bool visible = true
+    )
+    {
+        // Hide leaves the old rows clickable during its fade. OnDisable removes them immediately.
+        if (picker.IsExpanded)
+            picker.gameObject.SetActive(false);
+        picker.ClearOptions();
+        picker.AddOptions(choices);
+        picker.SetValueWithoutNotify(Mathf.Max(0, selected));
+        picker.RefreshShownValue();
+        picker.gameObject.SetActive(visible);
+    }
 
     /// <summary>
     /// Requests the default pack explicitly chosen by the player.
@@ -808,13 +819,12 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
         );
         detailText.rectTransform.sizeDelta = new Vector2(width, height);
         details.SetContentHeight(height, true);
-        versions.ClearOptions();
-        versions.AddOptions(
-            releases.Count == 0 ? new List<string> { "No online releases" } : releases
+        SetChoices(
+            versions,
+            releases.Count == 0 ? new List<string> { "No online releases" } : releases,
+            selectedVersion,
+            canInstall || releases.Count > 1
         );
-        versions.SetValueWithoutNotify(Mathf.Max(0, selectedVersion));
-        versions.RefreshShownValue();
-        versions.gameObject.SetActive(canInstall || releases.Count > 1);
         versions.interactable = !browseLocked && releases.Count > 0;
         installButton.GetComponentInChildren<TMP_Text>(true).text = installLabel;
         installButton.gameObject.SetActive(canInstall);
@@ -824,21 +834,23 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
         listingButton.GetComponentInChildren<TMP_Text>(true).text =
             entry?.Listing != null ? "Open on Thunderstore" : "Project website";
         listingButton.gameObject.SetActive(hasListing);
-        folderButton.gameObject.SetActive(canRemove);
+        folderButton.gameObject.SetActive(canRemove || entry?.Installation?.IsDevelopment == true);
         LayoutDetails();
-        foreach (
-            Button button in new[]
-            {
-                installButton,
-                activateButton,
-                uninstallButton,
-                listingButton,
-                folderButton,
-            }
-        )
-            button.interactable = !busy;
-        activateButton.interactable = !busy && canActivate;
+        activationAllowed = canActivate;
+        UpdateDetailActions();
         RequestIcons();
+    }
+
+    /// <summary>
+    /// Keeps the selected copy's activation restrictions when a busy operation finishes.
+    /// </summary>
+    private void UpdateDetailActions()
+    {
+        installButton.interactable = !busy;
+        uninstallButton.interactable = !busy;
+        listingButton.interactable = !busy;
+        folderButton.interactable = !busy;
+        activateButton.interactable = !busy && activationAllowed;
     }
 
     /// <summary>
@@ -1013,24 +1025,14 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
         operationNotice.SetInteractable(!value);
         detailNotice.SetInteractable(!value);
         browseLocked = value && lockBrowsing;
-        foreach (
-            Button button in new[]
-            {
-                _cleanupButton,
-                refreshButton,
-                importButton,
-                installButton,
-                activateButton,
-                uninstallButton,
-                listingButton,
-                folderButton,
-            }
-        )
-            button.interactable = !value;
+        _cleanupButton.interactable = !value;
+        refreshButton.interactable = !value;
+        importButton.interactable = !value;
+        UpdateDetailActions();
         foreach (ContentEditorModCardView row in Rows)
             row.SetInteractable(!browseLocked, !value);
-        foreach (Button button in new[] { clearSearchButton, resetButton, filterButton })
-            button.interactable = !browseLocked;
+        resetButton.interactable = !browseLocked;
+        filterButton.interactable = !browseLocked;
         clearSearchButton.interactable = !browseLocked && search.text.Length > 0;
         search.interactable = !browseLocked;
         filters.SetInteractable(!browseLocked);
@@ -1288,7 +1290,7 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
             return true;
         if (filters.TryCancel())
             return true;
-        foreach (TMP_Dropdown dropdown in new[] { sorting, versions })
+        foreach (TMP_Dropdown dropdown in new[] { sorting, activePack, versions })
             if (dropdown.IsExpanded)
             {
                 dropdown.Hide();

@@ -8,8 +8,8 @@ using UnityEngine.UI;
 /// </summary>
 public sealed class ContentEditorProjectRowView : MonoBehaviour
 {
-    internal const int Height = 112;
-    internal const int Gap = 16;
+    internal const int Height = 92;
+    internal const int Gap = 12;
 
     [SerializeField]
     private TMP_Text title;
@@ -29,25 +29,31 @@ public sealed class ContentEditorProjectRowView : MonoBehaviour
     [SerializeField]
     private Button extra;
 
+    internal Button More => extra;
+
     private TMP_Text primaryCaption;
     private TMP_Text secondaryCaption;
+    private TMP_Text extraCaption;
     private Action primaryAction;
     private Action secondaryAction;
     private Action extraAction;
     private bool bound;
+    private string subtitle;
 
     /// <summary>
     /// Reuses a row for its current metadata and available actions.
     /// </summary>
     /// <param name="name">The readable project or package name.</param>
     /// <param name="status">The authored or published version and state.</param>
-    /// <param name="location">The local path or publishing description.</param>
+    /// <param name="location">The publication or availability state.</param>
     /// <param name="primaryLabel">The primary action label.</param>
     /// <param name="onPrimary">The primary action, or null when unavailable.</param>
     /// <param name="secondaryLabel">The optional second action label.</param>
     /// <param name="onSecondary">The optional second action.</param>
     /// <param name="extraLabel">The optional action label next to the project location.</param>
     /// <param name="onExtra">The optional action next to the project location.</param>
+    /// <param name="showError">Highlights a missing or unreadable project.</param>
+    /// <param name="published">Whether a current release was returned by Thunderstore.</param>
     internal void Render(
         string name,
         string status,
@@ -57,27 +63,38 @@ public sealed class ContentEditorProjectRowView : MonoBehaviour
         string secondaryLabel = null,
         Action onSecondary = null,
         string extraLabel = null,
-        Action onExtra = null
+        Action onExtra = null,
+        bool showError = false,
+        bool published = false
     )
     {
         if (!bound)
         {
             primaryCaption = primary.GetComponentInChildren<TMP_Text>(true);
             secondaryCaption = secondary.GetComponentInChildren<TMP_Text>(true);
+            extraCaption = extra.GetComponentInChildren<TMP_Text>(true);
+            extraCaption.fontSize = 24;
             primary.onClick.AddListener(InvokePrimary);
             secondary.onClick.AddListener(InvokeSecondary);
             extra.onClick.AddListener(InvokeExtra);
             bound = true;
         }
         title.text = name;
+        subtitle = status;
         summary.text = status;
+        summary
+            .GetComponent<ContentEditorColorBinding>()
+            .SetRole(showError ? ContentEditorColorRole.Error : ContentEditorColorRole.Muted);
         detail.text = location;
+        detail
+            .GetComponent<ContentEditorColorBinding>()
+            .SetRole(published ? ContentEditorColorRole.Success : ContentEditorColorRole.Muted);
         primaryCaption.text = primaryLabel;
         secondaryCaption.text = secondaryLabel ?? string.Empty;
         primaryAction = onPrimary;
         secondaryAction = onSecondary;
         extraAction = onExtra;
-        extra.GetComponentInChildren<TMP_Text>(true).text = extraLabel ?? string.Empty;
+        extraCaption.text = extraLabel ?? string.Empty;
         extra.gameObject.SetActive(onExtra != null);
         primary.interactable = onPrimary != null;
         secondary.interactable = onSecondary != null;
@@ -93,35 +110,27 @@ public sealed class ContentEditorProjectRowView : MonoBehaviour
     internal void SetLayout(int top, int width)
     {
         UILayout.SetSourceRect((RectTransform)transform, 0, top, width, Height);
-        int actionWidth = width < 480 ? 88 : 112;
-        int textWidth = Mathf.Max(
-            1,
-            width - (secondaryAction == null ? actionWidth + 48 : 2 * actionWidth + 64)
-        );
-        UILayout.SetSourceRect(title.rectTransform, 16, 16, textWidth, 24);
-        UILayout.SetSourceRect(summary.rectTransform, 16, 44, textWidth, 20);
-        UILayout.SetSourceRect(
-            detail.rectTransform,
-            16,
-            76,
-            Mathf.Max(1, width - (extraAction == null ? 32 : 178)),
-            20
-        );
-        UILayout.SetSourceRect((RectTransform)extra.transform, width - 156, 68, 140, 34);
-        UILayout.SetSourceRect(
-            (RectTransform)primary.transform,
-            width - 16 - actionWidth,
-            20,
-            actionWidth,
-            40
-        );
-        UILayout.SetSourceRect(
-            (RectTransform)secondary.transform,
-            width - 32 - 2 * actionWidth,
-            20,
-            actionWidth,
-            40
-        );
+        int actionWidth = Mathf.Max(108, Mathf.CeilToInt(primaryCaption.preferredWidth) + 28);
+        int actionLeft = width - 76 - actionWidth;
+        int available = actionLeft - (secondaryAction != null ? 132 : 20);
+        int stateX = Mathf.Min(available - 116, Mathf.RoundToInt(width * .49f));
+        bool hasDetail = !string.IsNullOrEmpty(detail.text);
+        bool compact = !hasDetail || stateX < 316;
+        int textWidth = Mathf.Max(1, (compact ? available : stateX) - 40);
+        UILayout.SetSourceRect(title.rectTransform, 24, 18, textWidth, 26);
+        UILayout.SetSourceRect(summary.rectTransform, 24, 49, textWidth, 24);
+        detail.gameObject.SetActive(!compact);
+        summary.text = compact && hasDetail ? detail.text + "  ·  " + subtitle : subtitle;
+        summary
+            .GetComponent<HelpTooltipView>()
+            .Configure(
+                summary.preferredWidth > textWidth ? summary.text : null,
+                captionFont: summary.font
+            );
+        UILayout.SetSourceRect(detail.rectTransform, stateX, 30, 134, 32);
+        UILayout.SetSourceRect((RectTransform)extra.transform, width - 64, 20, 48, 44);
+        UILayout.SetSourceRect((RectTransform)primary.transform, actionLeft, 24, actionWidth, 44);
+        UILayout.SetSourceRect((RectTransform)secondary.transform, actionLeft - 124, 24, 112, 44);
     }
 
     /// <summary>

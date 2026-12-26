@@ -1064,6 +1064,16 @@ namespace Rebellion.Tests.ContentEditor.Integration
             Assert.That(heading.transform.parent.name, Is.EqualTo("WarningBanner"));
         }
 
+        [Test]
+        public void ConfirmDeleteProject_OpenDependent_NamesTheProjectThatWillClose()
+        {
+            view.ConfirmDeleteProject("Helper", folder, () => { }, "Example campaign");
+            var prompt = view.GetComponentInChildren<ActionDialogView>();
+            var labels = prompt.GetComponentsInChildren<TMP_Text>().Select(label => label.text);
+            Assert.That(labels, Has.Some.Contains("Example campaign uses Helper"));
+            Assert.That(labels, Does.Contain("Close and delete"));
+        }
+
         [TestCase("Cancel", false)]
         [TestCase("Primary", true)]
         public void ConfirmDeleteProject_ChoosesAnAction_DeletesOnlyAfterApproval(
@@ -3427,13 +3437,134 @@ namespace Rebellion.Tests.ContentEditor.Integration
         }
 
         [Test]
-        public void ShowNewGamePackDialog_OpeningTheWorkflow_LeavesTheWorkingPackUnchanged()
+        public void HandleKeyboardShortcut_NewProject_LeavesTheWorkingPackUnchanged()
         {
-            view.ShowNewGamePackDialog();
+            view.HandleKeyboardShortcut(
+                new Event
+                {
+                    type = EventType.KeyDown,
+                    keyCode = KeyCode.N,
+                    command = true,
+                }
+            );
             Assert.IsTrue(
-                view.GetComponentsInChildren<TMP_Text>().Any(label => label.text == "New game pack")
+                view.GetComponentsInChildren<TMP_Text>()
+                    .Any(label => label.text == "What do you want to create?")
             );
             Assert.IsFalse(project.IsDirty);
+        }
+
+        [Test]
+        public void ApplySettings_NewProjectOpenedAfterZoom_ScalesOnlyThePanel()
+        {
+            view.ApplySettings(new ContentEditorSettings { Zoom = 1.3f });
+            var dialog = view.GetComponentInChildren<ContentEditorPackDialogView>(true);
+            dialog.Show();
+
+            Assert.That(dialog.transform.localScale, Is.EqualTo(Vector3.one));
+            Assert.That(
+                dialog.transform.Find("Panel").localScale.x,
+                Is.EqualTo(1.3f).Within(0.001f)
+            );
+        }
+
+        [TestCase(KeyCode.Equals, true, 1.3f)]
+        [TestCase(KeyCode.Minus, false, 1.1f)]
+        [TestCase(KeyCode.Alpha0, true, 1f)]
+        public void HandleKeyboardShortcut_NewProjectZoom_ResizesTheOpenDialog(
+            KeyCode code,
+            bool command,
+            float expected
+        )
+        {
+            view.ApplySettings(new ContentEditorSettings { Zoom = 1.2f });
+            var dialog = view.GetComponentInChildren<ContentEditorPackDialogView>(true);
+            dialog.Show();
+            var key = new Event
+            {
+                type = EventType.KeyDown,
+                keyCode = code,
+                command = command,
+                control = !command,
+            };
+
+            Assert.That(view.HandleKeyboardShortcut(key), Is.True);
+
+            Assert.That(key.type, Is.EqualTo(EventType.Used));
+            Assert.That(
+                dialog.transform.Find("Panel").localScale.x,
+                Is.EqualTo(expected).Within(0.001f)
+            );
+        }
+
+        [Test]
+        public void HandleKeyboardShortcut_NewProjectFormOpen_ZoomPreservesTheDraft()
+        {
+            var dialog = view.GetComponentInChildren<ContentEditorPackDialogView>(true);
+            dialog.Show();
+            dialog
+                .GetComponentsInChildren<Button>()
+                .Single(button => button.name == "Universe")
+                .onClick.Invoke();
+            var name = dialog
+                .GetComponentsInChildren<TMP_InputField>()
+                .Single(input => input.name == "DisplayName");
+            name.text = "Outer worlds";
+
+            view.HandleKeyboardShortcut(
+                new Event
+                {
+                    type = EventType.KeyDown,
+                    keyCode = KeyCode.KeypadPlus,
+                    control = true,
+                }
+            );
+
+            Assert.That(
+                dialog.transform.Find("Panel").localScale.x,
+                Is.EqualTo(1.1f).Within(0.001f)
+            );
+            Assert.That(name.text, Is.EqualTo("Outer worlds"));
+        }
+
+        [Test]
+        public void HandleKeyboardShortcut_NewProjectOpen_BlocksWorkspaceSave()
+        {
+            view.GetComponentInChildren<ContentEditorPackDialogView>(true).Show();
+            bool saved = false;
+            view.SaveRequested += () => saved = true;
+
+            view.HandleKeyboardShortcut(
+                new Event
+                {
+                    type = EventType.KeyDown,
+                    keyCode = KeyCode.S,
+                    command = true,
+                }
+            );
+
+            Assert.That(saved, Is.False);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void RenderProject_IndependentUniverse_OpensTheEditorWithoutFactions(bool advanced)
+        {
+            using var draft = ContentPackEditorStorage.CreateInFolder(
+                TestContent.Pack.ContentRootPath,
+                null,
+                Path.Combine(folder, "blank"),
+                "empty-universe",
+                "Empty universe",
+                "1.0.0"
+            );
+            using var draftAssets = ContentPackEditorStorage.CreateAssets(draft);
+            view.ApplySettings(new ContentEditorSettings { AdvancedEditing = advanced });
+
+            workspace.RenderProject(draft, draftAssets);
+
+            Assert.That(view.GetComponentsInChildren<ContentEditorRecordRowView>(), Is.Not.Empty);
+            Assert.That(draft.IsDirty, Is.False);
         }
 
         [Test]
@@ -3452,8 +3583,9 @@ namespace Rebellion.Tests.ContentEditor.Integration
             );
         }
 
-        [TestCase("Mod", "New mod")]
-        [TestCase("Game pack", "New game pack")]
+        [TestCase("Campaign or challenge", "New campaign or challenge")]
+        [TestCase("Add-on", "New add-on")]
+        [TestCase("Game universe", "New game universe")]
         public void ClearProject_SelectingProjectType_OpensTheMatchingForm(
             string projectType,
             string heading
@@ -3465,22 +3597,13 @@ namespace Rebellion.Tests.ContentEditor.Integration
                 .Single(button => button.name == "NewPack");
             Assert.That(create.GetComponentInChildren<TMP_Text>().text, Is.EqualTo("New project"));
             create.onClick.Invoke();
-            ContextMenuCommandView[] commands =
-                view.GetComponentsInChildren<ContextMenuCommandView>();
-            string[] choices = commands
-                .Select(item => item.GetComponentInChildren<TMP_Text>().text)
-                .ToArray();
-            CollectionAssert.AreEqual(new[] { "Mod", "Game pack" }, choices);
-            commands[Array.IndexOf(choices, projectType)]
-                .OnPointerClick(
-                    new PointerEventData(EventSystem.current)
-                    {
-                        button = PointerEventData.InputButton.Left,
-                    }
-                );
-
             ContentEditorPackDialogView dialog =
                 view.GetComponentInChildren<ContentEditorPackDialogView>();
+            dialog
+                .GetComponentsInChildren<Button>()
+                .Single(button => button.GetComponentInChildren<TMP_Text>().text == projectType)
+                .onClick.Invoke();
+
             Assert.That(dialog.IsOpen, Is.True);
             Assert.That(
                 dialog.GetComponentsInChildren<TMP_Text>().Any(label => label.text == heading),
@@ -3506,24 +3629,33 @@ namespace Rebellion.Tests.ContentEditor.Integration
         }
 
         [Test]
-        public void ClearProject_FileNewSubmenu_ListsModsBeforeGamePacks()
+        public void ClearProject_FileNewProject_OffersTheThreeAuthoringGoals()
         {
             view.ClearProject();
             view.GetComponentsInChildren<Button>()
                 .Single(button => button.name == "File")
                 .onClick.Invoke();
-            var commands = view.GetComponentsInChildren<ContextMenuCommandView>();
-            ContextMenuCommandView create = commands.Single(command =>
-                command.GetComponentsInChildren<TMP_Text>().Any(label => label.text == "New")
-            );
-            create.OnPointerEnter(new PointerEventData(EventSystem.current));
-            view.GetComponentInChildren<ContextMenuView>(true).RenderCurrent();
+            view.GetComponentsInChildren<ContextMenuCommandView>()
+                .Single(command =>
+                    command
+                        .GetComponentsInChildren<TMP_Text>()
+                        .Any(label => label.text == "New project...")
+                )
+                .OnPointerClick(
+                    new PointerEventData(EventSystem.current)
+                    {
+                        button = PointerEventData.InputButton.Left,
+                    }
+                );
 
-            string[] choices = view.GetComponentsInChildren<ContextMenuCommandView>()
-                .Except(commands)
-                .Select(command => command.GetComponentInChildren<TMP_Text>().text)
-                .ToArray();
-            CollectionAssert.AreEqual(new[] { "Mod", "Game pack" }, choices);
+            var dialog = view.GetComponentInChildren<ContentEditorPackDialogView>();
+            var choices = dialog
+                .GetComponentsInChildren<Button>()
+                .Select(button => button.GetComponentInChildren<TMP_Text>().text);
+            CollectionAssert.AreEqual(
+                new[] { "Campaign or challenge", "Add-on", "Game universe", "Cancel" },
+                choices
+            );
         }
 
         [Test]
@@ -3613,10 +3745,17 @@ namespace Rebellion.Tests.ContentEditor.Integration
         }
 
         [Test]
-        public void HandleKeyboardShortcut_EscapeWithNewEraDialog_ClosesOnlyTheDialog()
+        public void HandleKeyboardShortcut_EscapeWithNewProjectDialog_ClosesOnlyTheDialog()
         {
             view.RenderStatus("Keep this status.", false);
-            view.ShowNewGamePackDialog();
+            view.HandleKeyboardShortcut(
+                new Event
+                {
+                    type = EventType.KeyDown,
+                    keyCode = KeyCode.N,
+                    command = true,
+                }
+            );
             Event key = new Event { type = EventType.KeyDown, keyCode = KeyCode.Escape };
             Assert.IsTrue(view.HandleKeyboardShortcut(key));
             Assert.AreEqual(EventType.Used, key.type);

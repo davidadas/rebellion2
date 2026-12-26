@@ -20,6 +20,55 @@ namespace Rebellion.Tests.ContentEditor.UI
     [Category("RequiresMedia")]
     public sealed class ContentPackEditorViewTests : ContentEditorViewTestBase
     {
+        [TestCase(false)]
+        [TestCase(true)]
+        public void RenderConnection_SavedTeamUnavailable_RequiresExplicitSwitch(bool switchTeam)
+        {
+            var publishing = OpenPublishingDraft();
+            publishing.RenderConnection(new[] { "Other" });
+            var buttons = publishing.GetComponentsInChildren<Button>(true);
+            buttons.Single(button => button.name == "ReviewStep").onClick.Invoke();
+            var picker = publishing
+                .GetComponentsInChildren<TMP_Dropdown>()
+                .Single(t => t.name == "PublishingTeam");
+            if (switchTeam)
+                picker.value = picker.options.FindIndex(option => option.text == "Other");
+            string requested = null;
+            publishing.PublishRequested += () => requested = publishing.ReadSettings().TeamName;
+
+            buttons.Single(button => button.name == "ContinuePublishing").onClick.Invoke();
+
+            Assert.That(requested, Is.EqualTo(switchTeam ? "Other" : null));
+        }
+
+        [Test]
+        public void RenderConnection_UnavailableSavedTeam_KeepsDraftTeam()
+        {
+            view.Publishing.RenderConnection(new[] { "Other" });
+            view.Publishing.Show(
+                project,
+                new ContentEditorPublishingSettings { TeamName = "Original" }
+            );
+            Assert.That(view.Publishing.ReadSettings().TeamName, Is.EqualTo("Original"));
+        }
+
+        [Test]
+        public void RenderConnection_ExplicitChoiceSurvivesReconnect_KeepsChosenTeam()
+        {
+            view.Publishing.Show(
+                project,
+                new ContentEditorPublishingSettings { TeamName = "Original" }
+            );
+            view.Publishing.RenderConnection(new[] { "Original", "Other" });
+            var picker = view
+                .Publishing.GetComponentsInChildren<TMP_Dropdown>(true)
+                .Single(t => t.name == "PublishingTeam");
+            picker.value = picker.options.FindIndex(o => o.text == "Other");
+            Assert.That(view.Publishing.ReadSettings().TeamName, Is.EqualTo("Other"));
+            view.Publishing.RenderConnection(new[] { "Other", "Original" });
+            Assert.That(view.Publishing.ReadSettings().TeamName, Is.EqualTo("Other"));
+        }
+
         [Test]
         public void RenderProject_ProjectContainsEvents_SelectsFirstOfficer()
         {
@@ -1583,6 +1632,53 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(captions.Select(label => label.text), Does.Contain("Edit"));
         }
 
+        [Test]
+        public void TryCancel_NewProjectFromProjects_RetainsTheProjectList()
+        {
+            view.ShowProjects();
+            view.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "NewPack")
+                .onClick.Invoke();
+            Assert.That(view.GetComponentInChildren<ContentEditorPackDialogView>(), Is.Not.Null);
+
+            view.TryCancel();
+
+            Assert.That(view.Projects.gameObject.activeInHierarchy, Is.True);
+        }
+
+        [TestCase(true, true)]
+        [TestCase(false, true)]
+        [TestCase(true, false)]
+        [TestCase(false, false)]
+        public void TryCancel_LeavingModManager_RestoresPreviousWorkspace(
+            bool library,
+            bool editing
+        )
+        {
+            string root = Path.Combine(folder, "escape", "Content");
+            TestPackFixture.Install(root);
+            using var manager = new ContentEditorModManagerController(
+                view.ModManager,
+                root,
+                () => Array.Empty<string>(),
+                view.ShowPackageAction,
+                () => { }
+            );
+            if (!editing)
+                view.ShowProjects();
+            var previous = view.GetComponentsInChildren<Transform>()
+                .Single(item => item.name == (editing ? "ProjectWorkspace" : "Welcome"));
+            view.SetWorkspaceNavigation(
+                library ? ContentEditorPage.Library : ContentEditorPage.Browse
+            );
+            manager.Show(library, refresh: false);
+            Assert.That(previous.gameObject.activeInHierarchy, Is.False);
+
+            view.TryCancel();
+
+            Assert.That(previous.gameObject.activeInHierarchy, Is.True);
+        }
+
         [TestCase(true)]
         [TestCase(false)]
         public void ZoomContent_ModPageIsSelected_PreservesPageAndOpenProjectDraft(bool library)
@@ -1718,6 +1814,421 @@ namespace Rebellion.Tests.ContentEditor.UI
 
             CollectionAssert.AreEquivalent(new[] { "key-1", "key-35" }, selected);
             Assert.That(picker.IsExpanded, Is.True);
+        }
+
+        [Test]
+        public void Show_PublishingPackageWithUnderscores_PreviewsDisplayNameAndReviewsExactName()
+        {
+            var publishing = OpenPublishingDraft();
+            publishing
+                .GetComponentsInChildren<TMP_InputField>()
+                .Single(field => field.name == "PublishingPackageName")
+                .text = "Northern_Front";
+            var title = publishing
+                .GetComponentsInChildren<TMP_Text>()
+                .Single(label => label.name == "PreviewName");
+            Assert.That(title.text, Is.EqualTo("Northern Front"));
+
+            publishing
+                .GetComponentsInChildren<Button>()
+                .Single(button => button.name == "ReviewStep")
+                .onClick.Invoke();
+
+            var packageName = publishing
+                .GetComponentsInChildren<TMP_Text>()
+                .Single(label => label.name == "PackageName");
+            Assert.That(packageName.text, Is.EqualTo("Northern_Front"));
+            Assert.That(title.gameObject.activeInHierarchy, Is.False);
+        }
+
+        [Test]
+        public void Show_ManyPublishingDependencies_KeepsLastRequirementReachable()
+        {
+            var publishing = OpenPublishingDraft();
+            var packages = Enumerable.Range(1, 50).Select(i => $"Team-Pack_{i}-1.0.0").ToArray();
+            publishing.Dependencies.Show(packages);
+            publishing
+                .GetComponentsInChildren<Button>()
+                .Single(button => button.name == "ReviewStep")
+                .onClick.Invoke();
+            var area = publishing
+                .GetComponentsInChildren<ScrollAreaLayout>()
+                .Single(layout => layout.name == "ReleaseDetails")
+                .ScrollArea;
+            var requirements = area.GetComponentsInChildren<TMP_Text>()
+                .Single(label => label.name == "RequiredPackages");
+
+            area.RevealContentRect(area.ContentRoot.rect.height, 0);
+            Canvas.ForceUpdateCanvases();
+            requirements.ForceMeshUpdate();
+            var last = requirements.textInfo.characterInfo[
+                requirements.textInfo.characterCount - 1
+            ];
+            var point = area.ViewportRoot.InverseTransformPoint(
+                requirements.transform.TransformPoint(last.bottomRight)
+            );
+            Assert.That(requirements.text, Does.EndWith(packages.Last()));
+            Assert.That(area.ViewportRoot.rect.Contains(point), Is.True);
+        }
+
+        [TestCase(null, true)]
+        [TestCase("Team-Base-2.0.0", true)]
+        [TestCase("Team-Base-3.0.0", false)]
+        [TestCase("Team-Bundle-1.0.0", false)]
+        public void Show_PackSuppliedByCommunityRelease_IdentifiesMissingDownload(
+            string selection,
+            bool missing
+        )
+        {
+            var publishing = OpenPublishingDraft();
+            var settings = publishing.ReadSettings();
+            settings.Dependencies = selection;
+            publishing.Hide();
+            var basePack = TestContent.Pack.Definition;
+            var receipt = new InstalledModPackage
+            {
+                PackageID = "Team-Base",
+                Version = "3.0.0",
+                Content = new[]
+                {
+                    new InstalledModContent
+                    {
+                        IsPack = true,
+                        ID = basePack.ID,
+                        Version = basePack.Version,
+                    },
+                },
+            };
+            publishing.Dependencies.SetCatalog(
+                new[]
+                {
+                    new ThunderstorePackage
+                    {
+                        name = "Bundle",
+                        full_name = "Team-Bundle",
+                        owner = "Team",
+                        versions = new[]
+                        {
+                            new ThunderstorePackageVersion
+                            {
+                                version_number = "1.0.0",
+                                dependencies = new[] { receipt.ReleaseID },
+                            },
+                        },
+                    },
+                }
+            );
+            publishing.Show(project, settings, new[] { receipt });
+            publishing.SetIcon(settings.IconPath, File.ReadAllBytes(settings.IconPath));
+            publishing
+                .GetComponentsInChildren<Button>()
+                .Single(item => item.name == "ReviewStep")
+                .onClick.Invoke();
+
+            string requirement = publishing
+                .GetComponentsInChildren<TMP_Text>()
+                .Single(item => item.name == "GamePack")
+                .text;
+            Assert.That(requirement, Does.Contain($"{basePack.ID} v{basePack.Version}"));
+            Assert.That(requirement.Contains("Team-Base-3.0.0"), Is.EqualTo(missing));
+            CollectionAssert.AreEqual(settings.GetDependencies(), publishing.Dependencies.Read());
+        }
+
+        [Test]
+        public void Show_SavedPublishingVersion_ReopensIndependentlyOfProjectVersion()
+        {
+            var publishing = OpenPublishingDraft();
+            var original = project.Version;
+            publishing
+                .GetComponentsInChildren<TMP_InputField>()
+                .Single(field => field.name == "PublishingVersion")
+                .text = "5.4.3";
+            ContentEditorPublishingStorage.Save(project, publishing.ReadSettings());
+            publishing.Hide();
+
+            publishing.Show(project, ContentEditorPublishingStorage.Load(project));
+
+            Assert.That(publishing.ReleaseVersion, Is.EqualTo("5.4.3"));
+            Assert.That(project.Version, Is.EqualTo(original));
+        }
+
+        [Test]
+        public void Show_LegacyPublishingDraft_StartsAtProjectVersion()
+        {
+            var settings = JsonUtility.FromJson<ContentEditorPublishingSettings>("{}");
+            view.Publishing.Show(project, settings);
+
+            Assert.That(view.Publishing.ReleaseVersion, Is.EqualTo(project.Version));
+        }
+
+        [TestCase("ListingStep")]
+        [TestCase("ReleaseStep")]
+        [TestCase("ReviewStep")]
+        public void Show_PublishingStage_AllowsEditingVersion(string step)
+        {
+            var publishing = OpenPublishingDraft();
+            var button = publishing
+                .GetComponentsInChildren<Button>()
+                .Single(item => item.name == step);
+            if (button.interactable)
+                button.onClick.Invoke();
+            Assert.That(button.interactable, Is.False);
+            var version = publishing
+                .GetComponentsInChildren<TMP_InputField>()
+                .Single(input => input.name == "PublishingVersion");
+            Assert.That(version.IsInteractable() && !version.readOnly, Is.True);
+            version.text = "2.3.4";
+            Assert.That(publishing.ReleaseVersion, Is.EqualTo("2.3.4"));
+        }
+
+        [Test]
+        public void Show_PublishingWithSavedZoom_ScalesPanel()
+        {
+            ((RectTransform)view.transform).sizeDelta = new Vector2(2400, 1500);
+            view.ApplySettings(new ContentEditorSettings { Zoom = 1.5f });
+            var publishing = OpenPublishingDraft();
+            var panel = publishing.transform.Find("Panel");
+            Assert.That(panel.localScale.x, Is.EqualTo(1.5f).Within(.01f));
+        }
+
+        [Test]
+        public void HandleKeyboardShortcut_PublishingOpen_ZoomsPanel()
+        {
+            ((RectTransform)view.transform).sizeDelta = new Vector2(2400, 1500);
+            var panel = OpenPublishingDraft().transform.Find("Panel");
+            float before = panel.localScale.x;
+            view.HandleKeyboardShortcut(
+                new Event
+                {
+                    type = EventType.KeyDown,
+                    keyCode = KeyCode.Plus,
+                    control = true,
+                }
+            );
+            Assert.That(panel.localScale.x, Is.GreaterThan(before));
+        }
+
+        [TestCase("PublishingVersion", "3.4.5")]
+        [TestCase("PublishingPackageName", "Another")]
+        [TestCase("PublishingTeam", "Other")]
+        public void SetPackagePage_ChangingReleaseAfterUploadFailure_OpensCommunity(
+            string field,
+            string value
+        )
+        {
+            var publishing = OpenPublishingDraft();
+            publishing.RenderConnection(new[] { "Original", "Other" });
+            var buttons = publishing.GetComponentsInChildren<Button>(true);
+            buttons.Single(b => b.name == "ReviewStep").onClick.Invoke();
+            publishing.SetBusy(true);
+            publishing.SetPackagePage("https://example.com/release");
+            publishing.ShowStatus("Upload failed", true);
+            publishing.SetBusy(false);
+            if (field == "PublishingTeam")
+                publishing
+                    .GetComponentsInChildren<TMP_Dropdown>(true)
+                    .Single(f => f.name == field)
+                    .value = 1;
+            else
+                publishing
+                    .GetComponentsInChildren<TMP_InputField>(true)
+                    .Single(f => f.name == field)
+                    .text = value;
+
+            string url = "unopened";
+            publishing.CommunityRequested += page => url = page;
+            var open = buttons.Single(b => b.name == "OpenThunderstore");
+            open.onClick.Invoke();
+            Assert.That(url, Is.Null);
+            Assert.That(
+                open.GetComponentInChildren<TMP_Text>().text,
+                Is.EqualTo("Open Thunderstore")
+            );
+        }
+
+        [Test]
+        public void SetPackagePage_ChangingDescription_PreservesSubmissionLink()
+        {
+            var publishing = OpenPublishingDraft();
+            const string page = "https://example.com/release";
+            publishing.SetPackagePage(page);
+            publishing
+                .GetComponentsInChildren<TMP_InputField>(true)
+                .Single(f => f.name == "PublishingDescription")
+                .text = "Changed description";
+            string url = null;
+            publishing.CommunityRequested += target => url = target;
+            publishing
+                .GetComponentsInChildren<Button>(true)
+                .Single(b => b.name == "OpenThunderstore")
+                .onClick.Invoke();
+            Assert.That(url, Is.EqualTo(page));
+        }
+
+        [Test]
+        public void ShowDuplicateVersion_EditingVersion_ClearsOldWarning()
+        {
+            var publishing = OpenPublishingDraft();
+            publishing
+                .GetComponentsInChildren<Button>()
+                .Single(b => b.name == "ReviewStep")
+                .onClick.Invoke();
+            var version = publishing
+                .GetComponentsInChildren<TMP_InputField>()
+                .Single(field => field.name == "PublishingVersion");
+            version.text = "1.0.1";
+            publishing.SetBusy(true);
+            publishing.ShowDuplicateVersion(version.text);
+            publishing.SetBusy(false);
+
+            version.text = "1.0.2";
+
+            Assert.That(
+                publishing
+                    .GetComponentsInChildren<TMP_Text>()
+                    .Any(label => label.name == "PublishingStatus" && label.text.Contains("1.0.1")),
+                Is.False
+            );
+        }
+
+        [Test]
+        public void ShowDuplicateVersion_ChangingTeam_ClearsOldWarning()
+        {
+            var publishing = OpenPublishingDraft();
+            publishing.RenderConnection(new[] { "Original", "Other" });
+            publishing
+                .GetComponentsInChildren<Button>()
+                .Single(b => b.name == "ReviewStep")
+                .onClick.Invoke();
+            publishing.ShowDuplicateVersion(publishing.ReleaseVersion);
+
+            publishing
+                .GetComponentsInChildren<TMP_Dropdown>()
+                .Single(field => field.name == "PublishingTeam")
+                .value = 1;
+
+            Assert.That(
+                publishing
+                    .GetComponentsInChildren<TMP_Text>()
+                    .Any(label =>
+                        label.name == "PublishingStatus" && label.text.Contains("already published")
+                    ),
+                Is.False
+            );
+        }
+
+        [Test]
+        public void ShowDuplicateVersion_ReplacedByAnotherError_PreservesNewErrorOnEdit()
+        {
+            var publishing = OpenPublishingDraft();
+            publishing.ShowDuplicateVersion(publishing.ReleaseVersion);
+            publishing.ShowStatus("Connection failed.", true);
+
+            publishing
+                .GetComponentsInChildren<TMP_InputField>()
+                .Single(field => field.name == "PublishingVersion")
+                .text = "2.0.0";
+
+            Assert.That(
+                publishing
+                    .GetComponentsInChildren<TMP_Text>()
+                    .Single(label => label.name == "PublishingStatus")
+                    .text,
+                Is.EqualTo("Connection failed.")
+            );
+        }
+
+        [Test]
+        public void ShowDuplicateVersion_ChangedOnReview_RetriesWithEditedVersion()
+        {
+            var publishing = OpenPublishingDraft();
+            publishing.RenderConnection(new[] { "Original" });
+            var buttons = publishing.GetComponentsInChildren<Button>();
+            buttons.Single(button => button.name == "ReviewStep").onClick.Invoke();
+            string requested = null;
+            publishing.PublishRequested += () => requested = publishing.ReleaseVersion;
+            publishing.SetBusy(true);
+            publishing.ShowDuplicateVersion(publishing.ReleaseVersion);
+            publishing.SetBusy(false);
+
+            publishing
+                .GetComponentsInChildren<TMP_InputField>()
+                .Single(field => field.name == "PublishingVersion")
+                .text = "1.0.2";
+            buttons.Single(button => button.name == "ContinuePublishing").onClick.Invoke();
+
+            Assert.That(requested, Is.EqualTo("1.0.2"));
+        }
+
+        [Test]
+        public void ShowDuplicateVersion_PublishedRelease_KeepsVersionEditableWithDraftIntact()
+        {
+            var publishing = view.Publishing;
+            publishing.Show(
+                project,
+                new ContentEditorPublishingSettings { Changelog = "Release notes" }
+            );
+            var version = publishing
+                .GetComponentsInChildren<TMP_InputField>(true)
+                .Single(input => input.name == "PublishingVersion");
+            version.text = "1.0.1";
+            publishing.SetBusy(true);
+
+            publishing.ShowDuplicateVersion(version.text);
+            publishing.SetBusy(false);
+
+            Assert.That(version.isActiveAndEnabled && version.interactable, Is.True);
+            Assert.That(publishing.ReadSettings().Changelog, Is.EqualTo("Release notes"));
+            Assert.That(
+                publishing
+                    .GetComponentsInChildren<TMP_Text>()
+                    .Single(label => label.name == "PublishingStatus")
+                    .text,
+                Does.Contain("1.0.1 is already published")
+            );
+        }
+
+        [Test]
+        public void ShowPublishedRelease_ConfirmedVersion_ClosesFormAndShowsSuccessNotice()
+        {
+            view.Publishing.Show(project, new ContentEditorPublishingSettings());
+            view.Publishing.SetBusy(true);
+
+            view.ShowPublishedRelease(
+                "Published Team/Example v1.2.3.",
+                () => { },
+                Array.Empty<string>()
+            );
+            view.Publishing.SetBusy(false);
+
+            Assert.That(view.Publishing.IsOpen, Is.False);
+            Assert.That(
+                view.GetComponentsInChildren<TMP_Text>()
+                    .Any(label =>
+                        label.transform.parent.name == "Notification"
+                        && label.text.Contains("Team/Example v1.2.3")
+                    ),
+                Is.True
+            );
+        }
+
+        [Test]
+        public void ShowPublishedRelease_ViewReleaseSelected_OpensConfirmedPage()
+        {
+            view.Publishing.Show(project, new ContentEditorPublishingSettings());
+            bool opened = false;
+            view.ShowPublishedRelease(
+                "Published Team/Example v1.2.3.",
+                () => opened = true,
+                Array.Empty<string>()
+            );
+
+            view.GetComponentInChildren<ActionDialogView>()
+                .GetComponentsInChildren<Button>()
+                .Single(button => button.GetComponentInChildren<TMP_Text>()?.text == "View release")
+                .onClick.Invoke();
+
+            Assert.That(opened, Is.True);
         }
 
         [TestCase("ContinuePublishing")]

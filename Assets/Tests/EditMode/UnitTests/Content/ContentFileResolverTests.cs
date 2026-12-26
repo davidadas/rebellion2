@@ -1,7 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Xml.Linq;
 using NUnit.Framework;
+using Rebellion.Game;
 
 namespace Rebellion.Tests.Content
 {
@@ -36,6 +39,142 @@ namespace Rebellion.Tests.Content
         {
             if (Directory.Exists(_root))
                 Directory.Delete(_root, true);
+        }
+
+        [TestCase("1.0.0", true)]
+        [TestCase("2.0.0", false)]
+        public void Discover_PinnedDevelopmentDependency_RequiresAuthoredVersion(
+            string required,
+            bool compatible
+        )
+        {
+            WriteMod("project", "example", "");
+            Directory.Move(Path.Combine(_root, "Mods"), Path.Combine(_root, "Projects"));
+            WriteMod(
+                "dependent",
+                "dependent",
+                $"<Requires><Mod><ID>example</ID><Version>{required}</Version></Mod></Requires>"
+            );
+
+            var resolver = ContentFileResolver.Discover(
+                _contentRoot,
+                _packRoot,
+                "base-pack",
+                "1.0.0",
+                appliedModIDs: new[] { "example", "dependent" },
+                appliedModVersions: new[] { "1.0.0", "1.0.0" },
+                modProjectFolders: new[] { "project", "" }
+            );
+
+            Assert.That(resolver.Mods.Any(mod => mod.ID == "dependent"), Is.EqualTo(compatible));
+        }
+
+        [TestCase(null, "Mods")]
+        [TestCase("project", "Projects")]
+        public void Discover_SavedCopy_ResolvesOnlyItsOwnFiles(string folder, string location)
+        {
+            WriteMod("project", "example", "");
+            Directory.Move(Path.Combine(_root, "Mods"), Path.Combine(_root, "Projects"));
+            WriteMod("release", "example", "");
+            WriteFile(
+                Path.Combine(_root, "Projects", "project"),
+                "Content/Pack/value.txt",
+                "Projects"
+            );
+            WriteFile(Path.Combine(_root, "Mods", "release"), "Content/Pack/value.txt", "Mods");
+            var saved = new GameMetadata
+            {
+                ModIDs = new[] { "example" },
+                ModVersions = new[] { "1.0.0" },
+                ModProjectFolders = folder == null ? Array.Empty<string>() : new[] { folder },
+            };
+
+            var resolver = ContentFileResolver.Discover(
+                _contentRoot,
+                _packRoot,
+                "base-pack",
+                "1.0.0",
+                saved: saved
+            );
+
+            Assert.That(
+                resolver.ResolveFileLayers("Pack/value.txt").Select(File.ReadAllText),
+                Is.EqualTo(new[] { location })
+            );
+        }
+
+        [Test]
+        public void Discover_SavedProjectVersionChanged_RejectsNewVersion()
+        {
+            WriteMod("project", "example", "");
+            Directory.Move(Path.Combine(_root, "Mods"), Path.Combine(_root, "Projects"));
+            var saved = new GameMetadata
+            {
+                ModIDs = new[] { "example" },
+                ModVersions = new[] { "0.9.0" },
+                ModProjectFolders = new[] { "project" },
+            };
+            Assert.Throws<ContentModNotFoundException>(() =>
+                ContentFileResolver.Discover(
+                    _contentRoot,
+                    _packRoot,
+                    "base-pack",
+                    "1.0.0",
+                    saved: saved
+                )
+            );
+        }
+
+        [Test]
+        public void Discover_TwoProjectsWithMatchingIDAndVersion_LoadsChosenFolder()
+        {
+            WriteMod("first", "example", "");
+            WriteMod("second", "example", "");
+            Directory.Move(Path.Combine(_root, "Mods"), Path.Combine(_root, "Projects"));
+            var resolver = ContentFileResolver.Discover(
+                _contentRoot,
+                _packRoot,
+                "base-pack",
+                "1.0.0",
+                appliedModIDs: new[] { "example" },
+                appliedModVersions: new[] { "1.0.0" },
+                modProjectFolders: new[] { "second" }
+            );
+            Assert.That(resolver.Mods.Single().ProjectFolder, Is.EqualTo("second"));
+        }
+
+        [Test]
+        public void Discover_UnselectedDevelopmentCopy_LeavesProjectDisabled()
+        {
+            WriteMod("project", "example", "");
+            Directory.Move(Path.Combine(_root, "Mods"), Path.Combine(_root, "Projects"));
+
+            var resolver = ContentFileResolver.Discover(
+                _contentRoot,
+                _packRoot,
+                "base-pack",
+                "1.0.0"
+            );
+
+            Assert.That(resolver.Mods, Is.Empty);
+        }
+
+        [Test]
+        public void Discover_MissingDevelopmentCopy_RejectsInstalledSubstitution()
+        {
+            WriteMod("release", "example", "");
+            var error = Assert.Throws<ContentModNotFoundException>(() =>
+                ContentFileResolver.Discover(
+                    _contentRoot,
+                    _packRoot,
+                    "base-pack",
+                    "1.0.0",
+                    appliedModIDs: new[] { "example" },
+                    appliedModVersions: new[] { "1.0.0" },
+                    modProjectFolders: new[] { "missing" }
+                )
+            );
+            Assert.That(error.Message, Does.Contain("Projects/missing"));
         }
 
         [Test]
@@ -298,6 +437,105 @@ namespace Rebellion.Tests.Content
                 Is.EqualTo(new[] { "dependency", "working" })
             );
             Assert.That(resolver.Mods.First().Version, Is.EqualTo("1.0.0"));
+        }
+
+        [TestCase(false, false)]
+        [TestCase(true, false)]
+        [TestCase(false, true)]
+        [TestCase(true, true)]
+        public void Discover_WorkingProjectPinsOtherRelease_UsesRequiredInstallation(
+            bool transitive,
+            bool retained
+        )
+        {
+            WriteNewerHelperDraft();
+            WriteMod("installed", "helper", "");
+            if (retained)
+            {
+                string archive = Path.Combine(_root, "Mods", ".versions");
+                Directory.CreateDirectory(archive);
+                Directory.Move(
+                    Path.Combine(_root, "Mods", "installed"),
+                    Path.Combine(archive, "old")
+                );
+            }
+            const string pin = "<Mod><ID>helper</ID><Version>1.0.0</Version></Mod>";
+            if (transitive)
+                WriteMod("other", "other", "<Requires>" + pin + "</Requires>");
+            string required = transitive
+                ? "<Mod><ID>helper</ID></Mod><Mod><ID>other</ID></Mod>"
+                : pin;
+            WriteMod("working", "working", "<Requires>" + required + "</Requires>");
+
+            var resolver = ContentFileResolver.Discover(
+                _contentRoot,
+                _packRoot,
+                "base-pack",
+                "1.0.0",
+                workingModRoot: Path.Combine(_root, "Mods", "working"),
+                workingProjects: new Dictionary<string, string> { { "helper", "draft" } }
+            );
+
+            var helper = resolver.Mods.Single(mod => mod.ID == "helper");
+            Assert.That(helper.Version, Is.EqualTo("1.0.0"));
+            Assert.That(helper.ProjectFolder, Is.Null);
+        }
+
+        [Test]
+        public void Discover_WorkingProjectPinsUniqueRelease_IgnoresDuplicatesAtAnotherVersion()
+        {
+            WriteMod("duplicate-a", "helper", "");
+            WriteMod("duplicate-b", "helper", "");
+            WriteMod("selected", "helper", "");
+            string path = Path.Combine(_root, "Mods", "selected", "mod.xml");
+            var manifest = XElement.Load(path);
+            manifest.SetElementValue("Version", "2.0.0");
+            manifest.Save(path);
+            WriteMod(
+                "working",
+                "working",
+                "<Requires><Mod><ID>helper</ID><Version>2.0.0</Version></Mod></Requires>"
+            );
+
+            var resolver = ContentFileResolver.Discover(
+                _contentRoot,
+                _packRoot,
+                "base-pack",
+                "1.0.0",
+                workingModRoot: Path.Combine(_root, "Mods", "working")
+            );
+
+            Assert.That(
+                resolver.Mods.Single(mod => mod.ID == "helper").Version,
+                Is.EqualTo("2.0.0")
+            );
+        }
+
+        [Test]
+        public void Discover_WorkingProjectPinsDuplicateInstallation_RejectsAmbiguousRelease()
+        {
+            WriteNewerHelperDraft();
+            WriteMod("first", "helper", "");
+            WriteMod("second", "helper", "");
+            WriteMod(
+                "working",
+                "working",
+                "<Requires><Mod><ID>helper</ID><Version>1.0.0</Version></Mod></Requires>"
+            );
+            var error = Assert.Throws<InvalidOperationException>(() =>
+                ContentFileResolver.Discover(
+                    _contentRoot,
+                    _packRoot,
+                    "base-pack",
+                    "1.0.0",
+                    workingModRoot: Path.Combine(_root, "Mods", "working"),
+                    workingProjects: new Dictionary<string, string> { { "helper", "draft" } }
+                )
+            );
+            Assert.That(
+                error.Message,
+                Does.Contain("Multiple folders").And.Contain("helper").And.Contain("1.0.0")
+            );
         }
 
         [TestCase(false, false, false)]
@@ -1469,6 +1707,19 @@ namespace Rebellion.Tests.Content
             );
 
             Assert.IsEmpty(resolver.Mods);
+        }
+
+        /// <summary>
+        /// Installs a draft at a different version from the exact release required by the working mod.
+        /// </summary>
+        private void WriteNewerHelperDraft()
+        {
+            WriteMod("draft", "helper", "");
+            Directory.Move(Path.Combine(_root, "Mods"), Path.Combine(_root, "Projects"));
+            string path = Path.Combine(_root, "Projects", "draft", "mod.xml");
+            var manifest = XElement.Load(path);
+            manifest.SetElementValue("Version", "2.0.0");
+            manifest.Save(path);
         }
 
         /// <summary>

@@ -18,23 +18,23 @@ internal sealed class ContentEditorModManagerController : IDisposable
     private readonly Func<string[]> protectedIDs;
     private readonly Action<string, string, Action, string> confirm;
     private readonly Action contentChanged;
+    private readonly Action<string, string> relocateProject;
     private readonly Action<ContentEditorPage> navigate;
     private readonly Func<Task<string>> selectArchive;
     private readonly CancellationTokenSource lifetime = new();
-    private readonly Dictionary<string, string> compatibilityIssues = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, ContentPackNotFoundException> missingPacks = new(
-        StringComparer.Ordinal
-    );
+    private Dictionary<InstalledModPackage, Exception> compatibilityIssues = new();
     private readonly ContentEditorModRecoveryController recovery;
     private CancellationTokenSource iconRequest;
     private CancellationTokenSource searchRequest;
     private ThunderstorePackage[] catalog = Array.Empty<ThunderstorePackage>();
-    private IReadOnlyList<InstalledModPackage> installed = Array.Empty<InstalledModPackage>();
+    private IReadOnlyList<InstalledModPackage> library = Array.Empty<InstalledModPackage>();
+    private IReadOnlyList<InstalledModPackage> packages = Array.Empty<InstalledModPackage>();
+    private IReadOnlyList<InstalledModPackage> installed => installedTab ? library : packages;
     private IReadOnlyList<ContentPackDefinition> packs = Array.Empty<ContentPackDefinition>();
     private string catalogDefaultPack;
     private string selection;
     private bool installedTab;
-    private int versionIndex;
+    private (string Version, string ProjectFolder) selectedRelease;
     private bool choosingArchive;
     private bool disposed;
     internal bool IsBusy => choosingArchive || recovery.IsBusy;
@@ -45,38 +45,17 @@ internal sealed class ContentEditorModManagerController : IDisposable
     }
     private ThunderstorePackage SelectedListing =>
         catalog.FirstOrDefault(package => package.full_name == selection);
+
     private InstalledModPackage SelectedInstalled =>
         installed.FirstOrDefault(package =>
-            package.PackageID == selection && package.Version == SelectedRelease
-        );
-    private string[] Releases =>
-        (
-            SelectedListing?.versions.Select(version => version.version_number)
-            ?? Enumerable.Empty<string>()
-        )
-            .Concat(
-                installed
-                    .Where(package => package.PackageID == selection)
-                    .Select(package => package.Version)
-            )
-            .Concat(
-                SelectedListing != null || installed.Any(package => package.PackageID == selection)
-                    ? Enumerable.Empty<string>()
-                    : packs.Where(pack => pack.ID == selection).Select(pack => pack.Version)
-            )
-            .Distinct(StringComparer.Ordinal)
-            .OrderByDescending(version => version, ContentPackageManifest.VersionComparer)
-            .ToArray();
-    private string SelectedRelease => Releases.ElementAtOrDefault(versionIndex);
-    private ThunderstorePackageVersion SelectedVersion =>
-        SelectedListing?.versions.FirstOrDefault(version =>
-            version.version_number == SelectedRelease
+            package.LibraryID == selection
+            && (package.Version, package.ProjectFolder) == selectedRelease
         );
 
     private ContentPackDefinition SelectedIncludedPack =>
-        SelectedListing != null || installed.Any(package => package.PackageID == selection)
+        SelectedListing != null || installed.Any(package => package.LibraryID == selection)
             ? null
-            : ContentEditorModCatalog.SelectPackRelease(packs, selection, SelectedRelease);
+            : ContentEditorModCatalog.SelectPackRelease(packs, selection, selectedRelease.Version);
 
     /// <summary>
     /// Connects the manager to its content root and project ownership guard.
@@ -91,6 +70,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
     /// <param name="navigate">Opens the shared library or browser for a corrective action.</param>
     /// <param name="releaseProject">Closes the project through its unsaved-change guard before retrying.</param>
     /// <param name="selectArchive">Selects a local archive through the platform file dialog.</param>
+    /// <param name="relocateProject">Retains the recent project after moving a loose mod.</param>
     internal ContentEditorModManagerController(
         ContentEditorModManagerView view,
         string contentRoot,
@@ -101,7 +81,8 @@ internal sealed class ContentEditorModManagerController : IDisposable
         Action<string, string, Action, Action, string> recoveryDialog = null,
         Action<ContentEditorPage> navigate = null,
         Action<Action> releaseProject = null,
-        Func<Task<string>> selectArchive = null
+        Func<Task<string>> selectArchive = null,
+        Action<string, string> relocateProject = null
     )
     {
         this.view = view;
@@ -109,6 +90,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
         this.protectedIDs = protectedIDs;
         this.confirm = confirm;
         this.contentChanged = contentChanged;
+        this.relocateProject = relocateProject;
         Action<string, string, Action, Action, string> showRecovery =
             recoveryDialog
             ?? ((message, label, action, _, note) => confirm(message, label, action, note));
@@ -134,6 +116,8 @@ internal sealed class ContentEditorModManagerController : IDisposable
             RefreshLibrary
         );
         recovery.InstallRequested += InstallRelease;
+        recovery.ReviewRequested += ReviewPacks;
+        recovery.PackageReviewRequested += ReviewPackages;
         recovery.ImportRequested += ChooseArchive;
         recovery.ConflictRemovalRequested += ConfirmConflictRemoval;
         recovery.DependencyConflictRequested += ShowDependencyConflict;
@@ -143,7 +127,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
         view.CleanupRequested += ReviewStorage;
         view.RefreshRequested += Refresh;
         view.ImportRequested += Import;
-        view.CloseRequested += Close;
+        view.Hidden += CancelPageRequests;
         view.CancelRequested += Cancel;
         view.InstallRequested += Install;
         view.QuickInstallRequested += InstallLatest;
@@ -181,7 +165,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
             }
             if (catalog.Length == 0)
                 catalog = store.GetAvailablePackages().ToArray();
-            ResetSelectedRelease();
+            selectedRelease = default;
             view.Filters.SetOptions(
                 store.Catalog.ReadFilters(),
                 catalog.SelectMany(package => package.categories ?? Array.Empty<string>())
@@ -214,10 +198,32 @@ internal sealed class ContentEditorModManagerController : IDisposable
     /// </summary>
     private void RefreshLibrary()
     {
+        var project = selectedRelease.ProjectFolder == null ? null : SelectedInstalled;
         ReadInstalled();
+        // Editing a version or installing the first release can change both picker and card.
+        if (project != null && FindCopy(project) is { } current)
+        {
+            selection = current.LibraryID;
+            selectedRelease = (current.Version, current.ProjectFolder);
+        }
         RenderRows();
         RenderDetails();
     }
+
+    /// <summary>
+    /// Resolves an installed release or an editable mod in its original project folder.
+    /// </summary>
+    /// <param name="original">The copy selected before refreshing the inventory.</param>
+    /// <returns>The same copy in the current library, or null if it has gone away.</returns>
+    private InstalledModPackage FindCopy(InstalledModPackage original) =>
+        library.FirstOrDefault(copy =>
+            copy.PackageID == original.PackageID
+            && (
+                original.IsDevelopment
+                    ? copy.IsDevelopment && copy.Content[0].ID == original.Content[0].ID
+                    : !copy.IsDevelopment && copy.Version == original.Version
+            )
+        );
 
     /// <summary>
     /// Refreshes the public catalog while retaining usable offline data after a failure.
@@ -227,22 +233,16 @@ internal sealed class ContentEditorModManagerController : IDisposable
             async token =>
             {
                 view.SetStatus("Checking Thunderstore…");
-                string selectedRelease = SelectedRelease;
                 await store.Catalog.RefreshAsync(token);
-                catalog = store.GetAvailablePackages().ToArray();
-                if (selectedRelease != null && SelectedListing != null)
-                    versionIndex = Mathf.Max(0, Array.IndexOf(Releases, selectedRelease));
-                view.Filters.SetOptions(
-                    store.Catalog.ReadFilters(),
-                    catalog.SelectMany(package => package.categories ?? Array.Empty<string>())
-                );
+                var categories = store
+                    .GetAvailablePackages()
+                    .SelectMany(package => package.categories ?? Array.Empty<string>())
+                    .ToArray();
+                view.Filters.SetOptions(store.Catalog.ReadFilters(), categories);
                 ThunderstoreCommunityFilters filters = await store.Catalog.RefreshFiltersAsync(
                     token
                 );
-                view.Filters.SetOptions(
-                    filters,
-                    catalog.SelectMany(package => package.categories ?? Array.Empty<string>())
-                );
+                view.Filters.SetOptions(filters, categories);
                 view.SetStatus(string.Empty);
             },
             false,
@@ -254,8 +254,8 @@ internal sealed class ContentEditorModManagerController : IDisposable
     /// </summary>
     private void ReadInstalled()
     {
-        installed = store.GetInstalled();
-        catalog = store.GetAvailablePackages().ToArray();
+        var inventory = store.GetLibrary();
+        var listings = store.GetAvailablePackages().ToArray();
         catalogDefaultPack = ContentDefinitionSerializer
             .Deserialize<ContentCatalogDefinition>(Path.Combine(contentRoot, "catalog.xml"))
             .ActivePackID;
@@ -272,15 +272,13 @@ internal sealed class ContentEditorModManagerController : IDisposable
                 includeInstalledReleases: true
             )
             .ToArray();
-        compatibilityIssues.Clear();
-        missingPacks.Clear();
-        foreach (InstalledModPackage package in installed)
-        {
-            Exception error = store.GetCompatibilityError(package, installed);
-            compatibilityIssues.Add(package.ReleaseID, error?.Message ?? string.Empty);
-            if (error is ContentPackNotFoundException missing)
-                missingPacks.Add(package.ReleaseID, missing);
-        }
+        compatibilityIssues = inventory.ToDictionary(
+            package => package,
+            package => store.GetCompatibilityError(package, inventory)
+        );
+        library = inventory;
+        packages = inventory.Where(package => !package.IsDevelopment).ToArray();
+        catalog = listings;
     }
 
     /// <summary>
@@ -324,34 +322,52 @@ internal sealed class ContentEditorModManagerController : IDisposable
         if (selection != id)
         {
             selection = id;
-            ResetSelectedRelease();
+            selectedRelease = default;
             RenderRows();
         }
         RenderDetails();
     }
 
     /// <summary>
-    /// Opens the release represented by a library card, retaining the active native selection when available.
+    /// Builds one ordered set of choices, keeping development copies distinct from installed releases.
     /// </summary>
-    private void ResetSelectedRelease()
+    /// <param name="listing">The current distribution listing, if available.</param>
+    /// <param name="copies">Installed and development copies on this card.</param>
+    /// <returns>Picker options ordered by version and then by project folder.</returns>
+    private (string Version, string ProjectFolder)[] GetReleases(
+        ThunderstorePackage listing,
+        InstalledModPackage[] copies
+    )
     {
-        string preferred = null;
-        if (installedTab)
+        var choices = copies.Select(copy => (copy.Version, copy.ProjectFolder)).ToHashSet();
+        if (listing != null)
         {
-            UserContentSettings preferences = UserSettingsManager.ReadContentSelection();
-            string active = GetActivePack(preferences);
-            preferred = GetEnabledLibraryRelease(
-                installed.Where(package => package.PackageID == selection),
-                active,
-                preferences
-            )?.Version;
-            if (preferred == null && selection == active)
-                preferred = ContentEditorModCatalog
-                    .SelectPackRelease(packs, selection, preferences.GetPackVersion(active))
-                    ?.Version;
+            foreach (var release in listing.versions)
+                choices.Add((release.version_number, null));
         }
-        versionIndex = Math.Max(0, Array.IndexOf(Releases, preferred));
+        else if (copies.Length == 0)
+        {
+            foreach (var pack in packs)
+                if (pack.ID == selection)
+                    choices.Add((pack.Version, null));
+        }
+        return choices
+            .OrderByDescending(choice => choice.Version, ContentPackageManifest.VersionComparer)
+            .ThenBy(choice => choice.ProjectFolder, StringComparer.Ordinal)
+            .ToArray();
     }
+
+    /// <summary>
+    /// Finds the download for the selected version, excluding working copies.
+    /// </summary>
+    /// <param name="listing">The selected community listing.</param>
+    /// <returns>The selected distribution release, or null for an unavailable or local release.</returns>
+    private ThunderstorePackageVersion GetDownload(ThunderstorePackage listing) =>
+        selectedRelease.ProjectFolder == null
+            ? listing?.versions.FirstOrDefault(version =>
+                version.version_number == selectedRelease.Version
+            )
+            : null;
 
     /// <summary>
     /// Selects the enabled release represented by an installed package in the Library.
@@ -387,11 +403,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
     /// Selects an exact release for install, update, or rollback.
     /// </summary>
     /// <param name="index">The selected distribution version index.</param>
-    private void SelectVersion(int index)
-    {
-        versionIndex = index;
-        RenderDetails();
-    }
+    private void SelectVersion(int index) => RenderDetails(index);
 
     /// <summary>
     /// Queries the catalog while preserving stable selection and ordinary scroll position.
@@ -402,7 +414,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
         ContentEditorModFilterOptions filters = view.Filters.Read();
         if (recovery.HasRequirement)
             filters.ShowDeprecated = true;
-        IReadOnlyList<ContentEditorModEntry> entries = ContentEditorModCatalog.Find(
+        IEnumerable<ContentEditorModEntry> rows = ContentEditorModCatalog.Find(
             catalog,
             installed,
             installedTab,
@@ -412,89 +424,77 @@ internal sealed class ContentEditorModManagerController : IDisposable
         );
         UserContentSettings preferences = UserSettingsManager.ReadContentSelection();
         string activePack = GetActivePack(preferences);
-        string activeVersion = ContentEditorModCatalog
-            .SelectPackRelease(packs, activePack, preferences.GetPackVersion(activePack))
-            ?.Version;
+        string activeVersion = GetActivePackVersion(activePack, preferences);
         HashSet<string> managedIDs = new(
             installed.SelectMany(item => item.Content).Select(item => item.ID)
         );
         if (installedTab)
-            entries = entries
-                .Concat(
-                    packs
-                        .GroupBy(pack => pack.ID, StringComparer.Ordinal)
-                        .Select(group =>
-                            ContentEditorModCatalog.SelectPackRelease(
-                                packs,
-                                group.Key,
-                                group.Key == activePack
-                                    ? preferences.GetPackVersion(activePack)
-                                    : null
+            rows = rows.Concat(
+                packs
+                    .GroupBy(pack => pack.ID, StringComparer.Ordinal)
+                    .Select(group =>
+                        group
+                            .OrderByDescending(pack =>
+                                pack.ID == activePack && pack.Version == activeVersion
                             )
-                            ?? group
-                                .OrderByDescending(
-                                    pack => pack.Version,
-                                    ContentPackageManifest.VersionComparer
-                                )
-                                .First()
-                        )
-                        .Where(pack => !managedIDs.Contains(pack.ID))
-                        .Select(pack => new ContentEditorModEntry(null, null, includedPack: pack))
-                )
-                .OrderBy(entry => entry.IsGamePack)
-                .ThenBy(entry => entry.Name, StringComparer.OrdinalIgnoreCase)
-                .ToArray();
+                            .ThenByDescending(
+                                pack => pack.Version,
+                                ContentPackageManifest.VersionComparer
+                            )
+                            .First()
+                    )
+                    .Where(pack => !managedIDs.Contains(pack.ID))
+                    .Select(pack => new ContentEditorModEntry(null, null, includedPack: pack))
+            );
+        var installedReleases = installed.ToLookup(
+            package => package.LibraryID,
+            StringComparer.Ordinal
+        );
+        rows = rows.Select(entry =>
+        {
+            IEnumerable<InstalledModPackage> releases = installedReleases[entry.ID];
+            InstalledModPackage selected = installedTab
+                ? GetEnabledLibraryRelease(releases, activePack, preferences) ?? entry.Installation
+                : entry.Installation;
+            return new ContentEditorModEntry(
+                entry.Listing,
+                selected,
+                selected == null ? null : compatibilityIssues[selected]?.Message,
+                entry.IncludedPack,
+                entry.IncludedPack?.ID == activePack && entry.IncludedPack.Version == activeVersion
+                    || selected?.Content.Any(content =>
+                        content.IsPack
+                        && content.ID == activePack
+                        && content.Version == activeVersion
+                    ) == true,
+                entry.Installation?.Version,
+                selected is { Content.Length: > 0 }
+                && !selected.Content.Any(content => content.IsPack)
+                    ? installedTab
+                        ? AreAddOnsEnabled(selected, preferences)
+                        : releases.Any(release => AreAddOnsEnabled(release, preferences))
+                    : null,
+                displayRelease: installedTab ? null : entry.Listing?.Latest
+            );
+        });
+        if (installedTab)
+            rows = rows.OrderBy(entry => entry.IsGamePack)
+                .ThenBy(entry => entry.Name, StringComparer.OrdinalIgnoreCase);
+        var entries = rows.ToArray();
         view.RenderActivePacks(packs, activePack, activeVersion);
         if (!entries.Any(entry => entry.ID == selection))
         {
             selection = entries.FirstOrDefault()?.ID;
-            ResetSelectedRelease();
+            selectedRelease = default;
         }
-        var installedReleases = installed.ToLookup(
-            package => package.PackageID,
-            StringComparer.Ordinal
-        );
-        entries = entries
-            .Select(entry =>
-            {
-                IEnumerable<InstalledModPackage> releases = installedReleases[entry.ID];
-                InstalledModPackage selected = installedTab
-                    ? GetEnabledLibraryRelease(releases, activePack, preferences)
-                        ?? entry.Installation
-                    : entry.Installation;
-                return new ContentEditorModEntry(
-                    entry.Listing,
-                    selected,
-                    selected != null
-                    && compatibilityIssues.TryGetValue(selected.ReleaseID, out string issue)
-                        ? issue
-                        : null,
-                    entry.IncludedPack,
-                    entry.IncludedPack?.ID == activePack
-                        && entry.IncludedPack.Version == activeVersion
-                        || selected?.Content.Any(content =>
-                            content.IsPack
-                            && content.ID == activePack
-                            && content.Version == activeVersion
-                        ) == true,
-                    entry.Installation?.Version,
-                    selected is { Content.Length: > 0 }
-                    && !selected.Content.Any(content => content.IsPack)
-                        ? installedTab
-                            ? AreAddOnsEnabled(selected, preferences)
-                            : releases.Any(release => AreAddOnsEnabled(release, preferences))
-                        : null
-                );
-            })
-            .ToArray();
         view.RenderRows(
             entries,
             installedTab,
             installedTab
-                ? entries.Count
+                ? entries.Length
                 : catalog
                     .Select(package => package.full_name)
-                    .Union(installed.Select(package => package.PackageID), StringComparer.Ordinal)
+                    .Union(installed.Select(package => package.LibraryID), StringComparer.Ordinal)
                     .Count(),
             resetScroll
         );
@@ -503,27 +503,41 @@ internal sealed class ContentEditorModManagerController : IDisposable
     /// <summary>
     /// Displays native pack versions separately from distribution release versions.
     /// </summary>
-    private void RenderDetails()
+    /// <param name="pickerIndex">The newly chosen row, or null to retain the selected copy across refreshes.</param>
+    private void RenderDetails(int? pickerIndex = null)
     {
         ThunderstorePackage listing = SelectedListing;
-        if (listing != null)
-            versionIndex = Mathf.Clamp(versionIndex, 0, Releases.Length - 1);
-        ThunderstorePackageVersion release = SelectedVersion;
-        InstalledModPackage current = SelectedInstalled;
-        ContentPackDefinition included = SelectedIncludedPack;
+        var copies = installed.Where(package => package.LibraryID == selection).ToArray();
+        var releases = GetReleases(listing, copies);
+        UserContentSettings preferences = UserSettingsManager.ReadContentSelection();
+        string activePack = GetActivePack(preferences);
+        string activeVersion = GetActivePackVersion(activePack, preferences);
+        int versionIndex = pickerIndex ?? Array.IndexOf(releases, selectedRelease);
+        if (versionIndex < 0 && installedTab)
+        {
+            var preferred = GetEnabledLibraryRelease(copies, activePack, preferences);
+            if (preferred == null && copies.Any(copy => copy.IsDevelopment))
+                preferred = ContentEditorModCatalog.LatestInstallation(copies);
+            var version = preferred?.Version ?? (selection == activePack ? activeVersion : null);
+            versionIndex = Array.IndexOf(releases, (version, preferred?.ProjectFolder));
+        }
+        versionIndex = Mathf.Clamp(versionIndex, 0, Math.Max(0, releases.Length - 1));
+        selectedRelease = releases.ElementAtOrDefault(versionIndex);
+        var release = GetDownload(listing);
+        var current = copies.FirstOrDefault(copy =>
+            (copy.Version, copy.ProjectFolder) == selectedRelease
+        );
+        var included =
+            listing == null && copies.Length == 0
+                ? ContentEditorModCatalog.SelectPackRelease(
+                    packs,
+                    selection,
+                    selectedRelease.Version
+                )
+                : null;
         if (listing == null && current == null && included != null)
         {
-            UserContentSettings includedPreferences = UserSettingsManager.ReadContentSelection();
-            bool isDefault =
-                included.ID == GetActivePack(includedPreferences)
-                && included.Version
-                    == ContentEditorModCatalog
-                        .SelectPackRelease(
-                            packs,
-                            included.ID,
-                            includedPreferences.GetPackVersion(included.ID)
-                        )
-                        ?.Version;
+            bool isDefault = included.ID == activePack && included.Version == activeVersion;
             view.RenderDetails(
                 new ContentEditorModEntry(
                     null,
@@ -535,7 +549,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
                 string.Empty,
                 string.Empty,
                 "Version " + included.Version,
-                Releases.ToList(),
+                releases.Select(choice => choice.Version).ToList(),
                 versionIndex,
                 string.Empty,
                 false,
@@ -563,21 +577,28 @@ internal sealed class ContentEditorModManagerController : IDisposable
                 + recovery.PackageRequirement
                 + ". Select that exact release to continue.";
         List<string> metadata = new();
-        string issue =
-            current != null
-            && compatibilityIssues.TryGetValue(current.ReleaseID, out string compatibilityIssue)
-                ? compatibilityIssue
-                : string.Empty;
-        string[] installedVersions = installed
-            .Where(package => package.PackageID == selection)
-            .Select(package => package.Version)
-            .OrderByDescending(version => version, ContentPackageManifest.VersionComparer)
-            .ToArray();
-        if (installedVersions.Length > 1)
-            metadata.Add("Installed releases: " + string.Join(", ", installedVersions));
+        Exception error = current == null ? null : compatibilityIssues[current];
+        string issue = error?.Message ?? string.Empty;
+        int projectCount = copies.Count(copy => copy.IsDevelopment);
+        bool hasProject = projectCount > 0;
+        var installedVersions = copies
+            .Where(copy => !copy.IsDevelopment)
+            .Select(copy => copy.Version)
+            .ToHashSet(StringComparer.Ordinal);
+        if (installedVersions.Count > 1)
+        {
+            var ordered = releases
+                .Where(choice => choice.ProjectFolder == null)
+                .Select(choice => choice.Version)
+                .Where(installedVersions.Contains);
+            metadata.Add("Installed releases: " + string.Join(", ", ordered));
+        }
         if (current != null)
         {
-            metadata.Add("Installed release: " + current.Version);
+            metadata.Add(
+                (current.IsDevelopment ? "Project version: " : "Installed release: ")
+                    + current.Version
+            );
             foreach (
                 InstalledModContent content in current.Content.Where(content =>
                     content.Version != current.Version
@@ -597,8 +618,6 @@ internal sealed class ContentEditorModManagerController : IDisposable
             if (listing.is_deprecated)
                 text += "\n\nThe author has marked this package as deprecated.";
         }
-        UserContentSettings preferences = UserSettingsManager.ReadContentSelection();
-        string activePack = GetActivePack(preferences);
         bool pack = current?.Content.Any(content => content.IsPack) == true;
         if (current != null)
         {
@@ -626,9 +645,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
         bool selected =
             pack
             && current.Content.Any(content =>
-                content.IsPack
-                && content.ID == activePack
-                && content.Version == preferences.GetPackVersion(activePack)
+                content.IsPack && content.ID == activePack && content.Version == activeVersion
             );
         if (pack)
             text += selected
@@ -640,9 +657,14 @@ internal sealed class ContentEditorModManagerController : IDisposable
                 : "Set as default"
             : enabled
                 ? "Disable add-on"
-                : "Enable add-on";
+                : hasProject
+                    ? "Use this version"
+                    : "Enable add-on";
         bool inUse = current?.Content.Any(content => protectedIDs().Contains(content.ID)) == true;
-        if (inUse)
+        if (current?.IsDevelopment == true)
+            text =
+                $"Uses the files in Projects/{current.ProjectFolder}. Changes to this folder also affect games saved with this copy.";
+        else if (inUse)
             text +=
                 "\n\nUsed by the open project. Close the project before replacing or removing these files.";
         string stateText =
@@ -660,23 +682,37 @@ internal sealed class ContentEditorModManagerController : IDisposable
                             ? "Enabled"
                             : "Disabled";
         view.RenderDetails(
-            listing == null && current == null ? null : new ContentEditorModEntry(listing, current),
+            listing == null && current == null
+                ? null
+                : new ContentEditorModEntry(listing, current, displayRelease: release),
             stateText,
             issue,
             text,
             string.Join(" · ", metadata),
-            Releases.ToList(),
+            releases
+                .Select(choice =>
+                    choice.ProjectFolder != null
+                        ? choice.Version
+                            + (
+                                projectCount > 1
+                                    ? $" (Development · {choice.ProjectFolder})"
+                                    : " (Development)"
+                            )
+                    : hasProject && installedVersions.Contains(choice.Version)
+                        ? choice.Version + " (Installed)"
+                    : choice.Version
+                )
+                .ToList(),
             versionIndex,
             recovery.HasRequirement ? "Install and continue"
                 : current != null && !string.IsNullOrEmpty(issue) ? "Repair"
                 : current == null ? "Install"
                 : current.Version == release?.version_number ? "Reinstall"
                 : "Install version " + release?.version_number,
-            release != null && !inUse
-                || current != null && missingPacks.ContainsKey(current.ReleaseID),
+            release != null && !inUse || error is ContentPackNotFoundException,
             activateLabel,
             current != null && string.IsNullOrEmpty(issue) && !selected,
-            current != null && !inUse,
+            current?.IsDevelopment == false && !inUse,
             !string.IsNullOrEmpty(listing?.package_url ?? current?.Website)
         );
     }
@@ -744,33 +780,32 @@ internal sealed class ContentEditorModManagerController : IDisposable
     /// </summary>
     private void Install()
     {
+        var original = SelectedInstalled;
         if (
             !recovery.HasRequirement
-            && SelectedInstalled != null
-            && missingPacks.TryGetValue(
-                SelectedInstalled.ReleaseID,
-                out ContentPackNotFoundException missing
-            )
+            && original != null
+            && compatibilityIssues[original] is ContentPackNotFoundException missing
         )
         {
-            InstalledModPackage original = SelectedInstalled;
             RecoverMissingPack(
                 missing,
                 () =>
                 {
-                    selection = original.PackageID;
-                    versionIndex = Math.Max(0, Array.IndexOf(Releases, original.Version));
-                    ReadInstalled();
+                    var current = FindCopy(original);
+                    if (current == null)
+                        return;
+                    selection = current.LibraryID;
+                    selectedRelease = (current.Version, current.ProjectFolder);
                     RenderRows();
                     RenderDetails();
-                    if (!string.IsNullOrEmpty(store.GetCompatibilityIssue(original)))
+                    if (SelectedInstalled == current && compatibilityIssues[current] != null)
                         Install();
                 }
             );
             return;
         }
         ThunderstorePackage listing = SelectedListing;
-        ThunderstorePackageVersion version = SelectedVersion;
+        var version = GetDownload(listing);
         if (listing == null || version == null)
             return;
         InstallRelease(
@@ -779,6 +814,161 @@ internal sealed class ContentEditorModManagerController : IDisposable
             recovery.Requirement,
             recovery.Continuation,
             recovery.PackageRequirement
+        );
+    }
+
+    /// <summary>
+    /// Identifies recorded releases before the review suggests any catalog matches.
+    /// </summary>
+    /// <param name="missing">Exact missing parent releases.</param>
+    /// <param name="continued">The original operation to resume once all gaps are filled.</param>
+    private void ReviewPacks(IReadOnlyList<ContentPackDependency> missing, Action continued)
+    {
+        // Use the inventory and catalog that were just rendered together by RefreshLibrary.
+        var recorded = ContentEditorModCatalog.IndexPackSources(
+            packages
+                .Where(package => !package.Local)
+                .OrderByDescending(
+                    package => package.Version,
+                    ContentPackageManifest.VersionComparer
+                )
+        );
+        var byName = catalog.ToDictionary(item => item.full_name, StringComparer.Ordinal);
+        var sources = missing
+            .Select(pack =>
+            {
+                var receipt = recorded[(pack.ID, pack.Version)].FirstOrDefault();
+                var listing = receipt == null ? null : byName.GetValueOrDefault(receipt.PackageID);
+                return new ContentEditorPackRecoveryView.Source
+                {
+                    Required = pack,
+                    Package = listing,
+                    Release = listing?.versions.FirstOrDefault(item =>
+                        item.version_number == receipt.Version
+                    ),
+                };
+            })
+            .ToArray();
+        ReviewSources(sources, continued);
+    }
+
+    /// <summary>
+    /// Reviews missing distribution references together, preserving their exact release identities.
+    /// </summary>
+    /// <param name="references">Missing package releases across all dependency branches.</param>
+    /// <param name="continued">The operation to resume after repair.</param>
+    private void ReviewPackages(IReadOnlyList<string> references, Action continued)
+    {
+        ReviewSources(
+            references
+                .Select(reference => new ContentEditorPackRecoveryView.Source
+                {
+                    PackageReference = reference,
+                })
+                .ToArray(),
+            continued
+        );
+    }
+
+    /// <summary>
+    /// Keeps unresolved sources in the same review until the original request can resume.
+    /// </summary>
+    /// <param name="sources">The author’s pending source choices.</param>
+    /// <param name="continued">The operation awaiting the completed repair.</param>
+    private void ReviewSources(ContentEditorPackRecoveryView.Source[] sources, Action continued)
+    {
+        if (disposed)
+            return;
+        bool allowAdultListings = view.Filters.Read().ShowNsfw;
+        var options = catalog
+            .Where(listing =>
+                !listing.has_nsfw_content
+                || allowAdultListings
+                || sources.Any(source => source.Package?.full_name == listing.full_name)
+            )
+            .ToArray();
+        view.PackRecovery.Show(
+            sources,
+            options,
+            selectArchive,
+            selected => InstallPacks(sources, selected, continued)
+        );
+    }
+
+    /// <summary>
+    /// Installs the approved sources together and checks for packs supplied transitively.
+    /// </summary>
+    /// <param name="sources">All outstanding requirements.</param>
+    /// <param name="selected">The approved community releases and local files.</param>
+    /// <param name="continued">The original request to repeat after verification.</param>
+    private void InstallPacks(
+        ContentEditorPackRecoveryView.Source[] sources,
+        ContentEditorPackRecoveryView.Source[] selected,
+        Action continued
+    )
+    {
+        if (disposed || IsBusy)
+            return;
+        recovery.Clear();
+        var requests = selected
+            .Select(s =>
+                s.Archive != null
+                    ? new ModPackageStore.ReleaseRequest(s.Archive, s.Required, s.PackageReference)
+                    : new ModPackageStore.ReleaseRequest(s.Package, s.Release, s.Required)
+            )
+            .ToArray();
+        recovery.Run(
+            async token =>
+            {
+                try
+                {
+                    await InstallWithCatalogRefreshAsync(
+                        next =>
+                            store.InstallReleasesAsync(
+                                requests,
+                                catalog,
+                                protectedIDs(),
+                                Progress,
+                                next
+                            ),
+                        token
+                    );
+                }
+                catch (ModPackageStore.RejectedSources rejection)
+                {
+                    foreach (var rejected in rejection.Requests)
+                        selected[Array.IndexOf(requests, rejected)].Reject();
+                    throw;
+                }
+            },
+            succeeded: () =>
+            {
+                ContentEditorPackRecoveryView.Source[] remaining;
+                if (sources[0].PackageReference != null)
+                {
+                    var available = packages
+                        .Select(p => p.ReleaseID)
+                        .ToHashSet(StringComparer.Ordinal);
+                    remaining = sources
+                        .Where(s => !available.Contains(s.PackageReference))
+                        .ToArray();
+                }
+                else
+                {
+                    var installed = ContentPackLoader
+                        .DiscoverPackReleases(contentRoot, sources.Select(s => s.Required))
+                        .ToLookup(pack => pack.ID, pack => pack.Version, StringComparer.Ordinal);
+                    remaining = sources
+                        .Where(s => !installed[s.Required.ID].Any(s.Required.MatchesVersion))
+                        .ToArray();
+                }
+                if (remaining.Length > 0)
+                    ReviewSources(remaining, continued);
+                else
+                    continued?.Invoke();
+            },
+            retry: () => ReviewSources(sources, continued),
+            refreshAfterSuccess: () => RefreshAfterInstallation("Selected dependencies installed.")
         );
     }
 
@@ -858,10 +1048,10 @@ internal sealed class ContentEditorModManagerController : IDisposable
             return;
         if (required != null || packageReference != null)
             recovery.Clear();
-        InstalledModPackage current = installed.Single(package =>
+        InstalledModPackage current = packages.Single(package =>
             package.PackageID == id && package.Version == version
         );
-        Exception error = store.GetCompatibilityError(current, installed);
+        Exception error = compatibilityIssues[current];
         if (error is ContentPackNotFoundException missing)
         {
             RecoverMissingPack(
@@ -890,7 +1080,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
             return;
         }
         selection = id;
-        versionIndex = Math.Max(0, Array.IndexOf(Releases, version));
+        selectedRelease = (version, null);
         RenderRows();
         RenderDetails();
         view.SetStatus(current.Name + " " + current.Version + " is ready.");
@@ -913,10 +1103,18 @@ internal sealed class ContentEditorModManagerController : IDisposable
         {
             await install(token);
         }
-        catch (ModPackageStore.DependencyUnavailable)
+        catch (ModPackageStore.DependencyUnavailable missing)
         {
             Progress("Checking dependency downloads", 0);
-            await store.Catalog.RefreshAsync(token);
+            try
+            {
+                await store.Catalog.RefreshAsync(token);
+            }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                Rebellion.Util.Logging.GameLogger.Warning(error.Message);
+                throw missing;
+            }
             catalog = store.GetAvailablePackages().ToArray();
             await install(token);
         }
@@ -936,10 +1134,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
             return;
         }
         selection = id;
-        versionIndex = Mathf.Max(
-            0,
-            Array.IndexOf(Releases, SelectedListing?.Latest?.version_number)
-        );
+        selectedRelease = (SelectedListing?.Latest?.version_number, null);
         Install();
     }
 
@@ -963,17 +1158,16 @@ internal sealed class ContentEditorModManagerController : IDisposable
     {
         if (IsBusy || disposed)
             return;
+        int generation = recovery.Generation;
         string path;
         try
         {
             choosingArchive = true;
             path = await selectArchive();
-            if (disposed)
-                return;
         }
         catch (Exception exception)
         {
-            if (disposed)
+            if (generation != recovery.Generation)
                 return;
             recovery.Clear();
             recovery.ShowError(
@@ -987,6 +1181,8 @@ internal sealed class ContentEditorModManagerController : IDisposable
         {
             choosingArchive = false;
         }
+        if (generation != recovery.Generation)
+            return;
         if (string.IsNullOrEmpty(path))
         {
             recovery.Clear();
@@ -1071,21 +1267,20 @@ internal sealed class ContentEditorModManagerController : IDisposable
     /// Selects an exact installed release so its disable, update, and removal controls are available.
     /// </summary>
     /// <param name="package">The installed release that needs attention.</param>
-    private void ShowPackage(InstalledModPackage package)
+    /// <returns>The requested copy if it is still available after navigation.</returns>
+    private InstalledModPackage ShowPackage(InstalledModPackage package)
     {
         navigate(ContentEditorPage.Library);
-        view.SelectPackage(package.PackageID);
-        SelectVersion(Math.Max(0, Array.IndexOf(Releases, package.Version)));
-    }
-
-    /// <summary>
-    /// Restores the exact add-on selection before resuming a failed activation.
-    /// </summary>
-    /// <param name="package">The release originally selected for activation.</param>
-    private void ActivatePackage(InstalledModPackage package)
-    {
-        ShowPackage(package);
-        Activate();
+        var current = FindCopy(package);
+        if (current == null)
+        {
+            view.SetStatus("The selected copy is no longer in the library.");
+            return null;
+        }
+        view.SelectPackage(current.LibraryID);
+        selectedRelease = (current.Version, current.ProjectFolder);
+        RenderDetails();
+        return current;
     }
 
     /// <summary>
@@ -1136,9 +1331,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
     {
         if (IsBusy || disposed)
             return;
-        Action retry = enabled.HasValue
-            ? () => SetModEnabled(current, enabled)
-            : () => ActivatePackage(current);
+        Action retry = null;
         try
         {
             UserContentSettings preferences = UserSettingsManager.ReadContentSelection();
@@ -1150,13 +1343,15 @@ internal sealed class ContentEditorModManagerController : IDisposable
                 return;
             }
             bool shouldEnable = enabled ?? !currentlyEnabled;
+            retry = () =>
+            {
+                var copy = enabled.HasValue ? FindCopy(current) : ShowPackage(current);
+                if (copy != null)
+                    SetModEnabled(copy, shouldEnable);
+            };
             InstalledModContent[] mods = current.Content;
             if (shouldEnable)
-                mods = store
-                    .GetRequiredPackages(current, installed)
-                    .SelectMany(item => item.Content)
-                    .Where(content => !content.IsPack)
-                    .ToArray();
+                mods = GetSelectionAddOns(current, preferences).ToArray();
             else
             {
                 string activePack = GetActivePack(preferences);
@@ -1173,9 +1368,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
                             && IsAddOnEnabled(content, preferences)
                         )
                     )
-                    && store
-                        .GetRequiredPackages(candidate, installed)
-                        .Any(required => required.ReleaseID == current.ReleaseID)
+                    && GetSelectionAddOns(candidate, preferences).Any(mods.Contains)
                 );
                 if (dependent != null)
                 {
@@ -1218,6 +1411,56 @@ internal sealed class ContentEditorModManagerController : IDisposable
     }
 
     /// <summary>
+    /// Resolves package dependencies against installed receipts, then uses the enabled working
+    /// copy of each required add-on for the game selection. The directly chosen copy stays exact.
+    /// </summary>
+    /// <param name="package">The package being selected or checked for dependencies.</param>
+    /// <param name="preferences">The current folder choices by pack release.</param>
+    /// <param name="packID">The target pack when changing the default.</param>
+    /// <param name="packVersion">The target pack release when changing the default.</param>
+    /// <returns>The add-ons supplied by the package and its dependency chain.</returns>
+    private IEnumerable<InstalledModContent> GetSelectionAddOns(
+        InstalledModPackage package,
+        UserContentSettings preferences,
+        string packID = null,
+        string packVersion = null
+    )
+    {
+        foreach (var required in store.GetRequiredPackages(package, installed))
+        foreach (var content in required.Content)
+        {
+            if (content.IsPack)
+                continue;
+            if (required == package)
+            {
+                yield return content;
+                continue;
+            }
+            var scope =
+                content.SupportsAllPacks && package.Content.Length == 1
+                    ? package.Content[0]
+                    : content;
+            string id = packID ?? (scope.IsPack ? scope.ID : scope.BasePackID);
+            string version = packVersion ?? (scope.IsPack ? scope.Version : scope.BasePackVersion);
+            if (string.IsNullOrEmpty(id))
+            {
+                id = GetActivePack(preferences);
+                version = GetActivePackVersion(id, preferences);
+            }
+            var project = library
+                .Where(item => item.IsDevelopment)
+                .Select(item => item.Content[0])
+                .FirstOrDefault(item =>
+                    item.ID == content.ID
+                    && content.SupportsPack(id, version)
+                    && item.SupportsPack(id, version)
+                    && IsAddOnEnabled(item, preferences, id, version)
+                );
+            yield return project ?? content;
+        }
+    }
+
+    /// <summary>
     /// Saves an installed pack as the startup default through the existing game settings.
     /// </summary>
     /// <param name="id">The installed pack selected by the player.</param>
@@ -1233,8 +1476,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
             UserContentSettings preferences = UserSettingsManager.ReadContentSelection();
             InstalledModContent[] mods = installed
                 .Where(item => IsPackageEnabled(item, id, preferences, version))
-                .SelectMany(package => store.GetRequiredPackages(package))
-                .SelectMany(item => item.Content)
+                .SelectMany(package => GetSelectionAddOns(package, preferences, id, version))
                 .Where(content => content.SupportsPack(id, version))
                 .ToArray();
             UserSettingsManager.UpdateContentSelection(contentRoot, id, null, mods, true, version);
@@ -1324,13 +1566,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
         string selectedVersion = null
     )
     {
-        string activeVersion = ContentEditorModCatalog
-            .SelectPackRelease(
-                packs,
-                activePack,
-                selectedVersion ?? preferences.GetPackVersion(activePack)
-            )
-            ?.Version;
+        string activeVersion = GetActivePackVersion(activePack, preferences, selectedVersion);
         return package.Content.Any(content =>
             content.IsPack
                 ? content.ID == activePack && content.Version == activeVersion
@@ -1369,20 +1605,36 @@ internal sealed class ContentEditorModManagerController : IDisposable
         if (content.SupportsAllPacks)
         {
             id = activePack ?? GetActivePack(preferences);
-            release =
-                activeVersion
-                ?? ContentEditorModCatalog
-                    .SelectPackRelease(packs, id, preferences.GetPackVersion(id))
-                    ?.Version;
+            release = activeVersion ?? GetActivePackVersion(id, preferences);
         }
         IReadOnlyList<string> order = preferences.GetModLoadOrder(id, release);
         if (order == null)
-            return !preferences.DisabledModIDs.Contains(content.ID);
+            return content.ProjectRoot == null && !preferences.DisabledModIDs.Contains(content.ID);
         int index = order.ToList().IndexOf(content.ID);
         IReadOnlyList<string> versions = preferences.GetModVersions(id, release);
         string version = versions?.ElementAtOrDefault(index);
-        return index >= 0 && (string.IsNullOrEmpty(version) || version == content.Version);
+        return index >= 0
+            && content.MatchesSelection(
+                version,
+                preferences.GetModProjectFolders(id, release).ElementAtOrDefault(index)
+            );
     }
+
+    /// <summary>
+    /// Resolves the default pack release consistently for Library cards, details and activation.
+    /// </summary>
+    /// <param name="id">The default or newly selected game pack.</param>
+    /// <param name="preferences">The remembered releases.</param>
+    /// <param name="selectedVersion">An explicit release being activated, if any.</param>
+    /// <returns>The selected release, the newest when unpinned, or null if unavailable.</returns>
+    private string GetActivePackVersion(
+        string id,
+        UserContentSettings preferences,
+        string selectedVersion = null
+    ) =>
+        ContentEditorModCatalog
+            .SelectPackRelease(packs, id, selectedVersion ?? preferences.GetPackVersion(id))
+            ?.Version;
 
     /// <summary>
     /// Resolves a blank preference to the installation's default game pack.
@@ -1493,7 +1745,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
     private void Uninstall()
     {
         InstalledModPackage current = SelectedInstalled;
-        if (current == null)
+        if (current?.IsDevelopment != false)
             return;
         ConfirmUninstall(current);
     }
@@ -1514,7 +1766,13 @@ internal sealed class ContentEditorModManagerController : IDisposable
                     async token =>
                     {
                         string[] inUse = protectedIDs();
-                        await Task.Run(() => store.Uninstall(current, inUse, token), token);
+                        var validateSelection = UserSettingsManager.CreateModRemovalCheck(
+                            contentRoot
+                        );
+                        await Task.Run(
+                            () => store.Uninstall(current, inUse, token, validateSelection),
+                            token
+                        );
                         if (disposed)
                             return;
                         RefreshAfterRemoval(current.Content);
@@ -1570,19 +1828,54 @@ internal sealed class ContentEditorModManagerController : IDisposable
     {
         bool hasVersion = !string.IsNullOrWhiteSpace(conflict.Version);
         string copy = !hasVersion ? conflict.Name : conflict.Name + " " + conflict.Version;
+        bool move = conflict.CanMoveToProjects;
         confirm(
             conflict.Message
-                + "\n\nDelete "
-                + (hasVersion ? "version " + conflict.Version : "this copy")
-                + "? Its files will be moved to recovery.",
-            "Delete existing copy",
+                + (
+                    move
+                        ? "\n\nMove the local folder to Projects and continue installing? You can keep editing the local copy there."
+                        : "\n\nDelete "
+                            + (hasVersion ? "version " + conflict.Version : "this copy")
+                            + "? Its files will be moved to recovery."
+                ),
+            move ? "Move to Projects" : "Delete existing copy",
             () =>
                 recovery.Run(
                     async token =>
                     {
                         string[] inUse = protectedIDs();
-                        InstalledModContent[] removed = await Task.Run(
-                            () => store.RemoveConflictingInstallation(conflict, inUse, token),
+                        var validateSelection = UserSettingsManager.CreateModRemovalCheck(
+                            contentRoot
+                        );
+                        if (move)
+                        {
+                            var moved = await Task.Run(
+                                () =>
+                                    store.MoveConflictingProject(
+                                        conflict,
+                                        inUse,
+                                        token,
+                                        validateSelection
+                                    ),
+                                token
+                            );
+                            if (disposed)
+                                return;
+                            relocateProject?.Invoke(moved.Source, moved.Destination);
+                            RefreshAfterRemoval(new[] { moved.Content });
+                            view.SetStatus(
+                                $"{copy} moved to Projects/{Path.GetFileName(moved.Destination)}."
+                            );
+                            return;
+                        }
+                        var removed = await Task.Run(
+                            () =>
+                                store.RemoveConflictingInstallation(
+                                    conflict,
+                                    inUse,
+                                    token,
+                                    validateSelection
+                                ),
                             token
                         );
                         if (disposed)
@@ -1603,16 +1896,30 @@ internal sealed class ContentEditorModManagerController : IDisposable
     /// <param name="removed">The native definitions removed from the library.</param>
     internal void RefreshAfterRemoval(InstalledModContent[] removed)
     {
-        var remaining = store.GetInstalled().SelectMany(package => package.Content).ToArray();
+        // Game packs can live directly in Content/Packs, outside the package library.
+        var remainingPacks = removed.Any(item => item.IsPack)
+            ? ContentPackLoader.DiscoverPackReleases(contentRoot, includeInstalledReleases: true)
+            : Array.Empty<ContentPackDefinition>();
+        var remainingMods = removed.Any(item => !item.IsPack)
+            ? store
+                .GetLibrary()
+                .SelectMany(package => package.Content)
+                .Where(item => !item.IsPack)
+                .ToArray()
+            : Array.Empty<InstalledModContent>();
         removed = removed
             .Where(content =>
-                !remaining.Any(owned =>
-                    owned.ID == content.ID
-                    && owned.Version == content.Version
-                    && owned.IsPack == content.IsPack
-                    && owned.BasePackID == content.BasePackID
-                    && owned.BasePackVersion == content.BasePackVersion
-                )
+                content.IsPack
+                    ? !remainingPacks.Any(pack =>
+                        pack.ID == content.ID && pack.Version == content.Version
+                    )
+                    : !remainingMods.Any(owned =>
+                        owned.ID == content.ID
+                        && owned.ProjectFolder == content.ProjectFolder
+                        && owned.Version == content.Version
+                        && owned.BasePackID == content.BasePackID
+                        && owned.BasePackVersion == content.BasePackVersion
+                    )
             )
             .ToArray();
         UserContentSettings preferences = UserSettingsManager.ReadContentSelection();
@@ -1664,23 +1971,25 @@ internal sealed class ContentEditorModManagerController : IDisposable
         if (content != null)
             Application.OpenURL(
                 new Uri(
-                    Path.Combine(
-                        ContentFileResolver.ResolveModsRootPath(contentRoot),
-                        content.Folder
-                    )
+                    content.ProjectRoot
+                        ?? Path.Combine(
+                            ContentFileResolver.ResolveModsRootPath(contentRoot),
+                            content.Folder
+                        )
                 ).AbsoluteUri
             );
     }
 
     /// <summary>
-    /// Hides the page while application-owned file operations retain visible global progress.
+    /// Abandons page requests while application-owned file operations finish.
     /// </summary>
-    private void Close()
+    /// <param name="keepOperation">Whether an operation with global progress is still running.</param>
+    private void CancelPageRequests(bool keepOperation)
     {
-        recovery.Clear();
+        if (!keepOperation)
+            recovery.Clear();
         iconRequest?.Cancel();
         searchRequest?.Cancel();
-        view.Hide();
     }
 
     /// <summary>
@@ -1707,6 +2016,10 @@ internal sealed class ContentEditorModManagerController : IDisposable
         disposed = true;
         recovery.Clear();
         recovery.InstallRequested -= InstallRelease;
+        recovery.ReviewRequested -= ReviewPacks;
+        recovery.PackageReviewRequested -= ReviewPackages;
+        if (view && view.PackRecovery)
+            view.PackRecovery.Hide();
         recovery.ImportRequested -= ChooseArchive;
         recovery.ConflictRemovalRequested -= ConfirmConflictRemoval;
         recovery.DependencyConflictRequested -= ShowDependencyConflict;
@@ -1722,7 +2035,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
         view.CleanupRequested -= ReviewStorage;
         view.RefreshRequested -= Refresh;
         view.ImportRequested -= Import;
-        view.CloseRequested -= Close;
+        view.Hidden -= CancelPageRequests;
         view.CancelRequested -= Cancel;
         view.InstallRequested -= Install;
         view.QuickInstallRequested -= InstallLatest;

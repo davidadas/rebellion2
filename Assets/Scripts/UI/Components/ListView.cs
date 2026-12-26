@@ -159,13 +159,22 @@ public sealed class ListView<TRowView>
     /// <summary>
     /// Releases subscriptions and destroys owned rows.
     /// </summary>
-    public void Clear()
+    public void Clear() => ClearFrom(0);
+
+    /// <summary>
+    /// Releases rows from the first changed slot, keeping earlier controls and their focus.
+    /// </summary>
+    /// <param name="index">The first slot to release.</param>
+    public void ClearFrom(int index)
     {
-        ClearFocus();
-        foreach (TRowView row in rows)
-            ReleaseRow(row);
-        rows.Clear();
-        nextRowNumber = 0;
+        if (index < 0 || index > rows.Count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        ClearFocus(index);
+        for (int i = index; i < rows.Count; i++)
+            ReleaseRow(rows[i]);
+        rows.RemoveRange(index, rows.Count - index);
+        if (index == 0)
+            nextRowNumber = 0;
     }
 
     /// <summary>
@@ -195,9 +204,11 @@ public sealed class ListView<TRowView>
     /// <summary>
     /// Clears focus owned by a list that is being hidden or cleared.
     /// </summary>
-    private void ClearFocus()
+    /// <param name="first">The first row being hidden or released.</param>
+    private void ClearFocus(int first = 0)
     {
-        if (GetFocusedRow() != null)
+        TRowView focused = GetFocusedRow();
+        if (focused != null && (first == 0 || rows.IndexOf(focused) >= first))
             EventSystem.current.SetSelectedGameObject(null);
     }
 

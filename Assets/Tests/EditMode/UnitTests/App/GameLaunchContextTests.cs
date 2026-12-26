@@ -34,6 +34,39 @@ namespace Rebellion.Tests.UI.SceneUI
         }
 
         [Test]
+        public void PrepareDefaultScenarioLoad_ProjectChangesAfterPreparation_UsesCapturedFolder()
+        {
+            ContentPack installed = InstallVersionedFixture(updateInstalledVersion: false);
+            ContentPack active = CopyWithIdentity(installed, "other-pack");
+            UserContentSettings preferences = new();
+            string id = installed.Definition.ID;
+            string version = installed.Definition.Version;
+            preferences.SetModLoadOrder(
+                id,
+                new[] { "example" },
+                new[] { "1.0.0" },
+                version,
+                modProjectFolders: new[] { "first" }
+            );
+            preferences.SetPackVersion(id, version);
+            var load = GameLaunchContext.PrepareDefaultScenarioLoad(
+                active,
+                id,
+                preferences,
+                version
+            );
+            preferences.SetModLoadOrder(
+                id,
+                new[] { "example" },
+                new[] { "1.0.0" },
+                version,
+                modProjectFolders: new[] { "second" }
+            );
+            var error = Assert.Throws<ContentModNotFoundException>(() => load());
+            Assert.That(error.Message, Does.Contain("Projects/first"));
+        }
+
+        [Test]
         public void Reset_ModifiedContext_RestoresNewGameDefaults()
         {
             GameLaunchContext.Summary.Difficulty = GameDifficulty.Hard;

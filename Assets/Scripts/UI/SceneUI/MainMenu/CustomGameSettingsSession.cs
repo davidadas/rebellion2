@@ -116,6 +116,7 @@ internal sealed class CustomGameSettingsSession
         summaryDraft.ScenarioID = summaryDefaults.ScenarioID;
         summaryDraft.ModIDs = summaryDefaults.ModIDs.ToArray();
         summaryDraft.ModVersions = summaryDefaults.ModVersions.ToArray();
+        summaryDraft.ModProjectFolders = summaryDefaults.ModProjectFolders.ToArray();
         if (!summaryDraft.StartingFactionIDs.Contains(summaryDraft.PlayerFactionID))
             summaryDraft.PlayerFactionID = summaryDefaults.PlayerFactionID;
         generationDefaults = pack.GameData.GenerationConfig.CreateCopy();

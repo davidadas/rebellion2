@@ -13,6 +13,163 @@ namespace Rebellion.Tests.ContentEditor.Publishing
     [TestFixture]
     public sealed class ThunderstorePackageExporterTests : ContentPackEditorTestBase
     {
+        [TestCase("mod.xml")]
+        [TestCase("pack.xml")]
+        public async Task WriteArchiveAsync_NestedProject_KeepsExistingArchiveUntouched(
+            string manifest
+        )
+        {
+            using var project = CreateLoadableProject();
+            string nested = Path.Combine(project.ProjectRootPath, "drafts", "next");
+            Directory.CreateDirectory(
+                Path.Combine(nested, ContentEditorPublishingStorage.DirectoryName)
+            );
+            File.Copy(
+                Path.Combine(project.ProjectRootPath, "pack.xml"),
+                Path.Combine(nested, manifest)
+            );
+            File.WriteAllText(
+                Path.Combine(nested, ContentEditorPublishingStorage.DirectoryName, "settings.json"),
+                "{}"
+            );
+            string destination = Path.Combine(contentRoot, "release.zip");
+            File.WriteAllText(destination, "previous release");
+
+            var error = await ExpectFailureAsync<IOException>(() =>
+                ThunderstorePackageExporter.WriteArchiveAsync(
+                    project,
+                    CreateSettings(project),
+                    destination
+                )
+            );
+
+            Assert.That(error.Message, Does.Contain(nested));
+            Assert.That(File.ReadAllText(destination), Is.EqualTo("previous release"));
+        }
+
+        [TestCase(".publishing")]
+        [TestCase("draft/.rebellion2-editor")]
+        [TestCase(".git")]
+        public async Task WriteArchiveAsync_ReferencedDocumentInPrivateFolder_RejectsExportAsync(
+            string directory
+        )
+        {
+            using var project = CreateLoadableProject();
+            string relative = directory + "/buildings.xml";
+            string target = Path.Combine(project.ProjectRootPath, relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(target));
+            var buildings = project.Documents.Single(item =>
+                item.Address == "Pack/" + project.Definition.BuildingsPath
+            );
+            File.WriteAllText(target, buildings.Text);
+            string path = Path.Combine(project.ProjectRootPath, "pack.xml");
+            var manifest = XElement.Load(path);
+            manifest.SetElementValue("BuildingsPath", relative);
+            manifest.Save(path);
+            using var reopened = ContentPackEditorStorage.OpenFolder(
+                contentRoot,
+                project.ProjectRootPath
+            );
+            string destination = Path.Combine(contentRoot, "release.zip");
+
+            var error = await ExpectFailureAsync<IOException>(() =>
+                ThunderstorePackageExporter.WriteArchiveAsync(
+                    reopened,
+                    CreateSettings(reopened),
+                    destination
+                )
+            );
+
+            Assert.That(error.Message, Does.Contain("private folder"));
+            Assert.That(File.Exists(destination), Is.False);
+        }
+
+        [Test]
+        public async Task WriteArchiveAsync_ChangedPackManifest_ReportsDiskConflictAsync()
+        {
+            using var project = CreateLoadableProject();
+            string path = Path.Combine(project.ProjectRootPath, "pack.xml");
+            var manifest = XElement.Load(path);
+            manifest.SetElementValue("Version", "4.2.1");
+            manifest.Save(path);
+
+            var error = await ExpectFailureAsync<IOException>(() =>
+                ThunderstorePackageExporter.WriteArchiveAsync(
+                    project,
+                    CreateSettings(project),
+                    Path.Combine(contentRoot, "release.zip")
+                )
+            );
+
+            Assert.That(
+                ContentPackEditorFileConflict.FromException(error)?.FilePath,
+                Is.EqualTo(path)
+            );
+        }
+
+        [Test]
+        public async Task WriteArchiveAsync_EditedReleaseVersion_UsesSameVersionInBothManifests()
+        {
+            using var project = CreateLoadableProject();
+            project.SetReleaseVersion("2.3.4");
+            string destination = Path.Combine(contentRoot, "release.zip");
+
+            await ThunderstorePackageExporter.WriteArchiveAsync(
+                project,
+                CreateSettings(project),
+                destination
+            );
+
+            using var archive = ZipFile.OpenRead(destination);
+            using var listing = new StreamReader(archive.GetEntry("manifest.json").Open());
+            using var native = archive.GetEntry("Mods/" + project.ID + "/pack.xml").Open();
+            Assert.That(
+                JsonUtility.FromJson<Manifest>(listing.ReadToEnd()).version_number,
+                Is.EqualTo("2.3.4")
+            );
+            Assert.That(XDocument.Load(native).Root.Element("Version")?.Value, Is.EqualTo("2.3.4"));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task WriteArchiveAsync_DraftVersion_UpdatesOnlyReleaseManifestsAsync(
+            bool addOn
+        )
+        {
+            using var pack = CreateLoadableProject();
+            using var mod = addOn
+                ? ContentPackEditorStorage.CreateInFolder(
+                    contentRoot,
+                    pack.BasePackID,
+                    Path.Combine(contentRoot, "working-mod"),
+                    "working-mod",
+                    "Working mod",
+                    "1.0.0",
+                    asMod: true
+                )
+                : null;
+            var project = mod ?? pack;
+            var source = Path.Combine(project.ProjectRootPath, "pack.xml");
+            var before = File.ReadAllText(source);
+            string version = project.Version;
+            var settings = CreateSettings(project);
+            settings.ReleaseVersion = "5.4.3";
+            string destination = Path.Combine(contentRoot, "draft-release.zip");
+
+            await ThunderstorePackageExporter.WriteArchiveAsync(project, settings, destination);
+
+            using var archive = ZipFile.OpenRead(destination);
+            using var listing = new StreamReader(archive.GetEntry("manifest.json").Open());
+            using var native = archive.GetEntry("Mods/" + project.ID + "/pack.xml").Open();
+            Assert.That(
+                JsonUtility.FromJson<Manifest>(listing.ReadToEnd()).version_number,
+                Is.EqualTo("5.4.3")
+            );
+            Assert.That(XDocument.Load(native).Root.Element("Version")?.Value, Is.EqualTo("5.4.3"));
+            Assert.That(project.Version, Is.EqualTo(version));
+            Assert.That(File.ReadAllText(source), Is.EqualTo(before));
+        }
+
         [TestCase("Team-Dependency-1.2.3")]
         [TestCase("team-name-pack-name-1.2.3")]
         public async Task WriteArchiveAsync_PinnedDependencies_ExportsMetadataAndExcludesPrivateDraftsAsync(

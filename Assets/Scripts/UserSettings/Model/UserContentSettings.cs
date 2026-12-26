@@ -69,6 +69,61 @@ public sealed class UserContentSettings
         FindOrder(packID, packVersion)?.ModVersions;
 
     /// <summary>
+    /// Gets the selected working folders for the active release of a pack.
+    /// </summary>
+    /// <param name="packID">The selected base pack.</param>
+    /// <returns>Folder names aligned with enabled mods, or no entries for installed releases.</returns>
+    public IReadOnlyList<string> GetModProjectFolders(string packID) =>
+        GetModProjectFolders(packID, GetPackVersion(packID));
+
+    /// <summary>
+    /// Keeps project selections attached to their IDs when the player reorders mods.
+    /// </summary>
+    /// <param name="packID">The selected base pack.</param>
+    /// <param name="packVersion">The selected pack release.</param>
+    /// <param name="modIDs">Optional pending order to align with.</param>
+    /// <returns>Relative folder names, with empty entries for installed mods.</returns>
+    public IReadOnlyList<string> GetModProjectFolders(
+        string packID,
+        string packVersion,
+        IReadOnlyList<string> modIDs = null
+    )
+    {
+        var order = FindOrder(packID, packVersion);
+        if (order?.ModProjectFolders is not { Length: > 0 } folders)
+            return Array.Empty<string>();
+        if (modIDs == null)
+            return folders;
+        return modIDs
+            .Select(id =>
+            {
+                int index = Array.IndexOf(order.ModIDs, id);
+                return index < 0 ? string.Empty : folders[index];
+            })
+            .ToArray();
+    }
+
+    /// <summary>
+    /// Maps explicitly selected development copies to their native IDs for the authoring resolver.
+    /// </summary>
+    /// <param name="packID">The game pack used for editing.</param>
+    /// <param name="packVersion">The resolved preview release.</param>
+    /// <returns>Only working folders selected for this release.</returns>
+    public IReadOnlyDictionary<string, string> GetSelectedProjects(
+        string packID,
+        string packVersion
+    )
+    {
+        var ids = GetModLoadOrder(packID, packVersion);
+        var folders = GetModProjectFolders(packID, packVersion);
+        var selected = new Dictionary<string, string>(StringComparer.Ordinal);
+        for (int i = 0; i < folders.Count && i < (ids?.Count ?? 0); i++)
+            if (!string.IsNullOrEmpty(folders[i]))
+                selected.Add(ids[i], folders[i]);
+        return selected;
+    }
+
+    /// <summary>
     /// Aligns remembered releases with a pending order while leaving newly enabled mods unpinned.
     /// </summary>
     /// <param name="packID">The selected base pack.</param>
@@ -169,13 +224,15 @@ public sealed class UserContentSettings
     /// <param name="modIDs">The active mod IDs in application order.</param>
     /// <param name="modVersions">The applied versions in the same order.</param>
     /// <param name="packVersion">The selected base pack release, when known.</param>
+    /// <param name="modProjectFolders">Working folders aligned with the applied order.</param>
     /// <param name="preferredModIDs">The priority of all choices, or null to retain the earlier priority.</param>
     public void SetModLoadOrder(
         string packID,
         IEnumerable<string> modIDs,
         IEnumerable<string> modVersions = null,
         string packVersion = null,
-        IEnumerable<string> preferredModIDs = null
+        IEnumerable<string> preferredModIDs = null,
+        IEnumerable<string> modProjectFolders = null
     )
     {
         HasModLoadOrderPreferences = true;
@@ -186,6 +243,7 @@ public sealed class UserContentSettings
             PackVersion = packVersion,
             ModIDs = modIDs.ToArray(),
             ModVersions = modVersions?.ToArray(),
+            ModProjectFolders = modProjectFolders?.ToArray() ?? Array.Empty<string>(),
             PreferredModIDs =
                 preferredModIDs?.ToArray() ?? FindOrder(packID, packVersion)?.PreferredModIDs,
         };
@@ -301,5 +359,6 @@ public sealed class ContentModOrderPreference
     public string PackVersion;
     public string[] ModIDs;
     public string[] ModVersions;
+    public string[] ModProjectFolders;
     public string[] PreferredModIDs;
 }

@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.RegularExpressions;
 using Rebellion.Util.IO;
 using UnityEngine;
@@ -133,30 +135,152 @@ internal static class ContentEditorPublishingStorage
     }
 
     /// <summary>
-    /// Reads the local publishing association without treating an invalid draft as a broken project.
+    /// Reconstructs the listing from an exported package while its files are still staged.
+    /// </summary>
+    /// <param name="folder">The newly extracted native project.</param>
+    /// <param name="archive">The extracted release containing the listing.</param>
+    /// <param name="content">The validated project identity.</param>
+    /// <param name="package">The selected team listing.</param>
+    internal static void ImportListing(
+        string folder,
+        string archive,
+        InstalledModContent content,
+        ThunderstorePackage package
+    )
+    {
+        string target = Path.Combine(folder, DirectoryName);
+        if (Directory.Exists(target) || File.Exists(target))
+            throw new InvalidDataException("The release contains private publishing data.");
+        string manifestPath = Path.Combine(archive, "manifest.json");
+        if (!File.Exists(manifestPath))
+            throw new InvalidDataException(
+                "Import requires a project exported with its Thunderstore listing."
+            );
+        var manifest = JsonUtility.FromJson<ThunderstorePackageExporter.Manifest>(
+            File.ReadAllText(manifestPath)
+        );
+        string changes = Path.Combine(archive, "CHANGELOG.md");
+        var settings = new ContentEditorPublishingSettings
+        {
+            TeamName = package.owner,
+            PackageName = manifest.name,
+            WebsiteUrl = manifest.website_url,
+            Description = manifest.description,
+            Dependencies = string.Join("\n", manifest.dependencies ?? Array.Empty<string>()),
+            Readme = File.ReadAllText(Path.Combine(archive, "README.md")),
+            Changelog = File.Exists(changes) ? File.ReadAllText(changes) : string.Empty,
+        };
+        byte[] icon = ReadIcon(Path.Combine(archive, "icon.png"));
+        Directory.CreateDirectory(target);
+        File.WriteAllBytes(Path.Combine(target, "icon.png"), icon);
+        File.WriteAllText(
+            Path.Combine(target, "settings.json"),
+            JsonUtility.ToJson(settings, true)
+        );
+        WriteRelease(folder, content.ID, content.IsPack, settings);
+    }
+
+    /// <summary>
+    /// Records a successful upload independently of later changes to the draft listing.
+    /// </summary>
+    /// <param name="project">The released native project.</param>
+    /// <param name="settings">The listing that was published.</param>
+    internal static void RecordRelease(
+        ContentPackEditorProject project,
+        ContentEditorPublishingSettings settings
+    )
+    {
+        ContentEditorPaths.VerifyWritePath(
+            project,
+            Path.Combine(project.ProjectRootPath, DirectoryName, "release.json"),
+            projectFolder: true
+        );
+        WriteRelease(project.ProjectRootPath, project.ID, project.Mod == null, settings);
+    }
+
+    /// <summary>
+    /// Stores the native identity that owns a published listing.
+    /// </summary>
+    /// <param name="folder">The working folder or import staging directory.</param>
+    /// <param name="id">The native content ID.</param>
+    /// <param name="isPack">Whether the native content is a game pack.</param>
+    /// <param name="settings">The released listing.</param>
+    private static void WriteRelease(
+        string folder,
+        string id,
+        bool isPack,
+        ContentEditorPublishingSettings settings
+    )
+    {
+        var link = new ReleaseLink
+        {
+            ContentID = id,
+            IsPack = isPack,
+            TeamName = settings.TeamName,
+            PackageName = settings.PackageName,
+        };
+        AtomicTextFile.WriteAllText(
+            Path.Combine(folder, DirectoryName, "release.json"),
+            JsonUtility.ToJson(link, true)
+        );
+    }
+
+    /// <summary>
+    /// Checks whether a project carries its own release record from import or publication.
+    /// </summary>
+    /// <param name="folder">The folder containing the native manifest.</param>
+    /// <returns>Whether this folder has a recorded release.</returns>
+    internal static bool HasRecordedRelease(string folder) =>
+        File.Exists(Path.Combine(folder, DirectoryName, "release.json"));
+
+    /// <summary>
+    /// Resolves a release recorded at import or publication. Older drafts need a matching
+    /// installation receipt for the same native content before they can identify a release.
     /// </summary>
     /// <param name="folder">The authored project folder.</param>
-    /// <returns>The saved team and package identity, or null when no usable association exists.</returns>
-    internal static string ReadPackageID(string folder)
+    /// <param name="id">The current native ID.</param>
+    /// <param name="isPack">Whether this project is a game pack.</param>
+    /// <param name="receipts">The installed packages available to verify a legacy draft.</param>
+    /// <param name="remembered">A previous receipt match for the same folder.</param>
+    /// <returns>The verified listing or the draft identity still requiring a matching release.</returns>
+    internal static (string PackageID, string DraftID) ReadListing(
+        string folder,
+        string id,
+        bool isPack,
+        IReadOnlyList<InstalledModPackage> receipts,
+        ContentEditorLegacyRelease remembered = null
+    )
     {
-        string path = Path.Combine(folder, DirectoryName, "settings.json");
-        if (!File.Exists(path))
-            return null;
+        string path = Path.Combine(folder, DirectoryName, "release.json");
+        bool recorded = File.Exists(path);
+        if (!recorded)
+        {
+            path = Path.Combine(folder, DirectoryName, "settings.json");
+            if (!File.Exists(path))
+                return default;
+        }
         try
         {
-            ContentEditorPublishingSettings settings =
-                JsonUtility.FromJson<ContentEditorPublishingSettings>(
-                    AtomicTextFile.ReadAllText(path)
-                );
-            if (
-                settings == null
-                || string.IsNullOrWhiteSpace(settings.TeamName)
-                || string.IsNullOrWhiteSpace(settings.PackageName)
-            )
-                return null;
-            ThunderstorePackage.ValidateName(settings.TeamName, "publishing team");
-            ThunderstorePackage.ValidateName(settings.PackageName, "package name");
-            return settings.TeamName + "-" + settings.PackageName;
+            var link = JsonUtility.FromJson<ReleaseLink>(AtomicTextFile.ReadAllText(path));
+            if (link == null)
+                return default;
+            ThunderstorePackage.ValidateName(link.TeamName, "publishing team");
+            ThunderstorePackage.ValidateName(link.PackageName, "package name");
+            string key = link.TeamName + "-" + link.PackageName;
+            if (recorded)
+                return link.ContentID == id && link.IsPack == isPack ? (key, null) : default;
+            if (remembered?.Matches(id, isPack, key) == true)
+                return (key, null);
+            return
+                receipts?.Any(receipt =>
+                    !receipt.Local
+                    && receipt.PackageID == key
+                    && receipt.Content.Length == 1
+                    && receipt.Content[0].ID == id
+                    && receipt.Content[0].IsPack == isPack
+                ) == true
+                ? (key, null)
+                : (null, key);
         }
         catch (Exception exception)
             when (exception
@@ -166,7 +290,16 @@ internal static class ContentEditorPublishingStorage
                         or ArgumentException
             )
         {
-            return null;
+            return default;
         }
+    }
+
+    [Serializable]
+    private sealed class ReleaseLink
+    {
+        public string ContentID;
+        public bool IsPack;
+        public string TeamName;
+        public string PackageName;
     }
 }

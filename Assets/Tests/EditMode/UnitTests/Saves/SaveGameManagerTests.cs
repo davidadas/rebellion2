@@ -202,6 +202,32 @@ namespace Rebellion.Tests.Managers
         }
 
         [Test]
+        public void SaveGameData_MixedModSources_PreservesWorkingFolderInSummaryAndMetadata()
+        {
+            var game = new GameRoot
+            {
+                Summary = new GameSummary
+                {
+                    PlayerFactionID = "FNALL1",
+                    ModIDs = new[] { "installed", "local" },
+                    ModVersions = new[] { "1.0.0", "1.0.0" },
+                    ModProjectFolders = new[] { "", "work" },
+                },
+                Galaxy = new GalaxyMap(),
+            };
+            _saveGameManager.SaveGameData(game, _saveFileName);
+            var restored = _saveGameManager.LoadGameData(_saveFileName);
+            Assert.That(
+                restored.Summary.ModProjectFolders,
+                Is.EqualTo(game.Summary.ModProjectFolders)
+            );
+            Assert.That(
+                restored.Metadata.ModProjectFolders,
+                Is.EqualTo(game.Summary.ModProjectFolders)
+            );
+        }
+
+        [Test]
         public void SaveGameData_GameSummary_WritesStableSummaryElementAndLoads()
         {
             GameRoot game = new GameRoot

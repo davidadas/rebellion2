@@ -61,6 +61,7 @@ internal static class SaveContentResolver
                 ScenarioID = summary.ScenarioID,
                 ModIDs = summary.ModIDs,
                 ModVersions = summary.ModVersions,
+                ModProjectFolders = summary.ModProjectFolders,
             },
             preferences
         ).Pack;
@@ -159,6 +160,7 @@ internal static class SaveContentResolver
             appliedModIDs: order,
             packVersion: version,
             preferredModVersions: preferences.GetModVersions(id, version),
+            modProjectFolders: preferences.GetModProjectFolders(id, version),
             reportedMissingModIDs: order
         );
         var local = installed

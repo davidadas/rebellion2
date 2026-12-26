@@ -181,6 +181,10 @@ public static class GameLaunchContext
             packID,
             modPreferenceVersion
         );
+        IReadOnlyList<string> projectFolders = preferences.GetModProjectFolders(
+            packID,
+            modPreferenceVersion
+        );
         return () =>
             ContentPackLoader.OpenDefaultScenario(
                 activePack.ContentRootPath,
@@ -188,6 +192,7 @@ public static class GameLaunchContext
                 disabledModIDs,
                 modOrder,
                 appliedModVersions: modVersions,
+                modProjectFolders: projectFolders,
                 packVersion: selectedPackVersion
             );
     }

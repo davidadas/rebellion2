@@ -29,6 +29,8 @@ public sealed class ContentPackEditorProject : IDisposable
     private ContentPackEditorSaveRecovery saveRecovery;
     private IReadOnlyList<ContentPackEditorCatalog> catalogs;
 
+    internal IReadOnlyList<string> PackRoots { get; private set; }
+    internal ContentModBindings Dependencies { get; }
     public string ContentRootPath { get; }
 
     public string PackRootPath { get; }
@@ -110,11 +112,11 @@ public sealed class ContentPackEditorProject : IDisposable
     /// </summary>
     /// <param name="document">The project-owned document to replace.</param>
     /// <param name="diskDocuments">The loaded document and its refreshed registrations.</param>
-    /// <param name="definition">The pack definition when refreshing document registrations.</param>
+    /// <param name="pack">The definition and resolved roots used to refresh document registrations.</param>
     internal void ReloadDocument(
         ContentPackEditorDocument document,
         IReadOnlyList<ContentPackEditorDocument> diskDocuments,
-        ContentPackDefinition definition = null
+        (ContentPackDefinition Definition, IReadOnlyList<string> Roots)? pack = null
     )
     {
         if (!documents.Contains(document))
@@ -124,7 +126,7 @@ public sealed class ContentPackEditorProject : IDisposable
             );
         Dictionary<ContentPackEditorDocument, ContentPackEditorDocumentState> savePoints = null;
         List<ContentPackEditorDocument> updated;
-        if (definition == null)
+        if (pack == null)
         {
             ContentPackEditorDocument disk = diskDocuments.Single(item =>
                 item.Address == document.Address
@@ -154,7 +156,8 @@ public sealed class ContentPackEditorProject : IDisposable
             ModManifest = updated.Single(item => item.IsModManifest);
             Mod = ModManifest.ReadModDefinition();
         }
-        Definition = definition ?? Definition;
+        if (pack.HasValue)
+            (Definition, PackRoots) = pack.Value;
         catalogs = null;
     }
 
@@ -307,6 +310,24 @@ public sealed class ContentPackEditorProject : IDisposable
     }
 
     /// <summary>
+    /// Applies the release version to the project's own manifest as one undoable edit.
+    /// </summary>
+    /// <param name="version">The proposed release version.</param>
+    internal void SetReleaseVersion(string version)
+    {
+        if (version == Version)
+            return;
+        ContentEditorPublishingSettings.ValidateVersion(version);
+        var manifest =
+            ModManifest ?? documents.Single(document => document.Address == _packDefinitionAddress);
+        var field = GetCatalogs()
+            .Single(catalog => catalog.Document == manifest)
+            .DocumentRecord.GetFields()
+            .Single(item => item.MemberName == "Version");
+        SetField(field, version);
+    }
+
+    /// <summary>
     /// Applies a field edit together with any manifest link needed for a local rules override.
     /// </summary>
     /// <param name="field">The project-owned field.</param>
@@ -324,6 +345,12 @@ public sealed class ContentPackEditorProject : IDisposable
         }
         using (BeginEdit(field.Name))
         {
+            if (
+                field.Record.Kind == "Faction"
+                && field.MemberName == "InstanceID"
+                && field.Value != value
+            )
+                RenameInitialFaction(field, value);
             if (field.IsFactionColor && field.Value != value)
                 SetFactionColor(field, value);
             else
@@ -335,7 +362,8 @@ public sealed class ContentPackEditorProject : IDisposable
                 Mod = ModManifest.ReadModDefinition();
             LinkRulesOverride(field.Document);
             if (
-                field
+                (field.Document.Address == _packDefinitionAddress && field.MemberName == "Version")
+                || field
                     .Container?.AncestorsAndSelf()
                     .Any(element =>
                         element.Name == nameof(WindowBackgroundArtwork)
@@ -1491,7 +1519,7 @@ public sealed class ContentPackEditorProject : IDisposable
     }
 
     /// <summary>
-    /// Adds an independent faction and empty unit catalogs without changing scenario membership.
+    /// Adds a faction and its empty catalogs, filling the two starting slots of a new universe.
     /// </summary>
     /// <returns>The new faction's editable gameplay record.</returns>
     public ContentPackEditorRecord AddFaction()
@@ -1531,6 +1559,11 @@ public sealed class ContentPackEditorProject : IDisposable
         );
         using (BeginEdit("Add faction"))
         {
+            if (
+                Definition.FactionPaths.Count < 2
+                && GetInitialScenario(out var roster) is { } initial
+            )
+                SetInitialRoster(initial, roster.Append(id));
             foreach (var addition in additions)
             {
                 string address = "Pack/" + addition.Key;
@@ -1563,6 +1596,133 @@ public sealed class ContentPackEditorProject : IDisposable
         return GetCatalogs()
             .Single(catalog => catalog.Document.Address == "Pack/" + folder + "/Data/faction.xml")
             .Records.Single();
+    }
+
+    /// <summary>
+    /// Identifies the editor-created scenario independently of the author's player choices.
+    /// </summary>
+    /// <returns>The original draft scenario, or null for an imported or inherited campaign.</returns>
+    private ContentPackEditorCatalog GetDraftScenario()
+    {
+        if (
+            Mod != null
+            || !string.IsNullOrEmpty(Definition.BasePackID)
+            || Definition.ScenarioPaths.Count != 1
+        )
+            return null;
+        string marker = Path.Combine(
+            PackRootPath,
+            ContentEditorAssetChange.EditorDirectory,
+            ContentPackEditorStorage.InitialScenarioFile
+        );
+        if (!File.Exists(marker) || XElement.Load(marker).Value != Definition.DefaultScenarioID)
+            return null;
+        var current = GetCatalogs();
+        var catalog = current.SingleOrDefault(item =>
+            item.Document.Address == "Pack/" + Definition.ScenarioPaths[0]
+        );
+        return (string)catalog?.DocumentRecord.Element.Element("ID") == Definition.DefaultScenarioID
+            ? catalog
+            : null;
+    }
+
+    /// <summary>
+    /// Allows automatic slot assignment only while the draft uses its generated roster.
+    /// </summary>
+    /// <param name="roster">Registered faction IDs in manifest order.</param>
+    /// <returns>The generated scenario, or null for custom membership or a custom default.</returns>
+    private ContentPackEditorCatalog GetInitialScenario(out string[] roster)
+    {
+        roster = Array.Empty<string>();
+        var catalog = GetDraftScenario();
+        if (catalog == null)
+            return null;
+        var current = GetCatalogs();
+        XElement scenario = catalog.DocumentRecord.Element;
+        var playable = scenario.Element("PlayableFactionIDs");
+        roster = Definition
+            .FactionPaths.Select(path =>
+                current
+                    .SingleOrDefault(item =>
+                        item.Document.Address == "Pack/" + path.Replace('\\', '/')
+                    )
+                    ?.DocumentRecord.ID
+            )
+            .ToArray();
+        return
+            GetFactionOptions().Keys.ToHashSet(StringComparer.Ordinal).SetEquals(roster)
+            && playable
+                ?.Elements("FactionID")
+                .Select(item => item.Value)
+                .SequenceEqual(roster.Take(2)) == true
+            && (string)scenario.Element("DefaultPlayerFactionID") == roster.FirstOrDefault()
+            ? catalog
+            : null;
+    }
+
+    /// <summary>
+    /// Keeps the generated scenario's two starting slots and default player in manifest order.
+    /// </summary>
+    /// <param name="catalog">The editor-owned scenario.</param>
+    /// <param name="factions">Faction IDs after the edit.</param>
+    private static void SetInitialRoster(
+        ContentPackEditorCatalog catalog,
+        IEnumerable<string> factions
+    )
+    {
+        var slots = factions.Take(2).ToArray();
+        var scenario = catalog.DocumentRecord.Element;
+        scenario.SetElementValue("DefaultPlayerFactionID", slots.FirstOrDefault());
+        scenario
+            .Element("PlayableFactionIDs")
+            .ReplaceNodes(slots.Select(id => new XElement("FactionID", id)));
+        catalog.Commit();
+    }
+
+    /// <summary>
+    /// Renames the generated declaration and matching theme along with the starting roster.
+    /// </summary>
+    /// <param name="field">The gameplay faction identity before the edit.</param>
+    /// <param name="value">The new identity.</param>
+    private void RenameInitialFaction(ContentPackEditorField field, string value)
+    {
+        var initial = GetDraftScenario();
+        if (initial == null)
+            return;
+        var declaration = GetCatalogs()
+            .SingleOrDefault(item =>
+                item.DocumentRecord.Kind == "Faction"
+                && item.DocumentRecord.ID == field.Value
+                && "Pack/" + (string)item.DocumentRecord.Element.Element("FactionDataPath")
+                    == field.Document.Address
+            );
+        if (declaration == null)
+            return;
+        declaration.DocumentRecord.Element.SetElementValue("ID", value);
+        declaration.Commit();
+        var themeAddress =
+            declaration.Document.Address.Substring(0, declaration.Document.Address.LastIndexOf('/'))
+            + ContentEditorFactionFactory.ThemeFile;
+        var theme = GetCatalogs().SingleOrDefault(item => item.Document.Address == themeAddress);
+        var link = theme?.Records.SingleOrDefault(item =>
+            item.Kind == nameof(FactionTheme)
+            && (string)item.Element.Element("FactionInstanceID") == field.Value
+        );
+        if (link != null)
+        {
+            link.Element.SetElementValue("FactionInstanceID", value);
+            theme.Commit();
+        }
+        var scenario = initial.DocumentRecord.Element;
+        foreach (
+            var reference in scenario
+                .Elements("PlayableFactionIDs")
+                .Elements("FactionID")
+                .Concat(scenario.Elements("DefaultPlayerFactionID"))
+        )
+            if (reference.Value == field.Value)
+                reference.Value = value;
+        initial.Commit();
     }
 
     /// <summary>
@@ -2058,6 +2218,20 @@ public sealed class ContentPackEditorProject : IDisposable
             .ToArray();
         using (BeginEdit("Delete " + record.Name))
         {
+            if (GetInitialScenario(out var roster) is { } initial)
+                SetInitialRoster(initial, roster.Where(id => !removedFactionIDs.Contains(id)));
+            else if (GetDraftScenario() is { } draft)
+            {
+                var scenario = draft.DocumentRecord.Element;
+                var playable = scenario.Elements("PlayableFactionIDs").Elements("FactionID");
+                playable.Where(item => removedFactionIDs.Contains(item.Value)).Remove();
+                if (removedFactionIDs.Contains((string)scenario.Element("DefaultPlayerFactionID")))
+                    scenario.SetElementValue(
+                        "DefaultPlayerFactionID",
+                        playable.FirstOrDefault()?.Value
+                    );
+                draft.Commit();
+            }
             foreach (ContentPackEditorRecord report in removedReports)
                 report.Catalog.Remove(report);
             xml.Root.Element("FactionPaths")
@@ -2253,6 +2427,8 @@ public sealed class ContentPackEditorProject : IDisposable
         ContentPackEditorDocument modManifest = null
     )
     {
+        PackRoots = resolver.PackRootPaths;
+        Dependencies = new ContentModBindings(resolver.Mods, mod?.ID);
         ContentRootPath = resolver.ContentRootPath;
         ProjectRootPath = modRoot == null ? resolver.PackRootPath : Path.GetFullPath(modRoot);
         PackRootPath =
@@ -2264,6 +2440,62 @@ public sealed class ContentPackEditorProject : IDisposable
         if (modManifest != null)
             this.documents.Add(modManifest);
         history = new ContentPackEditorHistory(this.documents);
+    }
+
+    /// <summary>
+    /// Retains the session's dependency choices only for the same preview pack and release.
+    /// </summary>
+    /// <param name="preview">The proposed preview pack.</param>
+    /// <returns>The existing bindings or null for a new preview.</returns>
+    internal ContentModBindings GetDependencies(ContentPackDefinition preview) =>
+        preview.ID == Definition.ID && preview.Version == Definition.Version ? Dependencies : null;
+
+    /// <summary>
+    /// Checks the actual working folders resolved for this session, including indirect dependencies.
+    /// </summary>
+    /// <param name="folder">The folder selected for deletion.</param>
+    /// <returns>Whether deleting the folder would remove a dependency in use.</returns>
+    internal bool UsesDependencyFolder(string folder)
+    {
+        string root = ContentFileResolver.ResolveProjectsRootPath(ContentRootPath);
+        return Dependencies.Projects.Values.Any(name =>
+            ContentEditorPaths.Contains(folder, Path.Combine(root, name))
+        );
+    }
+
+    /// <summary>
+    /// Lists the exact game packs required by this release, excluding preview-only content.
+    /// </summary>
+    /// <returns>Resolved pack identities from the direct base through its ancestors.</returns>
+    internal ContentPackDependency[] GetRequiredPacks() =>
+        Mod?.SupportsAllPacks == true
+            ? Array.Empty<ContentPackDependency>()
+            : ContentPackLoader.DescribePackRoots(PackRoots.Skip(Mod == null ? 1 : 0));
+
+    /// <summary>
+    /// Protects the open project's complete inheritance chain from package replacement.
+    /// </summary>
+    /// <returns>The native content identities whose files are in use.</returns>
+    internal string[] GetProtectedContentIDs()
+    {
+        // The package manager controls installed files only. Projects are protected separately by path.
+        var installed = Dependencies.Versions.Keys.Except(
+            Dependencies.Projects.Keys,
+            StringComparer.Ordinal
+        );
+        if (
+            Mod != null
+            && !ContentEditorPaths.Contains(
+                ContentFileResolver.ResolveProjectsRootPath(ContentRootPath),
+                ProjectRootPath
+            )
+        )
+            installed = installed.Append(Mod.ID);
+        var parents = ContentPackLoader.DescribePackRoots(PackRoots.Skip(Mod == null ? 1 : 0));
+        var packs = parents.Select(parent => parent.ID);
+        if (Mod == null)
+            packs = packs.Prepend(Definition.ID);
+        return packs.Concat(installed).ToArray();
     }
 
     /// <summary>
@@ -2283,7 +2515,8 @@ public sealed class ContentPackEditorProject : IDisposable
                 ProjectRootPath,
                 Mod,
                 Definition.ID,
-                Definition.Version
+                Definition.Version,
+                dependencies: Dependencies
             );
 
     /// <summary>
@@ -2333,14 +2566,17 @@ public sealed class ContentPackEditorProject : IDisposable
     /// Accepts a persisted manifest and an optional replacement document collection.
     /// </summary>
     /// <param name="definition">The manifest written successfully.</param>
+    /// <param name="packRoots">The resolved pack chain used for the saved documents.</param>
     /// <param name="refreshedDocuments">Resolved documents when inheritance changed, otherwise null.</param>
     internal void AcceptSave(
         ContentPackDefinition definition,
+        IReadOnlyList<string> packRoots,
         IReadOnlyList<ContentPackEditorDocument> refreshedDocuments
     )
     {
         history.AcceptSave();
         Definition = definition;
+        PackRoots = packRoots;
         if (refreshedDocuments == null)
             return;
         history.Dispose();

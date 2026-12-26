@@ -178,7 +178,8 @@ public sealed class AppBootstrap : MonoBehaviour
                     GameLogger.Warning(message);
                 },
                 startupContent.GetModVersions,
-                startupContent.GetPackVersion
+                startupContent.GetPackVersion,
+                startupContent.GetModProjectFolders
             );
         }
         _mainMenuApplicationPreload = ContentPackLoader.LoadApplicationPreloadManifest(
@@ -300,7 +301,10 @@ public sealed class AppBootstrap : MonoBehaviour
                 _contentPack.Definition.ID,
                 _contentPack.FileResolver.Mods.Select(mod => mod.ID),
                 _contentPack.FileResolver.Mods.Select(mod => mod.Version),
-                _contentPack.Definition.Version
+                _contentPack.Definition.Version,
+                modProjectFolders: ContentModDefinition.GetProjectFolders(
+                    _contentPack.FileResolver.Mods
+                )
             );
     }
 

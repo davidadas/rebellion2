@@ -593,6 +593,11 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
             preferredOrder,
             version,
             content.GetModVersions(selectedPack.ID, version, preferredOrder),
+            modProjectFolders: content.GetModProjectFolders(
+                selectedPack.ID,
+                version,
+                preferredOrder
+            ),
             reportedMissingModIDs: content.GetModLoadOrder(selectedPack.ID, version)
                 ?? Array.Empty<string>()
         );

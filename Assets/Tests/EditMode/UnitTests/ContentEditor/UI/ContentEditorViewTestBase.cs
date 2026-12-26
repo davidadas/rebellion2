@@ -86,6 +86,124 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         /// <summary>
+        /// Opens a complete listing that can advance through all publishing steps.
+        /// </summary>
+        /// <returns>The visible dialog.</returns>
+        protected ContentEditorPublishingView OpenPublishingDraft()
+        {
+            var publishing = view.Publishing;
+            string path = Path.Combine(folder, "icon.png");
+            var icon = new Texture2D(256, 256);
+            try
+            {
+                File.WriteAllBytes(path, icon.EncodeToPNG());
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(icon);
+            }
+            publishing.Show(
+                project,
+                new ContentEditorPublishingSettings
+                {
+                    TeamName = "Original",
+                    PackageName = "Example",
+                    Description = "A mod",
+                    Readme = "# Example",
+                    IconPath = path,
+                }
+            );
+            publishing.SetIcon(path, File.ReadAllBytes(path));
+            return publishing;
+        }
+
+        /// <summary>
+        /// Advances a connected publishing draft to the team selection step.
+        /// </summary>
+        /// <returns>The team dropdown on the review page.</returns>
+        protected TMP_Dropdown OpenPublishingTeamPicker()
+        {
+            var publishing = OpenPublishingDraft();
+            publishing.RenderConnection(new[] { "Original", "Second" });
+            publishing.CloseRequested += publishing.Hide;
+            publishing
+                .GetComponentsInChildren<Button>()
+                .Single(button => button.name == "ReviewStep")
+                .onClick.Invoke();
+            return publishing
+                .GetComponentsInChildren<TMP_Dropdown>()
+                .Single(item => item.name == "PublishingTeam");
+        }
+
+        /// <summary>
+        /// Opens Browse with a project still loaded in the background.
+        /// </summary>
+        /// <returns>The package search field.</returns>
+        protected TMP_InputField OpenBrowseSearch()
+        {
+            view.SetWorkspaceNavigation(ContentEditorPage.Browse);
+            view.ModManager.Show();
+            view.ModManager.RenderRows(Array.Empty<ContentEditorModEntry>(), false, 0, true);
+            return ManagerControl<TMP_InputField>("SearchPackages");
+        }
+
+        /// <summary>
+        /// Finds a named control in the authored package manager.
+        /// </summary>
+        /// <typeparam name="T">The expected control type.</typeparam>
+        /// <param name="name">The authored object name.</param>
+        /// <param name="includeInactive">Whether to include hidden controls.</param>
+        /// <returns>The one matching control.</returns>
+        protected T ManagerControl<T>(string name, bool includeInactive = false)
+            where T : Component =>
+            view
+                .ModManager.GetComponentsInChildren<T>(includeInactive)
+                .Single(control => control.name == name);
+
+        /// <summary>
+        /// Presents installed releases on the library page or in its details panel.
+        /// </summary>
+        /// <param name="details">Whether to open package details.</param>
+        /// <param name="versions">Releases in display order.</param>
+        protected void RenderLibraryChoices(bool details, params string[] versions)
+        {
+            var manager = view.ModManager;
+            if (!manager.IsOpen)
+            {
+                manager.Show();
+                manager.RenderRows(Array.Empty<ContentEditorModEntry>(), true, 0, true);
+                if (details)
+                    manager.SelectPackage("fleet");
+            }
+            var packs = versions
+                .Select(version => new ContentPackDefinition
+                {
+                    ID = "fleet",
+                    DisplayName = "Fleet",
+                    Version = version,
+                })
+                .ToArray();
+            manager.RenderActivePacks(packs, "fleet");
+            if (!details)
+                return;
+            manager.RenderDetails(
+                new ContentEditorModEntry(null, null, includedPack: packs[0]),
+                "Installed",
+                "",
+                "",
+                "",
+                versions.ToList(),
+                0,
+                "",
+                false,
+                "Set as default",
+                true,
+                false,
+                false
+            );
+        }
+
+        /// <summary>
         /// Delivers a test image drop with the given object under the pointer.
         /// </summary>
         /// <param name="target">The object returned by the test raycaster.</param>

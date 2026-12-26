@@ -151,7 +151,8 @@ public sealed class ContentPack
                 summary.PackVersion,
                 summary.ScenarioID,
                 summary.ModIDs,
-                summary.ModVersions
+                summary.ModVersions,
+                summary.ModProjectFolders
             );
     }
 
@@ -168,7 +169,8 @@ public sealed class ContentPack
                 metadata.PackVersion,
                 metadata.ScenarioID,
                 metadata.ModIDs,
-                metadata.ModVersions
+                metadata.ModVersions,
+                metadata.ModProjectFolders
             );
     }
 
@@ -180,13 +182,15 @@ public sealed class ContentPack
     /// <param name="scenarioID">The serialized scenario identifier.</param>
     /// <param name="modIDs">The serialized mod identifiers in load order.</param>
     /// <param name="modVersions">The serialized mod versions in load order.</param>
+    /// <param name="projectFolders">The working folders required by this selection.</param>
     /// <returns>True when the serialized identity exactly matches this pack.</returns>
     private bool MatchesContentIdentity(
         string packID,
         string packVersion,
         string scenarioID,
         IReadOnlyList<string> modIDs,
-        IReadOnlyList<string> modVersions
+        IReadOnlyList<string> modVersions,
+        IReadOnlyList<string> projectFolders
     )
     {
         string[] activeModIDs = FileResolver.GameplayMods.Select(mod => mod.ID).ToArray();
@@ -195,7 +199,10 @@ public sealed class ContentPack
             && string.Equals(packVersion, Definition.Version, StringComparison.Ordinal)
             && string.Equals(scenarioID, Scenario.ID, StringComparison.Ordinal)
             && (modIDs ?? Array.Empty<string>()).SequenceEqual(activeModIDs)
-            && (modVersions ?? Array.Empty<string>()).SequenceEqual(activeModVersions);
+            && (modVersions ?? Array.Empty<string>()).SequenceEqual(activeModVersions)
+            && projectFolders.SequenceEqual(
+                ContentModDefinition.GetProjectFolders(FileResolver.GameplayMods)
+            );
     }
 
     /// <summary>
@@ -218,6 +225,7 @@ public sealed class ContentPack
             ScenarioID = Scenario.ID,
             ModIDs = FileResolver.GameplayMods.Select(mod => mod.ID).ToArray(),
             ModVersions = FileResolver.GameplayMods.Select(mod => mod.Version).ToArray(),
+            ModProjectFolders = ContentModDefinition.GetProjectFolders(FileResolver.GameplayMods),
         };
     }
 }

@@ -27,8 +27,8 @@ public sealed class ContentPackEditorController : MonoBehaviour
     private ContentEditorModManagerController modManager;
     private ContentEditorProjectsController projects;
     private ModPackageStore packageStore;
+    private readonly ThunderstoreClient thunderstore = new();
     private ThunderstorePublisher publisher;
-    private string publishedPackageUrl;
     private ContentAssets assets;
     private ContentAssets applicationAssets;
     private bool quitApproved;
@@ -65,11 +65,11 @@ public sealed class ContentPackEditorController : MonoBehaviour
         view.SaveRequested += SavePack;
         view.ExportRequested += ExportPack;
         view.ConvertToModRequested += ConfirmConvertPack;
-        packageStore = new ModPackageStore(contentRootPath, new ThunderstoreClient());
+        packageStore = new ModPackageStore(contentRootPath, thunderstore);
         modManager = new ContentEditorModManagerController(
             view.ModManager,
             contentRootPath,
-            GetProtectedContentIDs,
+            () => project?.GetProtectedContentIDs() ?? Array.Empty<string>(),
             view.ShowPackageAction,
             RefreshPackChoices,
             packageStore,
@@ -79,7 +79,8 @@ public sealed class ContentPackEditorController : MonoBehaviour
                 view.SetWorkspaceNavigation(page);
                 modManager.Show(page == ContentEditorPage.Library, refresh: false);
             },
-            CloseProject
+            CloseProject,
+            relocateProject: (source, target) => settingsManager.RelocateProject(source, target)
         );
         view.ModManagerRequested += ShowModManager;
         modManager.OperationChanged += view.RenderPackageOperation;
@@ -137,9 +138,12 @@ public sealed class ContentPackEditorController : MonoBehaviour
                 () => publisher.Teams,
                 OpenRecentProject,
                 PublishRecentProject,
-                ShowThunderstoreConnection
+                ShowThunderstoreConnection,
+                thunderstore.GetTeamPackagesAsync
             );
             view.ProjectsRequested += projects.Show;
+            view.Projects.ImportRequested += ImportProject;
+            view.Projects.RestoreRequested += RestoreProject;
             view.Projects.DeleteRequested += ConfirmDeleteProject;
             view.Projects.ManagePublishedRequested += ManagePublishedProject;
             projects.RefreshLocal();
@@ -166,7 +170,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
             }
             else if (pageIndex < 0)
                 folder = settings
-                    .ProjectFolders.Select(ContentEditorLocalProject.Read)
+                    .ProjectFolders.Select(folder => ContentEditorLocalProject.Read(folder))
                     .FirstOrDefault(candidate => candidate.Error == null)
                     ?.Folder;
             else if (
@@ -270,6 +274,8 @@ public sealed class ContentPackEditorController : MonoBehaviour
         if (projects != null)
         {
             view.ProjectsRequested -= projects.Show;
+            view.Projects.ImportRequested -= ImportProject;
+            view.Projects.RestoreRequested -= RestoreProject;
             view.Projects.DeleteRequested -= ConfirmDeleteProject;
             view.Projects.ManagePublishedRequested -= ManagePublishedProject;
             projects.Dispose();
@@ -507,9 +513,9 @@ public sealed class ContentPackEditorController : MonoBehaviour
         );
 
     /// <summary>
-    /// Creates a derived working pack after the author handles pending edits.
+    /// Creates a working project after the author handles pending edits.
     /// </summary>
-    /// <param name="basePack">The installed inheritance source.</param>
+    /// <param name="basePack">The installed inheritance source, or null for an independent game pack.</param>
     /// <param name="packID">The new identity.</param>
     /// <param name="displayName">The new display name.</param>
     /// <param name="version">The initial version.</param>
@@ -530,16 +536,17 @@ public sealed class ContentPackEditorController : MonoBehaviour
         {
             try
             {
+                ContentEditorPaths.VerifyProjectParent(folder);
                 OpenProject(
                     ContentPackEditorStorage.CreateInFolder(
                         contentRootPath,
-                        basePack.ID,
+                        basePack?.ID,
                         Path.Combine(folder, packID),
                         packID,
                         displayName,
                         version,
                         asMod: asMod,
-                        basePackVersion: basePack.Version,
+                        basePackVersion: basePack?.Version,
                         clientOnly: clientOnly,
                         allPacks: allPacks
                     )
@@ -575,7 +582,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
     /// <param name="afterOpen">An optional action to perform after a successful open.</param>
     private void OpenWorkingFolder(string folder, Action afterOpen = null)
     {
-        ContentEditorPaths.VerifyWritableLocation(contentRootPath, folder);
+        ContentEditorPaths.VerifyProjectLocation(contentRootPath, folder);
         string manifest = ContentPackageManifest.Find(folder, ContentPackageType.GamePack);
         if (ContentPackageManifest.ReadType(manifest) == ContentPackageType.Unknown)
         {
@@ -615,10 +622,66 @@ public sealed class ContentPackEditorController : MonoBehaviour
     {
         if (!view.CanUseProjects)
             return;
-        if (project?.ProjectRootPath == folder)
+        if (!ContentPackageManifest.Exists(folder))
+            ChooseProjectFolder(folder);
+        else if (project?.ProjectRootPath == folder)
             view.EditCurrentProject();
         else
             OpenFolder(folder);
+    }
+
+    /// <summary>
+    /// Imports a release while leaving the active project's draft untouched.
+    /// </summary>
+    /// <param name="package">The published package to import.</param>
+    private async void ImportProject(ThunderstorePackage package)
+    {
+        if (!view.CanUseProjects)
+            return;
+        await RunOperationAsync(async token =>
+        {
+            bool created = await projects.ImportAsync(
+                package,
+                (message, _) => ReportValidationProgress(message),
+                token
+            );
+            if (this != null)
+                view.RenderStatus(
+                    created
+                        ? $"Imported {package.DisplayName}."
+                        : $"Linked {package.DisplayName} to your existing project. Local files are unchanged.",
+                    false
+                );
+        });
+    }
+
+    /// <summary>
+    /// Restores the backup selected on the Projects page and opens its new working copy.
+    /// </summary>
+    /// <param name="item">The missing project and the backup shown on its row.</param>
+    private void RestoreProject(ContentEditorLocalProject item)
+    {
+        if (!view.CanUseProjects || item.BackupFolder == null)
+            return;
+        ContinueAfterChanges(() =>
+            RunOperation(() =>
+            {
+                string restored = packageStore.RestoreMissingProject(
+                    item.Folder,
+                    item.BackupFolder
+                );
+                if (restored == null)
+                {
+                    projects.RefreshLocal();
+                    throw new IOException(
+                        "The backup or project folder changed. Check the updated project list."
+                    );
+                }
+                settingsManager.RelocateProject(item.Folder, restored);
+                projects.RefreshLocal();
+                OpenWorkingFolder(restored);
+            })
+        );
     }
 
     /// <summary>
@@ -645,20 +708,38 @@ public sealed class ContentPackEditorController : MonoBehaviour
     {
         if (!view.CanUseProjects)
             return;
-        view.ConfirmDeleteProject(
-            item.Name,
-            item.Folder,
-            () =>
-            {
-                if (
-                    project != null
-                    && ContentEditorPaths.Contains(item.Folder, project.ProjectRootPath)
-                )
-                    CloseProject(() => DeleteLocalProject(item));
-                else
-                    DeleteLocalProject(item);
-            }
-        );
+        RunOperation(() =>
+        {
+            var current = project;
+            bool dependency = current?.UsesDependencyFolder(item.Folder) == true;
+            bool close =
+                dependency
+                || (
+                    current != null
+                    && ContentEditorPaths.Contains(item.Folder, current.ProjectRootPath)
+                );
+            if (close)
+                ContentPackEditorStorage.ValidateLocalProjectRemoval(
+                    contentRootPath,
+                    item.Folder,
+                    packageStore,
+                    null
+                );
+            view.ConfirmDeleteProject(
+                item.Name,
+                item.Folder,
+                () =>
+                {
+                    if (current != project)
+                        return;
+                    if (close)
+                        CloseProject(() => DeleteLocalProject(item));
+                    else
+                        DeleteLocalProject(item);
+                },
+                dependency ? current.DisplayName : null
+            );
+        });
     }
 
     /// <summary>
@@ -672,7 +753,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
                 contentRootPath,
                 item.Folder,
                 packageStore,
-                GetProtectedContentIDs()
+                project
             );
             settingsManager.ForgetProject(item.Folder);
             modManager.RefreshAfterRemoval(new[] { removed });
@@ -703,14 +784,20 @@ public sealed class ContentPackEditorController : MonoBehaviour
     /// <summary>
     /// Selects a working pack folder through the native picker before handling pending project edits.
     /// </summary>
-    private async void ChooseOpenPack()
+    private void ChooseOpenPack() => ChooseProjectFolder(null);
+
+    /// <summary>
+    /// Replaces a missing project link only after the chosen folder has opened successfully.
+    /// </summary>
+    /// <param name="missing">The stale path to forget, or null for a regular open.</param>
+    private async void ChooseProjectFolder(string missing)
     {
         string folder = null;
         await RunOperationAsync(async cancellationToken =>
         {
-            string mods = ContentFileResolver.ResolveModsRootPath(contentRootPath);
-            Directory.CreateDirectory(mods);
-            folder = await ContentEditorFileDialog.OpenFolderAsync(mods, cancellationToken);
+            string projectsRoot = ContentFileResolver.ResolveProjectsRootPath(contentRootPath);
+            Directory.CreateDirectory(projectsRoot);
+            folder = await ContentEditorFileDialog.OpenFolderAsync(projectsRoot, cancellationToken);
         });
         if (string.IsNullOrEmpty(folder) || this == null)
             return;
@@ -718,7 +805,19 @@ public sealed class ContentPackEditorController : MonoBehaviour
         {
             if (!ContentPackageManifest.Exists(folder))
                 throw new ArgumentException("Choose a folder with a package manifest.");
-            OpenFolder(folder);
+            if (missing == null || missing == folder)
+                OpenFolder(folder);
+            else
+                ContinueAfterChanges(() =>
+                    OpenWorkingFolder(
+                        folder,
+                        () =>
+                        {
+                            settingsManager.ForgetProject(missing);
+                            projects.RefreshLocal();
+                        }
+                    )
+                );
         });
     }
 
@@ -730,11 +829,13 @@ public sealed class ContentPackEditorController : MonoBehaviour
     {
         await RunOperationAsync(async cancellationToken =>
         {
-            string mods = ContentFileResolver.ResolveModsRootPath(contentRootPath);
-            Directory.CreateDirectory(mods);
-            string initial =
-                currentFolder == mods ? mods
-                : Directory.Exists(currentFolder) ? currentFolder
+            if (
+                currentFolder == ContentFileResolver.ResolveProjectsRootPath(contentRootPath)
+                || currentFolder == ContentFileResolver.ResolveModsRootPath(contentRootPath)
+            )
+                Directory.CreateDirectory(currentFolder);
+            string initial = Directory.Exists(currentFolder)
+                ? currentFolder
                 : Path.GetDirectoryName(currentFolder);
             string folder = await ContentEditorFileDialog.OpenFolderAsync(
                 initial,
@@ -2652,7 +2753,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
         bool keepUnappliedInput = false
     )
     {
-        string previousBase = project.Definition.BasePackID;
+        var previousRoots = project.PackRoots;
         try
         {
             ContentPackEditorStorage.Save(
@@ -2671,7 +2772,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
             return;
         }
         if (
-            previousBase != project.Definition.BasePackID
+            !previousRoots.SequenceEqual(project.PackRoots, StringComparer.Ordinal)
             || !string.IsNullOrEmpty(project.ArtworkConversionReport)
         )
             OpenProject(project);
@@ -2828,7 +2929,11 @@ public sealed class ContentPackEditorController : MonoBehaviour
                 .DiscoverCompatibleMods(
                     contentRootPath,
                     project.Definition.ID,
-                    project.Definition.Version
+                    project.Definition.Version,
+                    UserSettingsManager
+                        .ReadContentSelection()
+                        .GetSelectedProjects(project.Definition.ID, project.Definition.Version),
+                    project.Dependencies
                 )
                 .Where(mod =>
                     mod.ID != project.ID && (!project.Mod.SupportsAllPacks || mod.SupportsAllPacks)
@@ -2876,25 +2981,6 @@ public sealed class ContentPackEditorController : MonoBehaviour
     }
 
     /// <summary>
-    /// Protects the open project's complete inheritance chain from package replacement.
-    /// </summary>
-    /// <returns>The native content identities whose files are in use.</returns>
-    private string[] GetProtectedContentIDs()
-    {
-        if (project == null)
-            return Array.Empty<string>();
-        ContentFileResolver resolver = project.CreateResolver();
-        return resolver
-            .PackRootPaths.Select(path =>
-                ContentDefinitionSerializer
-                    .Deserialize<ContentPackDefinition>(Path.Combine(path, "pack.xml"))
-                    .ID
-            )
-            .Concat(resolver.Mods.Select(mod => mod.ID))
-            .ToArray();
-    }
-
-    /// <summary>
     /// Opens community browsing without requiring an editable project.
     /// </summary>
     /// <param name="page">The installed library or community browsing page.</param>
@@ -2918,11 +3004,10 @@ public sealed class ContentPackEditorController : MonoBehaviour
             )
                 return;
             ContentEditorPublishingSettings settings = ContentEditorPublishingStorage.Load(project);
-            view.Publishing.Show(project, settings);
-            view.Publishing.Dependencies.SetCatalog(packageStore.Catalog.Read());
+            var catalog = packageStore.GetAvailablePackages(out var receipts);
+            view.Publishing.Dependencies.SetCatalog(catalog.ToArray());
+            view.Publishing.Show(project, settings, receipts);
             view.Publishing.RenderConnection(publisher.Teams);
-            publishedPackageUrl = null;
-            view.Publishing.SetPublished(false);
             RenderPublishingIcon(settings.IconPath);
         });
     }
@@ -3001,13 +3086,14 @@ public sealed class ContentPackEditorController : MonoBehaviour
     }
 
     /// <summary>
-    /// Opens the Rebellion 2 community page without uploading or changing any remote package.
+    /// Opens the release page or the community listing.
     /// </summary>
-    private void OpenThunderstore() =>
-        Application.OpenURL(publishedPackageUrl ?? ThunderstoreClient.CommunityUrl);
+    /// <param name="url">The current submission's URL, when available.</param>
+    private void OpenThunderstore(string url) =>
+        Application.OpenURL(url ?? ThunderstoreClient.CommunityUrl);
 
     /// <summary>
-    /// Retains the listing draft independently of game-definition edits.
+    /// Saves the listing and release version independently of the working project.
     /// </summary>
     private void SavePublishing()
     {
@@ -3036,16 +3122,15 @@ public sealed class ContentPackEditorController : MonoBehaviour
     }
 
     /// <summary>
-    /// Saves and returns the complete current listing draft.
+    /// Saves the publishing draft without committing project edits.
     /// </summary>
-    /// <returns>The saved publishing values, including the project-owned icon path.</returns>
-    private ContentEditorPublishingSettings PersistPublishingDraft()
+    /// <param name="settings">The checked draft, or null to read the visible fields.</param>
+    private void PersistPublishingDraft(ContentEditorPublishingSettings settings = null)
     {
-        ContentEditorPublishingSettings settings = view.Publishing.ReadSettings();
+        settings ??= view.Publishing.ReadSettings();
         ContentEditorPublishingStorage.Save(project, settings);
         projects?.RefreshLocal();
         RenderPublishingIcon(settings.IconPath);
-        return settings;
     }
 
     /// <summary>
@@ -3056,27 +3141,27 @@ public sealed class ContentPackEditorController : MonoBehaviour
         await RunOperationAsync(
             async cancellationToken =>
             {
-                ThunderstorePackage[] catalog;
+                view.Publishing.ShowStatus("Loading Thunderstore packages…");
                 try
                 {
-                    view.Publishing.ShowStatus("Loading Thunderstore packages…");
-                    catalog = await packageStore.Catalog.RefreshAsync(cancellationToken);
+                    await packageStore.Catalog.RefreshAsync(cancellationToken);
                 }
                 catch (IOException)
                 {
-                    catalog = packageStore.Catalog.Read();
-                    if (catalog.Length == 0)
-                    {
-                        view.Publishing.ShowStatus(
-                            "Packages could not be loaded. Check your connection and choose packages again to retry.",
-                            true
-                        );
-                        return;
-                    }
+                    // Previously installed releases remain selectable offline.
                 }
                 if (this == null)
                     return;
-                view.Publishing.Dependencies.SetCatalog(catalog);
+                var catalog = packageStore.GetAvailablePackages();
+                if (catalog.Count == 0)
+                {
+                    view.Publishing.ShowStatus(
+                        "Packages could not be loaded. Check your connection and choose packages again to retry.",
+                        true
+                    );
+                    return;
+                }
+                view.Publishing.Dependencies.SetCatalog(catalog.ToArray());
                 view.Publishing.ShowStatus(string.Empty);
                 view.ShowDependencyChoices(
                     view.Publishing.Dependencies.GetChoices(),
@@ -3221,22 +3306,34 @@ public sealed class ContentPackEditorController : MonoBehaviour
     private void CancelPublishingOperation() => operation.Cancel();
 
     /// <summary>
-    /// Validates the current snapshot and publishes its archive to the selected team.
+    /// Checks availability before preparing and publishing the selected release.
     /// </summary>
     private async void PublishThunderstorePackage()
     {
         await RunOperationAsync(
             async cancellationToken =>
             {
+                ContentEditorPublishingSettings settings = view.Publishing.ReadSettings();
+                string version = settings.ReleaseVersion;
+                settings.Validate(project.ID, version);
+                view.Publishing.SetPackagePage(null);
+                view.Publishing.ShowStatus("Checking release version…");
+                bool published = await publisher.IsVersionPublishedAsync(
+                    settings.TeamName,
+                    settings.PackageName,
+                    version,
+                    cancellationToken
+                );
+                if (this == null)
+                    return;
+                if (published)
+                {
+                    view.Publishing.ShowDuplicateVersion(version);
+                    return;
+                }
                 if (!view.CheckEventConnections() || !view.CommitFields())
                     return;
-                ContentEditorPublishingSettings settings = view.Publishing.ReadSettings();
-                settings.Validate(project.ID, project.Version);
-                if (!publisher.Teams.Contains(settings.TeamName, StringComparer.Ordinal))
-                    throw new InvalidOperationException(
-                        "Connect Thunderstore and choose a publishing team."
-                    );
-                settings = PersistPublishingDraft();
+                PersistPublishingDraft(settings);
                 string archive = Path.Combine(
                     Path.GetTempPath(),
                     "rebellion2-publish-" + Guid.NewGuid().ToString("N") + ".zip"
@@ -3251,12 +3348,13 @@ public sealed class ContentPackEditorController : MonoBehaviour
                             ReportValidationProgress,
                             cancellationToken
                         );
-                    publishedPackageUrl = ThunderstorePublisher.GetPackageUrl(
-                        settings.TeamName,
-                        settings.PackageName,
-                        project.Version
+                    view.Publishing.SetPackagePage(
+                        ThunderstorePublisher.GetPackageUrl(
+                            settings.TeamName,
+                            settings.PackageName,
+                            version
+                        )
                     );
-                    view.Publishing.SetPublished(true);
                     Progress<float> progress = new Progress<float>(value =>
                     {
                         if (this != null)
@@ -3271,23 +3369,33 @@ public sealed class ContentPackEditorController : MonoBehaviour
                         archive,
                         settings.TeamName,
                         settings.PackageName,
-                        project.Version,
+                        version,
                         progress,
                         cancellationToken
                     );
                     if (this != null)
                     {
-                        publishedPackageUrl = url;
-                        view.RenderValidationResult(
-                            "Published "
-                                + settings.TeamName
-                                + "/"
-                                + settings.PackageName
-                                + " "
-                                + project.Version
-                                + ".",
+                        string message =
+                            $"Published {settings.TeamName}/{settings.PackageName} v{version}.";
+                        try
+                        {
+                            ContentEditorPublishingStorage.RecordRelease(project, settings);
+                        }
+                        catch (Exception error)
+                            when (error
+                                    is IOException
+                                        or UnauthorizedAccessException
+                                        or InvalidDataException
+                            )
+                        {
+                            message += "\nThe local link could not be saved. " + error.Message;
+                        }
+                        view.ShowPublishedRelease(
+                            message,
+                            () => Application.OpenURL(url),
                             warnings
                         );
+                        projects?.RefreshAfterPublication(settings.TeamName, settings.PackageName);
                     }
                 }
                 finally
@@ -3310,16 +3418,16 @@ public sealed class ContentPackEditorController : MonoBehaviour
             if (!view.CheckEventConnections() || !view.CommitFields())
                 return;
             ContentEditorPublishingSettings settings = view.Publishing.ReadSettings();
-            settings.Validate(project.ID, project.Version);
+            settings.Validate(project.ID, settings.ReleaseVersion);
             string destination = await ContentEditorFileDialog.SaveFileAsync(
                 Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
-                settings.PackageName + "-" + project.Version + ".zip",
+                settings.PackageName + "-" + settings.ReleaseVersion + ".zip",
                 new[] { ".zip" },
                 cancellationToken
             );
             if (string.IsNullOrEmpty(destination))
                 return;
-            settings = PersistPublishingDraft();
+            PersistPublishingDraft(settings);
             view.RenderStatus("Validating and exporting release. Press Escape to cancel.", false);
             IReadOnlyList<string> warnings = await ThunderstorePackageExporter.WriteArchiveAsync(
                 project,

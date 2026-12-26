@@ -12,6 +12,8 @@ public sealed class NewGameLaunchRequest
 {
     public string PackDirectory { get; set; }
     public GameSummary Summary { get; set; }
+    public Dictionary<string, string> DependencyProjects { get; set; }
+    public Dictionary<string, string> DependencyVersions { get; set; }
 
     /// <summary>
     /// Reads an optional new-game request without changing the saved content selection.
@@ -57,7 +59,8 @@ public sealed class NewGameLaunchRequest
             PackDirectory,
             Summary.ScenarioID,
             Summary.PackID,
-            Summary.PackVersion
+            Summary.PackVersion,
+            new ContentModBindings(DependencyVersions, DependencyProjects)
         );
         if (!pack.MatchesContentIdentity(Summary))
             throw new InvalidDataException(

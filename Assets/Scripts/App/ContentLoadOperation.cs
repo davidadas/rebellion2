@@ -306,7 +306,8 @@ internal sealed class ContentLoadOperation
                         _candidate.FileResolver.Mods.Select(mod => mod.ID),
                         _candidate.FileResolver.Mods.Select(mod => mod.Version),
                         _candidate.Definition.Version,
-                        _preferredModOrder
+                        _preferredModOrder,
+                        ContentModDefinition.GetProjectFolders(_candidate.FileResolver.Mods)
                     );
                 try
                 {
@@ -384,7 +385,8 @@ internal sealed class ContentLoadOperation
             disabledModIDs,
             order,
             packVersion: packVersion,
-            preferredModVersions: _previousSettings.GetModVersions(packID, packVersion, order)
+            preferredModVersions: _previousSettings.GetModVersions(packID, packVersion, order),
+            modProjectFolders: _previousSettings.GetModProjectFolders(packID, packVersion, order)
         );
         ContentModIssue blocked = selection.ModIssues.FirstOrDefault(issue =>
             issue.BlocksSelection
@@ -398,6 +400,7 @@ internal sealed class ContentLoadOperation
             selection.Mods.Select(mod => mod.ID).ToArray(),
             requireValidSelection: true,
             appliedModVersions: selection.Mods.Select(mod => mod.Version).ToArray(),
+            modProjectFolders: ContentModDefinition.GetProjectFolders(selection.Mods),
             packVersion: packVersion
         );
         ValidateApplicationPreloads(pack);
@@ -462,6 +465,7 @@ internal sealed class ContentLoadOperation
                     PackVersion = order.PackVersion,
                     ModIDs = order.ModIDs?.ToArray() ?? Array.Empty<string>(),
                     ModVersions = order.ModVersions?.ToArray(),
+                    ModProjectFolders = order.ModProjectFolders?.ToArray(),
                     PreferredModIDs = order.PreferredModIDs?.ToArray(),
                 })
                 .ToArray(),

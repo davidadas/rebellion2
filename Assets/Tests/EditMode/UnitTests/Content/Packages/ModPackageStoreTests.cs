@@ -421,6 +421,310 @@ namespace Rebellion.Tests.Content.Packages
         }
 
         [Test]
+        public async Task InstallReleasesAsync_MixedSources_InstallsEachReleaseOnceAsync()
+        {
+            var first = CacheChildArchive(CreateArchive("First"), "First");
+            var second = CreateArchive("Second");
+            var one = new ModPackageStore.ReleaseRequest(
+                first,
+                first.Latest,
+                new ContentPackDependency { ID = "First", Version = "1.0.0" }
+            );
+            var two = new ModPackageStore.ReleaseRequest(
+                second,
+                new ContentPackDependency { ID = "Second", Version = "1.0.0" }
+            );
+            await store.InstallReleasesAsync(
+                new[] { one, one, two, two },
+                new[] { first },
+                Array.Empty<string>(),
+                null,
+                CancellationToken.None
+            );
+            Assert.That(
+                store.GetInstalled().SelectMany(item => item.Content).Select(item => item.ID),
+                Is.EquivalentTo(new[] { "First", "Second" })
+            );
+        }
+
+        [TestCase(false, false)]
+        [TestCase(true, false)]
+        [TestCase(false, true)]
+        [TestCase(true, true)]
+        public async Task InstallReleasesAsync_BundleCoversAnotherMatch_OmitsUnrelatedReleaseAsync(
+            bool bundleFirst,
+            bool missingDependency
+        )
+        {
+            string archive = CreateBundle();
+            var bundle = CacheChildArchive(archive, "First");
+            var other = CacheChildArchive(CreateArchive("Second", nativeID: "Unrelated"), "Second");
+            if (missingDependency)
+                other.Latest.dependencies = new[] { "Fixture-Unrelated-1.0.0" };
+            var first = new ModPackageStore.ReleaseRequest(
+                bundle,
+                bundle.Latest,
+                new ContentPackDependency { ID = "First", Version = "1.0.0" }
+            );
+            var second = new ModPackageStore.ReleaseRequest(
+                other,
+                other.Latest,
+                new ContentPackDependency { ID = "Second", Version = "1.0.0" }
+            );
+            await store.InstallReleasesAsync(
+                bundleFirst ? new[] { first, second } : new[] { second, first },
+                new[] { bundle, other },
+                Array.Empty<string>(),
+                null,
+                CancellationToken.None
+            );
+
+            Assert.That(
+                store.GetInstalled().Select(item => item.Name),
+                Is.EqualTo(new[] { "First" })
+            );
+        }
+
+        [Test]
+        public async Task InstallReleasesAsync_SwappedMatches_RejectsBothSourcesAsync()
+        {
+            var first = CacheChildArchive(CreateArchive("First", nativeID: "Second"), "First");
+            var second = CacheChildArchive(CreateArchive("Second", nativeID: "First"), "Second");
+            var requests = new[]
+            {
+                new ModPackageStore.ReleaseRequest(
+                    first,
+                    first.Latest,
+                    new ContentPackDependency { ID = "First", Version = "1.0.0" }
+                ),
+                new ModPackageStore.ReleaseRequest(
+                    second,
+                    second.Latest,
+                    new ContentPackDependency { ID = "Second", Version = "1.0.0" }
+                ),
+            };
+            var failure = await ExpectFailureAsync<ModPackageStore.RejectedSources>(() =>
+                store.InstallReleasesAsync(
+                    requests,
+                    new[] { first, second },
+                    Array.Empty<string>(),
+                    null,
+                    CancellationToken.None
+                )
+            );
+
+            Assert.That(failure.Requests, Is.EquivalentTo(requests));
+        }
+
+        [Test]
+        public async Task InstallReleasesAsync_WrongExactArchive_RejectsBeforePreparingOtherReleasesAsync()
+        {
+            var wrong = new ModPackageStore.ReleaseRequest(
+                CreateArchive("Wrong"),
+                null,
+                "Fixture-First-1.0.0"
+            );
+            var second = CacheChildArchive(CreateArchive("Second"), "Second");
+            var messages = new List<string>();
+            await ExpectFailureAsync<ModPackageStore.RejectedSources>(() =>
+                store.InstallReleasesAsync(
+                    new[] { new ModPackageStore.ReleaseRequest(second, second.Latest), wrong },
+                    new[] { second },
+                    Array.Empty<string>(),
+                    (message, _) => messages.Add(message),
+                    CancellationToken.None
+                )
+            );
+            Assert.That(messages, Is.Empty);
+        }
+
+        [Test]
+        public async Task InstallReleasesAsync_MismatchedExactArchives_RejectsAllWrongSelectionsAsync()
+        {
+            var requests = new[] { "One", "Two" }
+                .Select(id => new ModPackageStore.ReleaseRequest(
+                    CreateArchive("Wrong" + id),
+                    null,
+                    "Fixture-" + id + "-1.0.0"
+                ))
+                .ToArray();
+            var failure = await ExpectFailureAsync<ModPackageStore.RejectedSources>(() =>
+                store.InstallReleasesAsync(
+                    requests,
+                    Array.Empty<ThunderstorePackage>(),
+                    Array.Empty<string>(),
+                    null,
+                    CancellationToken.None
+                )
+            );
+            Assert.That(failure.Requests, Is.EquivalentTo(requests));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task InstallReleasesAsync_BundleCoversCorruptLocalArchive_InstallsOnlyBundleAsync(
+            bool bundleFirst
+        )
+        {
+            var first = new ModPackageStore.ReleaseRequest(
+                CreateBundle(),
+                new ContentPackDependency { ID = "First", Version = "1.0.0" }
+            );
+            string bad = Path.Combine(folder, "Bad.zip");
+            File.WriteAllText(bad, "bad");
+            var second = new ModPackageStore.ReleaseRequest(
+                bad,
+                new ContentPackDependency { ID = "Second", Version = "1.0.0" }
+            );
+            await store.InstallReleasesAsync(
+                bundleFirst ? new[] { first, second } : new[] { second, first },
+                Array.Empty<ThunderstorePackage>(),
+                Array.Empty<string>(),
+                null,
+                CancellationToken.None
+            );
+            Assert.That(
+                store.GetInstalled().Single().Content.Select(item => item.ID),
+                Is.EquivalentTo(new[] { "First", "Second" })
+            );
+        }
+
+        [Test]
+        public async Task InstallReleasesAsync_BundleContainsNativePack_StillRequiresExactPackageAsync()
+        {
+            var bundle = new ModPackageStore.ReleaseRequest(
+                CreateBundle(),
+                null,
+                "Fixture-First-1.0.0"
+            );
+            var wrong = new ModPackageStore.ReleaseRequest(
+                CreateArchive("Other"),
+                null,
+                "Fixture-Second-1.0.0"
+            );
+
+            var failure = await ExpectFailureAsync<ModPackageStore.RejectedSources>(() =>
+                store.InstallReleasesAsync(
+                    new[] { bundle, wrong },
+                    Array.Empty<ThunderstorePackage>(),
+                    Array.Empty<string>(),
+                    null,
+                    CancellationToken.None
+                )
+            );
+            Assert.That(failure.Requests, Is.EqualTo(new[] { wrong }));
+            Assert.That(store.GetInstalled(), Is.Empty);
+        }
+
+        [Test]
+        public async Task InstallReleasesAsync_MultipleExactArchives_ResolvesDependencyWithinBatchAsync()
+        {
+            var parent = CreateArchive("Parent");
+            SetArchiveDependencies(parent, "Fixture-Child-1.0.0");
+            var child = CreateArchive("Child");
+            await store.InstallReleasesAsync(
+                new[]
+                {
+                    new ModPackageStore.ReleaseRequest(parent, null, "Fixture-Parent-1.0.0"),
+                    new ModPackageStore.ReleaseRequest(child, null, "Fixture-Child-1.0.0"),
+                },
+                Array.Empty<ThunderstorePackage>(),
+                Array.Empty<string>(),
+                null,
+                CancellationToken.None
+            );
+
+            Assert.That(
+                store.GetInstalled().Select(item => item.ReleaseID),
+                Is.EquivalentTo(new[] { "Fixture-Parent-1.0.0", "Fixture-Child-1.0.0" })
+            );
+        }
+
+        [Test]
+        public async Task InstallLocalAsync_MissingAcrossDependencyBranches_ReportsEveryMissingReleaseOnceAsync()
+        {
+            var child = CacheChildArchive(
+                CreateArchive("Child"),
+                "Child",
+                "Fixture-Deep-1.0.0",
+                "Fixture-Shared-1.0.0"
+            );
+            child.Latest.download_url = "https://thunderstore.io/fixture.zip";
+            File.WriteAllText(store.Catalog.CachePath, "[" + JsonUtility.ToJson(child) + "]");
+            var root = CreateArchive("Root");
+            SetArchiveDependencies(
+                root,
+                "Fixture-Shared-1.0.0",
+                "Fixture-Child-1.0.0",
+                "Fixture-Other-2.0.0"
+            );
+            var error = await ExpectFailureAsync<ModPackageStore.DependencyUnavailable>(() =>
+                store.InstallLocalAsync(root, Array.Empty<string>(), null, CancellationToken.None)
+            );
+
+            Assert.That(
+                error.References,
+                Is.EquivalentTo(
+                    new[] { "Fixture-Deep-1.0.0", "Fixture-Shared-1.0.0", "Fixture-Other-2.0.0" }
+                )
+            );
+        }
+
+        [Test]
+        public void GetRequiredPackages_MissingInstalledDependencies_ReportsEveryReleaseOnce()
+        {
+            var child = new InstalledModPackage
+            {
+                PackageID = "Team-Child",
+                Version = "1.0.0",
+                Dependencies = new[] { "Team-Missing-1.0.0", "Team-Shared-1.0.0" },
+            };
+            var root = new InstalledModPackage
+            {
+                PackageID = "Team-Root",
+                Version = "1.0.0",
+                Dependencies = new[] { "Team-Shared-1.0.0", child.ReleaseID },
+            };
+            var error = Assert.Throws<ModPackageStore.DependencyUnavailable>(() =>
+                store.GetRequiredPackages(root, new[] { root, child })
+            );
+
+            Assert.That(
+                error.References,
+                Is.EquivalentTo(new[] { "Team-Missing-1.0.0", "Team-Shared-1.0.0" })
+            );
+        }
+
+        [Test]
+        public async Task InstallReleasesAsync_WrongNativeVersion_LeavesWholeBatchUninstalledAsync()
+        {
+            var first = CacheChildArchive(CreateArchive("First"), "First");
+            var second = CreateArchive("Second");
+            var targets = new[]
+            {
+                new ModPackageStore.ReleaseRequest(
+                    first,
+                    first.Latest,
+                    new ContentPackDependency { ID = "First", Version = "1.0.0" }
+                ),
+                new ModPackageStore.ReleaseRequest(
+                    second,
+                    new ContentPackDependency { ID = "Second", Version = "2.0.0" }
+                ),
+            };
+            await ExpectFailureAsync<ModPackageStore.RejectedSources>(() =>
+                store.InstallReleasesAsync(
+                    targets,
+                    new[] { first },
+                    Array.Empty<string>(),
+                    null,
+                    CancellationToken.None
+                )
+            );
+            Assert.That(store.GetInstalled(), Is.Empty);
+        }
+
+        [Test]
         public async Task InstallAsync_ParentAndChildPreparedTogether_RecordsTheCompleteParentChainAsync()
         {
             ThunderstorePackage ancestor = await ImportAsync("Ancestor", "1.0.0");
@@ -942,6 +1246,39 @@ namespace Rebellion.Tests.Content.Packages
                 Is.EqualTo(retained)
             );
             Assert.That(store.GetCompatibilityError(installed), Is.Null);
+        }
+
+        [Test]
+        public void GetCompatibilityError_SeveralMissingParents_ListsEachExactReleaseOnce()
+        {
+            var ids = new[] { "one", "two", "three" };
+            string root = ContentFileResolver.ResolveModsRootPath(contentRoot);
+            foreach (string id in ids)
+            {
+                string directory = Directory.CreateDirectory(Path.Combine(root, id)).FullName;
+                string parent = id == "two" ? "other" : "shared";
+                File.WriteAllText(
+                    Path.Combine(directory, "pack.xml"),
+                    $"<ContentPackage Type='Mod'><ID>{id}</ID><DisplayName>{id}</DisplayName><Version>1.0.0</Version><BasePackID>{parent}</BasePackID><BasePackVersion>2.0.0</BasePackVersion></ContentPackage>"
+                );
+            }
+            var bundle = new InstalledModPackage
+            {
+                Name = "Bundle",
+                Version = "1.0.0",
+                Content = ids.Select(id => new InstalledModContent
+                    {
+                        ID = id,
+                        Folder = id,
+                        Version = "1.0.0",
+                    })
+                    .ToArray(),
+            };
+            var failure = store.GetCompatibilityError(bundle) as ContentPackNotFoundException;
+            Assert.That(
+                failure?.MissingPacks.Select(p => (p.ID, p.Version)),
+                Is.EquivalentTo(new[] { ("shared", "2.0.0"), ("other", "2.0.0") })
+            );
         }
 
         [Test]
@@ -2197,6 +2534,160 @@ namespace Rebellion.Tests.Content.Packages
         }
 
         [Test]
+        public async Task ImportProjectAsync_ExistingDestination_PreservesWorkingFiles()
+        {
+            string destination = Path.Combine(
+                ContentFileResolver.ResolveProjectsRootPath(contentRoot),
+                "Example"
+            );
+            Directory.CreateDirectory(destination);
+            string draft = Path.Combine(destination, "draft.txt");
+            File.WriteAllText(draft, "unsaved");
+            var listing = CacheChildArchive(CreateArchive("Example"), "Example");
+
+            await ExpectFailureAsync<IOException>(() =>
+                store.ImportProjectAsync(
+                    listing,
+                    (_, _, _) => Assert.Fail(),
+                    null,
+                    CancellationToken.None
+                )
+            );
+
+            Assert.That(File.ReadAllText(draft), Is.EqualTo("unsaved"));
+        }
+
+        [Test]
+        public async Task ImportProjectAsync_ListingFails_LeavesNoPartialProject()
+        {
+            var listing = CacheChildArchive(CreateArchive("Example"), "Example");
+
+            await ExpectFailureAsync<InvalidDataException>(() =>
+                store.ImportProjectAsync(
+                    listing,
+                    (_, _, _) => throw new InvalidDataException(),
+                    null,
+                    CancellationToken.None
+                )
+            );
+
+            Assert.That(store.GetUnmanagedProjectFolders(), Is.Empty);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void RestoreMissingProject_UniqueBackup_PreservesRecoveryCopy(bool gamePack)
+        {
+            string source = gamePack
+                ? WriteLoosePack("draft")
+                : WriteLocalMod("draft", "1.0.0", "");
+            string backup = MoveToRecovery(source);
+            string restored = store.RestoreMissingProject(source, backup);
+            Assert.That(
+                File.ReadAllBytes(Path.Combine(restored, "pack.xml")),
+                Is.EqualTo(File.ReadAllBytes(Path.Combine(backup, "pack.xml")))
+            );
+        }
+
+        [Test]
+        public void RestoreMissingProject_OccupiedAfterDiscovery_LeavesExistingFolderAlone()
+        {
+            string source = WriteLocalMod("draft", "1.0.0", "");
+            string backup = MoveToRecovery(source);
+            store.FindProjectBackup(source, out string destination);
+            Directory.CreateDirectory(destination);
+
+            Assert.That(store.RestoreMissingProject(source, backup), Is.Null);
+        }
+
+        [Test]
+        public void FindProjectBackup_TwoBackups_RequiresManualLocation()
+        {
+            string source = WriteLocalMod("draft", "1.0.0", "");
+            MoveToRecovery(source);
+            MoveToRecovery(WriteLocalMod("draft", "1.0.1", ""));
+
+            Assert.That(store.FindProjectBackup(source, out _), Is.Null);
+        }
+
+        [Test]
+        public async Task InstallLocalAsync_EditedInstallation_KeepsReceiptOwnershipAsync()
+        {
+            var archive = CreateArchive("Challenge");
+            var installed = await InstallFixtureAsync(archive);
+            string root = ContentFileResolver.ResolveModsRootPath(contentRoot);
+            File.WriteAllText(
+                Path.Combine(root, installed.Content.Single().Folder, "payload.txt"),
+                "edited"
+            );
+
+            var conflict = await ExpectFailureAsync<ModPackageStore.InstallationConflict>(() =>
+                InstallFixtureAsync(archive)
+            );
+
+            Assert.That(conflict.CanMoveToProjects, Is.False);
+        }
+
+        [Test]
+        public async Task MoveConflictingProject_OccupiedDestination_PreservesBothProjectsAsync()
+        {
+            string source = WriteLoosePack("Challenge");
+            string projects = ContentFileResolver.ResolveProjectsRootPath(contentRoot);
+            string existing = Path.Combine(projects, "Challenge");
+            Directory.CreateDirectory(existing);
+            File.WriteAllText(Path.Combine(existing, "draft.txt"), "other");
+            File.WriteAllText(Path.Combine(projects, "Challenge (2)"), "reserved");
+            File.WriteAllText(Path.Combine(source, "draft.txt"), "mine");
+            string archive = CreateArchive("Challenge");
+            var conflict = await ExpectFailureAsync<ModPackageStore.InstallationConflict>(() =>
+                InstallFixtureAsync(archive)
+            );
+
+            var moved = store.MoveConflictingProject(conflict, Array.Empty<string>());
+            await InstallFixtureAsync(archive);
+
+            Assert.That(moved.Source, Is.EqualTo(source));
+            Assert.That(moved.Destination, Is.EqualTo(Path.Combine(projects, "Challenge (3)")));
+            Assert.That(File.ReadAllText(Path.Combine(existing, "draft.txt")), Is.EqualTo("other"));
+            Assert.That(
+                File.ReadAllText(Path.Combine(moved.Destination, "draft.txt")),
+                Is.EqualTo("mine")
+            );
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task MoveConflictingProject_WorkingFolder_PreservesProjectThroughInstallAndUninstallAsync(
+            bool gamePack
+        )
+        {
+            string source = gamePack
+                ? WriteLoosePack("example")
+                : WriteLocalMod("example", "1.0.0", "");
+            byte[] definition = File.ReadAllBytes(Path.Combine(source, "pack.xml"));
+            string archive = Path.Combine(folder, "example.zip");
+            ZipFile.CreateFromDirectory(source, archive);
+            File.WriteAllText(Path.Combine(source, "draft.txt"), "unpublished");
+            var conflict = await ExpectFailureAsync<ModPackageStore.InstallationConflict>(() =>
+                InstallFixtureAsync(archive)
+            );
+
+            store.MoveConflictingProject(conflict, Array.Empty<string>());
+            var release = await InstallFixtureAsync(archive);
+            store.Uninstall(release, Array.Empty<string>());
+
+            string project = store.GetUnmanagedProjectFolders().Single();
+            Assert.That(
+                File.ReadAllText(Path.Combine(project, "draft.txt")),
+                Is.EqualTo("unpublished")
+            );
+            Assert.That(
+                File.ReadAllBytes(Path.Combine(project, "pack.xml")),
+                Is.EqualTo(definition)
+            );
+        }
+
+        [Test]
         public async Task RemoveConflictingInstallation_UnpackedCopy_AllowsInstallingNewVersionAsync()
         {
             string existing = WritePackCopy("SeparateFolder", "Duplicate", "1.0.0");
@@ -2297,6 +2788,24 @@ namespace Rebellion.Tests.Content.Packages
         }
 
         /// <summary>
+        /// Moves a fixture project to a separate recovery transaction.
+        /// </summary>
+        /// <param name="source">The loose project folder.</param>
+        /// <returns>The location of the backup.</returns>
+        private string MoveToRecovery(string source)
+        {
+            string transaction = Path.Combine(
+                Path.GetDirectoryName(store.Catalog.CachePath),
+                "removed",
+                Guid.NewGuid().ToString("N")[..22]
+            );
+            Directory.CreateDirectory(transaction);
+            string backup = Path.Combine(transaction, Path.GetFileName(source));
+            Directory.Move(source, backup);
+            return backup;
+        }
+
+        /// <summary>
         /// Writes a local mod manifest to the fixture library.
         /// </summary>
         /// <param name="id">The installed mod ID.</param>
@@ -2335,6 +2844,41 @@ namespace Rebellion.Tests.Content.Packages
             }
             Assert.Fail("Expected " + typeof(T).Name);
             return null;
+        }
+
+        /// <summary>
+        /// Creates a single release supplying both required game packs.
+        /// </summary>
+        /// <returns>The local archive path.</returns>
+        private string CreateBundle()
+        {
+            string archive = CreateArchive("First");
+            using (var zip = ZipFile.Open(archive, ZipArchiveMode.Update))
+            {
+                zip.GetEntry("pack.xml").Delete();
+                foreach (var id in new[] { "First", "Second" })
+                {
+                    using var writer = new StreamWriter(zip.CreateEntry(id + "/pack.xml").Open());
+                    writer.Write(
+                        $"<ContentPack><ID>{id}</ID><DisplayName>{id}</DisplayName><Version>1.0.0</Version></ContentPack>"
+                    );
+                }
+            }
+            return archive;
+        }
+
+        /// <summary>
+        /// Places a game pack in the editor's legacy working directory.
+        /// </summary>
+        /// <param name="id">The pack and folder name.</param>
+        /// <returns>The working folder.</returns>
+        private string WriteLoosePack(string id)
+        {
+            string mods = ContentFileResolver.ResolveModsRootPath(contentRoot);
+            Directory.CreateDirectory(mods);
+            string target = Path.Combine(mods, id);
+            Directory.Move(WritePackCopy(id, id, "1.0.0"), target);
+            return target;
         }
 
         /// <summary>

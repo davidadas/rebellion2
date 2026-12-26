@@ -225,6 +225,30 @@ namespace Rebellion.Tests.ContentEditor
         }
 
         [Test]
+        public async Task ValidateWorkingCopyAsync_ExternalEdit_LeavesConflictForSaveAsync()
+        {
+            using var project = CreateLoadableProject();
+            string path = Path.Combine(project.ProjectRootPath, "pack.xml");
+            var disk = XElement.Load(path);
+            disk.SetElementValue("DisplayName", "External edit");
+            disk.Save(path);
+            project.SetReleaseVersion("2.0.0");
+
+            await ContentPackEditorExporter.ValidateWorkingCopyAsync(
+                project,
+                null,
+                CancellationToken.None,
+                checkStartupAndMedia: false
+            );
+
+            var error = Assert.Throws<IOException>(() => ContentPackEditorStorage.Save(project));
+            Assert.That(
+                ContentPackEditorFileConflict.FromException(error)?.FilePath,
+                Is.EqualTo(path)
+            );
+        }
+
+        [Test]
         public async Task ValidateWorkingCopyAsync_UnsavedEdit_ValidatesItWithoutSavingAsync()
         {
             using ContentPackEditorProject project = CreateLoadableProject();

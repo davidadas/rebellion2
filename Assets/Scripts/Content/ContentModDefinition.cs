@@ -55,6 +55,12 @@ public sealed class ContentModDefinition
     public string Version => _version;
 
     /// <summary>
+    /// Gets the immediate Projects directory name for a working copy, or null for an installation.
+    /// </summary>
+    [PersistableIgnore]
+    public string ProjectFolder { get; private set; }
+
+    /// <summary>
     /// Gets the player-facing mod name.
     /// </summary>
     public string DisplayName => _displayName;
@@ -98,6 +104,41 @@ public sealed class ContentModDefinition
     /// <returns>Whether this mod supports the selected release.</returns>
     public bool SupportsPack(string id, string version) =>
         SupportsAllPacks || (BasePackID == id && BasePackVersion == version);
+
+    /// <summary>
+    /// Marks a runtime definition as a working copy without altering the authored version.
+    /// </summary>
+    /// <param name="folder">The directory name relative to Projects.</param>
+    /// <returns>The definition used by the Library and content loader.</returns>
+    internal ContentModDefinition AsDevelopment(string folder)
+    {
+        var copy = (ContentModDefinition)MemberwiseClone();
+        copy._displayName += " (Development)";
+        copy.ProjectFolder = folder;
+        return copy;
+    }
+
+    /// <summary>
+    /// Captures working folders in load order. An empty array denotes an entirely installed stack.
+    /// </summary>
+    /// <param name="mods">The selected definitions in load order.</param>
+    /// <returns>Relative folder names with empty entries for installed mods.</returns>
+    public static string[] GetProjectFolders(IReadOnlyList<ContentModDefinition> mods)
+    {
+        string[] folders = null;
+        for (int i = 0; i < mods.Count; i++)
+        {
+            if (mods[i].ProjectFolder == null)
+                continue;
+            if (folders == null)
+            {
+                folders = new string[mods.Count];
+                Array.Fill(folders, string.Empty);
+            }
+            folders[i] = mods[i].ProjectFolder;
+        }
+        return folders ?? Array.Empty<string>();
+    }
 
     /// <summary>
     /// Creates the manifest for a mod authored against an installed pack.
@@ -150,11 +191,10 @@ public sealed class ContentModRequirement
     /// <summary>
     /// Checks whether a mod release satisfies this requirement.
     /// </summary>
-    /// <param name="id">The available mod ID.</param>
-    /// <param name="version">The available mod version.</param>
+    /// <param name="mod">The candidate whose authored version is independent of release selection.</param>
     /// <returns>Whether the mod has the requested ID and any required version.</returns>
-    internal bool MatchesRelease(string id, string version) =>
-        ID == id && (string.IsNullOrEmpty(Version) || Version == version);
+    internal bool MatchesRelease(ContentModDefinition mod) =>
+        ID == mod.ID && (string.IsNullOrEmpty(Version) || Version == mod.Version);
 }
 
 /// <summary>

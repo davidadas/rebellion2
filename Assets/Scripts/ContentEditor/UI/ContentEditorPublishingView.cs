@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
+using System.Linq;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -60,10 +61,31 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
     private TextMeshProUGUI _identity;
 
     [SerializeField]
-    private TextMeshProUGUI _preview;
+    private GameObject _listingSidebar;
 
     [SerializeField]
-    private TextMeshProUGUI _review;
+    private ScrollAreaLayout _preview;
+
+    [SerializeField]
+    private ScrollAreaLayout _review;
+
+    [SerializeField]
+    private TextMeshProUGUI _previewName;
+
+    [SerializeField]
+    private TextMeshProUGUI _previewDescription;
+
+    [SerializeField]
+    private TextMeshProUGUI _previewRequirement;
+
+    [SerializeField]
+    private TextMeshProUGUI _reviewPackage;
+
+    [SerializeField]
+    private TextMeshProUGUI _reviewPack;
+
+    [SerializeField]
+    private TextMeshProUGUI _reviewDependencies;
 
     [SerializeField]
     private TextMeshProUGUI _status;
@@ -96,11 +118,17 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
     private ContentEditorImageCropView _imageCrop;
 
     private string[] _teams = Array.Empty<string>();
-    private string _preferredTeam;
+    private string _selectedTeam;
+    private float _contentZoom = 1;
+    private (string Team, string Package, string Version) _reviewedRelease;
+    private bool _showingDuplicate;
+    private string _packagePageUrl;
     private bool _busy;
     private Texture2D _iconTexture;
     private string _iconPath;
-    private (string ID, string Version, string BasePackID, bool AllPacks) _release;
+    private (string ID, bool AllPacks) _release;
+    private (string Pack, string[] Sources)[] _requiredPacks = Array.Empty<(string, string[])>();
+    private string _packSummary;
     private bool _bound;
     private int _step;
 
@@ -112,17 +140,31 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
     internal event Action PublishRequested;
     internal event Action ConnectionRequested;
     internal event Action CancelRequested;
-    internal event Action CommunityRequested;
+    internal event Action<string> CommunityRequested;
+    private (string Team, string Package, string Version) DraftIdentity =>
+        (_selectedTeam, _packageName.text.Trim(), ReleaseVersion);
+    internal string ReleaseVersion => _version.text.Trim();
     internal bool IsOpen => gameObject.activeSelf;
     internal ContentEditorDependenciesView Dependencies => _dependencies;
     internal ContentEditorImageCropView ImageCrop => _imageCrop;
     private IEnumerable<TMP_InputField> Fields =>
-        new[] { _packageName, _description, _website, _readme, _changelog };
+        new[] { _packageName, _description, _website, _readme, _changelog, _version };
 
     /// <summary>
     /// Binds the authored publishing controls when their dialog becomes active.
     /// </summary>
     private void Awake() => BindControls();
+
+    /// <summary>
+    /// Applies the workbench zoom while keeping the full dialog within the window.
+    /// </summary>
+    /// <param name="zoom">The requested scale.</param>
+    internal void SetContentZoom(float zoom)
+    {
+        _contentZoom = zoom;
+        if (IsOpen)
+            OnRectTransformDimensionsChange();
+    }
 
     /// <summary>
     /// Keeps publishing fields and actions inside a resized window.
@@ -131,7 +173,7 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
     private void OnRectTransformDimensionsChange()
     {
         if (_panel != null)
-            UILayout.FitPanel(_panel);
+            UILayout.FitPanel(_panel, preferredScale: _contentZoom);
     }
 
     /// <summary>
@@ -160,8 +202,15 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
             || _browseButton == null
             || _communityButton == null
             || _identity == null
+            || _listingSidebar == null
             || _preview == null
             || _review == null
+            || _previewName == null
+            || _previewDescription == null
+            || _previewRequirement == null
+            || _reviewPackage == null
+            || _reviewPack == null
+            || _reviewDependencies == null
             || _status == null
             || _iconLabel == null
             || _icon == null
@@ -183,9 +232,10 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
         _closeButton.onClick.AddListener(RequestClose);
         _browseButton.onClick.AddListener(RequestIcon);
         _dependencies.ChooseRequested += RequestDependencies;
-        _dependencies.Changed += RenderPreview;
+        _dependencies.Changed += RefreshRequirements;
         _communityButton.onClick.AddListener(RequestCommunity);
         _connectionButton.onClick.AddListener(ShowConnection);
+        _team.onValueChanged.AddListener(SelectTeam);
         _exportButton.onClick.AddListener(RequestExport);
         _bound = true;
     }
@@ -207,9 +257,10 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
             _closeButton.onClick.RemoveListener(RequestClose);
             _browseButton.onClick.RemoveListener(RequestIcon);
             _dependencies.ChooseRequested -= RequestDependencies;
-            _dependencies.Changed -= RenderPreview;
+            _dependencies.Changed -= RefreshRequirements;
             _communityButton.onClick.RemoveListener(RequestCommunity);
             _connectionButton.onClick.RemoveListener(ShowConnection);
+            _team.onValueChanged.RemoveListener(SelectTeam);
             _exportButton.onClick.RemoveListener(RequestExport);
         }
         ReleaseIcon();
@@ -220,16 +271,32 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
     /// </summary>
     /// <param name="project">The project whose current snapshot will be released.</param>
     /// <param name="settings">The saved publishing draft.</param>
-    internal void Show(ContentPackEditorProject project, ContentEditorPublishingSettings settings)
+    /// <param name="receipts">Known community releases that can supply required game packs.</param>
+    internal void Show(
+        ContentPackEditorProject project,
+        ContentEditorPublishingSettings settings,
+        IReadOnlyList<InstalledModPackage> receipts = null
+    )
     {
         BindControls();
-        _release = (
-            project.ID,
-            project.Version,
-            project.BasePackID,
-            project.Mod?.SupportsAllPacks == true
+        SetPackagePage(null);
+        _release = (project.ID, project.Mod?.SupportsAllPacks == true);
+        var packs = project.GetRequiredPacks();
+        var providers = ContentEditorModCatalog.IndexPackSources(
+            receipts ?? Array.Empty<InstalledModPackage>()
         );
-        _preferredTeam = settings.TeamName;
+        _requiredPacks = packs
+            .Select(pack =>
+                (
+                    $"{pack.ID} v{pack.Version}",
+                    providers[(pack.ID, pack.Version)]
+                        .Select(package => package.ReleaseID)
+                        .Distinct()
+                        .ToArray()
+                )
+            )
+            .ToArray();
+        _selectedTeam = settings.TeamName;
         RenderConnection(_teams);
         _packageName.SetTextWithoutNotify(settings.PackageName ?? string.Empty);
         _description.SetTextWithoutNotify(settings.Description ?? string.Empty);
@@ -237,13 +304,13 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
         _readme.SetTextWithoutNotify(settings.Readme ?? string.Empty);
         _dependencies.Show(settings.GetDependencies());
         _changelog.SetTextWithoutNotify(settings.Changelog ?? string.Empty);
-        _version.SetTextWithoutNotify(_release.Version);
+        _version.SetTextWithoutNotify(settings.GetReleaseVersion(project));
         _identity.text = project.DisplayName + (project.Mod == null ? " · Game pack" : " · Mod");
         SetIcon(settings.IconPath, null);
         ShowStatus(string.Empty);
-        SetStep(0);
         gameObject.SetActive(true);
-        UILayout.FitPanel(_panel);
+        SetStep(0);
+        OnRectTransformDimensionsChange();
         transform.SetAsLastSibling();
     }
 
@@ -254,7 +321,8 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
     internal ContentEditorPublishingSettings ReadSettings() =>
         new ContentEditorPublishingSettings
         {
-            TeamName = _teams.Length > 0 ? _teams[_team.value] : _preferredTeam ?? string.Empty,
+            ReleaseVersion = ReleaseVersion,
+            TeamName = _selectedTeam ?? string.Empty,
             PackageName = _packageName.text.Trim(),
             Description = _description.text.Trim(),
             WebsiteUrl = _website.text.Trim(),
@@ -283,7 +351,6 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
         _icon.enabled = _iconTexture != null;
         _iconLabel.text =
             bytes == null ? "Choose an image to crop to 256 × 256" : "256 × 256 PNG selected";
-        RenderPreview();
     }
 
     /// <summary>
@@ -308,6 +375,7 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
         string actionLabel = null
     )
     {
+        _showingDuplicate = false;
         _statusNotice.Show(message, isError ? actionLabel : null, isError ? correction : null);
         _status
             .GetComponent<ContentEditorColorBinding>()
@@ -331,7 +399,10 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
     {
         if (!IsOpen)
             return false;
-        RequestClose();
+        if (_team.IsExpanded)
+            _team.Hide();
+        else
+            RequestClose();
         return true;
     }
 
@@ -339,7 +410,25 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
     /// Updates the listing preview after one native text control changes.
     /// </summary>
     /// <param name="value">The edited value.</param>
-    private void HandleFieldChanged(string value) => RenderPreview();
+    private void HandleFieldChanged(string value)
+    {
+        ClearStaleReview();
+        if (_step == 0)
+            RenderPreview();
+    }
+
+    /// <summary>
+    /// Discards release-specific feedback when the author changes the team, name or version.
+    /// </summary>
+    private void ClearStaleReview()
+    {
+        if (_reviewedRelease == DraftIdentity)
+            return;
+        if (_showingDuplicate)
+            ShowStatus(string.Empty);
+        if (_packagePageUrl != null)
+            SetPackagePage(null);
+    }
 
     /// <summary>
     /// Shows the listing fields.
@@ -388,7 +477,7 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
             if (step > 1)
             {
                 invalidStep = 1;
-                settings.ValidateRelease(_release.ID, _release.Version);
+                settings.ValidateRelease(_release.ID, ReleaseVersion);
             }
             return true;
         }
@@ -407,6 +496,7 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
     private void SetStep(int step)
     {
         _step = step;
+        _listingSidebar.SetActive(step != 2);
         for (int i = 0; i < _stages.Length; i++)
         {
             _stages[i].SetActive(i == step);
@@ -416,7 +506,7 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
             step == 2 ? "Publish release"
             : step == 1 ? "Review release"
             : "Continue to release";
-        RenderPreview();
+        RefreshRequirements();
     }
 
     /// <summary>
@@ -432,6 +522,8 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
             return;
         else if (_teams.Length == 0)
             ShowConnection();
+        else if (Array.IndexOf(_teams, _selectedTeam) < 0)
+            ShowStatus("Choose an available team or reconnect the saved team.", true);
         else
             PublishRequested?.Invoke();
     }
@@ -470,10 +562,33 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
     /// <summary>
     /// Requests the community page where the author can upload the exported package.
     /// </summary>
-    private void RequestCommunity() => CommunityRequested?.Invoke();
+    private void RequestCommunity() => CommunityRequested?.Invoke(_packagePageUrl);
 
     /// <summary>
-    /// Refreshes listing text with the canonical pack version and inheritance requirement.
+    /// Updates the release preview and review without changing the author's dependency selections.
+    /// </summary>
+    private void RefreshRequirements()
+    {
+        var included = _dependencies.GetIncludedReleases();
+        _packSummary = string.Join(
+            "\n",
+            _requiredPacks.Select(item =>
+                item.Sources.Length == 0 || item.Sources.Any(included.Contains)
+                    ? item.Pack
+                    : item.Pack
+                        + "\nAdd "
+                        + string.Join(" or ", item.Sources)
+                        + " under Dependencies for automatic installation."
+            )
+        );
+        if (_step == 2)
+            RenderReview();
+        else
+            RenderPreview();
+    }
+
+    /// <summary>
+    /// Shows the catalog display name and pack compatibility in the listing preview.
     /// </summary>
     private void RenderPreview()
     {
@@ -481,33 +596,55 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
             return;
         string basePack =
             _release.AllPacks ? "All game packs"
-            : string.IsNullOrEmpty(_release.BasePackID) ? "Standalone game pack"
-            : "Requires " + _release.BasePackID;
-        _preview.text =
-            _packageName.text
-            + "\n\nVersion "
-            + _release.Version
-            + "\n\n"
-            + _description.text
-            + "\n\n"
-            + basePack;
-        string dependencies =
-            _dependencies.Read().Length == 0 ? "None" : string.Join("\n", _dependencies.Read());
-        _review.text =
-            "Package\n"
-            + _packageName.text
-            + " · "
-            + _release.Version
-            + "\n\nRequired game pack\n"
-            + (
-                _release.AllPacks ? "All game packs"
-                : string.IsNullOrEmpty(_release.BasePackID) ? "None"
-                : _release.BasePackID
-            )
-            + "\n\nRequired Thunderstore packages\n"
-            + dependencies
-            + "\n\nIncludes your project files, icon, readme, and release notes."
-            + "\nContent validation runs before publishing or export.";
+            : _requiredPacks.Length == 0 ? "Standalone game pack"
+            : "Requires " + _packSummary;
+        float next = PlaceValue(_previewName, _packageName.text.Replace('_', ' '), 0);
+        next = PlaceValue(_previewDescription, _description.text, next + 12);
+        _preview.SetContentHeight(PlaceValue(_previewRequirement, basePack, next + 12), true);
+    }
+
+    /// <summary>
+    /// Shows the exact package name and pinned dependencies when the author reviews the draft.
+    /// </summary>
+    private void RenderReview()
+    {
+        if (_step != 2)
+            return;
+
+        string[] dependencies = _dependencies.Read();
+        string requirement =
+            _release.AllPacks ? "All game packs"
+            : _requiredPacks.Length == 0 ? "None"
+            : _packSummary;
+        float next = PlaceValue(_reviewPackage, _packageName.text.Trim(), 14);
+        next = PlaceValue(_reviewPack, requirement, next + 28);
+        next = PlaceValue(
+            _reviewDependencies,
+            dependencies.Length == 0 ? "None" : string.Join("\n", dependencies),
+            next + 28
+        );
+        _review.SetContentHeight(next, true);
+    }
+
+    /// <summary>
+    /// Positions the whole row and measures its wrapped value so long names and lists stay readable.
+    /// </summary>
+    /// <param name="value">The authored value inside the row.</param>
+    /// <param name="text">The current draft text.</param>
+    /// <param name="top">The row's top edge in the scroll content.</param>
+    /// <returns>The bottom edge of the row.</returns>
+    private static float PlaceValue(TextMeshProUGUI value, string text, float top)
+    {
+        value.text = text;
+        RectTransform rect = value.rectTransform;
+        RectTransform row = (RectTransform)rect.parent;
+        row.anchoredPosition = new Vector2(0, -top);
+        float height = Mathf.Ceil(
+            value.GetPreferredValues(text, rect.rect.width, float.PositiveInfinity).y
+        );
+        rect.sizeDelta = new Vector2(rect.sizeDelta.x, height);
+        row.sizeDelta = new Vector2(row.sizeDelta.x, Mathf.Max(24, height + 2));
+        return top + row.sizeDelta.y;
     }
 
     /// <summary>
@@ -518,13 +655,19 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
     {
         BindControls();
         _teams = teams;
+        var options = new List<string>(teams);
+        if (teams.Length == 0)
+            options.Add("Connect Thunderstore to choose a team");
+        else if (string.IsNullOrEmpty(_selectedTeam))
+            _selectedTeam = teams[0];
+
+        ClearStaleReview();
+        int index = Array.IndexOf(teams, _selectedTeam);
+        if (index < 0 && teams.Length > 0)
+            options.Add(_selectedTeam + " (unavailable)");
         _team.ClearOptions();
-        _team.AddOptions(
-            teams.Length == 0
-                ? new List<string> { "Connect Thunderstore to choose a team" }
-                : new List<string>(teams)
-        );
-        _team.SetValueWithoutNotify(Math.Max(0, Array.IndexOf(teams, _preferredTeam)));
+        _team.AddOptions(options);
+        _team.SetValueWithoutNotify(index < 0 ? teams.Length : index);
         _team.RefreshShownValue();
         _team.interactable = !_busy && teams.Length > 0;
         _connectionButton.GetComponentInChildren<TMP_Text>().text =
@@ -532,13 +675,41 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
     }
 
     /// <summary>
+    /// Retains an explicit team choice across account checks and removes the unavailable option.
+    /// </summary>
+    /// <param name="index">The selected entry in the connected team list.</param>
+    private void SelectTeam(int index)
+    {
+        if (index < 0 || index >= _teams.Length)
+            return;
+        _selectedTeam = _teams[index];
+        ClearStaleReview();
+        if (_team.options.Count > _teams.Length)
+            _team.options.RemoveAt(_teams.Length);
+    }
+
+    /// <summary>
+    /// Keeps the review open so the release number can be corrected in place.
+    /// </summary>
+    /// <param name="version">The release already on Thunderstore.</param>
+    internal void ShowDuplicateVersion(string version)
+    {
+        ShowStatus($"Version {version} is already published. Enter a new release version.", true);
+        _reviewedRelease = DraftIdentity;
+        _showingDuplicate = true;
+    }
+
+    /// <summary>
     /// Points the release review toward the package being published.
     /// </summary>
-    /// <param name="available">Whether the controller has a reviewed package URL.</param>
-    internal void SetPublished(bool available) =>
-        _communityButton.GetComponentInChildren<TMP_Text>().text = available
-            ? "View package page"
-            : "Open Thunderstore";
+    /// <param name="url">The submitted release URL, or null to open the community page.</param>
+    internal void SetPackagePage(string url)
+    {
+        _reviewedRelease = DraftIdentity;
+        _packagePageUrl = url;
+        _communityButton.GetComponentInChildren<TMP_Text>().text =
+            url != null ? "View package page" : "Open Thunderstore";
+    }
 
     /// <summary>
     /// Keeps cancellation available while protecting the release fields during a network operation.

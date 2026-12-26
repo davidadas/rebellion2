@@ -930,6 +930,43 @@ namespace Rebellion.Tests.Content
             }
         }
 
+        [TestCase(true, "Original")]
+        [TestCase(false, null)]
+        public void DiscoverCompatibleMods_InstalledUpdate_OnlyOffersTheBoundRelease(
+            bool retained,
+            string expectedName
+        )
+        {
+            WithEmptyInstallation(contentRoot =>
+            {
+                WritePackDefinition(contentRoot, "Base", "base", null);
+                string mods = ContentFileResolver.ResolveModsRootPath(contentRoot);
+                const string manifest =
+                    "<ContentPackage Type='Mod'><ID>helper</ID><DisplayName>Original</DisplayName>"
+                    + "<Version>1.0.0</Version><BasePackID>base</BasePackID>"
+                    + "<BasePackVersion>1.0.0</BasePackVersion></ContentPackage>";
+                if (retained)
+                    WriteFile(Path.Combine(mods, ".versions", "old"), "pack.xml", manifest);
+                WriteFile(
+                    Path.Combine(mods, "current"),
+                    "pack.xml",
+                    manifest.Replace("Original", "Updated").Replace("<Version>1", "<Version>2")
+                );
+                var bindings = new ContentModBindings(
+                    new Dictionary<string, string> { { "helper", "1.0.0" } },
+                    null
+                );
+
+                var choices = ContentPackLoader.DiscoverCompatibleMods(
+                    contentRoot,
+                    "base",
+                    workingBindings: bindings
+                );
+
+                Assert.That(choices.SingleOrDefault()?.DisplayName, Is.EqualTo(expectedName));
+            });
+        }
+
         [TestCase("alpha", "bravo")]
         [TestCase("FFFFFFFFFFFFFFFFFFFFFFFF", "000000000000000000000000")]
         public void CreateModFolderResolver_IndependentOverrides_BreaksTiesByModID(

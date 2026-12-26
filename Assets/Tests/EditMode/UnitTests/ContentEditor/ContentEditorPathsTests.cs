@@ -54,6 +54,19 @@ namespace Rebellion.Tests.ContentEditor
                 Directory.Delete(directory, true);
         }
 
+        [TestCase("pack.xml")]
+        [TestCase("mod.xml")]
+        public void VerifyProjectParent_InsideExistingProject_RejectsNestedDestination(
+            string manifest
+        )
+        {
+            string parent = Path.Combine(directory, "Working");
+            File.WriteAllText(Path.Combine(parent, manifest), "<ContentPackage Type='Mod'/>");
+            Assert.Throws<IOException>(() =>
+                ContentEditorPaths.VerifyProjectParent(Path.Combine(parent, "campaigns"))
+            );
+        }
+
         [Test]
         public void Resolve_NewDestinationUnderAnAlias_RetainsTheSuffixOnThePhysicalParent()
         {

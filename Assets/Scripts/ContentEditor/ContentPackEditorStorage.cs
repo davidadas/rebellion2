@@ -15,6 +15,7 @@ using Rebellion.Util.Serialization;
 public static class ContentPackEditorStorage
 {
     private const string _defaultGameConfigAddress = "Pack/Shared/Data/game-config.xml";
+    internal const string InitialScenarioFile = "initial-scenario.xml";
     private const string _packDefinitionAddress = "Pack/pack.xml";
 
     /// <summary>
@@ -23,13 +24,38 @@ public static class ContentPackEditorStorage
     /// <param name="contentRoot">The editor's installed content root.</param>
     /// <param name="folder">The exact local project selected for deletion.</param>
     /// <param name="store">The inventory of files owned by downloaded packages.</param>
-    /// <param name="protectedContentIDs">Content currently in use by the editor.</param>
+    /// <param name="openProject">The project still open in the editor, if any.</param>
     /// <returns>The native content definition removed with the project.</returns>
     internal static InstalledModContent DeleteLocalProject(
         string contentRoot,
         string folder,
         ModPackageStore store,
-        IReadOnlyCollection<string> protectedContentIDs
+        ContentPackEditorProject openProject
+    )
+    {
+        var (target, removed) = ValidateLocalProjectRemoval(
+            contentRoot,
+            folder,
+            store,
+            openProject
+        );
+        Directory.Delete(target, recursive: true);
+        return removed;
+    }
+
+    /// <summary>
+    /// Checks the same deletion constraints before closing a project and immediately before removal.
+    /// </summary>
+    /// <param name="contentRoot">The installed content directory.</param>
+    /// <param name="folder">The exact folder selected for deletion.</param>
+    /// <param name="store">The installed content inventory.</param>
+    /// <param name="openProject">The project that will remain open after deletion.</param>
+    /// <returns>The verified directory and the content it owns.</returns>
+    internal static (string Target, InstalledModContent Removed) ValidateLocalProjectRemoval(
+        string contentRoot,
+        string folder,
+        ModPackageStore store,
+        ContentPackEditorProject openProject
     )
     {
         string fullPath = Path.GetFullPath(folder);
@@ -48,6 +74,10 @@ public static class ContentPackEditorStorage
             )
             || ContentEditorPaths.Contains(target, contentRoot)
             || ContentEditorPaths.Contains(target, modsRoot)
+            || ContentEditorPaths.Contains(
+                target,
+                ContentFileResolver.ResolveProjectsRootPath(contentRoot)
+            )
         )
             throw new IOException("Choose a local project folder without a filesystem link.");
 
@@ -64,28 +94,22 @@ public static class ContentPackEditorStorage
                 "This folder is owned by an installed package. Remove it from the package manager."
             );
 
+        if (
+            openProject != null
+            && (
+                ContentEditorPaths.Contains(target, openProject.ProjectRootPath)
+                || openProject.UsesDependencyFolder(target)
+            )
+        )
+            throw new IOException($"Close {openProject.DisplayName} before deleting this folder.");
         InstalledModContent removed = store.ValidateLocalProjectRemoval(
             target,
-            protectedContentIDs
+            openProject?.GetProtectedContentIDs() ?? Array.Empty<string>(),
+            UserSettingsManager.CreateModRemovalCheck(contentRoot)
         );
 
-        Stack<string> pending = new();
-        pending.Push(target);
-        while (pending.TryPop(out string directory))
-        {
-            foreach (string entry in Directory.EnumerateFileSystemEntries(directory))
-            {
-                FileAttributes attributes = File.GetAttributes(entry);
-                if ((attributes & FileAttributes.ReparsePoint) != 0)
-                    throw new IOException(
-                        "This project contains a filesystem link. Remove the link before deleting the project."
-                    );
-                if ((attributes & FileAttributes.Directory) != 0)
-                    pending.Push(entry);
-            }
-        }
-        Directory.Delete(target, recursive: true);
-        return removed;
+        ContentEditorPaths.VisitProjectFiles(target, !removed.IsPack);
+        return (target, removed);
     }
 
     /// <summary>
@@ -152,7 +176,12 @@ public static class ContentPackEditorStorage
                         && project.Mod.BasePackVersion == preview.Version
             )
         )
-            return OpenFolder(project.ContentRootPath, project.ProjectRootPath, preview);
+            return OpenFolder(
+                project.ContentRootPath,
+                project.ProjectRootPath,
+                preview,
+                project.GetDependencies(preview)
+            );
 
         return UpdateModManifest(
             project,
@@ -216,7 +245,11 @@ public static class ContentPackEditorStorage
                         project.ProjectRootPath,
                         mod,
                         preview.ID,
-                        preview.Version
+                        preview.Version,
+                        selectProjects: UserSettingsManager
+                            .ReadContentSelection()
+                            .GetSelectedProjects,
+                        dependencies: project.GetDependencies(preview)
                     );
                     if (mod.ClientOnly)
                         resolver.ValidateClientOnlyContent(
@@ -284,6 +317,32 @@ public static class ContentPackEditorStorage
         string contentRootPath,
         string packRootPath,
         ContentPackDefinition preview = null
+    ) => OpenFolder(contentRootPath, packRootPath, preview, null);
+
+    /// <summary>
+    /// Reopens staged files with the working copies used by the open editor, even if the Library changed.
+    /// </summary>
+    /// <param name="project">Source of the preview pack and resolved dependency folders.</param>
+    /// <param name="staging">The staged project directory.</param>
+    /// <returns>The isolated snapshot for validation, publishing or play.</returns>
+    internal static ContentPackEditorProject OpenSnapshot(
+        ContentPackEditorProject project,
+        string staging
+    ) => OpenFolder(project.ContentRootPath, staging, project.Definition, project.Dependencies);
+
+    /// <summary>
+    /// Resolves dependencies from the Library on first open or from a captured selection for a snapshot.
+    /// </summary>
+    /// <param name="contentRootPath">Installed content directory.</param>
+    /// <param name="packRootPath">Authored or staged project directory.</param>
+    /// <param name="preview">Preview pack for a universal mod.</param>
+    /// <param name="dependencies">Captured versions and sources, or null when opening a new session.</param>
+    /// <returns>The editable project.</returns>
+    private static ContentPackEditorProject OpenFolder(
+        string contentRootPath,
+        string packRootPath,
+        ContentPackDefinition preview,
+        ContentModBindings dependencies
     )
     {
         ContentEditorPaths.VerifyWritableLocation(contentRootPath, packRootPath);
@@ -305,7 +364,12 @@ public static class ContentPackEditorStorage
                 packRootPath,
                 mod,
                 preview?.ID,
-                preview?.Version
+                preview?.Version,
+                selectProjects: dependencies == null
+                    ? (id, version) =>
+                        UserSettingsManager.ReadContentSelection().GetSelectedProjects(id, version)
+                    : null,
+                dependencies: dependencies
             );
             ContentPackDefinition effective = ContentPackLoader.ReadModPackDefinition(modResolver);
             string writablePack = Path.Combine(packRootPath, "Content", "Pack");
@@ -371,10 +435,10 @@ public static class ContentPackEditorStorage
     }
 
     /// <summary>
-    /// Creates a derived pack that initially inherits every authored document from a base pack.
+    /// Creates a game pack in its default working directory.
     /// </summary>
     /// <param name="contentRootPath">The external Content directory.</param>
-    /// <param name="basePackID">The installed base-pack identifier.</param>
+    /// <param name="basePackID">The installed base-pack identifier, or null for an independent draft.</param>
     /// <param name="packID">The new stable pack identifier.</param>
     /// <param name="displayName">The new user-facing name.</param>
     /// <param name="version">The initial pack version.</param>
@@ -391,7 +455,12 @@ public static class ContentPackEditorStorage
         return CreateInFolder(
             contentRootPath,
             basePackID,
-            Path.Combine(ContentFileResolver.ResolveModsRootPath(contentRootPath), packID),
+            Path.Combine(
+                basePackID == null
+                    ? ContentFileResolver.ResolveProjectsRootPath(contentRootPath)
+                    : ContentFileResolver.ResolveModsRootPath(contentRootPath),
+                packID
+            ),
             packID,
             displayName,
             version
@@ -399,10 +468,10 @@ public static class ContentPackEditorStorage
     }
 
     /// <summary>
-    /// Creates a derived pack in a chosen working folder without modifying installed base content.
+    /// Creates an independent or inherited project without modifying installed content.
     /// </summary>
     /// <param name="contentRootPath">The installed Content directory.</param>
-    /// <param name="basePackID">The installed pack to inherit.</param>
+    /// <param name="basePackID">The installed pack to inherit, or null for an independent game pack.</param>
     /// <param name="packRootPath">The new working folder.</param>
     /// <param name="packID">The new stable identifier.</param>
     /// <param name="displayName">The new display name.</param>
@@ -428,17 +497,10 @@ public static class ContentPackEditorStorage
         if (allPacks && !clientOnly || clientOnly && !asMod)
             throw new ArgumentException("Only visuals and audio mods can support all packs.");
         ValidateIdentity(packID, displayName, version);
-        ContentFileResolver baseResolver = ContentPackLoader.CreatePackResolver(
-            contentRootPath,
-            basePackID,
-            basePackVersion
-        );
-        ContentPackDefinition baseDefinition =
-            ContentDefinitionSerializer.Deserialize<ContentPackDefinition>(
-                Path.Combine(baseResolver.PackRootPath, "pack.xml")
-            );
+        if (basePackID == null && (asMod || basePackVersion != null))
+            throw new ArgumentException("Select a game pack for this project.", nameof(basePackID));
 
-        ContentEditorPaths.VerifyWritableLocation(contentRootPath, packRootPath);
+        ContentEditorPaths.VerifyProjectLocation(contentRootPath, packRootPath);
         string packRoot = Path.GetFullPath(packRootPath);
         bool directoryExisted = Directory.Exists(packRoot);
         if (
@@ -446,11 +508,6 @@ public static class ContentPackEditorStorage
             || directoryExisted && Directory.EnumerateFileSystemEntries(packRoot).Any()
         )
             throw new IOException("Choose a new or empty project folder.");
-        foreach (string inheritedRoot in baseResolver.PackRootPaths)
-        {
-            if (ContentEditorPaths.Contains(inheritedRoot, packRoot))
-                throw new IOException("Choose a working folder outside the base game pack.");
-        }
         if (
             ContentPackLoader
                 .DiscoverPacks(contentRootPath)
@@ -458,21 +515,42 @@ public static class ContentPackEditorStorage
         )
             throw new InvalidDataException($"A game pack already declares ID '{packID}'.");
 
-        string[] themePaths = ContentPackLoader
-            .ReadThemePaths(baseResolver, baseDefinition)
-            .ToArray();
-        ValidateNeutralTheme(
-            themePaths.Select(path => ContentXmlOverrides.Load(baseResolver, "Pack/" + path))
-        );
+        ContentPackDefinition baseDefinition = null;
+        string[] themePaths = null;
+        List<ContentPackDependency> parents = null;
+        if (basePackID != null)
+        {
+            ContentFileResolver baseResolver = ContentPackLoader.CreatePackResolver(
+                contentRootPath,
+                basePackID,
+                basePackVersion
+            );
+            foreach (string inheritedRoot in baseResolver.PackRootPaths)
+            {
+                if (ContentEditorPaths.Contains(inheritedRoot, packRoot))
+                    throw new IOException("Choose a working folder outside the base game pack.");
+            }
+            baseDefinition = ContentDefinitionSerializer.Deserialize<ContentPackDefinition>(
+                Path.Combine(baseResolver.PackRootPath, "pack.xml")
+            );
+            if (!asMod && basePackVersion != null)
+                parents = ContentPackLoader.DescribePackRoots(baseResolver.PackRootPaths).ToList();
+            themePaths = ContentPackLoader.ReadThemePaths(baseResolver, baseDefinition).ToArray();
+            ValidateNeutralTheme(
+                themePaths.Select(path => ContentXmlOverrides.Load(baseResolver, "Pack/" + path))
+            );
+        }
+
+        var createdFiles = new List<string>();
+        string draftDirectory = null;
         string manifestPath = Path.Combine(packRoot, ContentPackageManifest.FileName);
-        bool ownsManifest = false;
         try
         {
             Directory.CreateDirectory(packRoot);
             if (asMod)
             {
                 using FileStream output = new FileStream(manifestPath, FileMode.CreateNew);
-                ownsManifest = true;
+                createdFiles.Add(manifestPath);
                 using StringWriter xml = new StringWriter();
                 new GameSerializer(typeof(ContentModDefinition)).Serialize(
                     xml,
@@ -492,23 +570,47 @@ public static class ContentPackEditorStorage
             {
                 ContentDefinitionSerializer.Serialize(
                     manifestPath,
-                    CloneDefinition(
-                        baseDefinition,
-                        packID.Trim(),
-                        displayName.Trim(),
-                        version.Trim(),
-                        themePaths
-                    ),
+                    baseDefinition == null
+                        ? CreateIndependentPack(
+                            packRoot,
+                            packID.Trim(),
+                            displayName.Trim(),
+                            version.Trim(),
+                            createdFiles
+                        )
+                        : CloneDefinition(
+                            baseDefinition,
+                            packID.Trim(),
+                            displayName.Trim(),
+                            version.Trim(),
+                            parents,
+                            themePaths
+                        ),
                     usePackageManifest: true
                 );
-                ownsManifest = true;
+                createdFiles.Add(manifestPath);
+            }
+            if (baseDefinition == null)
+            {
+                draftDirectory = Path.Combine(packRoot, ContentEditorAssetChange.EditorDirectory);
+                Directory.CreateDirectory(draftDirectory);
+                string initial = Path.Combine(draftDirectory, InitialScenarioFile);
+                using var output = new FileStream(initial, FileMode.CreateNew);
+                createdFiles.Add(initial);
+                new XElement("InitialScenario", packID.Trim()).Save(output);
             }
             return OpenFolder(contentRootPath, packRoot, baseDefinition);
         }
         catch
         {
-            if (ownsManifest && File.Exists(manifestPath))
-                File.Delete(manifestPath);
+            foreach (string path in createdFiles)
+                File.Delete(path);
+            if (
+                draftDirectory != null
+                && Directory.Exists(draftDirectory)
+                && !Directory.EnumerateFileSystemEntries(draftDirectory).Any()
+            )
+                Directory.Delete(draftDirectory);
             if (
                 !directoryExisted
                 && Directory.Exists(packRoot)
@@ -517,6 +619,85 @@ public static class ContentPackEditorStorage
                 Directory.Delete(packRoot);
             throw;
         }
+    }
+
+    /// <summary>
+    /// Creates editable catalogs and an unconfigured scenario without importing gameplay or assets.
+    /// </summary>
+    /// <param name="folder">The verified empty project directory.</param>
+    /// <param name="id">The independent pack identifier.</param>
+    /// <param name="name">The pack and initial scenario display name.</param>
+    /// <param name="version">The initial release version.</param>
+    /// <param name="createdFiles">Files owned by this creation attempt for rollback.</param>
+    /// <returns>The manifest referencing the new local documents.</returns>
+    private static ContentPackDefinition CreateIndependentPack(
+        string folder,
+        string id,
+        string name,
+        string version,
+        ICollection<string> createdFiles
+    )
+    {
+        // Track each new file for rollback as soon as the exclusive create succeeds.
+        string Write(string path, XElement root)
+        {
+            string file = Path.Combine(folder, path);
+            using var output = new FileStream(file, FileMode.CreateNew);
+            createdFiles.Add(file);
+            root.Save(output);
+            return path;
+        }
+
+        string theme = Write(
+            "neutral.xml",
+            new XElement(
+                "FactionThemes",
+                new XElement("FactionTheme", new XElement("FactionInstanceID", "DEFAULT"))
+            )
+        );
+        string generation = Write(
+            "generation.xml",
+            new XElement(
+                "GameGenerationConfig",
+                new XElement("Officers"),
+                new XElement("GalaxyClassification"),
+                new XElement("PlanetResources"),
+                new XElement("PlanetSupport"),
+                new XElement("FacilityGeneration"),
+                new XElement("UnitDeployment")
+            )
+        );
+        string scenario = Write(
+            "scenario.xml",
+            new XElement(
+                "Scenario",
+                new XElement("ID", id),
+                new XElement("DisplayName", name),
+                new XElement("GenerationConfigPath", generation),
+                new XElement("PlayableFactionIDs")
+            )
+        );
+        return new ContentPackDefinition
+        {
+            ID = id,
+            DisplayName = name,
+            Version = version,
+            DefaultScenarioID = id,
+            ScenarioPaths = new() { scenario },
+            ThemePaths = new() { theme },
+            PlanetSectorsPath = Write("planet-sectors.xml", new XElement("PlanetSectors")),
+            BuildingsPath = Write("buildings.xml", new XElement("Buildings")),
+            OfficerTraitsPath = Write("officer-traits.xml", new XElement("OfficerTraits")),
+            GameEventsPath = Write("game-events.xml", new XElement("GameEvents")),
+            MessageDefinitionsPath = Write(
+                "message-definitions.xml",
+                new XElement("MessageDefinitions")
+            ),
+            EncyclopediaEntriesPath = Write(
+                "encyclopedia-entries.xml",
+                new XElement("EncyclopediaEntries")
+            ),
+        };
     }
 
     /// <summary>
@@ -766,21 +947,17 @@ public static class ContentPackEditorStorage
             ValidateIdentity(definition.ID, definition.DisplayName, definition.Version);
         }
 
+        ContentFileResolver nextResolver = project.CreateResolver(definition);
         Dictionary<string, ContentPackEditorDocument> openDocuments = null;
-        if (definition.BasePackID == project.Definition.BasePackID)
+        if (project.PackRoots.SequenceEqual(nextResolver.PackRootPaths, StringComparer.Ordinal))
         {
             openDocuments = project.AllDocuments.ToDictionary(item => item.Address);
             openDocuments[document.Address] = disk;
         }
         project.ReloadDocument(
             document,
-            CreateDocuments(
-                project.CreateResolver(definition),
-                definition,
-                modPackRoot,
-                openDocuments
-            ),
-            definition
+            CreateDocuments(nextResolver, definition, modPackRoot, openDocuments),
+            (definition, nextResolver.PackRootPaths)
         );
     }
 
@@ -858,6 +1035,7 @@ public static class ContentPackEditorStorage
     /// <param name="packID">The new pack identifier.</param>
     /// <param name="displayName">The new display name.</param>
     /// <param name="version">The new version.</param>
+    /// <param name="parents">Exact releases selected by the author, or null for unversioned inheritance.</param>
     /// <param name="themePaths">The effective theme paths of the base pack.</param>
     /// <returns>The derived manifest.</returns>
     private static ContentPackDefinition CloneDefinition(
@@ -865,6 +1043,7 @@ public static class ContentPackEditorStorage
         string packID,
         string displayName,
         string version,
+        List<ContentPackDependency> parents,
         IEnumerable<string> themePaths
     )
     {
@@ -872,6 +1051,7 @@ public static class ContentPackEditorStorage
         {
             ID = packID,
             BasePackID = source.ID,
+            InheritedPacks = parents,
             Version = version,
             DisplayName = displayName,
             DefaultScenarioID = source.DefaultScenarioID,
@@ -1647,10 +1827,9 @@ public static class ContentPackEditorStorage
             ContentDefinitionSerializer.DeserializeText<ContentPackDefinition>(manifest.Text);
         ValidateIdentity(nextDefinition.ID, nextDefinition.DisplayName, nextDefinition.Version);
         ContentFileResolver nextResolver = project.CreateResolver(nextDefinition);
-        bool baseChanged = !string.Equals(
-            project.Definition.BasePackID,
-            nextDefinition.BasePackID,
-            StringComparison.Ordinal
+        bool baseChanged = !project.PackRoots.SequenceEqual(
+            nextResolver.PackRootPaths,
+            StringComparer.Ordinal
         );
         if (baseChanged && !allowBaseChange)
             throw new InvalidOperationException(
@@ -1681,13 +1860,21 @@ public static class ContentPackEditorStorage
             document.VerifyUnchangedSources(overwrites?.GetValueOrDefault(document));
         }
         ContentPackEditorSaveRecovery recovery = project.BeginDocumentSave(dirtyDocuments);
-        IReadOnlyList<ContentPackEditorDocument> refreshed = null;
+        List<ContentPackEditorDocument> refreshed = null;
         try
         {
             foreach (ContentPackEditorDocument document in dirtyDocuments)
                 recovery.Write(document, overwrites?.GetValueOrDefault(document));
             if (baseChanged)
-                refreshed = CreateDocuments(nextResolver, nextDefinition);
+            {
+                refreshed = CreateDocuments(
+                    nextResolver,
+                    nextDefinition,
+                    project.Mod == null ? null : project.PackRootPath
+                );
+                if (project.ModManifest != null)
+                    refreshed.Add(project.ModManifest);
+            }
         }
         catch (Exception saveFailure)
         {
@@ -1706,7 +1893,7 @@ public static class ContentPackEditorStorage
         }
         foreach (ContentPackEditorDocument document in dirtyDocuments)
             document.AcceptSave();
-        project.AcceptSave(nextDefinition, refreshed);
+        project.AcceptSave(nextDefinition, nextResolver.PackRootPaths, refreshed);
         project.CompleteDocumentSave();
     }
 
