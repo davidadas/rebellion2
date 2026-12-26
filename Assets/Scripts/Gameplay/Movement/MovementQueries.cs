@@ -1259,11 +1259,22 @@ namespace Rebellion.Gameplay
                 return false;
             if (planet.GetOwnerInstanceID() == owner)
                 return !BlockadeQueries.IsBlockadedFor(_game, planet, owner);
-            return unit is Regiment
-                && !planet.IsColonized
-                && string.IsNullOrEmpty(planet.GetOwnerInstanceID())
-                && planet.WasVisitedBy(owner);
+            return CanLandDivertedRegiment(unit, planet);
         }
+
+        /// <summary>
+        /// Checks the neutral landing exception shared by diversion, production and dispatch.
+        /// New manufacturing orders still require an owned surface destination.
+        /// </summary>
+        /// <param name="unit">The reinforcement being redirected or delivered.</param>
+        /// <param name="destination">The assigned landing site.</param>
+        /// <returns>True for a regiment landing on a known, empty and unclaimed world.</returns>
+        internal static bool CanLandDivertedRegiment(IMovable unit, ContainerNode destination) =>
+            unit is Regiment
+            && destination is Planet { IsDestroyed: false, IsColonized: false } planet
+            && string.IsNullOrEmpty(planet.GetOwnerInstanceID())
+            && !string.IsNullOrEmpty(unit.GetOwnerInstanceID())
+            && planet.WasVisitedBy(unit.GetOwnerInstanceID());
 
         /// <summary>
         /// Resolves the last visited container retained by a movement, including older deliveries.

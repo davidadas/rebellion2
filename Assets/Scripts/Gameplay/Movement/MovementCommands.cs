@@ -894,6 +894,7 @@ namespace Rebellion.Gameplay
             if (
                 destinationPlanet.GetOwnerInstanceID() != unit.GetOwnerInstanceID()
                 && !MovementQueries.CanEnterHostileOrbit(unit, destination)
+                && !MovementQueries.CanLandDivertedRegiment(unit, destination)
             )
             {
                 ExecuteMove(unit, origin, _pendingResults, out _);

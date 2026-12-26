@@ -311,13 +311,15 @@ namespace Rebellion.Gameplay
             string sourceEventInstanceID = null
         )
         {
+            string journeyEvent = unit.Movement?.SourceEventInstanceID;
             return new GameObjectDestroyedResult
             {
                 DestroyedObject = unit,
                 DestroyedBy = cause,
                 Context = planet,
-                SourceEventInstanceID =
-                    unit.Movement?.SourceEventInstanceID ?? sourceEventInstanceID,
+                SourceEventInstanceID = string.IsNullOrWhiteSpace(journeyEvent)
+                    ? sourceEventInstanceID
+                    : journeyEvent,
                 Tick = _game.CurrentTick,
                 Reason = UnitDestructionReason.Direct,
             };
@@ -461,7 +463,13 @@ namespace Rebellion.Gameplay
                     continue;
                 }
 
-                RelocateRemovedCapitalShipOccupant(occupant, liveFleet, origin, results);
+                RelocateRemovedCapitalShipOccupant(
+                    occupant,
+                    liveFleet,
+                    origin,
+                    removal.SourceEventInstanceID,
+                    results
+                );
                 if (
                     withdrawals != null
                     && liveFleet?.Movement != null
@@ -479,11 +487,13 @@ namespace Rebellion.Gameplay
         /// <param name="occupant">The surviving occupant.</param>
         /// <param name="fleet">The former fleet when it remains active.</param>
         /// <param name="origin">The planet where removal occurred.</param>
+        /// <param name="sourceEventInstanceID">The event that removed the carrier.</param>
         /// <param name="results">The collection receiving recovery facts.</param>
         private void RelocateRemovedCapitalShipOccupant(
             IMovable occupant,
             Fleet fleet,
             Planet origin,
+            string sourceEventInstanceID,
             ICollection<GameResult> results
         )
         {
@@ -510,7 +520,7 @@ namespace Rebellion.Gameplay
             }
             if (destination == null)
             {
-                ResolveStrandedOccupant(occupant, origin, results);
+                ResolveStrandedOccupant(occupant, origin, sourceEventInstanceID, results);
                 return;
             }
 
@@ -538,10 +548,12 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="occupant">The stranded occupant.</param>
         /// <param name="origin">The removal planet.</param>
+        /// <param name="sourceEventInstanceID">The fallback event when the unit has no scripted journey.</param>
         /// <param name="results">The collection receiving losses or custody changes.</param>
         private void ResolveStrandedOccupant(
             IMovable occupant,
             Planet origin,
+            string sourceEventInstanceID,
             ICollection<GameResult> results
         )
         {
@@ -549,7 +561,13 @@ namespace Rebellion.Gameplay
             {
                 // The carrier's removal already removed its children from the scene.
                 if (occupant is IManufacturable unit && !unit.IsAtAssignedContainer())
-                    results.Add(CreateInboundLoss(occupant, origin));
+                    results.Add(
+                        CreateInboundLoss(
+                            occupant,
+                            origin,
+                            sourceEventInstanceID: sourceEventInstanceID
+                        )
+                    );
                 return;
             }
 

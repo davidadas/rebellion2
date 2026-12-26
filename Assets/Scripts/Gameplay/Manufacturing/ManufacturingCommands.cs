@@ -1012,6 +1012,65 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
+        /// Removes a destroyed order before a replacement can reuse its slot. Destruction has
+        /// already detached the unit, so only the matching queue entry belongs to this operation.
+        /// </summary>
+        /// <param name="order">The unit destroyed during construction.</param>
+        /// <param name="results">Receives the idle notification if the lane is now empty.</param>
+        internal void RemoveDestroyedOrder(IManufacturable order, List<GameResult> results)
+        {
+            if (string.IsNullOrEmpty(order.ProducerPlanetID))
+                return;
+
+            Planet producer = _game.GetSceneNodeByInstanceID<Planet>(order.ProducerPlanetID);
+            ManufacturingType type = order.GetManufacturingType();
+            if (
+                producer == null
+                || !producer
+                    .GetManufacturingQueue()
+                    .TryGetValue(type, out List<IManufacturable> items)
+                || items == null
+            )
+                return;
+
+            int index = items.FindIndex(item => ReferenceEquals(item, order));
+            if (index < 0)
+                return;
+
+            items.RemoveAt(index);
+            order.ManufacturingQueueSequence = 0;
+            if (items.Count > 0)
+                return;
+
+            producer.GetManufacturingQueue().Remove(type);
+            if (
+                producer.GetProductionFacilityCount(type) > 0
+                && !string.IsNullOrEmpty(producer.GetOwnerInstanceID())
+            )
+                results.Add(CreateQueueIdleResult(producer, type));
+        }
+
+        /// <summary>
+        /// Creates the result emitted when a manufacturing queue becomes idle.
+        /// </summary>
+        /// <param name="planet">The production planet.</param>
+        /// <param name="type">The idle manufacturing type.</param>
+        /// <returns>The queue-idle result.</returns>
+        internal ManufacturingIdleResult CreateQueueIdleResult(
+            Planet planet,
+            ManufacturingType type
+        )
+        {
+            return new ManufacturingIdleResult
+            {
+                ProductionPlanet = planet,
+                Faction = _game.GetFactionByOwnerInstanceID(planet.GetOwnerInstanceID()),
+                ManufacturingType = type,
+                Tick = _game.CurrentTick,
+            };
+        }
+
+        /// <summary>
         /// Clears one manufacturing queue on a planet.
         /// </summary>
         /// <param name="planet">The planet whose queue should be cleared.</param>
