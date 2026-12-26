@@ -89,6 +89,35 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
+        public void TryExecute_InboundDefender_ReportListsOnlyOfficersAtPlanet()
+        {
+            GameRoot game = CreateGame();
+            (Planet planet, _) = CreatePlanet(game, "p1", "empire", energy: 10);
+            AddRegiment(game, planet, "defender", "empire");
+            Officer inbound = EntityFactory.CreateOfficer("inbound", "empire");
+            inbound.Movement = TestMovement.Create(transitTicks: 10, ticksElapsed: 2);
+            game.AttachNode(inbound, planet);
+            game.AttachNode(EntityFactory.CreateOfficer("present", "empire"), planet);
+            Fleet fleet = AddBombardmentFleet(game, planet, "alliance", bombardment: 1);
+
+            BombardmentResult result = MakeBombardment(
+                    game,
+                    new SequenceRNG(intValues: new[] { 1, 0, 10 })
+                )
+                .TryExecute(new[] { fleet }, planet, BombardmentType.Military);
+            CombatReport report = CombatReport.Capture(result, "alliance", null, null);
+
+            CollectionAssert.AreEqual(
+                new[] { "present" },
+                report
+                    .DefendingUnits.Where(unit =>
+                        unit.Category == CombatReportUnitCategory.Personnel
+                    )
+                    .Select(unit => unit.InstanceID)
+            );
+        }
+
+        [Test]
         public void TryExecute_InTransitDefendingFleet_OmitsFleetUnitsFromResult()
         {
             GameRoot game = CreateGame();
@@ -589,19 +618,7 @@ namespace Rebellion.Tests.Gameplay
         [Test]
         public void TryExecute_GroundCannonDestroysCarrier_DestroysEmbarkedCombatUnits()
         {
-            GameRoot game = CreateGame();
-            (Planet planet, _) = CreatePlanet(game, "p1", "empire", energy: 1);
-            (Planet fallback, _) = CreatePlanet(game, "fallback", "alliance", energy: 1);
-            Building groundCannon = AddBuilding(
-                game,
-                planet,
-                "ground-cannon",
-                "empire",
-                BuildingType.Weapon
-            );
-            groundCannon.WeaponPower = 100;
-            Fleet fleet = AddBombardmentFleet(game, planet, "alliance", bombardment: 1);
-            CapitalShip carrier = fleet.GetChildren<CapitalShip>().Single();
+            var (game, fallback, carrier, _, bombard) = CreateCarrierBattle();
             carrier.StarfighterCapacity = 2;
             carrier.RegimentCapacity = 2;
             Starfighter starfighter = EntityFactory.CreateStarfighter(
@@ -631,26 +648,7 @@ namespace Rebellion.Tests.Gameplay
             reinforcement.Movement = TestMovement.Create(transitTicks: 12, ticksElapsed: 3);
             game.AttachNode(reinforcement, carrier);
 
-            MovementCommands movement = new MovementCommands(
-                game,
-                new FogOfWarCommands(game),
-                new FleetCommands(game),
-                new FogOfWarQueries(game),
-                new MovementQueries(game)
-            );
-            GameResultBus resultBus = new GameResultBus();
-            new MovementObserver(game, movement, new MovementQueries(game)).Connect(resultBus);
-            BombardmentCommands system = MakeBombardment(
-                game,
-                new SequenceRNG(intValues: new[] { 0 })
-            );
-            system.ResultsProduced += results => resultBus.Publish(results);
-
-            BombardmentResult result = system.TryExecute(
-                new List<Fleet> { fleet },
-                planet,
-                BombardmentType.General
-            );
+            BombardmentResult result = bombard();
 
             CollectionAssert.Contains(result.DestroyedCapitalShips, carrier);
             Assert.AreSame(fallback, inbound.GetParent());
@@ -701,6 +699,114 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
+        public void TryExecute_CarrierDestroyed_ReportIncludesAllEmbarkedLosses()
+        {
+            var (game, _, carrier, _, bombard) = CreateCarrierBattle();
+            Starfighter fighter = EntityFactory.CreateStarfighter("fighter", "alliance");
+            Regiment regiment = EntityFactory.CreateRegiment("regiment", "alliance");
+            SpecialForces team = new SpecialForces
+            {
+                InstanceID = "team",
+                OwnerInstanceID = "alliance",
+            };
+            foreach (IManufacturable unit in new IManufacturable[] { fighter, regiment, team })
+            {
+                unit.ManufacturingStatus = ManufacturingStatus.Complete;
+                game.AttachNode(unit, carrier);
+            }
+
+            CombatReport report = CombatReport.Capture(bombard(), "empire", null, null);
+
+            CollectionAssert.AreEquivalent(
+                new[]
+                {
+                    carrier.InstanceID,
+                    fighter.InstanceID,
+                    regiment.InstanceID,
+                    team.InstanceID,
+                },
+                report.AttackingUnits.Where(unit => unit.Destroyed).Select(unit => unit.InstanceID)
+            );
+        }
+
+        [Test]
+        public void TryExecute_CarrierDestroyedBeforeArrival_RedirectsIncomingFighter()
+        {
+            var (game, home, carrier, movement, bombard) = CreateCarrierBattle();
+            Starfighter fighter = EntityFactory.CreateStarfighter("incoming", "alliance");
+            fighter.ManufacturingStatus = ManufacturingStatus.Complete;
+            fighter.Hyperdrive = 1;
+            game.AttachNode(fighter, home);
+            Assert.IsTrue(movement.TryRequestMove(new[] { fighter }, carrier, "alliance"));
+            MovementState journey = fighter.Movement;
+
+            BombardmentResult result = bombard();
+
+            Assert.AreSame(fighter, game.GetSceneNodeByInstanceID<Starfighter>(fighter.InstanceID));
+            Assert.AreSame(home, fighter.GetParent());
+            Assert.AreSame(journey, fighter.Movement);
+            Assert.AreEqual(home.InstanceID, journey.NextLeg.DestinationPlanetInstanceID);
+            Assert.IsFalse(
+                result
+                    .Events.OfType<GameObjectDestroyedResult>()
+                    .Any(e => e.DestroyedObject == fighter)
+            );
+        }
+
+        [Test]
+        public void TryExecute_CarrierDestroyedDuringConstruction_KeepsOrderAtShipyard()
+        {
+            var (game, home, carrier, movement, bombard) = CreateCarrierBattle();
+            var (fighter, production) = OrderFighter(game, home, carrier, movement);
+
+            BombardmentResult result = bombard();
+
+            Assert.AreSame(home, fighter.GetParent());
+            Assert.AreSame(fighter, home.GetManufacturingQueue()[ManufacturingType.Ship].Single());
+            Assert.IsNull(fighter.ManufacturingDestinationID);
+            Assert.IsNull(fighter.Movement);
+            Assert.IsFalse(
+                result
+                    .Events.OfType<GameObjectDestroyedResult>()
+                    .Any(e => e.DestroyedObject == fighter)
+            );
+            production.ProcessTick(game);
+            Assert.AreEqual(ManufacturingStatus.Complete, fighter.ManufacturingStatus);
+            Assert.AreSame(fighter, game.GetSceneNodeByInstanceID<Starfighter>(fighter.InstanceID));
+        }
+
+        [Test]
+        public void TryExecute_CarrierDestroyedDuringDelivery_RedirectsFighterToProducer()
+        {
+            var (game, home, carrier, movement, bombard) = CreateCarrierBattle();
+            var (fighter, production) = OrderFighter(game, home, carrier, movement);
+            production.ProcessTick(game);
+            Assert.AreEqual(ManufacturingStatus.Delivering, fighter.ManufacturingStatus);
+            MovementState outbound = fighter.Movement;
+
+            bombard();
+
+            Assert.AreSame(home, fighter.GetParent());
+            Assert.AreSame(outbound, fighter.Movement);
+            Assert.AreEqual(home.InstanceID, outbound.NextLeg.DestinationPlanetInstanceID);
+            Assert.AreEqual(ManufacturingStatus.Delivering, fighter.ManufacturingStatus);
+        }
+
+        [Test]
+        public void TryExecute_UnfinishedFighter_DefenderReportExcludesOrder()
+        {
+            var (game, home, carrier, movement, bombard) = CreateCarrierBattle(weaponPower: 0);
+            OrderFighter(game, home, carrier, movement);
+
+            CombatReport report = CombatReport.Capture(bombard(), "empire", null, null);
+
+            CollectionAssert.AreEqual(
+                new[] { carrier.InstanceID },
+                report.AttackingUnits.Select(unit => unit.InstanceID)
+            );
+        }
+
+        [Test]
         public void TryExecute_DefenseFireDestroysCarrier_RelocatesInactiveOfficer()
         {
             GameRoot game = CreateGame();
@@ -743,6 +849,7 @@ namespace Rebellion.Tests.Gameplay
         public void TryExecute_DefenseFireDestroysCarrier_RelocatesActiveOfficer()
         {
             GameRoot game = CreateGame();
+            game.Config.Assassination.KillProbability = 0;
             (Planet planet, _) = CreatePlanet(game, "p1", "empire", energy: 1);
             (Planet fallback, _) = CreatePlanet(game, "fallback", "alliance", energy: 1);
             Building lnr = AddBuilding(game, planet, "lnr", "empire", BuildingType.Weapon);
@@ -1655,6 +1762,83 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(ownershipChange.Reason, result.OwnershipChange.Reason);
             Assert.AreEqual(42, result.Tick);
             Assert.IsFalse(inCombatAtPublication);
+        }
+
+        /// <summary>
+        /// Queues a fighter for the carrier's fleet that can finish in one production tick.
+        /// </summary>
+        /// <param name="game">The campaign under test.</param>
+        /// <param name="home">The planet building the fighter.</param>
+        /// <param name="carrier">The ship reserving the fighter's berth.</param>
+        /// <param name="movement">The movement commands used for delivery.</param>
+        /// <returns>The queued fighter and its production processor.</returns>
+        private static (Starfighter fighter, ManufacturingTickProcessor production) OrderFighter(
+            GameRoot game,
+            Planet home,
+            CapitalShip carrier,
+            MovementCommands movement
+        )
+        {
+            Building yard = AddBuilding(game, home, "yard", "alliance", BuildingType.Shipyard);
+            yard.ProductionType = ManufacturingType.Ship;
+            yard.ProcessRate = 1;
+            game.GetFactionByOwnerInstanceID("alliance").RefinedMaterialStockpile = 100;
+            ManufacturingCommands commands = new ManufacturingCommands(
+                game,
+                new FleetCommands(game),
+                new ManufacturingQueries(game),
+                movement
+            );
+            Starfighter fighter = EntityFactory.CreateStarfighter("order", "alliance");
+            fighter.ConstructionCost = 1;
+            fighter.BaseBuildSpeed = 1;
+            Assert.IsTrue(commands.Enqueue(home, fighter, carrier.GetParentOfType<Fleet>()));
+            Assert.AreSame(carrier, fighter.GetParent());
+            return (fighter, new ManufacturingTickProcessor(commands, movement));
+        }
+
+        /// <summary>
+        /// Sets up a carrier under planetary fire and connects the movement observer.
+        /// </summary>
+        /// <param name="weaponPower">The defending cannon's firepower.</param>
+        /// <returns>The campaign, friendly planet, carrier, movement commands and bombardment action.</returns>
+        private (
+            GameRoot game,
+            Planet home,
+            CapitalShip carrier,
+            MovementCommands movement,
+            Func<BombardmentResult> bombard
+        ) CreateCarrierBattle(int weaponPower = 100)
+        {
+            GameRoot game = CreateGame();
+            (Planet planet, _) = CreatePlanet(game, "p1", "empire", energy: 1);
+            (Planet home, _) = CreatePlanet(game, "fallback", "alliance");
+            home.PositionX = 500;
+            Building cannon = AddBuilding(game, planet, "cannon", "empire", BuildingType.Weapon);
+            cannon.WeaponPower = weaponPower;
+            Fleet fleet = AddBombardmentFleet(game, planet, "alliance", bombardment: 1);
+            CapitalShip carrier = fleet.GetChildren<CapitalShip>().Single();
+            carrier.StarfighterCapacity = 1;
+            carrier.RegimentCapacity = 1;
+            MovementQueries queries = new MovementQueries(game);
+            MovementCommands movement = new MovementCommands(
+                game,
+                new FogOfWarCommands(game),
+                new FleetCommands(game),
+                new FogOfWarQueries(game),
+                queries
+            );
+            GameResultBus resultBus = new GameResultBus();
+            new MovementObserver(game, movement, queries).Connect(resultBus);
+            BombardmentCommands commands = MakeBombardment(game, new SequenceRNG());
+            commands.ResultsProduced += results => resultBus.Publish(results);
+            return (
+                game,
+                home,
+                carrier,
+                movement,
+                () => commands.TryExecute(new[] { fleet }, planet, BombardmentType.General)
+            );
         }
 
         /// <summary>

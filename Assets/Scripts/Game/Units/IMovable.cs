@@ -86,6 +86,23 @@ namespace Rebellion.Game.Units
     internal static class MovableExtensions
     {
         /// <summary>
+        /// Checks whether a reinforcement can be reassigned when its carrier is removed.
+        /// A special forces team must have left training and started its own journey.
+        /// </summary>
+        /// <param name="unit">The unit assigned to the carrier.</param>
+        /// <returns>True if the order or journey can be redirected.</returns>
+        internal static bool CanDivertFromCarrier(this IManufacturable unit) =>
+            unit is SpecialForces ? unit.Movement != null : !unit.IsAtAssignedContainer();
+
+        /// <summary>
+        /// Checks whether a unit and its transport have both arrived.
+        /// </summary>
+        /// <param name="unit">The unit selected for a local action.</param>
+        /// <returns>True when the unit is complete and stationary at the destination.</returns>
+        internal static bool IsPresentAtDestination(this IMovable unit) =>
+            unit.IsAtAssignedContainer() && unit.GetTransitMovement() == null;
+
+        /// <summary>
         /// Checks arrival at the immediate parent. A passenger travels with its carrier
         /// once aboard, so only the passenger's own journey prevents boarding.
         /// </summary>

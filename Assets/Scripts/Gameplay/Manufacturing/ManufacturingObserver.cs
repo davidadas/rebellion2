@@ -135,14 +135,26 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Cancels affected production lanes after individually reported buildings are destroyed.
+        /// Removes destroyed orders and cancels production that lost its facilities.
         /// </summary>
         /// <param name="results">The destruction results to inspect.</param>
-        /// <returns>No additional results.</returns>
+        /// <returns>Idle notifications for producers that lost their last order.</returns>
         public List<GameResult> HandleResults(IReadOnlyList<GameObjectDestroyedResult> results)
         {
+            List<GameResult> reactions = new();
             if (results == null)
-                return new List<GameResult>();
+                return reactions;
+
+            foreach (GameObjectDestroyedResult result in results)
+            {
+                if (
+                    result?.DestroyedObject is IManufacturable
+                    {
+                        ManufacturingStatus: ManufacturingStatus.Building
+                    } order
+                )
+                    _commands.RemoveDestroyedOrder(order, reactions);
+            }
 
             foreach (
                 IGrouping<Planet, GameObjectDestroyedResult> planetResults in results
@@ -158,7 +170,7 @@ namespace Rebellion.Gameplay
                 );
             }
 
-            return new List<GameResult>();
+            return reactions;
         }
 
         /// <summary>

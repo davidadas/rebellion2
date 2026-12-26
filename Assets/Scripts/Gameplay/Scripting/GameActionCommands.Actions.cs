@@ -1760,6 +1760,10 @@ namespace Rebellion.Gameplay.Scripting
                     GameSelectorResolver.Select(selector, game, context.Random, context.Evaluation)
                 )
                 .ToHashSet();
+            new FleetCommands(game).RerouteIncomingShips(
+                selected.OfType<Fleet>().Where(fleet => !HasSelectedAncestor(fleet, selected)),
+                selected
+            );
             List<ISceneNode> destroyedRoots = selected
                 .Where(unit => !HasSelectedAncestor(unit, selected))
                 .ToList();
@@ -1777,8 +1781,18 @@ namespace Rebellion.Gameplay.Scripting
             {
                 ((BaseSceneNode)root).TraverseIncludingDisabled(unit =>
                 {
-                    if (unit is not Officer || selected.Contains(unit))
-                        destroyed.Add((unit, unit as Planet ?? unit.GetParentOfType<Planet>()));
+                    if (
+                        !selected.Contains(unit)
+                        && (
+                            unit is Officer
+                            || unit is IManufacturable item
+                                && item.GetParent() is CapitalShip
+                                && item.CanDivertFromCarrier()
+                        )
+                    )
+                        return;
+
+                    destroyed.Add((unit, unit as Planet ?? unit.GetParentOfType<Planet>()));
                 });
                 game.DeleteNode(root);
             }

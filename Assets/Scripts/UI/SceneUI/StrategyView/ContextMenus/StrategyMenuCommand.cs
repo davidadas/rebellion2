@@ -374,6 +374,21 @@ public static class StrategyContextMenuAvailability
     }
 
     /// <summary>
+    /// Checks that each selected fleet has a ship present and each selected unit has arrived.
+    /// </summary>
+    /// <param name="items">The player-controlled selection.</param>
+    /// <returns>True when every selected item has a valid scrap target.</returns>
+    public static bool CanScrapItems(IReadOnlyList<ISceneNode> items)
+    {
+        return items is { Count: > 0 }
+            && items.All(item =>
+                item is Fleet fleet
+                    ? fleet.GetScrappableShips().Any()
+                    : item is IManufacturable unit && unit.IsPresentAtDestination()
+            );
+    }
+
+    /// <summary>
     /// Determines whether every selected item can participate in a new mission.
     /// </summary>
     /// <param name="items">The selected scene nodes.</param>

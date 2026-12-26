@@ -500,9 +500,13 @@ namespace Rebellion.Tests.Gameplay
 
             SpaceCombatCommands manager = MakeSpaceCombat(game);
 
-            TryResolveCombat(manager, empireFleet, allianceFleet, out _);
+            TryResolveCombat(manager, empireFleet, allianceFleet, out List<GameResult> results);
 
             Assert.AreEqual(12, inTransitFighter.CurrentSquadronSize);
+            Assert.IsFalse(
+                GetCombatResult(results)
+                    .AttackingUnits.Any(unit => unit.Unit.InstanceID == inTransitFighter.InstanceID)
+            );
         }
 
         [Test]
@@ -848,6 +852,59 @@ namespace Rebellion.Tests.Gameplay
                     .AttackingUnits.Concat(combatResult.DefendingUnits)
                     .Single(unit => unit.Unit.InstanceID == instanceId);
                 Assert.IsTrue(snapshot.Destroyed);
+            }
+        }
+
+        [Test]
+        public void Resolve_CarrierDestroyedBeforeArrival_RedirectsIncomingTroopsToSurvivor()
+        {
+            GameRoot game = CreateAutomaticCombatGame();
+            game.Random = new SequenceRNG();
+            (Planet planet, _) = CreatePlanet(game, "planet", owner: "alliance");
+            Fleet attackers = CreateFleet(game, "attackers", "empire", planet, 1, 1000, 100, 0);
+            Fleet defenders = CreateFleet(game, "defenders", "alliance", planet, 2, 1, 1, 0);
+            CapitalShip carrier = defenders.GetChildren<CapitalShip>()[0];
+            CapitalShip survivor = defenders.GetChildren<CapitalShip>()[1];
+            carrier.RegimentCapacity = survivor.RegimentCapacity = 1;
+            carrier.WeaponRecharge = 2;
+            survivor.MaxHullStrength = survivor.CurrentHullStrength = 1000000;
+            survivor.SetPrimaryWeapon(HardpointWeaponType.Turbolaser, new[] { 1000, 0, 0, 0, 100 });
+            Regiment regiment = EntityFactory.CreateRegiment("regiment", "alliance");
+            SpecialForces team = new SpecialForces
+            {
+                InstanceID = "team",
+                OwnerInstanceID = "alliance",
+            };
+            IManufacturable[] incoming = { regiment, team };
+            foreach (IManufacturable unit in incoming)
+            {
+                unit.ManufacturingStatus = ManufacturingStatus.Complete;
+                unit.Movement = TestMovement.Create(transitTicks: 5, ticksElapsed: 1);
+                game.AttachNode(unit, carrier);
+            }
+
+            TryResolveCombat(
+                MakeSpaceCombat(game),
+                attackers,
+                defenders,
+                out List<GameResult> results
+            );
+            PublishMovementReactions(game, results);
+
+            Assert.IsTrue(
+                results.OfType<GameObjectDestroyedResult>().Any(e => e.DestroyedObject == carrier)
+            );
+            SpaceCombatResult battle = GetCombatResult(results);
+            foreach (IManufacturable unit in incoming)
+            {
+                Assert.IsFalse(
+                    results.OfType<GameObjectDestroyedResult>().Any(e => e.DestroyedObject == unit)
+                );
+                Assert.IsFalse(
+                    battle.DefendingUnits.Any(entry => entry.Unit.InstanceID == unit.InstanceID)
+                );
+                Assert.AreSame(survivor, unit.GetParent());
+                Assert.IsNotNull(unit.Movement);
             }
         }
 
@@ -6393,6 +6450,87 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(1000001, battle.GetUnit(first.InstanceID).Index);
             Assert.AreEqual(1000002, battle.GetUnit(second.InstanceID).Index);
             Assert.AreEqual(1000003, battle.GetUnit(fighter.InstanceID).Index);
+            Assert.AreEqual(0, battle.GetUnit(first.InstanceID).PayloadCount);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void BeginTacticalCombat_AssignedOfficer_IncreasesTargetPriorityOnlyAfterArrival(
+            bool traveling
+        )
+        {
+            (GameRoot game, SpaceCombatCommands commands, CapitalShip ship) =
+                CreateTacticalEncounter();
+            CapitalShip empty = (CapitalShip)ship.CreateCopy();
+            empty.InstanceID = "empty";
+            game.AttachNode(empty, ship.GetParent());
+            Officer officer = EntityFactory.CreateOfficer("officer", ship.OwnerInstanceID);
+            if (traveling)
+                officer.Movement = TestMovement.Create(transitTicks: 5, ticksElapsed: 1);
+            game.AttachNode(officer, ship);
+
+            TacticalCombatSession battle = commands.BeginTacticalCombat();
+            CombatSide enemy =
+                battle.GetUnit(ship.InstanceID).Side == CombatSide.Attacker
+                    ? CombatSide.Defender
+                    : CombatSide.Attacker;
+            battle.Targeting.PrepareCandidates(battle.GetSide(enemy));
+            var targets = battle.Targeting.GetCapitalCandidates(enemy);
+            float assignedScore = targets.Single(t => t.Unit.InstanceID == ship.InstanceID).Score;
+            float emptyScore = targets.Single(t => t.Unit.InstanceID == empty.InstanceID).Score;
+
+            if (traveling)
+                Assert.AreEqual(emptyScore, assignedScore);
+            else
+                Assert.Less(assignedScore, emptyScore);
+        }
+
+        [TestCase(ManufacturingStatus.Building, false, 0)]
+        [TestCase(ManufacturingStatus.Delivering, true, 0)]
+        [TestCase(ManufacturingStatus.Complete, true, 0)]
+        [TestCase(ManufacturingStatus.Complete, false, 2)]
+        public void BeginTacticalCombat_AssignedTroops_RegistersOnlyEmbarkedPersonnel(
+            ManufacturingStatus status,
+            bool traveling,
+            int expectedCount
+        )
+        {
+            (GameRoot game, SpaceCombatCommands commands, CapitalShip ship) =
+                CreateTacticalEncounter();
+            ship.RegimentCapacity = 1;
+            IManufacturable[] troops =
+            {
+                EntityFactory.CreateRegiment("regiment", ship.OwnerInstanceID),
+                new SpecialForces { InstanceID = "team", OwnerInstanceID = ship.OwnerInstanceID },
+            };
+            foreach (IManufacturable unit in troops)
+            {
+                unit.ManufacturingStatus = status;
+                if (traveling)
+                    unit.Movement = TestMovement.Create(transitTicks: 5, ticksElapsed: 1);
+                game.AttachNode(unit, ship);
+            }
+            Planet planet = ship.GetParentOfType<Planet>();
+            Fleet nextFleet = CreateFleet(
+                game,
+                "next-fleet",
+                ship.OwnerInstanceID,
+                planet,
+                1,
+                1000,
+                0
+            );
+            CapitalShip next = nextFleet.GetChildren<CapitalShip>().Single();
+            next.TypeID = ship.TypeID;
+
+            TacticalCombatSession battle = commands.BeginTacticalCombat();
+
+            CombatUnit carrier = battle.GetUnit(ship.InstanceID);
+            Assert.AreEqual(
+                carrier.Index + 1 + expectedCount,
+                battle.GetUnit(next.InstanceID).Index
+            );
+            Assert.AreEqual(expectedCount, carrier.PayloadCount);
         }
 
         [Test]
@@ -6417,6 +6555,7 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.AreEqual(2, battle.Units.Single(unit => unit.Side != battle.PlayerSide).Index);
             Assert.AreEqual(1000002, battle.GetUnit(next.InstanceID).Index);
+            Assert.AreEqual(1, battle.GetUnit(attacker.InstanceID).PayloadCount);
         }
 
         [TestCase(false, 1000004, 1000005)]
@@ -6617,6 +6756,13 @@ namespace Rebellion.Tests.Gameplay
                 SpaceCombatAftermath
                     .CaptureLostMilitaryValues(result.Events, "empire", null)
                     .FirstSide
+            );
+            CollectionAssert.AreEqual(
+                new[] { "loss-ledger-regiment-0" },
+                result
+                    .AttackingUnits.Concat(result.DefendingUnits)
+                    .Where(entry => entry.Unit is Regiment)
+                    .Select(entry => entry.Unit.InstanceID)
             );
         }
 

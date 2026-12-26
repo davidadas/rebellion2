@@ -902,6 +902,7 @@ namespace Rebellion.Gameplay
             if (
                 destinationPlanet.GetOwnerInstanceID() != unit.GetOwnerInstanceID()
                 && !MovementQueries.CanEnterHostileOrbit(unit, destination)
+                && !MovementQueries.CanLandDivertedRegiment(unit, destination)
             )
             {
                 ExecuteMove(unit, origin, _pendingResults, out _);
@@ -3633,7 +3634,7 @@ namespace Rebellion.Gameplay
         /// <param name="transport">The relocating ship or fleet receiving the inbound units.</param>
         /// <param name="previousDestination">The transport's planet before relocation.</param>
         /// <param name="destinationPlanet">The transport's new destination planet.</param>
-        private void RetargetInTransitJoiners(
+        internal void RetargetInTransitJoiners(
             IMovable transport,
             Planet previousDestination,
             Planet destinationPlanet

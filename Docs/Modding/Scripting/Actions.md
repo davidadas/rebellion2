@@ -426,7 +426,9 @@ Sets one faction's popular support on one or more planets to an absolute value a
 
 ### DestroyUnits
 
-Permanently deletes every selected unit and the contents of selected containers.
+Permanently deletes the selected units. Destroying a fleet removes the ships present in it. Ships still under construction or traveling to join it are assigned to a replacement fleet at the same planet.
+
+Destroying a carrier also destroys the fighters, troops and special forces aboard it, along with special forces still training for that ship. Officers follow the normal relocation rules. Incoming units and unfinished fighter and regiment orders divert if another destination is available. Select them explicitly to destroy them too.
 
 **Required options**
 

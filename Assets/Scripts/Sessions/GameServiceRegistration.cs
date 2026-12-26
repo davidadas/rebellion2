@@ -22,6 +22,7 @@ namespace Rebellion.Sessions
         {
             typeof(GameEventObserver),
             typeof(MovementObserver),
+            typeof(MaintenanceObserver),
             typeof(RecoveryObserver),
             typeof(HeadquartersObserver),
             typeof(MissionObserver),

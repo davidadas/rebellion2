@@ -397,12 +397,8 @@ public sealed class StrategyWindowCommandController
             async () =>
             {
                 GameRoot requestGame = getUIContext()?.Game;
-                List<IManufacturable> manufacturables = sourceItems
-                    .OfType<IManufacturable>()
-                    .ToList();
                 if (
-                    manufacturables.Count == sourceItems.Count
-                    && (
+                    (
                         await playerRequests.ExecuteAsync(
                             new ScrapRequest
                             {

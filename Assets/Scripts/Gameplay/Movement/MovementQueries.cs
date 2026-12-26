@@ -1374,6 +1374,7 @@ namespace Rebellion.Gameplay
             Fleet fleet = null
         )
         {
+            Fleet departingFleet = fleet?.Movement != null ? fleet : null;
             ContainerNode assigned = unit.GetParent() as ContainerNode;
             if (assigned is CapitalShip ship)
             {
@@ -1382,13 +1383,26 @@ namespace Rebellion.Gameplay
                 fleet ??= ship.GetParent() as Fleet;
             }
 
+            // The fleet can have started withdrawing before its carrier loss is published.
+            // Existing reinforcements can still follow a surviving ship in that fleet.
             ContainerNode local =
-                FindInboundDestination(unit, fleet)
-                ?? FindInboundDestination(unit, destinationPlanet);
+                departingFleet != null
+                && departingFleet.GetOwnerInstanceID() == unit.GetOwnerInstanceID()
+                    ? FindInboundCarrier(
+                        unit,
+                        departingFleet
+                            .GetOperationalCapitalShips()
+                            .Where(ship => ship.CanAcceptChild(unit))
+                    )
+                    : FindInboundDestination(unit, fleet);
+            local ??= FindInboundDestination(unit, destinationPlanet);
             if (local != null)
                 return local;
 
-            ContainerNode previous = GetPreviousLocation(unit);
+            ContainerNode previous = unit
+                is IManufacturable { ManufacturingStatus: ManufacturingStatus.Building } order
+                ? _game.GetSceneNodeByInstanceID<Planet>(order.ProducerPlanetID)
+                : GetPreviousLocation(unit);
             if (previous != assigned)
             {
                 for (
@@ -1450,11 +1464,22 @@ namespace Rebellion.Gameplay
                 return false;
             if (planet.GetOwnerInstanceID() == owner)
                 return !BlockadeQueries.IsBlockadedFor(_game, planet, owner);
-            return unit is Regiment
-                && !planet.IsColonized
-                && string.IsNullOrEmpty(planet.GetOwnerInstanceID())
-                && planet.WasVisitedBy(owner);
+            return CanLandDivertedRegiment(unit, planet);
         }
+
+        /// <summary>
+        /// Checks the neutral landing exception shared by diversion, production and dispatch.
+        /// New manufacturing orders still require an owned surface destination.
+        /// </summary>
+        /// <param name="unit">The reinforcement being redirected or delivered.</param>
+        /// <param name="destination">The assigned landing site.</param>
+        /// <returns>True for a regiment landing on a known, empty and unclaimed world.</returns>
+        internal static bool CanLandDivertedRegiment(IMovable unit, ContainerNode destination) =>
+            unit is Regiment
+            && destination is Planet { IsDestroyed: false, IsColonized: false } planet
+            && string.IsNullOrEmpty(planet.GetOwnerInstanceID())
+            && !string.IsNullOrEmpty(unit.GetOwnerInstanceID())
+            && planet.WasVisitedBy(unit.GetOwnerInstanceID());
 
         /// <summary>
         /// Resolves the last visited container retained by a movement, including older deliveries.
@@ -1501,9 +1526,23 @@ namespace Rebellion.Gameplay
                 return planet;
             if (context is not Planet && context is not Fleet)
                 return null;
-            return context
-                .GetChildren<CapitalShip>(recursive: true)
-                .Where(ship => CanReceiveRelocatedUnit(unit, ship))
+            return FindInboundCarrier(
+                unit,
+                context
+                    .GetChildren<CapitalShip>(recursive: true)
+                    .Where(ship => CanReceiveRelocatedUnit(unit, ship))
+            );
+        }
+
+        /// <summary>
+        /// Chooses the eligible ship with the most space for the incoming unit.
+        /// </summary>
+        /// <param name="unit">The incoming fighter or regiment.</param>
+        /// <param name="ships">Eligible ships in fleet order.</param>
+        /// <returns>The ship with the most remaining berths, or null when none can receive the unit.</returns>
+        private static CapitalShip FindInboundCarrier(IMovable unit, IEnumerable<CapitalShip> ships)
+        {
+            return ships
                 .OrderByDescending(ship =>
                     unit is Regiment
                         ? ship.GetExcessRegimentCapacity()
