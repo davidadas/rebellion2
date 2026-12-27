@@ -152,6 +152,12 @@ public sealed class StrategyAdvisorController : IContextMenuReceiver
         {
             if (theme != null)
             {
+                if (
+                    !string.IsNullOrWhiteSpace(theme.ProtocolModelPath)
+                    && !string.IsNullOrWhiteSpace(theme.DroidModelPath)
+                )
+                    return;
+
                 StrategyAdvisorViewData data = CreateViewData(theme);
                 GetRequiredView()
                     .RefreshIdleFrames(data.ProtocolIdleTexture, data.DroidIdleTexture);
@@ -409,7 +415,7 @@ public sealed class StrategyAdvisorController : IContextMenuReceiver
         StopActiveAudioPlaybacks();
         CancelViewPlayback(targetView);
 
-        if (animation == null || animation.Frames.Count == 0)
+        if (animation == null || animation.FrameCount == 0)
         {
             completed?.Invoke();
             return;
@@ -826,19 +832,26 @@ public sealed class StrategyAdvisorController : IContextMenuReceiver
         if (animation == null || animation.FrameCount <= 0)
             return true;
 
-        Texture2D[] frames = new Texture2D[animation.FrameCount];
-        bool ready = true;
-        for (int frameIndex = 0; frameIndex < animation.FrameCount; frameIndex++)
+        string clip = string.IsNullOrWhiteSpace(animation.AnimationPath)
+            ? theme.GetModelClip(animation.Animation, usesDroid)
+            : null;
+        Texture2D[] frames = null;
+        if (clip == null)
         {
-            string framePath = string.IsNullOrWhiteSpace(animation.AnimationPath)
-                ? theme.GetFramePath(animation.Animation, frameIndex, usesDroid)
-                : $"{animation.AnimationPath}/frame-{frameIndex:D3}";
-            frames[frameIndex] = ResolveTexture(framePath);
-            ready &= frames[frameIndex] != null;
-        }
+            frames = new Texture2D[animation.FrameCount];
+            bool ready = true;
+            for (int frameIndex = 0; frameIndex < animation.FrameCount; frameIndex++)
+            {
+                string framePath = string.IsNullOrWhiteSpace(animation.AnimationPath)
+                    ? theme.GetFramePath(animation.Animation, frameIndex, usesDroid)
+                    : $"{animation.AnimationPath}/frame-{frameIndex:D3}";
+                frames[frameIndex] = ResolveTexture(framePath);
+                ready &= frames[frameIndex] != null;
+            }
 
-        if (!ready)
-            return false;
+            if (!ready)
+                return false;
+        }
 
         string audioPath =
             !string.IsNullOrWhiteSpace(animation.AudioPath) ? animation.AudioPath
@@ -847,6 +860,21 @@ public sealed class StrategyAdvisorController : IContextMenuReceiver
         float minimumPlaybackSeconds = string.IsNullOrEmpty(audioPath)
             ? 0f
             : getAudioDuration(audioPath);
+        if (clip != null)
+        {
+            playbacks.Add(
+                new StrategyAdvisorAnimationViewData(
+                    clip,
+                    animation.FrameCount,
+                    usesDroid,
+                    audioPath,
+                    animation.DelayBeforeSeconds,
+                    minimumPlaybackSeconds
+                )
+            );
+            return true;
+        }
+
         playbacks.Add(
             new StrategyAdvisorAnimationViewData(
                 frames,

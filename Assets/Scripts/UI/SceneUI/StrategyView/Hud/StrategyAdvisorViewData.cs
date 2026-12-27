@@ -55,6 +55,10 @@ public sealed class StrategyAdvisorAnimationViewData
 
     public IReadOnlyList<Texture2D> Frames => frames;
 
+    public int FrameCount { get; }
+
+    internal string ModelClip { get; }
+
     public bool UsesDroid { get; }
 
     public string AudioPath { get; }
@@ -84,11 +88,49 @@ public sealed class StrategyAdvisorAnimationViewData
     )
     {
         this.frames = Copy(frames);
+        FrameCount = this.frames.Count;
         UsesDroid = usesDroid;
         AudioPath = audioPath;
         DelayBeforeSeconds = Math.Max(0f, delayBeforeSeconds);
         MinimumPlaybackSeconds = Math.Max(0f, minimumPlaybackSeconds);
         HoldFinalFrame = holdFinalFrame;
+    }
+
+    /// <summary>
+    /// Queues a named model clip on the same clock as the authored cue.
+    /// </summary>
+    /// <param name="modelClip">The embedded glTF animation name.</param>
+    /// <param name="frameCount">The number of source intervals to play.</param>
+    /// <param name="usesDroid">Whether this cue targets the droid.</param>
+    /// <param name="audioPath">The audio cue requested when playback starts.</param>
+    /// <param name="delayBeforeSeconds">The unscaled delay before playback starts.</param>
+    /// <param name="minimumPlaybackSeconds">The minimum time the playback remains active.</param>
+    /// <param name="holdFinalFrame">Whether to retain the last pose on completion.</param>
+    internal StrategyAdvisorAnimationViewData(
+        string modelClip,
+        int frameCount,
+        bool usesDroid,
+        string audioPath,
+        float delayBeforeSeconds,
+        float minimumPlaybackSeconds,
+        bool holdFinalFrame = false
+    )
+        : this(
+            null,
+            usesDroid,
+            audioPath,
+            delayBeforeSeconds,
+            minimumPlaybackSeconds,
+            holdFinalFrame
+        )
+    {
+        if (string.IsNullOrWhiteSpace(modelClip))
+            throw new ArgumentException("A model cue requires a clip name.", nameof(modelClip));
+        if (frameCount <= 0)
+            throw new ArgumentOutOfRangeException(nameof(frameCount));
+
+        ModelClip = modelClip;
+        FrameCount = frameCount;
     }
 
     /// <summary>

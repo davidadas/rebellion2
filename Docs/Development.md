@@ -49,6 +49,19 @@ should launch directly.
 Keep development media private. Leave copied media, generated prefabs, and generated scenes
 out of Git.
 
+## Strategy advisors
+
+Install the faction themes, advisor models, and idle portraits together. In
+`StrategyAdvisor`, set `ProtocolModelPath` for reports and `DroidModelPath` for alerts.
+Use pack paths without the `.glb` extension. Keep frame zero of each idle animation
+for the Content Editor preview and HUD portrait dimensions. A role without a model
+path still uses image sequences, as does a notification with an explicit `AnimationPath`.
+
+Name the notification clips `Notifications__Report__<animation>` and
+`Notifications__Alert__<animation>`. To use the protocol model for briefings, set
+`UseProtocolModel` in `StrategyBriefing` and include `Briefings__<animation>` clips.
+Keep each cue's frame count and interval in sync with its intended playback time.
+
 ## Mission target artwork
 
 The Create Mission planet preview displays the full-resolution `PlanetIconPath`

@@ -178,6 +178,25 @@ public sealed class StrategyBriefingController : IDisposable
         if (segment == null || segment.FrameCount <= 0)
             throw new InvalidOperationException("Briefing contains an empty animation segment.");
 
+        string audioPath = string.IsNullOrWhiteSpace(segment.Audio)
+            ? null
+            : activeBriefing.GetAudioPath(segment.Audio);
+        float minimumPlaybackSeconds = string.IsNullOrEmpty(audioPath)
+            ? 0f
+            : getAudioDuration(audioPath);
+        if (activeBriefing.UseProtocolModel)
+        {
+            return new StrategyAdvisorAnimationViewData(
+                $"Briefings__{segment.Animation}",
+                segment.FrameCount,
+                false,
+                audioPath,
+                segment.DelayBeforeSeconds,
+                minimumPlaybackSeconds,
+                holdFinalFrame
+            );
+        }
+
         Texture2D[] frames = new Texture2D[segment.FrameCount];
         for (int frameIndex = 0; frameIndex < segment.FrameCount; frameIndex++)
         {
@@ -187,15 +206,12 @@ public sealed class StrategyBriefingController : IDisposable
                 throw new InvalidOperationException($"Briefing frame is missing: {path}");
         }
 
-        string audioPath = string.IsNullOrWhiteSpace(segment.Audio)
-            ? null
-            : activeBriefing.GetAudioPath(segment.Audio);
         return new StrategyAdvisorAnimationViewData(
             frames,
             false,
             audioPath,
             segment.DelayBeforeSeconds,
-            string.IsNullOrEmpty(audioPath) ? 0f : getAudioDuration(audioPath),
+            minimumPlaybackSeconds,
             holdFinalFrame
         );
     }

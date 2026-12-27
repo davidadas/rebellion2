@@ -100,6 +100,8 @@ public class StrategyBriefingTheme
 
     public StrategyBriefingSegmentTheme Skip { get; set; }
 
+    public bool UseProtocolModel { get; set; }
+
     /// <summary>
     /// Builds the media manifest required to open the briefing and handle an immediate skip.
     /// </summary>
@@ -177,7 +179,11 @@ public class StrategyBriefingTheme
         if (segment == null)
             return;
 
-        if (!string.IsNullOrWhiteSpace(segment.Animation) && animations.Add(segment.Animation))
+        if (
+            !UseProtocolModel
+            && !string.IsNullOrWhiteSpace(segment.Animation)
+            && animations.Add(segment.Animation)
+        )
             manifest.TextureDirectories.Add($"{AnimationImageRoot}/{segment.Animation}");
         if (!string.IsNullOrWhiteSpace(segment.Audio) && audioNames.Add(segment.Audio))
             manifest.Audio.Add(GetAudioPath(segment.Audio));
@@ -218,6 +224,10 @@ public class StrategyAdvisorTheme
     public string AnimationImageRoot { get; set; }
 
     public string AudioRoot { get; set; }
+
+    public string ProtocolModelPath { get; set; }
+
+    public string DroidModelPath { get; set; }
 
     public string ProtocolIdleAnimation { get; set; }
 
@@ -275,6 +285,20 @@ public class StrategyAdvisorTheme
                 && notification.SubjectNotification == subjectNotification
                 && string.IsNullOrEmpty(notification.SubjectTypeID)
             );
+    }
+
+    /// <summary>
+    /// Resolves the named clip for a model-backed advisor notification.
+    /// </summary>
+    /// <param name="animation">The configured animation name.</param>
+    /// <param name="droid">Whether this is the alert role.</param>
+    /// <returns>The clip name, or null for a role using individual images.</returns>
+    public string GetModelClip(string animation, bool droid)
+    {
+        if (string.IsNullOrWhiteSpace(droid ? DroidModelPath : ProtocolModelPath))
+            return null;
+
+        return droid ? $"Notifications__Alert__{animation}" : $"Notifications__Report__{animation}";
     }
 
     /// <summary>

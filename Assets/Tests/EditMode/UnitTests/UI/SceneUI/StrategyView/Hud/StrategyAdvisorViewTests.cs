@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Reflection;
+using System.Threading.Tasks;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -51,6 +53,116 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Hud
             UnityEngine.Object.DestroyImmediate(_droidIdleTexture);
             UnityEngine.Object.DestroyImmediate(_protocolIdleTexture);
             UnityEngine.Object.DestroyImmediate(_rootObject);
+        }
+
+        [Test]
+        public async Task AdvanceAnimation_MixedRoles_HoldsThePoseThroughTheVoiceAsync()
+        {
+            StrategyAdvisorModelTests.RequireGraphics();
+            string root = Path.Combine(
+                Path.GetTempPath(),
+                "advisor-" + Guid.NewGuid().ToString("N")
+            );
+            Directory.CreateDirectory(root);
+            try
+            {
+                StrategyAdvisorModelTests.WriteModel(root);
+                using ContentAssets assets = new ContentAssets(new ContentFileResolver(root, root));
+                using ContentModelCache models = new ContentModelCache(assets);
+                var theme = new StrategyAdvisorTheme
+                {
+                    ProtocolModelPath = "Pack/triangle",
+                    AnimationImageRoot = "Pack/Portraits",
+                    ProtocolIdleAnimation = "Idle",
+                };
+                _view.Render(CreatePresentation(true));
+                Task ready = _view.PrepareModelsAsync(theme, models, assets, default);
+                int starts = 0;
+                int completed = 0;
+                _view.PlaybackStarted += _ => starts++;
+                _view.PlaybackCompleted += () => completed++;
+                _view.EnqueuePlaybacks(
+                    new[]
+                    {
+                        new StrategyAdvisorAnimationViewData(
+                            "Notifications__Report__Motion",
+                            2,
+                            false,
+                            "Pack/Voice",
+                            .25f,
+                            1.5f,
+                            true
+                        ),
+                        new StrategyAdvisorAnimationViewData(
+                            new[] { _droidPlaybackTexture },
+                            true,
+                            null
+                        ),
+                    }
+                );
+
+                await ready;
+                var portrait = GetField<RawImage>("protocolImage").texture as RenderTexture;
+                Assert.IsNotNull(portrait);
+                _view.AdvanceAnimation(.24f);
+                Assert.AreEqual(0, starts);
+                _view.AdvanceAnimation(.01f);
+                _view.PausePlayback();
+                _view.AdvanceAnimation(8f);
+                _view.ResumePlayback();
+                _view.AdvanceAnimation(1.25f);
+                _view.RefreshIdleFrames(_protocolIdleTexture, _droidIdleTexture);
+                Assert.AreEqual(1, starts);
+                Assert.AreSame(portrait, GetField<RawImage>("protocolImage").texture);
+                Assert.AreSame(_droidIdleTexture, GetField<RawImage>("droidImage").texture);
+                _view.AdvanceAnimation(.26f);
+                Assert.AreSame(_droidPlaybackTexture, GetField<RawImage>("droidImage").texture);
+                _view.AdvanceAnimation(.5f);
+                Assert.AreEqual(2, starts);
+                Assert.AreEqual(1, completed);
+                await _view.PrepareModelsAsync(null, models, assets, default);
+                Assert.IsTrue(portrait == null);
+                Assert.AreSame(_protocolIdleTexture, GetField<RawImage>("protocolImage").texture);
+            }
+            finally
+            {
+                Directory.Delete(root, true);
+            }
+        }
+
+        [Test]
+        public async Task PrepareModelsAsync_SupersededFaction_PreservesTheNewerPortraitsAsync()
+        {
+            StrategyAdvisorModelTests.RequireGraphics();
+            string root = Path.Combine(
+                Path.GetTempPath(),
+                "advisor-" + Guid.NewGuid().ToString("N")
+            );
+            Directory.CreateDirectory(root);
+            try
+            {
+                StrategyAdvisorModelTests.WriteModel(root);
+                using ContentAssets assets = new(new ContentFileResolver(root, root));
+                using ContentModelCache models = new(assets);
+                var outgoing = new StrategyAdvisorTheme
+                {
+                    ProtocolModelPath = "Pack/triangle",
+                    AnimationImageRoot = "Pack/Portraits",
+                    ProtocolIdleAnimation = "Idle",
+                };
+                _view.Render(CreatePresentation(true));
+                Task first = _view.PrepareModelsAsync(outgoing, models, assets, default);
+                await _view.PrepareModelsAsync(new StrategyAdvisorTheme(), models, assets, default);
+                await first;
+
+                Assert.AreSame(_protocolIdleTexture, GetField<RawImage>("protocolImage").texture);
+                Assert.AreSame(_droidIdleTexture, GetField<RawImage>("droidImage").texture);
+                Assert.IsEmpty(_view.GetComponentsInChildren<SkinnedMeshRenderer>(true));
+            }
+            finally
+            {
+                Directory.Delete(root, true);
+            }
         }
 
         [Test]
