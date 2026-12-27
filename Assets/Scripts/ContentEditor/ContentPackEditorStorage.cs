@@ -101,14 +101,90 @@ public static class ContentPackEditorStorage
         IEnumerable<string> ids
     )
     {
+        return UpdateModManifest(
+            project,
+            project.Definition,
+            root =>
+            {
+                XElement existing = root.Element(rule.ToString());
+                XElement updated = new(
+                    rule.ToString(),
+                    ids.Select(id =>
+                        rule == ContentEditorModRule.Requires
+                            ? existing
+                                ?.Elements("Mod")
+                                .FirstOrDefault(item => (string)item.Element("ID") == id)
+                                ?? new XElement("Mod", new XElement("ID", id))
+                            : new XElement("ModID", id)
+                    )
+                );
+                existing?.Remove();
+                if (updated.HasElements)
+                    root.Add(updated);
+            }
+        );
+    }
+
+    /// <summary>
+    /// Reopens a different preview without changing a universal mod's published requirements.
+    /// Changes to compatibility use the same locked manifest update as dependency edits.
+    /// </summary>
+    /// <param name="project">The mod being edited.</param>
+    /// <param name="preview">The game pack to display in the editor.</param>
+    /// <param name="clientOnly">Whether the mod affects only local visuals and audio.</param>
+    /// <param name="allPacks">Whether the preview leaves the mod compatible with every pack.</param>
+    /// <returns>The project opened against the selected preview.</returns>
+    internal static ContentPackEditorProject SaveModCompatibility(
+        ContentPackEditorProject project,
+        ContentPackDefinition preview,
+        bool clientOnly,
+        bool allPacks
+    )
+    {
+        if (allPacks && !clientOnly)
+            throw new InvalidOperationException("Gameplay mods require a game pack.");
+        if (
+            project.Mod.ClientOnly == clientOnly
+            && (
+                allPacks
+                    ? project.Mod.SupportsAllPacks
+                    : project.Mod.BasePackID == preview.ID
+                        && project.Mod.BasePackVersion == preview.Version
+            )
+        )
+            return OpenFolder(project.ContentRootPath, project.ProjectRootPath, preview);
+
+        return UpdateModManifest(
+            project,
+            preview,
+            root =>
+            {
+                root.SetElementValue("BasePackID", allPacks ? null : preview.ID);
+                root.SetElementValue("BasePackVersion", allPacks ? null : preview.Version);
+                root.SetElementValue("ClientOnly", clientOnly ? true : null);
+                root.SetElementValue("ExtendsPack", clientOnly ? null : true);
+            }
+        );
+    }
+
+    /// <summary>
+    /// Validates and opens the proposed mod before committing its manifest.
+    /// </summary>
+    /// <param name="project">The open mod project.</param>
+    /// <param name="preview">The pack used to resolve inherited content.</param>
+    /// <param name="edit">The change to apply to the current manifest.</param>
+    /// <returns>The replacement project after validating the edit.</returns>
+    private static ContentPackEditorProject UpdateModManifest(
+        ContentPackEditorProject project,
+        ContentPackDefinition preview,
+        Action<XElement> edit
+    )
+    {
         string path = ContentPackageManifest.Find(project.ProjectRootPath, ContentPackageType.Mod);
         ContentEditorPaths.VerifyWritableLocation(project.ContentRootPath, path);
         if (!ContentEditorPaths.Contains(project.ProjectRootPath, path))
             throw new IOException("The package manifest resolves outside its project folder.");
 
-        var baseline = ContentEditorModRules
-            .GetIDs(project.Mod, rule)
-            .ToHashSet(StringComparer.Ordinal);
         ContentPackEditorProject replacement = null;
         try
         {
@@ -117,39 +193,16 @@ public static class ContentPackEditorStorage
                 () =>
                 {
                     string original = AtomicTextFile.ReadAllText(path);
-                    var source = new XmlDocument();
-                    source.LoadXml(original);
-                    ContentModDefinition current = ContentFileResolver.ReadModDefinition(source);
-                    if (
-                        current.ID != project.ID
-                        || current.Version != project.Version
-                        || current.BasePackID != project.Mod.BasePackID
-                        || current.BasePackVersion != project.Mod.BasePackVersion
-                        || !baseline.SetEquals(ContentEditorModRules.GetIDs(current, rule))
-                    )
-                        throw new IOException(
-                            "The mod manifest changed on disk. Reopen the project before editing its load rules."
-                        );
-
                     XElement root = XElement.Parse(original);
-                    XElement existing = root.Element(rule.ToString());
-                    XElement updated = new(
-                        rule.ToString(),
-                        ids.Select(id =>
-                            rule == ContentEditorModRule.Requires
-                                ? existing
-                                    ?.Elements("Mod")
-                                    .FirstOrDefault(item => (string)item.Element("ID") == id)
-                                    ?? new XElement("Mod", new XElement("ID", id))
-                                : new XElement("ModID", id)
-                        )
-                    );
-                    existing?.Remove();
-                    if (updated.HasElements)
-                        root.Add(updated);
+                    if (!XNode.DeepEquals(root, XElement.Parse(project.ModManifest.SavedText)))
+                        throw new IOException(
+                            "The mod manifest changed on disk. Reopen the project before editing its settings."
+                        );
+                    edit(root);
                     string proposed = root.ToString();
+                    var source = new XmlDocument();
                     source.LoadXml(proposed);
-                    ContentModDefinition mod = ContentFileResolver.ReadModDefinition(source);
+                    ContentModDefinition mod = ContentFileResolver.ReadValidatedMod(source);
                     string contradictory = mod.LoadBefore.FirstOrDefault(id =>
                         mod.LoadAfter.Contains(id)
                         || mod.Requires.Any(requirement => requirement.ID == id)
@@ -161,8 +214,14 @@ public static class ContentPackEditorStorage
                     ContentFileResolver resolver = ContentPackLoader.CreateModFolderResolver(
                         project.ContentRootPath,
                         project.ProjectRootPath,
-                        mod
+                        mod,
+                        preview.ID,
+                        preview.Version
                     );
+                    if (mod.ClientOnly)
+                        resolver.ValidateClientOnlyContent(
+                            ContentPackLoader.ReadThemePaths(resolver, preview)
+                        );
                     ContentPackDefinition definition = ContentPackLoader.ReadModPackDefinition(
                         resolver
                     );
@@ -219,8 +278,13 @@ public static class ContentPackEditorStorage
     /// </summary>
     /// <param name="contentRootPath">The installed application Content directory.</param>
     /// <param name="packRootPath">The authored directory containing pack.xml.</param>
+    /// <param name="preview">The working game pack for an all-packs mod.</param>
     /// <returns>The editable project.</returns>
-    public static ContentPackEditorProject OpenFolder(string contentRootPath, string packRootPath)
+    public static ContentPackEditorProject OpenFolder(
+        string contentRootPath,
+        string packRootPath,
+        ContentPackDefinition preview = null
+    )
     {
         ContentEditorPaths.VerifyWritableLocation(contentRootPath, packRootPath);
         string manifest = ContentPackageManifest.Find(packRootPath, ContentPackageType.GamePack);
@@ -239,7 +303,9 @@ public static class ContentPackEditorStorage
             ContentFileResolver modResolver = ContentPackLoader.CreateModFolderResolver(
                 contentRootPath,
                 packRootPath,
-                mod
+                mod,
+                preview?.ID,
+                preview?.Version
             );
             ContentPackDefinition effective = ContentPackLoader.ReadModPackDefinition(modResolver);
             string writablePack = Path.Combine(packRootPath, "Content", "Pack");
@@ -343,6 +409,8 @@ public static class ContentPackEditorStorage
     /// <param name="version">The initial version.</param>
     /// <param name="asMod">Whether to create a stackable mod.</param>
     /// <param name="basePackVersion">The exact installed base release, or null to select the newest.</param>
+    /// <param name="clientOnly">Creates a visuals and audio mod.</param>
+    /// <param name="allPacks">Uses the selected pack only for previewing the mod.</param>
     /// <returns>The newly opened project.</returns>
     public static ContentPackEditorProject CreateInFolder(
         string contentRootPath,
@@ -352,9 +420,13 @@ public static class ContentPackEditorStorage
         string displayName,
         string version,
         bool asMod = false,
-        string basePackVersion = null
+        string basePackVersion = null,
+        bool clientOnly = false,
+        bool allPacks = false
     )
     {
+        if (allPacks && !clientOnly || clientOnly && !asMod)
+            throw new ArgumentException("Only visuals and audio mods can support all packs.");
         ValidateIdentity(packID, displayName, version);
         ContentFileResolver baseResolver = ContentPackLoader.CreatePackResolver(
             contentRootPath,
@@ -408,7 +480,8 @@ public static class ContentPackEditorStorage
                         packID.Trim(),
                         version.Trim(),
                         displayName.Trim(),
-                        baseDefinition
+                        allPacks ? null : baseDefinition,
+                        clientOnly
                     )
                 );
                 XElement manifest = XElement.Parse(xml.ToString());
@@ -430,7 +503,7 @@ public static class ContentPackEditorStorage
                 );
                 ownsManifest = true;
             }
-            return OpenFolder(contentRootPath, packRoot);
+            return OpenFolder(contentRootPath, packRoot, baseDefinition);
         }
         catch
         {
@@ -611,7 +684,9 @@ public static class ContentPackEditorStorage
         string target = Path.GetFullPath(address[5..], modPackRoot ?? resolver.PackRootPath);
         string source =
             address == _packDefinitionAddress
-                ? modPackRoot != null && resolver.Mods.Last().ExtendsPack && File.Exists(target)
+                ? modPackRoot != null
+                && (resolver.Mods.Last().ExtendsPack || resolver.Mods.Last().ClientOnly)
+                && File.Exists(target)
                     ? target
                     : Path.Combine(resolver.PackRootPath, "pack.xml")
                 : resolver.ResolveFile(address)
@@ -1682,10 +1757,11 @@ public static class ContentPackEditorStorage
         ValidateNeutralTheme(paths.Select(readDocument));
 
         if (
-            project.Mod != null
-            && !ContentDefinitionSerializer.HasLegacyThemePath(
-                XElement.Parse(manifest.AuthoredText)
-            )
+            project.Mod?.ClientOnly == true
+            || project.Mod != null
+                && !ContentDefinitionSerializer.HasLegacyThemePath(
+                    XElement.Parse(manifest.AuthoredText)
+                )
         )
             return definition;
         XElement root = XElement.Parse(manifest.Text);

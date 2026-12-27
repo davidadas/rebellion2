@@ -302,8 +302,9 @@ namespace Rebellion.Multiplayer
                     ? MultiplayerSnapshotCodec.Restore(sourcePayload, command.snapshotHash)
                     : await store.LoadGameDataAsync(ResolveHostLoadFileName(command.fileName));
                 ContentPack active = _getActiveContent();
+                UserContentSettings preferences = _getContentSettings?.Invoke();
                 ContentPack content = await Task.Run(() =>
-                    SaveContentResolver.Resolve(active, game.Metadata).Pack
+                    SaveContentResolver.Resolve(active, game.Metadata, preferences).Pack
                 );
                 cancellationToken.ThrowIfCancellationRequested();
                 if (
@@ -393,9 +394,10 @@ namespace Rebellion.Multiplayer
                 );
                 ValidateCampaignIdentity(game.Metadata?.MultiplayerCampaign);
                 ContentPack active = _getActiveContent();
+                UserContentSettings preferences = _getContentSettings?.Invoke();
                 var cancellationToken = _sessionCancellation.Token;
                 ContentPack content = await Task.Run(() =>
-                    SaveContentResolver.Open(active, game.Summary)
+                    SaveContentResolver.Open(active, game.Summary, preferences)
                 );
                 cancellationToken.ThrowIfCancellationRequested();
                 if (!ReferenceEquals(_saveProtocol, owner))

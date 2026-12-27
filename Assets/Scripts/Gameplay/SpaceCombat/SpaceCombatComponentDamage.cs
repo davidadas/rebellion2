@@ -117,7 +117,7 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Applies one of the original damage steps to a shield, weapon, or engine system.
+        /// Applies one damage step to a shield, weapon, or engine system.
         /// </summary>
         /// <param name="system">The system selected by combat.</param>
         /// <param name="multiplier">The projectile's strength against ship systems.</param>

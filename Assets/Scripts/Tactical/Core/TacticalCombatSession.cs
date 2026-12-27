@@ -425,6 +425,16 @@ namespace Rebellion.Tactical
         }
 
         /// <summary>
+        /// Accounts for passengers whose orders already reserve space outside this encounter.
+        /// </summary>
+        /// <param name="carrierId">The campaign carrier identifier.</param>
+        /// <param name="count">The number of nonparticipating squadrons.</param>
+        internal void ReserveCampaignBerths(string carrierId, int count)
+        {
+            _carriers[carrierId].CampaignReservations = count;
+        }
+
+        /// <summary>
         /// Gets one side's captured command and departure state.
         /// </summary>
         /// <param name="side">The requested encounter side.</param>

@@ -141,6 +141,38 @@ namespace Rebellion.Game.Scripting
     #region Faction
 
     /// <summary>
+    /// Identifies how a faction lost its headquarters.
+    /// </summary>
+    public enum HeadquartersLossOutcome
+    {
+        Captured,
+        Neutralized,
+        Destroyed,
+    }
+
+    /// <summary>
+    /// Activates when a faction's headquarters is captured, neutralized, or destroyed.
+    /// </summary>
+    [PersistableObject(Name = "HeadquartersLost")]
+    public sealed class HeadquartersLostTrigger : GameTrigger
+    {
+        [PersistableAttribute]
+        public string PlanetInstanceID { get; set; }
+
+        [PersistableAttribute]
+        public string DefenderFactionInstanceID { get; set; }
+
+        [PersistableAttribute]
+        public string AttackerFactionInstanceID { get; set; }
+
+        [PersistableAttribute]
+        public HeadquartersLossOutcome? Outcome { get; set; }
+
+        [PersistableAttribute]
+        public string SourceEventInstanceID { get; set; }
+    }
+
+    /// <summary>
     /// Activates when a faction advances one research discipline.
     /// </summary>
     [PersistableObject(Name = "ResearchAdvanced")]

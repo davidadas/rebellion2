@@ -13,6 +13,7 @@ using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Missions;
 using Rebellion.Game.Results;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Tests.AI.Helpers;
 
@@ -41,6 +42,47 @@ namespace Rebellion.Tests.AI
             );
 
             Assert.AreSame(factionView, context.FactionView);
+        }
+
+        [Test]
+        public void GetFleetDeparture_OneFreeRegimentBerth_CountsOnlyPassengerThatFits()
+        {
+            GameRoot game = AITestSceneBuilder.CreateGame(out Faction empire, out Faction rebels);
+            PlanetSector sector = AITestSceneBuilder.AddSector(game, "sector");
+            Planet origin = AITestSceneBuilder.AddPlanet(game, sector, "origin", empire.InstanceID);
+            Planet target = AITestSceneBuilder.AddPlanet(game, sector, "target", rebels.InstanceID);
+            Fleet fleet = EntityFactory.CreateFleet("fleet", empire.InstanceID);
+            CapitalShip mobile = AITestSceneBuilder.CreateCapitalShip(
+                "mobile",
+                empire.InstanceID,
+                regimentCapacity: 1
+            );
+            CapitalShip stranded = AITestSceneBuilder.CreateCapitalShip(
+                "stranded",
+                empire.InstanceID,
+                regimentCapacity: 2
+            );
+            stranded.Hyperdrives = new[]
+            {
+                new Hyperdrive { Rating = 80, CurrentHealth = 0 },
+            };
+            game.AttachNode(fleet, origin);
+            game.AttachNode(mobile, fleet);
+            game.AttachNode(stranded, fleet);
+            game.AttachNode(
+                AITestSceneBuilder.CreateRegiment("first", empire.InstanceID),
+                stranded
+            );
+            game.AttachNode(
+                AITestSceneBuilder.CreateRegiment("second", empire.InstanceID),
+                stranded
+            );
+            AITurnContext context = AITestSceneBuilder.CreateContext(game, empire);
+
+            var ground = context.GetFleetDeparture(fleet, target).GetRegiments();
+
+            Assert.That(ground.Count, Is.EqualTo(1));
+            Assert.That(ground.Capacity, Is.EqualTo(1));
         }
 
         [Test]

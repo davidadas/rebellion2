@@ -43,7 +43,7 @@ public sealed class ContentPackEditorProject : IDisposable
 
     public string Version => Mod?.Version ?? Definition.Version;
 
-    internal string BasePackID => Mod?.BasePackID ?? Definition.BasePackID;
+    internal string BasePackID => Mod == null ? Definition.BasePackID : Mod.BasePackID;
 
     public bool IsInstalled => IsInstalledPath(ContentRootPath, PackRootPath);
 
@@ -684,11 +684,11 @@ public sealed class ContentPackEditorProject : IDisposable
             document.Validate();
             if (document.InheritsAll)
                 return;
-            if (!Mod.ExtendsPack)
+            if (!Mod.ExtendsPack && !Mod.ClientOnly)
                 throw new InvalidDataException(
                     "Set ExtendsPack in the mod's top-level pack.xml to edit campaign settings."
                 );
-            ContentPackLoader.ValidateModPackOverlay(document.AuthoredText);
+            ContentPackLoader.ValidateModPackOverlay(document.AuthoredText, Mod.ClientOnly);
         }
         catch (Exception exception) when (exception is InvalidDataException or XmlException)
         {
@@ -2278,7 +2278,13 @@ public sealed class ContentPackEditorProject : IDisposable
                 PackRootPath,
                 definition ?? Definition
             )
-            : ContentPackLoader.CreateModFolderResolver(ContentRootPath, ProjectRootPath, Mod);
+            : ContentPackLoader.CreateModFolderResolver(
+                ContentRootPath,
+                ProjectRootPath,
+                Mod,
+                Definition.ID,
+                Definition.Version
+            );
 
     /// <summary>
     /// Identifies managed pack and application data directories that authoring must preserve.

@@ -55,7 +55,9 @@ public sealed class NewGameLaunchRequest
         ContentPack pack = ContentPackLoader.OpenFolder(
             contentRootPath,
             PackDirectory,
-            Summary.ScenarioID
+            Summary.ScenarioID,
+            Summary.PackID,
+            Summary.PackVersion
         );
         if (!pack.MatchesContentIdentity(Summary))
             throw new InvalidDataException(

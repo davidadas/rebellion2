@@ -33,8 +33,7 @@ namespace Rebellion.Gameplay
             {
                 if (
                     building.BuildingType != BuildingType.Shipyard
-                    || building.ManufacturingStatus != ManufacturingStatus.Complete
-                    || building.Movement != null
+                    || !building.IsAtAssignedContainer()
                 )
                     continue;
 
@@ -287,7 +286,7 @@ namespace Rebellion.Gameplay
                 foreach (CapitalShip ship in GetArrivingShips(result?.Unit))
                 {
                     if (
-                        ship.IsDamaged()
+                        ship.NeedsRepair
                         && ship.ManufacturingStatus == ManufacturingStatus.Complete
                     )
                         shipArrivals[ship] = result.Tick;
@@ -469,7 +468,7 @@ namespace Rebellion.Gameplay
                         ShipRecoveryRules.ComponentRepairFraction
                     );
 
-                if (ship.IsDamaged())
+                if (ship.NeedsRepair)
                 {
                     ship.ScheduleRepair(game.CurrentTick, interval);
                     continue;
@@ -494,7 +493,7 @@ namespace Rebellion.Gameplay
         /// <param name="ship">The capital ship being assessed.</param>
         /// <returns>Whether the ship is damaged, complete, and stationary.</returns>
         private static bool CanRepairShip(CapitalShip ship) =>
-            ship.IsDamaged()
+            ship.NeedsRepair
             && ship.ManufacturingStatus == ManufacturingStatus.Complete
             && ((IMovable)ship).GetTransitMovement() == null;
 

@@ -544,7 +544,7 @@ internal sealed class StrategyStatusInfoBuilder
             fleet.GetDisplayName()
         );
         IReadOnlyList<CapitalShip> ships = fleet.GetChildren<CapitalShip>();
-        int damagedShips = ships.Count(ship => ship.IsDamaged());
+        int damagedShips = ships.Count(ship => ship.NeedsRepair);
         info.Images.Clear();
         if (fleet.Movement != null)
             info.Images.Add(StatusWindowImage.FleetBannerEnroute);
@@ -656,7 +656,7 @@ internal sealed class StrategyStatusInfoBuilder
             new StrategyStatusRow("Personnel:", capitalShip.GetChildren<Officer>().Count.ToString())
         );
         info.Rows.Add(
-            new StrategyStatusRow("Ship Damaged:", capitalShip.IsDamaged() ? "Yes" : "No")
+            new StrategyStatusRow("Ship Damaged:", capitalShip.NeedsRepair ? "Yes" : "No")
         );
         info.Rows.Add(
             new StrategyStatusRow(

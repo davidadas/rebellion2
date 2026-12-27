@@ -14,6 +14,39 @@ namespace Rebellion.Tests.ContentEditor.UI
     [Category("RequiresMedia")]
     public sealed class ContentPackEditorModSettingsTests : ContentEditorViewTestBase
     {
+        [Test]
+        public void RenderProject_VisualMod_ShowsCompatibilityAndOnlyPresentationPages()
+        {
+            using var visual = ContentPackEditorStorage.SaveModCompatibility(
+                project,
+                project.Definition,
+                true,
+                true
+            );
+            view.ApplySettings(new ContentEditorSettings { AdvancedEditing = false });
+            workspace.RenderProject(visual, assets);
+            ContentEditorNavigation navigation = new();
+            navigation.Render(visual.GetCatalogs(), visualsOnly: true);
+            Assert.That(navigation.Find("units"), Is.Null);
+            Assert.That(navigation.Find("missions"), Is.Null);
+            Assert.That(navigation.Find("factions/add"), Is.Null);
+            Assert.That(navigation.Find("category/Pack settings"), Is.Null);
+            Assert.That(navigation.Find("category/Mod settings"), Is.Not.Null);
+            Assert.That(navigation.Find(ContentEditorMainMenuSettings.PageKey), Is.Not.Null);
+            Assert.That(navigation.Find("audio")?.Children, Is.Not.Empty);
+            Assert.That(navigation.GetCreationCatalogs(), Is.Empty);
+            view.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "ModCompatibility")
+                .onClick.Invoke();
+            var dialog = view.GetComponentInChildren<ContentEditorPackDialogView>();
+            Assert.That(dialog.AllPacks, Is.True);
+            Assert.That(dialog.GetComponentsInChildren<TMP_InputField>(), Is.Empty);
+            Assert.That(
+                dialog.GetComponentsInChildren<MenuDropdown>().Select(dropdown => dropdown.name),
+                Is.EquivalentTo(new[] { "ModType", "PackChoice", "PreviewPack" })
+            );
+        }
+
         [TestCase("Requires")]
         [TestCase("LoadBefore")]
         [TestCase("LoadAfter")]

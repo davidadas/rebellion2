@@ -62,6 +62,7 @@ namespace Rebellion.Game.Units
         public long ManufacturingQueueSequence { get; set; }
         public int ConstructionCost { get; set; }
         public int MaintenanceCost { get; set; }
+        public bool IsAutoscrapRequested { get; set; }
         public int BaseBuildSpeed { get; set; }
         public List<string> ManufacturingFactionInstanceIDs { get; set; }
         public int ResearchOrder { get; set; }
@@ -85,7 +86,7 @@ namespace Rebellion.Game.Units
         private int _damageControl;
 
         /// <summary>
-        /// Whether hull points need restoring. Use <see cref="IsDamaged"/> for overall condition.
+        /// Whether hull points need restoring.
         /// </summary>
         internal bool HasHullDamage => CurrentHullStrength < MaxHullStrength;
 
@@ -95,6 +96,11 @@ namespace Rebellion.Game.Units
         internal bool HasDamagedComponents =>
             Components.Items.Exists(component => component.NeedsRepair)
             || Components.Hardpoints.Exists(mount => mount.NeedsRepair);
+
+        /// <summary>
+        /// Whether the hull or any installed component still needs repairs.
+        /// </summary>
+        internal bool NeedsRepair => HasHullDamage || HasDamagedComponents;
 
         [PersistableIgnore]
         public ShipModel Model { get; set; }
@@ -663,6 +669,25 @@ namespace Rebellion.Game.Units
         }
 
         /// <summary>
+        /// Enumerates units aboard this ship, excluding reservations for future arrivals.
+        /// </summary>
+        /// <typeparam name="T">The type of passenger to include.</typeparam>
+        /// <param name="includeDisabled">Include inactive passengers when resolving a loss.</param>
+        /// <returns>Embarked units in ship order.</returns>
+        internal IEnumerable<T> GetEmbarkedUnits<T>(bool includeDisabled = false)
+            where T : class, IMovable =>
+            GetChildren<T>(includeDisabled: includeDisabled)
+                .Where(unit => unit.IsAtAssignedContainer());
+
+        /// <summary>
+        /// Counts the officers, regiments and special forces aboard the ship.
+        /// </summary>
+        /// <returns>The number of embarked personnel units.</returns>
+        internal int GetEmbarkedPersonnelCount() =>
+            GetEmbarkedUnits<IMovable>()
+                .Count(unit => unit is Officer or Regiment or SpecialForces);
+
+        /// <summary>
         /// Returns the maximum number of starfighters this ship can carry.
         /// </summary>
         /// <returns>The starfighter capacity of this ship.</returns>
@@ -725,10 +750,84 @@ namespace Rebellion.Game.Units
         /// </summary>
         /// <param name="operationalOnly">Whether to exclude disabled mounts.</param>
         /// <returns>The combined weapon ratings.</returns>
-        private int GetWeaponStrength(bool operationalOnly) =>
-            GetWeaponStrength(HardpointWeaponType.Turbolaser, operationalOnly)
-            + GetWeaponStrength(HardpointWeaponType.IonCannon, operationalOnly)
-            + GetWeaponStrength(HardpointWeaponType.LaserCannon, operationalOnly);
+        private int GetWeaponStrength(bool operationalOnly)
+        {
+            var totals = GetPrimaryWeaponTotals(operationalOnly);
+            return totals.Turbolasers + totals.IonCannons + totals.LaserCannons;
+        }
+
+        /// <summary>
+        /// Accumulates bank damage in authored order before truncating each weapon type per arc.
+        /// </summary>
+        internal struct PrimaryBattery
+        {
+            private double _turbolasers;
+            private double _ionCannons;
+            private double _laserCannons;
+
+            public int Turbolasers => (int)_turbolasers;
+            public int IonCannons => (int)_ionCannons;
+            public int LaserCannons => (int)_laserCannons;
+
+            /// <summary>
+            /// Accumulates the volley of one primary weapon bank.
+            /// </summary>
+            /// <param name="bank">The next bank facing this direction.</param>
+            internal void Add(WeaponBank bank)
+            {
+                switch (bank.WeaponType)
+                {
+                    case HardpointWeaponType.Turbolaser:
+                        _turbolasers += bank.VolleyDamage;
+                        break;
+                    case HardpointWeaponType.IonCannon:
+                        _ionCannons += bank.VolleyDamage;
+                        break;
+                    case HardpointWeaponType.LaserCannon:
+                        _laserCannons += bank.VolleyDamage;
+                        break;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Reads all primary ratings in a single pass over the current mounts.
+        /// </summary>
+        /// <param name="batteries">Scratch storage indexed by the four tactical arcs.</param>
+        /// <param name="operationalOnly">Whether to skip disabled mounts.</param>
+        internal void ReadPrimaryBatteries(Span<PrimaryBattery> batteries, bool operationalOnly)
+        {
+            batteries.Clear();
+            foreach (
+                var (mount, bank) in Components.EnumerateWeaponBanks(
+                    operationalOnly: operationalOnly
+                )
+            )
+                batteries[(int)mount.BatteryArc].Add(bank);
+        }
+
+        /// <summary>
+        /// Totals the independently truncated primary ratings across all arcs.
+        /// </summary>
+        /// <param name="operationalOnly">Whether to skip disabled mounts.</param>
+        /// <returns>Turbolaser, ion cannon and laser cannon totals.</returns>
+        internal (int Turbolasers, int IonCannons, int LaserCannons) GetPrimaryWeaponTotals(
+            bool operationalOnly
+        )
+        {
+            Span<PrimaryBattery> batteries = stackalloc PrimaryBattery[4];
+            ReadPrimaryBatteries(batteries, operationalOnly);
+            int turbolasers = 0,
+                ionCannons = 0,
+                laserCannons = 0;
+            foreach (var battery in batteries)
+            {
+                turbolasers += battery.Turbolasers;
+                ionCannons += battery.IonCannons;
+                laserCannons += battery.LaserCannons;
+            }
+            return (turbolasers, ionCannons, laserCannons);
+        }
 
         /// <summary>
         /// Returns the mounted weapon rating across all directions.
@@ -768,7 +867,7 @@ namespace Rebellion.Game.Units
         /// <returns>The ship's active combat value, or zero when unavailable.</returns>
         public int GetCombatValue()
         {
-            if (ManufacturingStatus != ManufacturingStatus.Complete || Movement != null)
+            if (!this.IsAtAssignedContainer())
                 return 0;
 
             if (MaxHullStrength > 0 && CurrentHullStrength <= 0)
@@ -1025,10 +1124,10 @@ namespace Rebellion.Game.Units
         }
 
         /// <summary>
-        /// Checks whether the ship still needs repairs.
+        /// Returns true if this ship has hull damage that can be repaired.
         /// </summary>
-        /// <returns>True if the hull or any installed component is damaged.</returns>
-        public bool IsDamaged() => HasHullDamage || HasDamagedComponents;
+        /// <returns>True if current hull strength is below maximum hull strength.</returns>
+        public bool IsDamaged() => HasHullDamage;
 
         /// <summary>
         /// Repairs hull damage by the specified amount, capped at MaxHullStrength.

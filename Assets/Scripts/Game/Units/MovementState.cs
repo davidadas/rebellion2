@@ -32,6 +32,12 @@ namespace Rebellion.Game.Units
         [PersistableMember(Name = nameof(ResolveEncounterOnArrival))]
         private bool _resolveEncounterOnArrival;
 
+        /// <summary>
+        /// Identifies the officer leading a ship recovery party through its arrival encounter.
+        /// </summary>
+        [PersistableAttribute]
+        internal string RecoveryLeaderInstanceID { get; set; }
+
         [PersistableAttribute(Name = nameof(PreviousLocationInstanceID))]
         private string _previousLocationInstanceID;
 
@@ -59,7 +65,8 @@ namespace Rebellion.Game.Units
         public bool IsObservation => _isObservation;
         public string MovementGroupID => _movementGroupID;
         public string SourceEventInstanceID => _sourceEventInstanceID;
-        public bool ResolveEncounterOnArrival => _resolveEncounterOnArrival;
+        public bool ResolveEncounterOnArrival =>
+            _resolveEncounterOnArrival || !string.IsNullOrEmpty(RecoveryLeaderInstanceID);
 
         /// <summary>
         /// Gets the last visited container. Null means unknown; an empty ID means none remains valid.
@@ -203,6 +210,7 @@ namespace Rebellion.Game.Units
                 _movementGroupID = _movementGroupID,
                 _sourceEventInstanceID = _sourceEventInstanceID,
                 _resolveEncounterOnArrival = _resolveEncounterOnArrival,
+                RecoveryLeaderInstanceID = RecoveryLeaderInstanceID,
                 _previousLocationInstanceID = _previousLocationInstanceID,
                 _destinationPlanetInstanceID = _destinationPlanetInstanceID,
                 _nextLeg = _nextLeg?.CreateCopy(),

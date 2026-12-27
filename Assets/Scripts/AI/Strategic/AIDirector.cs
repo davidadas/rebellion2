@@ -240,7 +240,8 @@ namespace Rebellion.AI
                     _game,
                     faction,
                     factionView,
-                    _officerBehaviors
+                    _officerBehaviors,
+                    includeDecisionPlanning: isDecisionTick
                 );
                 assessment.BeginPlanning();
                 AIStrategicPlan strategicPlan = new AIStrategicPlan(_game, assessment);
