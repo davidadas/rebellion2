@@ -84,7 +84,7 @@ internal sealed class StrategyAdvisorModel : IDisposable
         previous = new Pose[joints.Length];
         previousScale = new Vector3[joints.Length];
         Shader shader = Shader.Find("Custom/AdvisorStage");
-        if (shader == null || !shader.isSupported)
+        if (!shader || !shader.isSupported)
             throw new InvalidOperationException("The advisor stage shader is unavailable.");
         if (width <= 0 || width > SystemInfo.maxTextureSize / 2)
             throw new ArgumentOutOfRangeException(nameof(width), "Invalid advisor portrait width.");
