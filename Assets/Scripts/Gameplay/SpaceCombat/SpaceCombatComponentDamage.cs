@@ -94,6 +94,45 @@ namespace Rebellion.Gameplay
             ShipComponentCollection components
         )
         {
+            (int recharge, int capacity, int damageLevel) = ReadShieldState(components);
+            int penalty = (int)((long)recharge * damageLevel / _maximumSystemDamageLevel);
+            return (recharge - penalty, recharge, capacity);
+        }
+
+        /// <summary>
+        /// Calculates shield capacity after component and hull damage are applied in that order.
+        /// </summary>
+        /// <param name="components">The ship's installed equipment.</param>
+        /// <param name="currentHull">The ship's remaining hull strength.</param>
+        /// <param name="maximumHull">The ship's undamaged hull strength.</param>
+        /// <returns>The shield capacity available at the current condition.</returns>
+        internal static int GetEffectiveShieldCapacity(
+            ShipComponentCollection components,
+            int currentHull,
+            int maximumHull
+        )
+        {
+            (int _, int capacity, int damageLevel) = ReadShieldState(components);
+            if (maximumHull <= 0)
+                return capacity;
+
+            long effective =
+                (long)capacity
+                * (_maximumSystemDamageLevel - damageLevel)
+                / _maximumSystemDamageLevel;
+            effective = effective * Math.Min(maximumHull, Math.Max(0, currentHull)) / maximumHull;
+            return (int)effective;
+        }
+
+        /// <summary>
+        /// Reads nominal shield ratings and their shared four-step damage level.
+        /// </summary>
+        /// <param name="components">The ship's installed equipment.</param>
+        /// <returns>The nominal recharge, nominal capacity, and current damage level.</returns>
+        private static (int Recharge, int Capacity, int DamageLevel) ReadShieldState(
+            ShipComponentCollection components
+        )
+        {
             int capacity = 0;
             int recharge = 0;
             double loss = 0;
@@ -112,8 +151,7 @@ namespace Rebellion.Gameplay
                 count++;
             }
 
-            int penalty = (int)((long)recharge * GetLevel(loss, count) / _maximumSystemDamageLevel);
-            return (recharge - penalty, recharge, capacity);
+            return (recharge, capacity, GetLevel(loss, count));
         }
 
         /// <summary>
