@@ -13,7 +13,7 @@ namespace Rebellion.Gameplay
     public partial class MovementCommands
     {
         /// <summary>
-        /// Checks whether a surviving officer may take part in ship recovery encounters.
+        /// Checks whether an officer may take part in evacuation or ship recovery encounters.
         /// </summary>
         /// <param name="officer">The officer being relocated.</param>
         /// <returns>True for active, free officers still in service.</returns>
@@ -81,7 +81,7 @@ namespace Rebellion.Gameplay
         )
         {
             string ownerID = officers[0].OwnerInstanceID;
-            Faction captor = _queries.FindStrandedCaptor(origin, officers[0]);
+            Faction captor = _queries.FindStrandedCaptor(origin.OwnerInstanceID, officers[0]);
             ContainerNode destination = null;
             foreach (Officer officer in officers)
             {
@@ -108,17 +108,34 @@ namespace Rebellion.Gameplay
                 if (!officer.IsCaptured || officer.CaptorInstanceID != captor.InstanceID)
                     continue;
                 destination ??= FindCustodyDestination(officer, captor, origin, planets);
-                if (destination == origin)
-                    continue;
-                if (destination is OffMapLocation)
-                {
-                    StartOffMapMove(new[] { officer }, origin, destination, null, results);
-                    continue;
-                }
-                MoveNode(officer, destination, results);
-                if (MovementQueries.RequireDestinationPlanet(destination) != origin)
-                    StartTransit(officer, origin, destination, results);
+                TransferStrandedPrisoner(officer, origin, destination, results);
             }
+        }
+
+        /// <summary>
+        /// Places a stranded prisoner in local custody or starts the trip to a remote holding site.
+        /// </summary>
+        /// <param name="officer">The captured officer.</param>
+        /// <param name="origin">The capture system.</param>
+        /// <param name="destination">The receiving location controlled by the captor.</param>
+        /// <param name="results">The collection receiving movement results.</param>
+        private void TransferStrandedPrisoner(
+            Officer officer,
+            Planet origin,
+            ContainerNode destination,
+            ICollection<GameResult> results
+        )
+        {
+            if (destination == origin)
+                return;
+            if (destination is OffMapLocation)
+            {
+                StartOffMapMove(new[] { officer }, origin, destination, null, results);
+                return;
+            }
+            MoveNode(officer, destination, results);
+            if (MovementQueries.RequireDestinationPlanet(destination) != origin)
+                StartTransit(officer, origin, destination, results);
         }
 
         /// <summary>
@@ -237,7 +254,7 @@ namespace Rebellion.Gameplay
             ICollection<GameResult> results
         )
         {
-            Faction captor = _queries.FindStrandedCaptor(planet, officer);
+            Faction captor = _queries.FindStrandedCaptor(planet.OwnerInstanceID, officer);
             if (captor == null)
                 return null;
 

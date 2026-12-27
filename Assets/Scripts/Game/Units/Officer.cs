@@ -450,6 +450,13 @@ namespace Rebellion.Game.Units
 
         // Movement Info.
         public MovementState Movement { get; set; }
+
+        /// <summary>
+        /// Identifies the surface this officer must leave once the local battle has settled.
+        /// </summary>
+        [PersistableAttribute]
+        internal string PendingEvacuationPlanetInstanceID { get; set; }
+
         public bool IsRetired { get; set; }
         public string MissionReturnParentInstanceID { get; set; }
         public string MissionReturnLocationInstanceID { get; set; }
@@ -661,6 +668,7 @@ namespace Rebellion.Game.Units
             copy.TroopResearchVariance = TroopResearchVariance;
             copy.ShipResearchVariance = ShipResearchVariance;
             copy.Movement = Movement?.CreateCopy();
+            copy.PendingEvacuationPlanetInstanceID = PendingEvacuationPlanetInstanceID;
             copy.IsRetired = IsRetired;
             copy.MissionReturnParentInstanceID = MissionReturnParentInstanceID;
             copy.MissionReturnLocationInstanceID = MissionReturnLocationInstanceID;

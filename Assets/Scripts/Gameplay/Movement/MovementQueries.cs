@@ -159,15 +159,15 @@ namespace Rebellion.Gameplay
         /// <summary>
         /// Keeps existing custody during a transfer, otherwise identifies the occupier or sole opponent.
         /// </summary>
-        /// <param name="origin">The system where the ship was lost.</param>
+        /// <param name="ownerID">The system's controller after the loss, or null for a neutral system.</param>
         /// <param name="officer">A member of the stranded party.</param>
         /// <returns>The captor, or null if no single faction can be identified.</returns>
-        internal Faction FindStrandedCaptor(Planet origin, Officer officer)
+        internal Faction FindStrandedCaptor(string ownerID, Officer officer)
         {
             if (officer.IsCaptured && !string.IsNullOrEmpty(officer.CaptorInstanceID))
                 return _game.GetFactionByOwnerInstanceID(officer.CaptorInstanceID);
-            if (!string.IsNullOrEmpty(origin.OwnerInstanceID))
-                return _game.GetFactionByOwnerInstanceID(origin.OwnerInstanceID);
+            if (!string.IsNullOrEmpty(ownerID))
+                return _game.GetFactionByOwnerInstanceID(ownerID);
 
             Faction opponent = null;
             foreach (Faction faction in _game.GetFactions())
@@ -219,7 +219,7 @@ namespace Rebellion.Gameplay
         /// Distance orders the candidates within each group.
         /// </summary>
         /// <param name="ownerID">The survivors' faction.</param>
-        /// <param name="origin">The wreck system, or null for a return from prison.</param>
+        /// <param name="origin">The departure system, or null for a return from prison.</param>
         /// <param name="planets">The live systems shared by the recovery parties.</param>
         /// <param name="traveler">A traveler who must be accepted by the receiving planet.</param>
         /// <returns>A receiving world or ship, or null when no route exists.</returns>

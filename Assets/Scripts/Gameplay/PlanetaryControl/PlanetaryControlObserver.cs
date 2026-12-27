@@ -27,6 +27,9 @@ namespace Rebellion.Gameplay
         > _transitionResults = new();
         private IDisposable[] _subscriptions;
         private int _pendingOwnershipChanges;
+        private readonly List<Officer> _waitingOfficers = new();
+        private GameResultBus _results;
+        private IDisposable _evacuationSubscription;
 
         /// <summary>
         /// Gets whether an ownership-changing operation still owes its returned fact to the result bus.
@@ -78,6 +81,10 @@ namespace Rebellion.Gameplay
                 results.Subscribe<PlanetOwnershipChangedResult>(HandleResults),
                 results.Observe<GameResult>(CompleteBombardmentResults),
             };
+            _results = results;
+            foreach (Officer officer in _game.RegisteredOfficers)
+                if (officer.PendingEvacuationPlanetInstanceID != null)
+                    WaitForOrbit(officer, officer.PendingEvacuationPlanetInstanceID);
         }
 
         /// <summary>
@@ -85,6 +92,7 @@ namespace Rebellion.Gameplay
         /// </summary>
         public void Dispose()
         {
+            _evacuationSubscription?.Dispose();
             foreach (IDisposable subscription in _subscriptions ?? Array.Empty<IDisposable>())
                 subscription.Dispose();
         }
@@ -539,14 +547,8 @@ namespace Rebellion.Gameplay
                 && change.Planet.GetOwnerInstanceID() == change.NewOwner.InstanceID
             )
             {
-                List<Officer> evacuees = change
-                    .Planet.GetChildren<Officer>()
-                    .Where(officer =>
-                        officer.GetOwnerInstanceID() != change.NewOwner.InstanceID
-                        && IsStationedFreeOfficer(officer)
-                    )
-                    .ToList();
-                _movement.EvacuateOfficers(evacuees, change.Planet, change.NewOwner, results);
+                // Occupying troops have landed by the time the assault is published.
+                EvacuateStationedOfficers(change, GetDisplacedOfficers(change), results);
             }
 
             bool wasBlockaded = change.BlockadedFactionInstanceIDs?.Count > 0;
@@ -659,17 +661,19 @@ namespace Rebellion.Gameplay
         )
         {
             string newOwnerInstanceId = change.NewOwner?.InstanceID;
+            // A rejected diversion can clear an inbound officer's movement. Only officers
+            // already on the surface when control changed face the departure encounter.
+            List<Officer> stationed =
+                change.Reason == PlanetOwnershipChangeReason.Assault
+                    ? null
+                    : GetDisplacedOfficers(change);
             List<IMovable> displacedUnits = change
                 .Planet.GetChildren<IMovable>()
                 .Where(unit =>
                     unit.GetOwnerInstanceID() != newOwnerInstanceId
                     && unit is not Fleet
                     && unit is not Building
-                    // The occupying troops must be in place before officers attempt to flee.
-                    && (
-                        change.Reason != PlanetOwnershipChangeReason.Assault
-                        || !IsStationedFreeOfficer(unit)
-                    )
+                    && !IsStationedFreeOfficer(unit)
                 )
                 .ToList();
 
@@ -712,7 +716,6 @@ namespace Rebellion.Gameplay
                         force: !isStationedFighter,
                         opposingBlockadeAtDeparture: opposingBlockadeAtDeparture,
                         preferFriendlyPlanets: isStationedFighter,
-                        resolveOfficerBlockadeEncounter: true,
                         noDestinationLogLevel: isStationedFighter
                             ? GameLogger.LogLevel.Debug
                             : GameLogger.LogLevel.Warning
@@ -752,7 +755,147 @@ namespace Rebellion.Gameplay
                     }
                 );
             }
+
+            // Displaced squadrons can end a contest before the officers leave.
+            if (stationed != null)
+                EvacuateStationedOfficers(change, stationed, results);
         }
+
+        /// <summary>
+        /// Collects the free officers stationed at a planet whose control is changing.
+        /// </summary>
+        /// <param name="change">The transfer and incoming owner.</param>
+        /// <returns>The officers displaced by this change in surface control.</returns>
+        private static List<Officer> GetDisplacedOfficers(PlanetOwnershipChangedResult change) =>
+            change
+                .Planet.GetChildren<Officer>()
+                .Where(officer =>
+                    officer.OwnerInstanceID != change.NewOwner?.InstanceID
+                    && IsStationedFreeOfficer(officer)
+                )
+                .ToList();
+
+        /// <summary>
+        /// Starts the departure or defers it until orbital combat settles.
+        /// </summary>
+        /// <param name="change">The transfer, including the owner about to take control.</param>
+        /// <param name="officers">The displaced officers already on the surface.</param>
+        /// <param name="results">The collection receiving escape and custody results.</param>
+        private void EvacuateStationedOfficers(
+            PlanetOwnershipChangedResult change,
+            List<Officer> officers,
+            ICollection<GameResult> results
+        )
+        {
+            Planet planet = change.Planet;
+            if (officers.Count == 0)
+                return;
+
+            if (SpaceCombatQueries.HasContestedOrbit(planet))
+            {
+                foreach (Officer officer in officers)
+                    WaitForOrbit(officer, planet.InstanceID);
+                return;
+            }
+
+            _movement.EvacuateOfficers(officers, planet, change.NewOwner, results, change.Tick);
+        }
+
+        /// <summary>
+        /// Tracks a pending departure through combat and reload without polling every planet.
+        /// </summary>
+        /// <param name="officer">The officer awaiting a departure route.</param>
+        /// <param name="planetID">The system where the officer was displaced.</param>
+        private void WaitForOrbit(Officer officer, string planetID)
+        {
+            officer.PendingEvacuationPlanetInstanceID = planetID;
+            if (!_waitingOfficers.Contains(officer))
+                _waitingOfficers.Add(officer);
+            _evacuationSubscription ??= _results?.Subscribe<GameResult>(ResumeEvacuations);
+        }
+
+        /// <summary>
+        /// Rechecks the waiting parties when combat ends or a force leaves without fighting.
+        /// Discards orders for officers who have moved or regained control while waiting.
+        /// </summary>
+        /// <param name="results">The newly published changes to orbital forces and control.</param>
+        /// <returns>The results of departures that can now proceed.</returns>
+        private List<GameResult> ResumeEvacuations(IReadOnlyList<GameResult> results)
+        {
+            List<GameResult> reactions = new();
+            foreach (
+                IGrouping<Planet, Officer> group in _waitingOfficers.GroupBy(officer =>
+                    officer.GetParent() as Planet
+                )
+            )
+            {
+                Planet planet = group.Key;
+                bool canDepart =
+                    planet?.IsDestroyed == false
+                    && results.Any(result => CanSettleOrbit(result, planet))
+                    && !SpaceCombatQueries.HasContestedOrbit(planet);
+                List<Officer> ready = new();
+                foreach (Officer officer in group)
+                {
+                    bool displaced =
+                        planet?.IsDestroyed == false
+                        && officer.PendingEvacuationPlanetInstanceID == planet.InstanceID
+                        && officer.OwnerInstanceID != planet.OwnerInstanceID
+                        && IsStationedFreeOfficer(officer);
+                    if (displaced && !canDepart)
+                        continue;
+
+                    officer.PendingEvacuationPlanetInstanceID = null;
+                    if (displaced)
+                        ready.Add(officer);
+                }
+                if (ready.Count != 0)
+                    _movement.EvacuateOfficers(
+                        ready,
+                        planet,
+                        _queries.GetPlanetOwner(planet),
+                        reactions,
+                        _game.CurrentTick
+                    );
+            }
+            _waitingOfficers.RemoveAll(officer =>
+                officer.PendingEvacuationPlanetInstanceID == null
+            );
+            if (_waitingOfficers.Count == 0)
+            {
+                _evacuationSubscription.Dispose();
+                _evacuationSubscription = null;
+            }
+            return reactions;
+        }
+
+        /// <summary>
+        /// Identifies a completed battle or a change that can remove a side without combat.
+        /// Ship losses and survivor transfers are published before the final battle result.
+        /// </summary>
+        /// <param name="result">A published change to the local forces.</param>
+        /// <param name="planet">The system where officers are waiting.</param>
+        /// <returns>True when the remaining forces should be checked for a departure.</returns>
+        private static bool CanSettleOrbit(GameResult result, Planet planet) =>
+            result switch
+            {
+                SpaceCombatResult combat => combat.Planet == planet,
+                GameObjectEnrouteResult move => move.PreviousPlanet == planet
+                    && move.GameObject is Fleet or CapitalShip or Starfighter,
+                UnitPlacedResult placement => placement.PreviousPlanet == planet
+                    && placement.Unit is Fleet or CapitalShip or Starfighter
+                    && placement.Unit.GetParentOfType<Planet>() != planet,
+                GameObjectDestroyedResult loss => loss.Reason != UnitDestructionReason.Combat
+                    && (loss.Location ?? loss.Context) == planet
+                    && loss.DestroyedObject is Fleet or CapitalShip or Starfighter,
+                GameObjectScrappedResult scrap => scrap.Context == planet
+                    && scrap.ScrappedObject is CapitalShip or Starfighter,
+                UnitOwnershipChangedResult transfer => transfer.Location == planet
+                    && transfer.Unit is Fleet or CapitalShip or Starfighter,
+                SceneNodeActivationChangedResult activation => !activation.IsActive
+                    && activation.Node?.GetParentOfType<Planet>() == planet,
+                _ => false,
+            };
 
         /// <summary>
         /// Returns whether a surface officer can attempt to flee an occupation.
@@ -760,7 +903,15 @@ namespace Rebellion.Gameplay
         /// <param name="unit">A unit directly stationed at the planet.</param>
         /// <returns>True for an active officer who is free and has no travel in progress.</returns>
         private static bool IsStationedFreeOfficer(IMovable unit) =>
-            unit is Officer { IsEnabled: true, IsKilled: false, IsCaptured: false, Movement: null };
+            unit
+                is Officer
+                {
+                    IsEnabled: true,
+                    IsKilled: false,
+                    IsCaptured: false,
+                    IsRetired: false,
+                    Movement: null
+                };
 
         /// <summary>
         /// Limits support-driven cascades to one reaction per displaced faction each tick.
