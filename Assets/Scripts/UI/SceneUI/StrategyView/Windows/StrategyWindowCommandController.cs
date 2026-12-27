@@ -104,6 +104,15 @@ public sealed class StrategyWindowCommandController
         switch (source.Action)
         {
             case StrategyMenuAction.CreateMission:
+                // Clicking a member of the mission team selects their system as the objective.
+                if (
+                    !string.IsNullOrEmpty(target.Item?.InstanceID)
+                    && source.Items.Any(item => item?.InstanceID == target.Item.InstanceID)
+                    && target.Item.GetParentOfType<Planet>() is Planet planet
+                    && planet.InstanceID == target.Planet?.Planet?.InstanceID
+                )
+                    target = new StrategyMissionTarget(target.Planet, target.Planet.Planet);
+
                 OpenMissionCreateWindow(target, source.Items);
                 break;
             case StrategyMenuAction.Move:
@@ -388,12 +397,8 @@ public sealed class StrategyWindowCommandController
             async () =>
             {
                 GameRoot requestGame = getUIContext()?.Game;
-                List<IManufacturable> manufacturables = sourceItems
-                    .OfType<IManufacturable>()
-                    .ToList();
                 if (
-                    manufacturables.Count == sourceItems.Count
-                    && (
+                    (
                         await playerRequests.ExecuteAsync(
                             new ScrapRequest
                             {

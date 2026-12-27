@@ -20,6 +20,7 @@ namespace Rebellion.Tests.Game.Scripting
                     new PlanetOwnershipChangedTrigger(),
                     new IntelligenceRevealedTrigger(),
                     new MaintenanceRequiredTrigger(),
+                    new HeadquartersLostTrigger { Outcome = HeadquartersLossOutcome.Destroyed },
                     new ResearchAdvancedTrigger(),
                     new MissionStartedTrigger(),
                     new MissionCompletedTrigger(),

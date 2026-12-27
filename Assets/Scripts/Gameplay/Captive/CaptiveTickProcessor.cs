@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Rebellion.Game;
+using Rebellion.Game.Galaxy;
 using Rebellion.Game.Results;
 using Rebellion.Game.Units;
 
@@ -30,7 +31,11 @@ namespace Rebellion.Gameplay
         public IReadOnlyList<GameResult> ProcessTick(GameRoot game)
         {
             List<GameResult> results = new List<GameResult>();
-            foreach (Officer officer in game.GetSceneNodesByType<Officer>())
+            List<Officer> officers = game.GetSceneNodesByType<Officer>();
+            foreach (OffMapLocation location in game.OffMapLocations)
+                if (location.IsPrison)
+                    officers.AddRange(location.GetChildren<Officer>());
+            foreach (Officer officer in officers)
                 _commands.ProcessEscapeAttempt(officer, results);
 
             return results;

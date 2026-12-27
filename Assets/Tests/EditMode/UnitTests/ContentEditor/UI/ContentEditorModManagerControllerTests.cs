@@ -156,7 +156,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 () => { },
                 store,
                 view.ShowMissingPack,
-                selectArchive: () => chosen
+                selectArchive: () => Task.FromResult(chosen)
             );
             controller.Show(false, refresh: false);
             controller.Cancel();
@@ -1403,6 +1403,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             controller.Dispose();
             string archive = Path.Combine(folder, "chosen.zip");
             File.WriteAllBytes(archive, transport.Archive);
+            TaskCompletionSource<string> selection = new();
             int requests = 0;
             controller = new ContentEditorModManagerController(
                 view.ModManager,
@@ -1415,7 +1416,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 selectArchive: () =>
                     ++requests == 1
                         ? throw new IOException("The file picker could not open.")
-                        : archive
+                        : selection.Task
             );
             controller.Show(false, refresh: false);
             bool resumed = false;
@@ -1428,6 +1429,9 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(requests, Is.EqualTo(1));
 
             ClickDialog("Import from file");
+            Assert.That(controller.IsBusy, Is.True);
+            Assert.That(store.GetInstalled(), Is.Empty);
+            selection.SetResult(archive);
             await WaitForIdleAsync();
 
             Assert.That(requests, Is.EqualTo(2));

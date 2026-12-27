@@ -152,6 +152,72 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Shared
         }
 
         [Test]
+        public void RenderWindows_ScrapFleet_ListsOnlyShipsAndUnitsLostWithFleet()
+        {
+            GameFleet fleet = _sourceShip.GetParentOfType<GameFleet>();
+            _sourceShip.StarfighterCapacity = 2;
+            _uiContext.Game.AttachNode(
+                new Starfighter
+                {
+                    InstanceID = "aboard",
+                    DisplayName = "Fighter",
+                    OwnerInstanceID = _playerFactionId,
+                    ManufacturingStatus = ManufacturingStatus.Complete,
+                },
+                _sourceShip
+            );
+            _uiContext.Game.AttachNode(
+                new Starfighter
+                {
+                    InstanceID = "inbound",
+                    DisplayName = "Inbound",
+                    OwnerInstanceID = _playerFactionId,
+                    ManufacturingStatus = ManufacturingStatus.Complete,
+                    Movement = TestMovement.Create(transitTicks: 5),
+                },
+                _sourceShip
+            );
+            _uiContext.Game.AttachNode(
+                new CapitalShip
+                {
+                    InstanceID = "queued",
+                    DisplayName = "Queued",
+                    OwnerInstanceID = _playerFactionId,
+                    ManufacturingStatus = ManufacturingStatus.Building,
+                },
+                fleet
+            );
+            _uiContext.Game.AttachNode(
+                new SpecialForces
+                {
+                    InstanceID = "training",
+                    DisplayName = "Infiltrators",
+                    OwnerInstanceID = _playerFactionId,
+                    ManufacturingStatus = ManufacturingStatus.Building,
+                },
+                _sourceShip
+            );
+            _controller.OpenScrap(new ISceneNode[] { fleet }, ConfirmAsync);
+            UIWindow window = _windowManager.Windows.Single();
+            _windowManager.TryGetWindowView(window, out ConfirmDialogWindowView view);
+            UIComponentTestHelper.InvokeLifecycle(view, "Awake");
+
+            _controller.RenderWindows();
+
+            CollectionAssert.AreEqual(
+                new[]
+                {
+                    "Scrap these units?",
+                    fleet.GetDisplayName(),
+                    "  Also scrapped: Assault Frigate",
+                    "  Also scrapped: Fighter",
+                    "  Also scrapped: Infiltrators",
+                },
+                GetVisibleLines(view)
+            );
+        }
+
+        [Test]
         public void RenderWindows_OpenScrapWithCarriedUnits_ListsDestroyedChildrenAndOmitsOfficer()
         {
             _sourceShip.StarfighterCapacity = 1;
@@ -491,6 +557,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Shared
             GameFleet fleet = new GameFleet
             {
                 InstanceID = "fleet",
+                DisplayName = "First Fleet",
                 OwnerInstanceID = _playerFactionId,
             };
             game.AttachNode(fleet, planet);

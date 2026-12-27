@@ -16,6 +16,9 @@ public sealed class UIContext
 {
     private GameRoot game;
     private readonly FactionThemeLibrary themeLibrary;
+    private readonly EncyclopediaCatalog packCatalog;
+    private EncyclopediaCatalog campaignCatalog;
+    private Officer[] catalogOfficers;
     private readonly Func<string, Texture2D> loadTexture;
     private readonly Func<string, Texture2D> loadSmoothTexture;
     private readonly Func<string, Color32, Texture2D> loadAlphaTintedTexture;
@@ -28,7 +31,23 @@ public sealed class UIContext
 
     public GameRoot Game => game;
 
-    public EncyclopediaCatalog EncyclopediaCatalog { get; }
+    public EncyclopediaCatalog EncyclopediaCatalog
+    {
+        get
+        {
+            IReadOnlyList<Officer> officers = game.RegisteredOfficers;
+            if (catalogOfficers?.SequenceEqual(officers) != true)
+            {
+                catalogOfficers = officers.ToArray();
+                campaignCatalog = EncyclopediaCatalogBuilder.IncludeCampaignOfficers(
+                    packCatalog,
+                    officers,
+                    themeLibrary.GetEncyclopediaArtworkBackground
+                );
+            }
+            return campaignCatalog;
+        }
+    }
 
     /// <summary>
     /// Creates a presentation context for one active game.
@@ -72,7 +91,7 @@ public sealed class UIContext
                 texture =>
                     texture == null ? default : new RectInt(0, 0, texture.width, texture.height)
             );
-        EncyclopediaCatalog = encyclopediaCatalog;
+        packCatalog = encyclopediaCatalog;
     }
 
     /// <summary>
@@ -174,6 +193,7 @@ public sealed class UIContext
     private void SetGame(GameRoot newGame)
     {
         game = newGame ?? throw new ArgumentNullException(nameof(newGame));
+        catalogOfficers = null;
         playerFactionInstanceId = !string.IsNullOrWhiteSpace(game.LocalPlayerFactionID)
             ? game.LocalPlayerFactionID
             : game.GetPlayers()

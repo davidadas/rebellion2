@@ -1967,6 +1967,9 @@ public static class ContentPackEditorPrefabBuilder
         TMP_Dropdown pack = Dropdown("PackChoice", compatibility);
         TextMeshProUGUI previewLabel = Label("PreviewLabel", compatibility, "Preview using", 14);
         Rect(previewLabel.rectTransform, 0, 74, 584, 20);
+        BuildCaptionHelp(typeLabel);
+        BuildCaptionHelp(baseLabel);
+        BuildCaptionHelp(previewLabel);
         TMP_Dropdown preview = Dropdown("PreviewPack", compatibility);
         Rect((RectTransform)preview.transform, 0, 98, 584, 36);
         RectTransform location = Layer("Destination", rect);

@@ -152,6 +152,14 @@ public sealed class ContentEditorPackDialogView : MonoBehaviour, ICancelable
         newFolderInput.onValueChanged.AddListener(HandleRequiredFieldChanged);
         modType.ClearOptions();
         modType.AddOptions(new List<string> { "Gameplay", "Visuals and audio" });
+        SetCaptionHelp(
+            typeLabel,
+            "Choose Visuals and audio for artwork, layouts and sound. Only you need it installed in multiplayer. For gameplay mods, everyone needs the same version."
+        );
+        SetCaptionHelp(
+            previewLabel,
+            "Choose the pack to see in the editor while you work. Your mod still supports all game packs."
+        );
         modType.onValueChanged.AddListener(SelectModType);
         previewPack.onValueChanged.AddListener(SelectPreview);
         packChoiceDropdown.onValueChanged.AddListener(SelectBasePack);
@@ -276,6 +284,25 @@ public sealed class ContentEditorPackDialogView : MonoBehaviour, ICancelable
         packChoiceDropdown.SetValueWithoutNotify(allPacks ? 0 : selected + (VisualsOnly ? 1 : 0));
         packChoiceDropdown.RefreshShownValue();
         UpdateCreateAvailability();
+        SetCaptionHelp(
+            baseLabel,
+            !createAsMod ? "Choose the game pack this new pack will inherit from."
+                : VisualsOnly
+                    ? "Choose one pack and version, or choose All game packs. An Empire HUD skin only appears in packs that use the Empire theme."
+                : "Players need this game pack and version to use the mod."
+        );
+    }
+
+    /// <summary>
+    /// Shows field guidance beside the corresponding dropdown label.
+    /// </summary>
+    /// <param name="caption">The label owning the marker.</param>
+    /// <param name="description">The guidance for the current dialog mode.</param>
+    private static void SetCaptionHelp(TMP_Text caption, string description)
+    {
+        HelpTooltipView help = caption.GetComponentInChildren<HelpTooltipView>(true);
+        help.Configure(description, captionFont: caption.font);
+        help.gameObject.SetActive(true);
     }
 
     /// <summary>

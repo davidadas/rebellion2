@@ -15,6 +15,15 @@ namespace Rebellion.Tactical
 
         private const int _systemDamageSteps = 4;
 
+        private static readonly TacticalShipSystem[] _repairOrder =
+        {
+            TacticalShipSystem.Engines,
+            TacticalShipSystem.Shields,
+            TacticalShipSystem.Hyperdrive,
+            TacticalShipSystem.TractorBeam,
+            TacticalShipSystem.Weapons,
+        };
+
         internal event Action<CombatUnit, TacticalSystemEvent> SystemChangeRequested;
         internal event Action<CombatUnit, string> LethalHit;
         internal event Action<
@@ -36,7 +45,7 @@ namespace Rebellion.Tactical
             bool isRepair
         )
         {
-            if (isRepair && unit.DamageEventCount == 0)
+            if (unit.Unit is not CapitalShip ship || (isRepair && unit.DamageEventCount == 0))
                 return;
 
             if (isRepair)
@@ -46,11 +55,11 @@ namespace Rebellion.Tactical
 
             if (system == TacticalShipSystem.Hyperdrive)
             {
-                ChangeDriveDamage(unit, isRepair);
+                ChangeDriveDamage(ship, isRepair);
                 return;
             }
 
-            IReadOnlyList<ShipComponent> parts = GetSystemParts(unit, system);
+            IReadOnlyList<ShipComponent> parts = GetSystemParts(ship, system);
             foreach (ShipComponent part in parts)
             {
                 if (!ProvidesSystem(part, system) || part.Health <= 0)
@@ -71,19 +80,36 @@ namespace Rebellion.Tactical
         /// <returns>Damage in the original system scale, or the disabled drive count.</returns>
         internal static uint GetDamage(CombatUnit unit, TacticalShipSystem system)
         {
-            if (system == TacticalShipSystem.Hyperdrive)
-            {
-                uint disabled = 0;
-                for (int index = 0; index < unit.DriveSlotCount; index++)
-                    if (
-                        unit.HasHyperdriveAt(index)
-                        && GetDrive(unit, index) is { IsOperational: false }
-                    )
-                        disabled++;
-                return disabled;
-            }
+            return unit.Unit is CapitalShip ship ? GetDamage(ship, system) : 0;
+        }
 
-            IReadOnlyList<ShipComponent> parts = GetSystemParts(unit, system);
+        /// <summary>
+        /// Projects installed capital-ship health onto the tactical damage scale.
+        /// </summary>
+        /// <param name="ship">The capital ship carrying the equipment.</param>
+        /// <param name="system">The system being assessed.</param>
+        /// <returns>The number of quarter-strength reductions or disabled drives.</returns>
+        internal static uint GetDamage(CapitalShip ship, TacticalShipSystem system)
+        {
+            if (system != TacticalShipSystem.Hyperdrive)
+                return GetDamage(GetSystemParts(ship, system), system);
+
+            uint disabled = 0;
+            int slotCount = ship.HyperdriveSlotCount;
+            for (int index = 0; index < slotCount; index++)
+                if (GetInstalledDrive(ship, index) is { IsOperational: false })
+                    disabled++;
+            return disabled;
+        }
+
+        /// <summary>
+        /// Calculates system damage from all parts supplying that system.
+        /// </summary>
+        /// <param name="parts">The available equipment.</param>
+        /// <param name="system">The system being assessed.</param>
+        /// <returns>The number of quarter-strength reductions.</returns>
+        private static uint GetDamage(IReadOnlyList<ShipComponent> parts, TacticalShipSystem system)
+        {
             double damage = 0;
             int count = 0;
             for (int index = 0; index < parts.Count; index++)
@@ -107,24 +133,16 @@ namespace Rebellion.Tactical
         /// <summary>
         /// Gets the component collection to search for a tactical system.
         /// </summary>
-        /// <param name="unit">The tactical participant.</param>
+        /// <param name="ship">The capital ship carrying the equipment.</param>
         /// <param name="system">The system to assess.</param>
         /// <returns>The ship's hardpoints or installed parts.</returns>
         private static IReadOnlyList<ShipComponent> GetSystemParts(
-            CombatUnit unit,
+            CapitalShip ship,
             TacticalShipSystem system
-        )
-        {
-            ShipComponentCollection parts = unit.Unit switch
-            {
-                CapitalShip ship => ship.Components,
-                Starfighter fighter => fighter.Components,
-                _ => null,
-            };
-            return parts == null ? Array.Empty<ShipComponent>()
-                : system == TacticalShipSystem.Weapons ? parts.Hardpoints
-                : parts.Items;
-        }
+        ) =>
+            system == TacticalShipSystem.Weapons
+                ? ship.Components.Hardpoints
+                : ship.Components.Items;
 
         /// <summary>
         /// Checks whether a component contributes to a tactical system.
@@ -143,30 +161,30 @@ namespace Rebellion.Tactical
             };
 
         /// <summary>
-        /// Gets a drive in the unit's registered slot order.
+        /// Gets the rated drive eligible for damage at the given slot.
         /// </summary>
-        /// <param name="unit">The tactical participant.</param>
+        /// <param name="ship">The capital ship carrying the drive.</param>
         /// <param name="index">The zero-based drive slot.</param>
-        /// <returns>The hyperdrive at that slot.</returns>
-        private static Hyperdrive GetDrive(CombatUnit unit, int index) =>
-            unit.Unit switch
-            {
-                CapitalShip ship => ship.Components.GetDrive(index),
-                Starfighter fighter => fighter.GetHyperdrive(index),
-                _ => null,
-            };
+        /// <returns>The eligible hyperdrive, or null when the slot cannot take damage.</returns>
+        private static Hyperdrive GetInstalledDrive(CapitalShip ship, int index)
+        {
+            Hyperdrive drive = ship.Components.GetDrive(index);
+            int rating = drive?.Rating ?? 0;
+            return (index == 0 ? rating != 0 : rating > 0) ? drive : null;
+        }
 
         /// <summary>
         /// Damages the first working drive or repairs the last disabled drive in equipment order.
         /// </summary>
-        /// <param name="unit">The affected participant.</param>
+        /// <param name="ship">The affected capital ship.</param>
         /// <param name="isRepair">Whether the event repairs a drive.</param>
-        private static void ChangeDriveDamage(CombatUnit unit, bool isRepair)
+        private static void ChangeDriveDamage(CapitalShip ship, bool isRepair)
         {
-            for (int position = 0; position < unit.DriveSlotCount; position++)
+            int slotCount = ship.HyperdriveSlotCount;
+            for (int position = 0; position < slotCount; position++)
             {
-                int index = isRepair ? unit.DriveSlotCount - 1 - position : position;
-                if (!unit.HasHyperdriveAt(index) || GetDrive(unit, index) is not { } drive)
+                int index = isRepair ? slotCount - 1 - position : position;
+                if (GetInstalledDrive(ship, index) is not { } drive)
                     continue;
                 if (drive.IsOperational == isRepair)
                     continue;
@@ -430,6 +448,17 @@ namespace Rebellion.Tactical
         }
 
         /// <summary>
+        /// Checks whether any damage-control roll can select a damaged system.
+        /// Hits on missing or fully disabled parts can outnumber the remaining repair steps.
+        /// </summary>
+        /// <param name="unit">The participant whose repair work is being checked.</param>
+        /// <returns>Whether a repair can still change the participant's equipment.</returns>
+        internal static bool CanRepairComponent(CombatUnit unit) =>
+            unit.DamageEventCount > 0
+            && unit.DamageControl >= 1
+            && FindRepairTarget(unit, 1).HasValue;
+
+        /// <summary>
         /// Selects a damaged component after a successful damage-control roll.
         /// </summary>
         /// <param name="unit">The battle unit undergoing repairs.</param>
@@ -446,24 +475,26 @@ namespace Rebellion.Tactical
                 unit.DamageEventCount > 1
                     ? (uint)random.NextInt(1, (int)unit.DamageEventCount + 1)
                     : 1;
-            TacticalShipSystem[] repairOrder =
-            {
-                TacticalShipSystem.Engines,
-                TacticalShipSystem.Shields,
-                TacticalShipSystem.Hyperdrive,
-                TacticalShipSystem.TractorBeam,
-                TacticalShipSystem.Weapons,
-            };
-            foreach (TacticalShipSystem system in repairOrder)
+            if (FindRepairTarget(unit, roll) is TacticalShipSystem system)
+                SystemChangeRequested?.Invoke(unit, new TacticalSystemEvent(system, true));
+        }
+
+        /// <summary>
+        /// Maps a one-based repair roll to a remaining damage step in system order.
+        /// </summary>
+        /// <param name="unit">The participant undergoing repairs.</param>
+        /// <param name="roll">The damage step selected for repair.</param>
+        /// <returns>The affected system, or null when the roll exceeds the damage left.</returns>
+        private static TacticalShipSystem? FindRepairTarget(CombatUnit unit, uint roll)
+        {
+            foreach (TacticalShipSystem system in _repairOrder)
             {
                 uint damage = GetDamage(unit, system);
                 if (roll <= damage)
-                {
-                    SystemChangeRequested?.Invoke(unit, new TacticalSystemEvent(system, true));
-                    return;
-                }
+                    return system;
                 roll -= damage;
             }
+            return null;
         }
     }
 

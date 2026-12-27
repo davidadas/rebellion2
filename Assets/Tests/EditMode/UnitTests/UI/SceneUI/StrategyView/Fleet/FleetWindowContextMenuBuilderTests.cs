@@ -32,7 +32,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Fleet
         [Test]
         public void Build_SingleFleet_ReturnsFleetOperationsInAuthoredOrder()
         {
-            GameFleet fleet = new GameFleet();
+            GameFleet fleet = CreateFleetWithShip();
 
             List<StrategyMenuCommand> commands = FleetWindowContextMenuBuilder.Build(
                 new ISceneNode[] { fleet },
@@ -105,8 +105,8 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Fleet
         [Test]
         public void Build_MultipleFleets_OffersFleetCommandsAndDisablesSingleItemCommands()
         {
-            GameFleet first = new GameFleet();
-            GameFleet second = new GameFleet();
+            GameFleet first = CreateFleetWithShip();
+            GameFleet second = CreateFleetWithShip();
 
             List<StrategyMenuCommand> commands = FleetWindowContextMenuBuilder.Build(
                 new ISceneNode[] { first, second },
@@ -148,6 +148,37 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Fleet
                 },
                 commands[3].SubmenuCommands.Select(command => command.Action)
             );
+        }
+
+        [TestCase(ManufacturingStatus.Building, false)]
+        [TestCase(ManufacturingStatus.Delivering, true)]
+        [TestCase(ManufacturingStatus.Complete, true)]
+        public void Build_FleetWithoutPresentShip_DisablesScrap(
+            ManufacturingStatus status,
+            bool inTransit
+        )
+        {
+            GameFleet fleet = CreateFleetWithShip(status, inTransit);
+
+            Assert.IsFalse(ScrapEnabled(fleet));
+        }
+
+        [Test]
+        public void Build_FleetWithPresentAndIncomingShips_EnablesScrap()
+        {
+            GameFleet fleet = CreateFleetWithShip(ManufacturingStatus.Complete, true);
+            fleet.AddChild(new CapitalShip { ManufacturingStatus = ManufacturingStatus.Complete });
+
+            Assert.IsTrue(ScrapEnabled(fleet));
+        }
+
+        [Test]
+        public void Build_OneSelectedFleetHasNoPresentShip_DisablesScrapForSelection()
+        {
+            GameFleet ready = CreateFleetWithShip();
+            GameFleet incoming = CreateFleetWithShip(ManufacturingStatus.Complete, true);
+
+            Assert.IsFalse(ScrapEnabled(ready, incoming));
         }
 
         [Test]
@@ -303,6 +334,21 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Fleet
                 new[] { false, false, true, true, false },
                 commands.Select(command => command.Enabled)
             );
+        }
+
+        [Test]
+        public void Build_PresentAndUnfinishedUnits_DisablesScrapForSelection()
+        {
+            Starfighter ready = new Starfighter
+            {
+                ManufacturingStatus = ManufacturingStatus.Complete,
+            };
+            Starfighter building = new Starfighter
+            {
+                ManufacturingStatus = ManufacturingStatus.Building,
+            };
+
+            Assert.IsFalse(ScrapEnabled(ready, building));
         }
 
         [Test]
@@ -502,5 +548,38 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Fleet
             Assert.AreEqual(2, commands.Count);
             Assert.IsTrue(commands.All(command => !command.Enabled));
         }
+
+        /// <summary>
+        /// Creates a fleet with one ship at the specified stage of production or travel.
+        /// </summary>
+        /// <param name="status">The ship's manufacturing status.</param>
+        /// <param name="inTransit">Whether the ship is traveling to the fleet.</param>
+        /// <returns>The stationary fleet.</returns>
+        private static GameFleet CreateFleetWithShip(
+            ManufacturingStatus status = ManufacturingStatus.Complete,
+            bool inTransit = false
+        )
+        {
+            GameFleet fleet = new GameFleet();
+            fleet.AddChild(
+                new CapitalShip
+                {
+                    ManufacturingStatus = status,
+                    Movement = inTransit ? TestMovement.Create(transitTicks: 5) : null,
+                }
+            );
+            return fleet;
+        }
+
+        /// <summary>
+        /// Checks the Scrap command for a selection that passes the movement and control checks.
+        /// </summary>
+        /// <param name="items">The selected fleets or units.</param>
+        /// <returns>True when Scrap is enabled.</returns>
+        private static bool ScrapEnabled(params ISceneNode[] items) =>
+            FleetWindowContextMenuBuilder
+                .Build(items, true, true, false, false)
+                .Single(command => command.Action == StrategyMenuAction.Scrap)
+                .Enabled;
     }
 }

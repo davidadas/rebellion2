@@ -33,6 +33,7 @@ namespace Rebellion.Gameplay.Scripting
                 UprisingEndedTrigger value => Matches(value, result),
                 IntelligenceRevealedTrigger value => Matches(value, result),
                 MaintenanceRequiredTrigger value => Matches(value, result),
+                HeadquartersLostTrigger value => Matches(value, result),
                 ResearchAdvancedTrigger value => Matches(value, result),
                 MissionStartedTrigger value => Matches(value, result),
                 MissionCompletedTrigger value => Matches(value, result),
@@ -71,6 +72,7 @@ namespace Rebellion.Gameplay.Scripting
                 UprisingEndedTrigger => typeof(PlanetUprisingEndedResult),
                 IntelligenceRevealedTrigger => typeof(IntelligenceRevealedResult),
                 MaintenanceRequiredTrigger => typeof(MaintenanceRequiredResult),
+                HeadquartersLostTrigger => typeof(HeadquartersLostResult),
                 ResearchAdvancedTrigger => typeof(ResearchOrderedResult),
                 MissionStartedTrigger => typeof(MissionStartedResult),
                 MissionCompletedTrigger => typeof(MissionCompletedResult),
@@ -233,6 +235,42 @@ namespace Rebellion.Gameplay.Scripting
             result is MaintenanceRequiredResult required
             && MatchesInstanceID(definition.FactionInstanceID, required.Faction?.InstanceID)
             && MatchesSource(definition.SourceEventInstanceID, required);
+
+        /// <summary>
+        /// Checks whether the value matches the required criteria.
+        /// </summary>
+        /// <param name="definition">The authored trigger or participant filter.</param>
+        /// <param name="result">The result.</param>
+        /// <returns>True when the value matches the required criteria; otherwise false.</returns>
+        private static bool Matches(HeadquartersLostTrigger definition, GameResult result) =>
+            result is HeadquartersLostResult lost
+            && MatchesInstanceID(definition.PlanetInstanceID, lost.Planet?.InstanceID)
+            && MatchesInstanceID(definition.DefenderFactionInstanceID, lost.Defender?.InstanceID)
+            && MatchesInstanceID(definition.AttackerFactionInstanceID, lost.Attacker?.InstanceID)
+            && (
+                !definition.Outcome.HasValue
+                || GetHeadquartersLossOutcome(lost) == definition.Outcome.Value
+            )
+            && MatchesSource(definition.SourceEventInstanceID, lost);
+
+        /// <summary>
+        /// Resolves the authored outcome represented by a headquarters-loss result.
+        /// </summary>
+        /// <param name="result">The headquarters-loss result.</param>
+        /// <returns>The corresponding authored outcome.</returns>
+        internal static HeadquartersLossOutcome GetHeadquartersLossOutcome(
+            HeadquartersLostResult result
+        ) =>
+            result switch
+            {
+                HeadquartersCapturedResult => HeadquartersLossOutcome.Captured,
+                HeadquartersNeutralizedResult => HeadquartersLossOutcome.Neutralized,
+                HeadquartersDestroyedResult => HeadquartersLossOutcome.Destroyed,
+                null => throw new ArgumentNullException(nameof(result)),
+                _ => throw new InvalidOperationException(
+                    $"Unsupported headquarters loss result '{result.GetType().Name}'."
+                ),
+            };
 
         /// <summary>
         /// Checks whether the value matches the required criteria.
@@ -701,6 +739,19 @@ namespace Rebellion.Gameplay.Scripting
             );
             Add<MaintenanceRequiredResult, Faction>(arguments, "Faction", result => result.Faction);
             Add<MaintenanceRequiredResult, int>(arguments, "Amount", result => result.Amount);
+            Add<HeadquartersLostResult, Planet>(arguments, "Planet", result => result.Planet);
+            Add<HeadquartersLostResult, Faction>(arguments, "Defender", result => result.Defender);
+            Add<HeadquartersLostResult, Faction>(arguments, "Attacker", result => result.Attacker);
+            Add<HeadquartersLostResult, Building>(
+                arguments,
+                "Headquarters",
+                result => (result as HeadquartersDestroyedResult)?.Headquarters
+            );
+            Add<HeadquartersLostResult, HeadquartersLossOutcome>(
+                arguments,
+                "Outcome",
+                GameTriggerMatcher.GetHeadquartersLossOutcome
+            );
             Add<ResearchOrderedResult, Faction>(arguments, "Faction", result => result.Faction);
             Add<ResearchOrderedResult, ResearchDiscipline>(
                 arguments,
