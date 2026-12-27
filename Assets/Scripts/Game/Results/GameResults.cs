@@ -588,7 +588,6 @@ namespace Rebellion.Game.Results
         public Planet Destination { get; set; }
         public OffMapLocation OffMapDestination { get; set; }
         public string MovementGroupID { get; set; }
-        public Fleet ArrivedFleet { get; set; }
     }
 
     /// <summary>

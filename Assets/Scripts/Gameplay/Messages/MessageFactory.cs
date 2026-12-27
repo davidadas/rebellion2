@@ -1953,8 +1953,7 @@ namespace Rebellion.Gameplay
             HashSet<Fleet> reportedFleets = new HashSet<Fleet>();
             foreach (UnitArrivedResult arrival in arrivalResults)
             {
-                Fleet fleet = arrival.ArrivedFleet ?? arrival.Unit as Fleet;
-                if (fleet != null)
+                if (arrival.Unit is Fleet fleet)
                 {
                     if (!reportedFleets.Add(fleet))
                         continue;

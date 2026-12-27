@@ -562,6 +562,15 @@ namespace Rebellion.Gameplay
                 )
             )
                 withdrawals[liveFleet] = origin;
+
+            if (origin == null || survivors.Count == 0)
+                return;
+
+            // Resolve the party together after all its members have a new destination.
+            survivors.RemoveAll(unit =>
+                unit.GetParent() == removedShip || unit.GetParentOfType<Planet>() != origin
+            );
+            _commands.ResolveWaitingArrivals(survivors, results);
         }
 
         /// <summary>
@@ -638,16 +647,11 @@ namespace Rebellion.Gameplay
                 return;
             }
 
-            if (MovementQueries.RequireDestinationPlanet(destination) != origin)
-            {
-                if (!remainsWithFleet)
-                    _commands.StartTransit(occupant, origin, destination, results);
-                return;
-            }
-
-            // Carrier removal can interrupt the arrival batch after the last travel tick.
-            if (occupant is Starfighter or Regiment && occupant.Movement?.IsComplete() == true)
-                _commands.CheckArrival(occupant, destination, origin, results, arrivedFleet: null);
+            if (
+                !remainsWithFleet
+                && MovementQueries.RequireDestinationPlanet(destination) != origin
+            )
+                _commands.StartTransit(occupant, origin, destination, results);
         }
 
         /// <summary>

@@ -5,6 +5,7 @@ using NUnit.Framework;
 using Rebellion.Game;
 using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
+using Rebellion.Game.Messages;
 using Rebellion.Game.Results;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
@@ -1186,19 +1187,7 @@ namespace Rebellion.Tests.Gameplay
             fleet.Movement = TestMovement.Create(transitTicks: 1);
             ContainerNode destination = scene.origin;
             if (hasSpareCarrier)
-            {
-                var spare = new CapitalShip
-                {
-                    InstanceID = "spare",
-                    OwnerInstanceID = scene.owner.InstanceID,
-                    ManufacturingStatus = ManufacturingStatus.Complete,
-                    CurrentHullStrength = 100,
-                    StarfighterCapacity = 1,
-                    RegimentCapacity = 1,
-                };
-                scene.game.AttachNode(spare, fleet);
-                destination = spare;
-            }
+                destination = AddSpareCarrier(scene.game, fleet);
 
             IManufacturable unit = regiment
                 ? EntityFactory.CreateRegiment("inbound", scene.owner.InstanceID)
@@ -1233,6 +1222,95 @@ namespace Rebellion.Tests.Gameplay
                     .OfType<GameObjectDeployedResult>()
                     .Count(result => result.GameObject == unit)
             );
+        }
+
+        [TestCase(true, false)]
+        [TestCase(false, true)]
+        [TestCase(true, true)]
+        public void ProcessTick_CarrierScrappedAsPersonnelArrive_CompletesLocalDiversionOnce(
+            bool withOfficer,
+            bool withTeam
+        )
+        {
+            var scene = BuildCarrierScrapScene();
+            Fleet fleet = scene.carrier.GetParentOfType<Fleet>();
+            CapitalShip spare = AddSpareCarrier(scene.game, fleet);
+            fleet.Movement = TestMovement.Create(transitTicks: 1);
+            scene.carrier.IsAutoscrapRequested = true;
+            var party = new List<IMovable>();
+            if (withOfficer)
+                party.Add(scene.officer);
+            if (withTeam)
+            {
+                var team = new SpecialForces
+                {
+                    InstanceID = "team",
+                    OwnerInstanceID = scene.owner.InstanceID,
+                    ManufacturingStatus = ManufacturingStatus.Complete,
+                };
+                scene.game.AttachNode(team, scene.carrier);
+                party.Add(team);
+            }
+            foreach (IMovable unit in party)
+                unit.Movement = TestMovement.Create(
+                    transitTicks: 1,
+                    movementGroupID: "party",
+                    previousLocationInstanceID: scene.nearestDestination.InstanceID,
+                    destinationPlanetInstanceID: scene.origin.InstanceID
+                );
+            using GameSession session = TestGameData.CreateSession(scene.game);
+            var movement = new MovementTickProcessor(session.GetService<MovementCommands>());
+
+            scene.game.CurrentTick++;
+            var results = session.Results.Publish(movement.ProcessTick(scene.game));
+
+            foreach (IMovable unit in party)
+            {
+                Assert.AreSame(spare, unit.GetParent());
+                Assert.IsNull(unit.Movement);
+                var arrival = results.OfType<UnitArrivedResult>().Single(item => item.Unit == unit);
+                Assert.AreEqual("party", arrival.MovementGroupID);
+                Assert.AreEqual(scene.game.CurrentTick, arrival.Tick);
+            }
+        }
+
+        [Test]
+        public void ProcessTick_ReinforcementAfterLastShipScrapped_ReportsShipJoiningFleet()
+        {
+            var scene = BuildCarrierScrapScene();
+            Fleet fleet = scene.carrier.GetParentOfType<Fleet>();
+            fleet.Movement = TestMovement.Create(transitTicks: 1);
+            scene.carrier.IsAutoscrapRequested = true;
+            CapitalShip reinforcement = AddSpareCarrier(scene.game, fleet);
+            reinforcement.Movement = TestMovement.Create(transitTicks: 2);
+            using GameSession session = TestGameData.CreateSession(
+                scene.game,
+                new MessageDefinition
+                {
+                    ResultType = MessageResultType.FleetArrived,
+                    MessageType = MessageType.Fleet,
+                    Subject = "{fleet}",
+                    Body = "{system}",
+                },
+                new MessageDefinition
+                {
+                    ResultType = MessageResultType.ShipsArrived,
+                    MessageType = MessageType.Fleet,
+                    Subject = "{ships}",
+                    Body = "{system}",
+                }
+            );
+            var movement = new MovementTickProcessor(session.GetService<MovementCommands>());
+
+            scene.game.CurrentTick++;
+            session.Pipeline.ProcessResults(movement.ProcessTick(scene.game));
+            Assert.IsFalse(fleet.HasOperationalCapitalShips());
+            scene.game.CurrentTick++;
+            session.Pipeline.ProcessResults(movement.ProcessTick(scene.game));
+
+            var messages = scene.owner.Messages[MessageType.Fleet];
+            Assert.AreEqual(1, messages.Count(m => m.ResultType == MessageResultType.FleetArrived));
+            Assert.AreEqual(1, messages.Count(m => m.ResultType == MessageResultType.ShipsArrived));
         }
 
         [Test]
@@ -1544,6 +1622,27 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreSame(regiment, game.GetSceneNodeByInstanceID<Regiment>(regiment.InstanceID));
             Assert.AreSame(planet, regiment.GetParent());
             Assert.IsNull(results);
+        }
+
+        /// <summary>
+        /// Adds a second carrier with room for one fighter and one regiment.
+        /// </summary>
+        /// <param name="game">The game receiving the ship.</param>
+        /// <param name="fleet">The fleet containing the carrier marked for scrapping.</param>
+        /// <returns>The surviving carrier.</returns>
+        private static CapitalShip AddSpareCarrier(GameRoot game, Fleet fleet)
+        {
+            var spare = new CapitalShip
+            {
+                InstanceID = "spare",
+                OwnerInstanceID = fleet.OwnerInstanceID,
+                ManufacturingStatus = ManufacturingStatus.Complete,
+                CurrentHullStrength = 100,
+                StarfighterCapacity = 1,
+                RegimentCapacity = 1,
+            };
+            game.AttachNode(spare, fleet);
+            return spare;
         }
 
         /// <summary>
