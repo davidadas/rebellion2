@@ -1694,6 +1694,7 @@ namespace Rebellion.Tests.AI.Fleets
                 combatStrength: 1000
             );
             incomingEnemy.Movement = TestMovement.Create(transitTicks: 20, ticksElapsed: 1);
+            AITestSceneBuilder.RevealPlanet(game, empire, owned);
             Fleet fleet = AddBattleFleet(
                 game,
                 owned,
@@ -2501,6 +2502,7 @@ namespace Rebellion.Tests.AI.Fleets
                 "hostile-fleet"
             );
             incomingHostile.Movement = TestMovement.Create(transitTicks: 10, ticksElapsed: 1);
+            AITestSceneBuilder.RevealPlanet(game, empire, staging);
             Fleet localDefense = AddBattleFleet(
                 game,
                 staging,
@@ -3491,6 +3493,7 @@ namespace Rebellion.Tests.AI.Fleets
             empire.HQInstanceID = hq.InstanceID;
             Fleet hostile = AddBattleFleet(game, hq, rebels.InstanceID, "inbound", 500);
             hostile.Movement = TestMovement.Create(transitTicks: 9);
+            AITestSceneBuilder.RevealPlanet(game, empire, hq);
             Planet near = AITestSceneBuilder.AddPlanet(
                 game,
                 sector,
@@ -3539,6 +3542,7 @@ namespace Rebellion.Tests.AI.Fleets
             empire.HQInstanceID = hq.InstanceID;
             Fleet hostile = AddBattleFleet(game, hq, rebels.InstanceID, "inbound", 500);
             hostile.Movement = TestMovement.Create(transitTicks: 9);
+            AITestSceneBuilder.RevealPlanet(game, empire, hq);
             Planet near = AITestSceneBuilder.AddPlanet(
                 game,
                 sector,
@@ -3606,6 +3610,8 @@ namespace Rebellion.Tests.AI.Fleets
                 TestMovement.Create(transitTicks: 3);
             AddBattleFleet(game, target, rebels.InstanceID, "second", 500).Movement =
                 TestMovement.Create(transitTicks: 8);
+            AITestSceneBuilder.RevealPlanet(game, empire, local);
+            AITestSceneBuilder.RevealPlanet(game, empire, target);
             Fleet defender = AddBattleFleet(game, local, empire.InstanceID, "defender", 900);
             Fleet reserve = AddBattleFleet(game, far, empire.InstanceID, "reserve", 900);
             defender.GetChildren<CapitalShip>().Single().Hyperdrive = 100;
@@ -3649,6 +3655,7 @@ namespace Rebellion.Tests.AI.Fleets
             };
             AddBattleFleet(game, target, rebels.InstanceID, "hostile", 500).Movement =
                 TestMovement.Create(transitTicks: 10);
+            AITestSceneBuilder.RevealPlanet(game, empire, target);
             Fleet reserve = AddBattleFleet(game, origin, empire.InstanceID, "relief", 700);
             Fleet other = AddBattleFleet(game, origin, empire.InstanceID, "other", 700);
             AITurnContext context = AITestSceneBuilder.CreateContext(game, empire);
@@ -3699,6 +3706,7 @@ namespace Rebellion.Tests.AI.Fleets
                 combatStrength: 500
             );
             enemy.Movement = TestMovement.Create(transitTicks: 6);
+            AITestSceneBuilder.RevealPlanet(game, empire, headquarters);
             Planet near = AITestSceneBuilder.AddPlanet(
                 game,
                 sector,
@@ -3776,6 +3784,7 @@ namespace Rebellion.Tests.AI.Fleets
                 transitTicks: 6,
                 destinationPlanetInstanceID: headquarters.InstanceID
             );
+            AITestSceneBuilder.RevealPlanet(game, empire, headquarters);
             Planet reservePlanet = AITestSceneBuilder.AddPlanet(
                 game,
                 headquartersSystem,
@@ -4099,6 +4108,7 @@ namespace Rebellion.Tests.AI.Fleets
             };
             Fleet hostile = AddBattleFleet(game, target, rebels.InstanceID, "hostile", 500);
             hostile.Movement = TestMovement.Create(transitTicks: 10);
+            AITestSceneBuilder.RevealPlanet(game, empire, target);
             Fleet reserve = AddBattleFleet(game, reserveOrigin, empire.InstanceID, "reserve", 700);
             AITurnContext context = AITestSceneBuilder.CreateContext(game, empire);
             Assert.That(
@@ -4116,6 +4126,38 @@ namespace Rebellion.Tests.AI.Fleets
             Assert.That(
                 defenders,
                 Is.EquivalentTo(needsRelief ? new[] { local, reserve } : new[] { local })
+            );
+        }
+
+        [TestCase(false, 0)]
+        [TestCase(true, 1)]
+        public void Plan_InboundHostileFleet_DispatchesDefenseOnlyWhenObserved(
+            bool observed,
+            int expectedDefenders
+        )
+        {
+            GameRoot game = AITestSceneBuilder.CreateGame(out Faction empire, out Faction rebels);
+            game.Config.AI.FleetDeployment.AttackStrengthPercentOfStrongestHostileFleet = 125;
+            PlanetSector sector = AITestSceneBuilder.AddSector(game, "system");
+            Planet target = AITestSceneBuilder.AddPlanet(game, sector, "target", empire.InstanceID);
+            Planet reserve = AITestSceneBuilder.AddPlanet(
+                game,
+                sector,
+                "reserve",
+                empire.InstanceID,
+                positionX: 5
+            );
+            AddBattleFleet(game, reserve, empire.InstanceID, "defender", 700);
+            AddBattleFleet(game, target, rebels.InstanceID, "hostile", 500).Movement =
+                TestMovement.Create(transitTicks: 10);
+            if (observed)
+                AITestSceneBuilder.RevealPlanet(game, empire, target);
+
+            AITurnContext context = AITestSceneBuilder.CreateContext(game, empire);
+
+            Assert.AreEqual(
+                expectedDefenders,
+                new AIFleetPlanner().Plan(context).OfType<AIFleetDefenseProposal>().Count()
             );
         }
 
@@ -4145,6 +4187,7 @@ namespace Rebellion.Tests.AI.Fleets
                 combatStrength: 500
             );
             hostileFleet.Movement = TestMovement.Create(transitTicks: 10);
+            AITestSceneBuilder.RevealPlanet(game, empire, targetPlanet);
             Planet reservePlanet = AITestSceneBuilder.AddPlanet(
                 game,
                 system,

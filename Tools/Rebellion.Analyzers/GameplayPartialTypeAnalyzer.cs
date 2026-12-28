@@ -10,7 +10,7 @@ namespace Rebellion.Analyzers
     [DiagnosticAnalyzer(LanguageNames.CSharp)]
     public sealed class GameplayPartialTypeAnalyzer : DiagnosticAnalyzer
     {
-        public const string DiagnosticId = "REB0018";
+        public const string DiagnosticId = "REB0020";
 
         private static readonly DiagnosticDescriptor _rule = new(
             DiagnosticId,

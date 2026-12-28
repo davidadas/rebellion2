@@ -90,7 +90,7 @@ namespace Rebellion.Gameplay.Scripting
             blockadeTransitionResolver ??= new BlockadeTransitionResolver(game);
             _messageCommands = messageCommands;
             _duelActions = new ScriptedDuelActions(duelCommands);
-            _captureActions = new ScriptedCaptureActions(missionResolver);
+            _captureActions = new ScriptedCaptureActions(missionResolver, movementCommands);
             _unitActions = new ScriptedUnitActions(
                 unitFactory,
                 movementCommands,
@@ -146,6 +146,7 @@ namespace Rebellion.Gameplay.Scripting
         {
             if (context.RetryRequested)
                 return new List<GameResult>();
+            context.CommitEffects();
             if (context.OfficerReservation is EventOfficerReservation reservation)
                 _game.EventRuntime.ReserveOfficers(
                     context.Evaluation.SourceEventInstanceID,
@@ -177,6 +178,7 @@ namespace Rebellion.Gameplay.Scripting
                     or RevealToFactionAction
                     or SendMessageAction
                     or PlayVideoAction
+                    or AddOfficerAction
                     or CreateOffMapLocationAction
                     or SendUnitsAction
                     or EscortCaptivesAction
@@ -266,6 +268,9 @@ namespace Rebellion.Gameplay.Scripting
                     break;
                 case ChangeOwnerAction definition:
                     _unitActions.Execute(definition, context);
+                    break;
+                case AddOfficerAction definition:
+                    ScriptedOfficerActions.Execute(definition, context);
                     break;
                 case PlaceUnitsAction definition:
                     _unitActions.Execute(definition, context);

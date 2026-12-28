@@ -478,6 +478,27 @@ Compares an officer's effective Force rank against a named rank.
               Rank="ForceKnight"/>
 ```
 
+### HasStarfighterTypes
+
+Passes when the selected faction has at least one completed squadron of each requested type at the selected planet. Squadrons aboard stationary carriers count. Squadrons in transit do not.
+
+**Required options**
+
+- `PlanetInstanceID` **[Required]:** The `InstanceID` of the planet to evaluate.
+- `OwnerFactionInstanceID` **[Required]:** The `InstanceID` of the faction that owns the squadrons.
+- `TypeIDs` **[Required]:** One or more `TypeID` elements identifying the required starfighter types.
+
+```xml
+<Conditionals>
+  <HasStarfighterTypes PlanetInstanceID="NABOO" OwnerFactionInstanceID="FNALL1">
+    <TypeIDs>
+      <TypeID>SFAL01</TypeID>
+      <TypeID>SFAL02</TypeID>
+    </TypeIDs>
+  </HasStarfighterTypes>
+</Conditionals>
+```
+
 ### HasBuildingType
 
 Passes when the selected planet contains a completed building of the requested type.

@@ -12,6 +12,44 @@ namespace Rebellion.Tests.Tactical
     [TestFixture]
     public sealed class TacticalCombatMotionTests
     {
+        [TestCase(1)]
+        [TestCase(9)]
+        public void Advance_StationInMobileFormation_StaysPutWithoutSlowingTheShip(float command)
+        {
+            CombatUnit station = TacticalCombatDeployment.CreateUnit(
+                new CapitalShip
+                {
+                    InstanceID = "station",
+                    MaxHullStrength = 100,
+                    CurrentHullStrength = 100,
+                    ManufacturingStatus = ManufacturingStatus.Complete,
+                },
+                CombatSide.Attacker,
+                1
+            );
+            CombatUnit ship = CreateCapital(2);
+            station.CommandBudget = ship.CommandBudget = command;
+            station.Position = new Vector3(50, 0, 0);
+            Vector3 stationPosition = station.Position;
+            Vector3 shipPosition = ship.Position;
+            TacticalCombatGroup group = new(3, new[] { ship, station }, Vector3.UnitZ);
+            group.Formation.Refresh(0);
+            group.Formation.SetPosition(new Vector3(0, 0, 100));
+            TacticalCombatSpatialIndex spatial = new(new[] { ship, station });
+            TacticalCombatMotion motion = new();
+
+            for (int step = 0; step < 3; step++)
+            {
+                motion.Advance(station, group, null, 1000, spatial, 1000);
+                motion.Advance(ship, group, null, 1000, spatial, 1000);
+            }
+
+            Assert.AreEqual(0, TacticalCombatMotion.GetSpeed(station));
+            Assert.AreEqual(TacticalCombatMotion.GetSpeed(ship), group.Formation.MovementSpeed);
+            Assert.AreEqual(stationPosition, station.Position);
+            Assert.AreNotEqual(shipPosition, ship.Position);
+        }
+
         [Test]
         public void Advance_UnorderedPosition_UsesLowerBattleBoundary()
         {

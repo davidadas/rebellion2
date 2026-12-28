@@ -73,7 +73,7 @@ namespace Rebellion.Gameplay
                 displaced.UnionWith(
                     result
                         .ShipDamage.Where(damage => damage.Ship != null && damage.HullAfter <= 0)
-                        .SelectMany(damage => damage.Ship.GetChildren<Starfighter>())
+                        .SelectMany(damage => damage.Ship.GetEmbarkedUnits<Starfighter>())
                 );
                 _fighters.RecoverAirborneFighters(
                     result,

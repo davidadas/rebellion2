@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Drawing;
 using System.Linq;
 using Rebellion.Game;
 using Rebellion.Game.Factions;
@@ -19,17 +18,19 @@ namespace Rebellion.Gameplay
     /// </summary>
     public class MovementCommands
     {
-        private const int _offMapTransitTicks = 1;
-
         private readonly GameRoot _game;
         private readonly FleetCommands _fleetSystem;
         private readonly MovementQueries _queries;
         private readonly IRandomNumberProvider _movementRandom;
-        private readonly MovementTransit _transit;
         private readonly MovementArrivals _arrivals;
         private readonly MissionMovement _missions;
         private readonly MovementEvacuation _evacuation;
         private readonly List<GameResult> _pendingResults = new List<GameResult>();
+
+        /// <summary>
+        /// Maintains travel groups when a fleet or carrier is lost.
+        /// </summary>
+        internal MovementTransit Transit { get; }
 
         /// <summary>
         /// Gets whether completed operations still have gameplay reactions awaiting delivery.
@@ -40,6 +41,11 @@ namespace Rebellion.Gameplay
         /// Raised after an immediate movement command produces results.
         /// </summary>
         public event Action<IReadOnlyList<GameResult>> ResultsProduced;
+
+        /// <summary>
+        /// Handles survivors and travelers whose assigned carrier or destination was lost.
+        /// </summary>
+        internal MovementRecovery Recovery { get; }
 
         /// <summary>
         /// Initializes a new instance of the MovementCommands class.
@@ -54,6 +60,7 @@ namespace Rebellion.Gameplay
         /// <param name="blockadeTransitionResolver">Resolves blockade changes around movement mutations.</param>
         /// <param name="jediCommands">The Force progression operations.</param>
         /// <param name="planetaryControlCommands">Changes ownership for facilities accepted by a new destination owner.</param>
+        /// <param name="duelCommands">Resolves Force encounters and their triggered events.</param>
         public MovementCommands(
             GameRoot game,
             FogOfWarCommands fogOfWar,
@@ -64,7 +71,8 @@ namespace Rebellion.Gameplay
             PersonnelCommands personnelCommands = null,
             BlockadeTransitionResolver blockadeTransitionResolver = null,
             JediCommands jediCommands = null,
-            PlanetaryControlCommands planetaryControlCommands = null
+            PlanetaryControlCommands planetaryControlCommands = null,
+            DuelCommands duelCommands = null
         )
         {
             _game = game ?? throw new ArgumentNullException(nameof(game));
@@ -81,20 +89,32 @@ namespace Rebellion.Gameplay
                 queries,
                 _movementRandom,
                 personnelCommands,
-                jediCommands ?? new JediCommands(game, _movementRandom)
+                jediCommands ?? new JediCommands(game, _movementRandom),
+                duelCommands
             );
-            _transit = new MovementTransit(
+            Transit = new MovementTransit(
                 game,
                 queries,
                 new EvacuationLossResolver(game, _movementRandom),
                 blockadeTransitionResolver ?? new BlockadeTransitionResolver(game),
                 _pendingResults
             );
+            _evacuation = new MovementEvacuation(
+                game,
+                queries,
+                Transit,
+                encounters,
+                personnelCommands,
+                _movementRandom,
+                _pendingResults
+            );
+            Recovery = new MovementRecovery(game, queries, Transit, _evacuation, encounters);
             _arrivals = new MovementArrivals(
                 game,
                 queries,
-                _transit,
+                Transit,
                 encounters,
+                Recovery,
                 fogOfWar,
                 fogOfWarQueries,
                 planetaryControlCommands
@@ -105,16 +125,7 @@ namespace Rebellion.Gameplay
                     ),
                 _pendingResults
             );
-            _missions = new MissionMovement(game, queries, _transit, encounters);
-            _evacuation = new MovementEvacuation(
-                game,
-                queries,
-                _transit,
-                encounters,
-                personnelCommands,
-                _movementRandom,
-                _pendingResults
-            );
+            _missions = new MissionMovement(game, queries, Transit, encounters);
         }
 
         /// <summary>
@@ -216,7 +227,11 @@ namespace Rebellion.Gameplay
             foreach (ContainerNode candidate in destinations)
             {
                 ContainerNode destination = _queries.ResolveRegisteredContainer(candidate);
-                if (destination == null || origin == destination)
+                if (
+                    destination == null
+                    || origin == destination
+                    || destination is OffMapLocation { IsPrison: true }
+                )
                     continue;
 
                 if (destination is not OffMapLocation)
@@ -228,7 +243,7 @@ namespace Rebellion.Gameplay
                         continue;
                 }
 
-                StartOffMapMove(units, origin, destination, sourceEventInstanceID, results);
+                Transit.StartOffMapMove(units, origin, destination, sourceEventInstanceID, results);
                 return true;
             }
 
@@ -318,61 +333,8 @@ namespace Rebellion.Gameplay
 
             List<IMovable> party = new() { escort };
             party.AddRange(captives);
-            StartOffMapMove(party, location, destination, sourceEventInstanceID, results);
+            Transit.StartOffMapMove(party, location, destination, sourceEventInstanceID, results);
             return true;
-        }
-
-        /// <summary>
-        /// Starts transit after validating the complete party and its destination.
-        /// </summary>
-        /// <param name="units">The validated officers.</param>
-        /// <param name="origin">The departure planet or off-map location.</param>
-        /// <param name="destination">The container receiving the officers.</param>
-        /// <param name="sourceEventInstanceID">The event ordering the trip.</param>
-        /// <param name="results">The collection receiving departure results.</param>
-        private void StartOffMapMove(
-            IReadOnlyList<IMovable> units,
-            ContainerNode origin,
-            ContainerNode destination,
-            string sourceEventInstanceID,
-            ICollection<GameResult> results
-        )
-        {
-            Planet departure = origin as Planet;
-            Planet arrival = destination as Planet ?? destination.GetParentOfType<Planet>();
-            Point position = departure?.GetPosition() ?? arrival?.GetPosition() ?? Point.Empty;
-            string groupID = _game.GenerateRuntimeIdentifier();
-            foreach (IMovable unit in units)
-            {
-                ISceneNode previousLocation = unit.GetParent();
-                if (previousLocation is Mission)
-                    previousLocation = departure;
-                _transit.MoveNode(unit, destination, results);
-                unit.LastParentInstanceID = previousLocation.InstanceID;
-                unit.LastParentNode = previousLocation;
-                unit.Movement = new MovementState(
-                    new MovementLeg(_offMapTransitTicks, position, arrival?.InstanceID),
-                    previousLocation.InstanceID,
-                    groupID,
-                    sourceEventInstanceID
-                );
-                results.Add(
-                    new GameObjectEnrouteResult
-                    {
-                        GameObject = unit,
-                        PreviousPlanet = departure,
-                        Tick = _game.CurrentTick,
-                    }
-                );
-                results.Add(
-                    new GameObjectEnrouteActiveResult
-                    {
-                        GameObject = unit,
-                        IsActive = true,
-                        Tick = _game.CurrentTick,
-                    }
-                );
-            }
         }
 
         /// <summary>
@@ -409,7 +371,7 @@ namespace Rebellion.Gameplay
                 )
             )
             {
-                _transit.MoveNode(unit, receiver, _pendingResults);
+                Transit.MoveNode(unit, receiver, _pendingResults);
                 _pendingResults.Add(new UnitPlacedResult { Unit = unit, Tick = _game.CurrentTick });
             }
 
@@ -554,7 +516,7 @@ namespace Rebellion.Gameplay
             )
             {
                 if (
-                    _transit.TryExecuteMoveGroupClearingWaypoints(
+                    Transit.TryExecuteMoveGroupClearingWaypoints(
                         units.ToList(),
                         destination,
                         reactions,
@@ -735,7 +697,7 @@ namespace Rebellion.Gameplay
 
             if (MovementRules.IsManufacturingDestinationChange(unit))
             {
-                return _transit.TryRetargetManufacturingDestination(
+                return Transit.TryRetargetManufacturingDestination(
                     unit,
                     destination,
                     out rejectionReason
@@ -770,7 +732,7 @@ namespace Rebellion.Gameplay
                 return false;
             }
 
-            bool moved = _transit.ExecuteMove(
+            bool moved = Transit.ExecuteMove(
                 unit,
                 destination,
                 _pendingResults,
@@ -807,30 +769,31 @@ namespace Rebellion.Gameplay
                 && MovementRules.IsBlockedFromDestinationByBlockade(unit, destinationPlanet, _game)
             )
             {
-                bool? wasBlockaded = _transit.CaptureBlockadeState(unit, origin);
-                _transit.MoveNode(unit, origin, _pendingResults);
+                bool? wasBlockaded = Transit.CaptureBlockadeState(unit, origin);
+                Transit.MoveNode(unit, origin, _pendingResults);
                 unit.Movement = null;
-                _transit.CompleteManufacturingDelivery(unit);
-                _transit.AddBlockadeChangedResult(origin, wasBlockaded, _pendingResults);
+                Transit.CompleteManufacturingDelivery(unit);
+                Transit.AddBlockadeChangedResult(origin, wasBlockaded, _pendingResults);
                 return;
             }
 
             if (
                 destinationPlanet.GetOwnerInstanceID() != unit.GetOwnerInstanceID()
                 && !MovementRules.CanEnterHostileOrbit(unit, destination)
+                && !MovementRules.CanLandDivertedRegiment(unit, destination)
             )
             {
-                _transit.ExecuteMove(unit, origin, _pendingResults, out _);
+                Transit.ExecuteMove(unit, origin, _pendingResults, out _);
                 return;
             }
 
             if (destinationPlanet == origin)
             {
-                bool? wasBlockaded = _transit.CaptureBlockadeState(unit, destinationPlanet);
+                bool? wasBlockaded = Transit.CaptureBlockadeState(unit, destinationPlanet);
                 unit.Movement = null;
-                _transit.CompleteManufacturingDelivery(unit);
-                _transit.AddPlanetGarrisonChangedResults(_pendingResults, unit, destinationPlanet);
-                _transit.AddBlockadeChangedResult(destinationPlanet, wasBlockaded, _pendingResults);
+                Transit.CompleteManufacturingDelivery(unit);
+                Transit.AddPlanetGarrisonChangedResults(_pendingResults, unit, destinationPlanet);
+                Transit.AddBlockadeChangedResult(destinationPlanet, wasBlockaded, _pendingResults);
                 return;
             }
 
@@ -843,52 +806,6 @@ namespace Rebellion.Gameplay
 
             GameLogger.Log(
                 $"{unit.GetDisplayName()} departing {origin.GetDisplayName()} for {destination.GetDisplayName()} (ETA: {transitTicks} ticks)"
-            );
-        }
-
-        /// <summary>
-        /// Starts or redirects transit for a unit already attached to its receiving container.
-        /// </summary>
-        /// <param name="unit">The travelling unit.</param>
-        /// <param name="origin">The departure planet.</param>
-        /// <param name="destination">The receiving container.</param>
-        /// <param name="results">The collection receiving movement facts.</param>
-        internal void StartTransit(
-            IMovable unit,
-            Planet origin,
-            ContainerNode destination,
-            ICollection<GameResult> results
-        )
-        {
-            Planet destinationPlanet = MovementRules.RequireDestinationPlanet(destination);
-            if (unit.Movement != null)
-            {
-                _transit.RedirectTransit(unit, origin, destinationPlanet);
-                results.Add(
-                    new GameObjectEnrouteResult { GameObject = unit, Tick = _game.CurrentTick }
-                );
-                return;
-            }
-            string previousLocationID = _queries.GetPreviousLocation(unit)?.InstanceID;
-            unit.Movement = new MovementState(
-                new MovementLeg(
-                    _queries.CalculateTransitTicks(unit, origin, destinationPlanet),
-                    origin.GetPosition(),
-                    destinationPlanet.InstanceID
-                ),
-                previousLocationID,
-                _game.GenerateRuntimeIdentifier()
-            );
-            results.Add(
-                new GameObjectEnrouteResult { GameObject = unit, Tick = _game.CurrentTick }
-            );
-            results.Add(
-                new GameObjectEnrouteActiveResult
-                {
-                    GameObject = unit,
-                    IsActive = true,
-                    Tick = _game.CurrentTick,
-                }
             );
         }
 
@@ -931,7 +848,7 @@ namespace Rebellion.Gameplay
 
             _game.MoveNode(unit, destination);
             movement.RecordPreviousLocation(previousLocationID);
-            _transit.RedirectTransit(unit, currentDestination, destinationPlanet);
+            Transit.RedirectTransit(unit, currentDestination, destinationPlanet);
             results.Add(
                 new GameObjectEnrouteResult
                 {
@@ -948,7 +865,7 @@ namespace Rebellion.Gameplay
         /// <param name="units">The units to move as a group.</param>
         /// <param name="destination">The shared target container.</param>
         internal void RequestMove(List<IMovable> units, ContainerNode destination) =>
-            _transit.RequestMove(units, destination);
+            Transit.RequestMove(units, destination);
 
         /// <summary>
         /// Validates and executes an owner-controlled movement selection.
@@ -1044,7 +961,7 @@ namespace Rebellion.Gameplay
                 return false;
             }
 
-            bool accepted = _transit.TryExecuteMoveGroupClearingWaypoints(
+            bool accepted = Transit.TryExecuteMoveGroupClearingWaypoints(
                 movables,
                 liveDestination,
                 results,
@@ -1133,7 +1050,7 @@ namespace Rebellion.Gameplay
                 return true;
 
             List<GameResult> results = new List<GameResult>();
-            bool accepted = _transit.TryExecuteMoveGroup(
+            bool accepted = Transit.TryExecuteMoveGroup(
                 fleets.Cast<IMovable>().ToList(),
                 destinations[0],
                 results,
@@ -1274,7 +1191,7 @@ namespace Rebellion.Gameplay
                     _game.AttachNode(unit, resolvedDestination);
                 }
                 else
-                    _transit.MoveNode(unit, resolvedDestination, results);
+                    Transit.MoveNode(unit, resolvedDestination, results);
                 unit.Movement = null;
                 if (changed)
                     results.Add(

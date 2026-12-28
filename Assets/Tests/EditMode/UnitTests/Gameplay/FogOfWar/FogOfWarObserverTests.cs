@@ -1256,6 +1256,68 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(fleet.InstanceID, viewPlanet.GetChildren<Fleet>().Single().InstanceID);
         }
 
+        [TestCase(ManufacturingStatus.Building)]
+        [TestCase(ManufacturingStatus.Delivering)]
+        [TestCase(ManufacturingStatus.Complete)]
+        public void ProcessResults_SuccessfulAssault_HidesAbsentReinforcements(
+            ManufacturingStatus status
+        )
+        {
+            Fleet fleet = CreateFleet("ATTACKERS", _alliance);
+            _game.AttachNode(fleet, _coruscant);
+            CapitalShip transport = AddCapitalShip(fleet, _alliance, "TRANSPORT");
+            transport.StarfighterCapacity = 2;
+            _game.AttachNode(CreateStarfighter("PRESENT", _alliance), transport);
+            CapitalShip reinforcement = AddCapitalShip(fleet, _alliance, "REINFORCEMENT");
+            Starfighter fighter = CreateStarfighter("FIGHTER", _alliance);
+            _game.AttachNode(fighter, transport);
+            foreach (IManufacturable unit in new IManufacturable[] { reinforcement, fighter })
+            {
+                unit.ManufacturingStatus = status;
+                unit.ProducerPlanetID = _hoth.InstanceID;
+                if (status != ManufacturingStatus.Building)
+                    unit.Movement = TestMovement.Create(transitTicks: 10, ticksElapsed: 3);
+            }
+            Officer officer = CreateOfficer("INBOUND", _alliance);
+            officer.Movement = TestMovement.Create(transitTicks: 10, ticksElapsed: 2);
+            _game.AttachNode(officer, transport);
+            Fleet pending = CreateFleet("PENDING", _alliance);
+            _game.AttachNode(pending, _coruscant);
+            AddCapitalShip(pending, _alliance, "ORDER").ManufacturingStatus =
+                ManufacturingStatus.Building;
+            _game.ChangeOwnership(_coruscant, _alliance.InstanceID);
+
+            _observer.ProcessResults(
+                new GameResult[]
+                {
+                    new PlanetaryAssaultResult
+                    {
+                        Planet = _coruscant,
+                        AttackingFleets = new List<Fleet> { fleet, pending },
+                        AttackerOwnerInstanceID = _alliance.InstanceID,
+                        DefenderOwnerInstanceID = _empire.InstanceID,
+                        Success = true,
+                        Tick = 42,
+                    },
+                }
+            );
+
+            Fleet observed = _empire
+                .Fog.Snapshots[_coreSector.InstanceID]
+                .Planets[_coruscant.InstanceID]
+                .Fleets.Single();
+            CollectionAssert.AreEquivalent(
+                new[] { transport.InstanceID, "PRESENT" },
+                observed.GetChildren<ISceneNode>(recursive: true).Select(unit => unit.InstanceID)
+            );
+            foreach (
+                ISceneNode hidden in new ISceneNode[] { reinforcement, fighter, officer, pending }
+            )
+                Assert.That(_empire.Fog.EntityLastSeenAt.ContainsKey(hidden.InstanceID), Is.False);
+            Assert.That(fleet.GetChildren<CapitalShip>(), Has.Count.EqualTo(2));
+            Assert.That(transport.GetChildren<Starfighter>(), Has.Count.EqualTo(2));
+        }
+
         [Test]
         public void ProcessResults_ShipDestroyedInCombat_RemovesShipForBothParticipants()
         {

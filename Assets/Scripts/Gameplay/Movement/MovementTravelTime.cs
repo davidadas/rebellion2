@@ -19,6 +19,19 @@ namespace Rebellion.Gameplay
         private readonly GameRoot _game;
 
         /// <summary>
+        /// Gets the whole distance used to rank personnel destinations and time their journeys.
+        /// Exact powers of two above one close the preceding distance band.
+        /// </summary>
+        /// <param name="distance">The unrounded distance between the endpoints.</param>
+        /// <returns>The personnel travel distance before speed modifiers.</returns>
+        internal static int GetPersonnelDistance(double distance)
+        {
+            int whole = (int)distance;
+            bool isBoundary = whole > 1 && distance == whole && (whole & (whole - 1)) == 0;
+            return isBoundary ? whole - 1 : whole;
+        }
+
+        /// <summary>
         /// Uses the movement rules for the current campaign.
         /// </summary>
         /// <param name="game">The active campaign.</param>
@@ -238,7 +251,9 @@ namespace Rebellion.Gameplay
             int? hyperdriveRating = null
         )
         {
-            int distance = (int)destination.GetRawDistanceTo(originPos);
+            double rawDistance = destination.GetRawDistanceTo(originPos);
+            int distance =
+                unit is IMissionParticipant ? GetPersonnelDistance(rawDistance) : (int)rawDistance;
             double distanceDivisor = _game.GetConfig().Movement.DistanceDivisor;
             if (distanceDivisor <= 0)
             {

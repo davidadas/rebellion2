@@ -223,7 +223,11 @@ namespace Rebellion.Gameplay
                     {
                         { "officer", result.Officer.GetDisplayName() ?? string.Empty },
                     },
-                    overlayImagePath: MessageComposer.GetMessageImagePath(result.Discoverer)
+                    overlayImagePath: MessageComposer.GetMessageImagePath(result.Discoverer),
+                    officerVoicePath: result.Discoverer.GetVoicePath(
+                        OfficerVoiceLineType.ForceDiscoveryReport,
+                        game?.Random
+                    )
                 ),
                 GetOfficerPlanet(result.Officer),
                 result.Officer

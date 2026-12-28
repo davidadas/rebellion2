@@ -305,20 +305,21 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="officer">The officer with no friendly retreat destination.</param>
         /// <param name="planet">The planet where the officer was stranded.</param>
-        /// <param name="occupier">The faction holding the planet.</param>
+        /// <param name="occupier">The faction taking custody.</param>
         /// <param name="results">The collection receiving injury and custody results.</param>
-        private void CaptureStrandedOfficer(
+        /// <param name="applyInjury">Whether the officer faces an injury roll before capture.</param>
+        internal void CaptureStrandedOfficer(
             Officer officer,
             Planet planet,
             Faction occupier,
-            List<GameResult> results
+            ICollection<GameResult> results,
+            bool applyInjury = true
         )
         {
-            if (Mission.ApplyEvasionInjury(officer, null, planet, _game, _movementRandom, results))
-            {
-                _personnelCommands.MarkOfficerKilled(officer);
+            if (applyInjury)
+                ApplyRecoveryInjury(officer, planet, results);
+            if (officer.IsKilled)
                 return;
-            }
 
             OfficerCaptureStateResult capture = CaptiveStateTransition.Capture(
                 officer,
@@ -454,14 +455,9 @@ namespace Rebellion.Gameplay
                 CapitalShip currentShip = node?.GetParentOfType<CapitalShip>();
                 Fleet fleet = node?.GetParentOfType<Fleet>();
                 List<CapitalShip> availableShips = (
-                    fleet?.GetChildren<CapitalShip>() ?? Array.Empty<CapitalShip>()
+                    fleet?.GetOperationalCapitalShips() ?? Array.Empty<CapitalShip>()
                 )
-                    .Where(ship =>
-                        ship != currentShip
-                        && ship.ManufacturingStatus == ManufacturingStatus.Complete
-                        && ship.Movement == null
-                        && ship.CurrentHullStrength > 0
-                    )
+                    .Where(ship => ship != currentShip && ship.CurrentHullStrength > 0)
                     .ToList();
                 CapitalShip destination = availableShips.FirstOrDefault(ship =>
                     ship.CanAcceptChild(node)
@@ -476,11 +472,9 @@ namespace Rebellion.Gameplay
                     foreach (CapitalShip availableShip in availableShips)
                     {
                         independentlyMobileOccupant = availableShip
-                            .GetChildren<Starfighter>()
+                            .GetEmbarkedUnits<Starfighter>()
                             .FirstOrDefault(fighter =>
-                                fighter.ManufacturingStatus == ManufacturingStatus.Complete
-                                && fighter.Movement == null
-                                && fighter.GetOperationalHyperdrive() > 0
+                                fighter.GetOperationalHyperdrive() > 0
                                 && _queries.CanEvacuateToNearestFriendlyPlanet(fighter)
                             );
                         if (independentlyMobileOccupant == null)
@@ -499,6 +493,22 @@ namespace Rebellion.Gameplay
                 else if (MovementRules.CanTravelBetweenPlanets(unit))
                     EvacuateToNearestFriendlyPlanet(unit);
             }
+        }
+
+        /// <summary>
+        /// Rolls separately for injury from ship destruction and from capture without an escape route.
+        /// </summary>
+        /// <param name="officer">The officer aboard the lost ship.</param>
+        /// <param name="origin">The system where the ship was lost.</param>
+        /// <param name="results">The collection receiving injuries and deaths.</param>
+        internal void ApplyRecoveryInjury(
+            Officer officer,
+            Planet origin,
+            ICollection<GameResult> results
+        )
+        {
+            if (Mission.ApplyEvasionInjury(officer, null, origin, _game, _movementRandom, results))
+                _personnelCommands.MarkOfficerKilled(officer);
         }
     }
 }

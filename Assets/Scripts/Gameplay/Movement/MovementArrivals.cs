@@ -20,6 +20,7 @@ namespace Rebellion.Gameplay
         private readonly GameRoot _game;
         private readonly MovementQueries _queries;
         private readonly MovementTransit _transit;
+        private readonly MovementRecovery _recovery;
         private readonly PersonnelMovementEncounterResolver _personnelEncounters;
         private readonly FogOfWarCommands _fogOfWar;
         private readonly FogOfWarQueries _fogOfWarQueries;
@@ -37,11 +38,13 @@ namespace Rebellion.Gameplay
         /// <param name="fogOfWarQueries">Reads existing location visibility.</param>
         /// <param name="planetaryControlCommands">Updates ownership for delivered facilities.</param>
         /// <param name="pendingResults">The movement results awaiting delivery.</param>
+        /// <param name="recovery">Diverts arrivals when their destination was destroyed.</param>
         internal MovementArrivals(
             GameRoot game,
             MovementQueries queries,
             MovementTransit transit,
             PersonnelMovementEncounterResolver personnelEncounters,
+            MovementRecovery recovery,
             FogOfWarCommands fogOfWar,
             FogOfWarQueries fogOfWarQueries,
             PlanetaryControlCommands planetaryControlCommands,
@@ -51,6 +54,7 @@ namespace Rebellion.Gameplay
             _game = game;
             _queries = queries;
             _transit = transit;
+            _recovery = recovery;
             _personnelEncounters = personnelEncounters;
             _fogOfWar = fogOfWar;
             _fogOfWarQueries = fogOfWarQueries;
@@ -82,6 +86,14 @@ namespace Rebellion.Gameplay
             List<IMovable> waitingForTransport = null;
             arrivals.RemoveAll(movable =>
             {
+                // A saved journey may have lost its destination before observers were connected.
+                if (movable is Officer && movable.GetParent() is Planet { IsDestroyed: true } lost)
+                {
+                    _recovery.DivertInboundOfficers(lost, results);
+                    if (movable.GetParent() == lost || movable.Movement?.IsComplete() != true)
+                        return true;
+                }
+
                 if (
                     MovementTransit.GetReceivingTransportMovement(movable, movable.GetParent())
                     == null
@@ -538,6 +550,8 @@ namespace Rebellion.Gameplay
         {
             _transit.MoveNode(movable, destination, results);
             movable.Movement = null;
+            // A diverted regiment may have had no friendly base left when it was rerouted.
+            _transit.ClaimUncolonizedDestinationFromRegiment(movable, destination, results);
             GameLogger.Log($"{movable.GetDisplayName()} arrived at {destination.GetDisplayName()}");
 
             if (

@@ -5,6 +5,7 @@ using System.Linq;
 using Rebellion.Game;
 using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
+using Rebellion.Game.Missions;
 using Rebellion.Game.Results;
 using Rebellion.Game.Units;
 using Rebellion.SceneGraph;
@@ -17,6 +18,8 @@ namespace Rebellion.Gameplay
     /// </summary>
     internal sealed class MovementTransit
     {
+        internal const int OffMapTransitTicks = 1;
+
         private readonly GameRoot _game;
         private readonly MovementQueries _queries;
         private readonly EvacuationLossResolver _evacuationLosses;
@@ -674,7 +677,7 @@ namespace Rebellion.Gameplay
         /// <param name="previousDestination">The receiving transport's planet before relocation.</param>
         /// <param name="destinationPlanet">The new destination planet.</param>
         /// <param name="earliestArrivalTicks">The remaining transport journey that personnel must wait for.</param>
-        private void RetargetMovementGroup(
+        internal void RetargetMovementGroup(
             IReadOnlyList<IMovable> movables,
             Planet previousDestination,
             Planet destinationPlanet,
@@ -857,13 +860,16 @@ namespace Rebellion.Gameplay
         /// <param name="officer">The relocated officer.</param>
         /// <param name="previousCommandTarget">The command associated with the resignation.</param>
         /// <param name="results">The movement results receiving the resignation.</param>
-        private void ResignRelocatedOfficer(
+        internal void ResignRelocatedOfficer(
             Officer officer,
             ISceneNode previousCommandTarget,
             ICollection<GameResult> results
         )
         {
             OfficerRank previousRank = officer.CurrentRank;
+            if (previousRank == OfficerRank.None)
+                return;
+
             officer.CurrentRank = OfficerRank.None;
             results.Add(
                 new CommandKindChangedResult
@@ -891,7 +897,7 @@ namespace Rebellion.Gameplay
         /// <param name="unit">The moving unit.</param>
         /// <param name="destination">The unit's direct destination.</param>
         /// <param name="results">The collection receiving ownership results.</param>
-        private void ClaimUncolonizedDestinationFromRegiment(
+        internal void ClaimUncolonizedDestinationFromRegiment(
             IMovable unit,
             ContainerNode destination,
             ICollection<GameResult> results
@@ -960,6 +966,114 @@ namespace Rebellion.Gameplay
                     new PlanetGarrisonChangedResult { Planet = planet, Tick = _game.CurrentTick }
                 );
             }
+        }
+
+        /// <summary>
+        /// Starts transit after validating the complete party and its destination.
+        /// </summary>
+        /// <param name="units">The validated officers.</param>
+        /// <param name="origin">The departure planet or off-map location.</param>
+        /// <param name="destination">The container receiving the officers.</param>
+        /// <param name="sourceEventInstanceID">The event ordering the trip.</param>
+        /// <param name="results">The collection receiving departure results.</param>
+        internal void StartOffMapMove(
+            IReadOnlyList<IMovable> units,
+            ContainerNode origin,
+            ContainerNode destination,
+            string sourceEventInstanceID,
+            ICollection<GameResult> results
+        )
+        {
+            Planet departure = origin as Planet;
+            Planet arrival = destination as Planet ?? destination.GetParentOfType<Planet>();
+            Point position = departure?.GetPosition() ?? arrival?.GetPosition() ?? Point.Empty;
+            string groupID = _game.GenerateRuntimeIdentifier();
+            foreach (IMovable unit in units)
+            {
+                ISceneNode previousLocation = unit.GetParent();
+                if (previousLocation is Mission)
+                    previousLocation = departure;
+                MoveNode(unit, destination, results);
+                unit.LastParentInstanceID = previousLocation.InstanceID;
+                unit.LastParentNode = previousLocation;
+                unit.Movement = new MovementState(
+                    new MovementLeg(OffMapTransitTicks, position, arrival?.InstanceID),
+                    previousLocation.InstanceID,
+                    groupID,
+                    sourceEventInstanceID
+                );
+                results.Add(
+                    new GameObjectEnrouteResult
+                    {
+                        GameObject = unit,
+                        PreviousPlanet = departure,
+                        Tick = _game.CurrentTick,
+                    }
+                );
+                results.Add(
+                    new GameObjectEnrouteActiveResult
+                    {
+                        GameObject = unit,
+                        IsActive = true,
+                        Tick = _game.CurrentTick,
+                    }
+                );
+            }
+        }
+
+        /// <summary>
+        /// Starts or redirects transit for a unit already attached to its receiving container.
+        /// </summary>
+        /// <param name="unit">The travelling unit.</param>
+        /// <param name="origin">The departure planet.</param>
+        /// <param name="destination">The receiving container.</param>
+        /// <param name="results">The collection receiving movement facts.</param>
+        /// <param name="movementGroupID">The shared movement group, or null to create one.</param>
+        /// <param name="recoveryLeader">The leader of a party escaping a destroyed ship.</param>
+        /// <param name="transitTicks">The travel time shared by that party.</param>
+        internal void StartTransit(
+            IMovable unit,
+            Planet origin,
+            ContainerNode destination,
+            ICollection<GameResult> results,
+            string movementGroupID = null,
+            Officer recoveryLeader = null,
+            int? transitTicks = null
+        )
+        {
+            Planet destinationPlanet = MovementRules.RequireDestinationPlanet(destination);
+            if (unit.Movement != null)
+            {
+                RedirectTransit(unit, origin, destinationPlanet);
+                results.Add(
+                    new GameObjectEnrouteResult { GameObject = unit, Tick = _game.CurrentTick }
+                );
+                return;
+            }
+            string previousLocationID = _queries.GetPreviousLocation(unit)?.InstanceID;
+            unit.Movement = new MovementState(
+                new MovementLeg(
+                    transitTicks ?? _queries.CalculateTransitTicks(unit, origin, destinationPlanet),
+                    origin.GetPosition(),
+                    destinationPlanet.InstanceID
+                ),
+                previousLocationID,
+                movementGroupID ?? _game.GenerateRuntimeIdentifier()
+            )
+            {
+                RecoveryLeaderInstanceID = recoveryLeader?.InstanceID,
+            };
+            results.Add(
+                new GameObjectEnrouteResult { GameObject = unit, Tick = _game.CurrentTick }
+            );
+            results.Add(
+                new GameObjectEnrouteActiveResult
+                {
+                    GameObject = unit,
+                    IsActive = true,
+                    Tick = _game.CurrentTick,
+                }
+            );
         }
     }
 }

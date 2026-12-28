@@ -31,8 +31,7 @@ namespace Rebellion.Gameplay
             {
                 if (
                     building.BuildingType != BuildingType.Shipyard
-                    || building.ManufacturingStatus != ManufacturingStatus.Complete
-                    || building.Movement != null
+                    || !building.IsAtAssignedContainer()
                 )
                     continue;
 

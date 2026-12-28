@@ -208,11 +208,7 @@ namespace Rebellion.Game.Missions
                 foreach (Regiment regiment in _planet.GetAllRegiments())
                 {
                     string owner = regiment.OwnerInstanceID;
-                    if (
-                        regiment.ManufacturingStatus != ManufacturingStatus.Complete
-                        || regiment.Movement != null
-                        || string.IsNullOrEmpty(owner)
-                    )
+                    if (!regiment.IsAtAssignedContainer() || string.IsNullOrEmpty(owner))
                         continue;
                     _garrisonCounts.TryGetValue(owner, out int count);
                     _garrisonCounts[owner] = count + 1;
@@ -962,10 +958,10 @@ namespace Rebellion.Game.Missions
             / 100d;
 
         /// <summary>
-        /// Applies the injury and minor-character death checks used after an evasion attempt.
+        /// Applies combat-based injury and minor-officer death checks for encounters and ship losses.
         /// </summary>
-        /// <param name="officer">The officer resolving the evasion encounter.</param>
-        /// <param name="opponent">The entity opposing the evasion attempt.</param>
+        /// <param name="officer">The officer exposed to injury.</param>
+        /// <param name="opponent">The opposing entity, or null for a ship loss.</param>
         /// <param name="planet">The planet where the confrontation occurs.</param>
         /// <param name="game">The current game state.</param>
         /// <param name="provider">RNG provider for injury and death rolls.</param>
@@ -977,7 +973,7 @@ namespace Rebellion.Game.Missions
             Planet planet,
             GameRoot game,
             IRandomNumberProvider provider,
-            List<GameResult> results
+            ICollection<GameResult> results
         )
         {
             int injuryChance = GetEvasionInjuryChance(officer, game.Config);

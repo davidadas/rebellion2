@@ -195,8 +195,7 @@ namespace Rebellion.Gameplay
                 || !ReferenceEquals(registeredReplacement, replacement)
                 || replacement.GetParent() != destination
                 || replacement.GetOwnerInstanceID() != ownerInstanceId
-                || replacement.GetManufacturingStatus() != ManufacturingStatus.Complete
-                || replacement.Movement != null
+                || !replacement.IsAtAssignedContainer()
                 || !replacement.CanUpgradeTo(template)
             )
                 return false;
@@ -277,15 +276,13 @@ namespace Rebellion.Gameplay
             out int releasedMaintenance
         )
         {
-            producer
-                .GetManufacturingQueue()
-                .TryGetValue(template.GetManufacturingType(), out var activeProject);
-            if (
-                activeProject?.Count > 0
-                && activeProject.Any(item => item.GetTypeID() != template.GetTypeID())
-            )
+            List<IManufacturable> activeProject = ManufacturingRules.GetConflictingProject(
+                producer,
+                template
+            );
+            if (activeProject != null)
             {
-                releasedMaintenance = GetMaintenanceTotal(activeProject);
+                releasedMaintenance = ManufacturingRules.GetMaintenanceTotal(activeProject);
                 return ReplaceProduction(producer, template, destination, count, activeProject);
             }
 
@@ -590,34 +587,10 @@ namespace Rebellion.Gameplay
         private static int GetConflictingProjectMaintenance(
             Planet producer,
             IManufacturable template
-        )
-        {
-            if (
-                producer
-                    ?.GetManufacturingQueue()
-                    .TryGetValue(
-                        template.GetManufacturingType(),
-                        out List<IManufacturable> activeProject
-                    ) != true
-                || activeProject == null
-                || activeProject.Count == 0
-                || activeProject.All(item => item.GetTypeID() == template.GetTypeID())
-            )
-                return 0;
-
-            return GetMaintenanceTotal(activeProject);
-        }
-
-        /// <summary>
-        /// Totals non-negative maintenance costs without overflowing.
-        /// </summary>
-        /// <param name="items">The queued items to total.</param>
-        /// <returns>The saturated maintenance total.</returns>
-        private static int GetMaintenanceTotal(IEnumerable<IManufacturable> items)
-        {
-            long total = items.Sum(item => (long)Math.Max(0, item.GetMaintenanceCost()));
-            return total > int.MaxValue ? int.MaxValue : (int)total;
-        }
+        ) =>
+            ManufacturingRules.GetMaintenanceTotal(
+                ManufacturingRules.GetConflictingProject(producer, template)
+            );
 
         /// <summary>
         /// Multiplies an item's maintenance cost by a queued count without overflowing.
@@ -1012,6 +985,65 @@ namespace Rebellion.Gameplay
             GameLogger.Log(
                 $"Enqueued {item.GetDisplayName()} for production at {planet.GetDisplayName()} (cost: {item.GetConstructionCost()})"
             );
+        }
+
+        /// <summary>
+        /// Removes a destroyed order before a replacement can reuse its slot. Destruction has
+        /// already detached the unit, so only the matching queue entry belongs to this operation.
+        /// </summary>
+        /// <param name="order">The unit destroyed during construction.</param>
+        /// <param name="results">Receives the idle notification if the lane is now empty.</param>
+        internal void RemoveDestroyedOrder(IManufacturable order, List<GameResult> results)
+        {
+            if (string.IsNullOrEmpty(order.ProducerPlanetID))
+                return;
+
+            Planet producer = _game.GetSceneNodeByInstanceID<Planet>(order.ProducerPlanetID);
+            ManufacturingType type = order.GetManufacturingType();
+            if (
+                producer == null
+                || !producer
+                    .GetManufacturingQueue()
+                    .TryGetValue(type, out List<IManufacturable> items)
+                || items == null
+            )
+                return;
+
+            int index = items.FindIndex(item => ReferenceEquals(item, order));
+            if (index < 0)
+                return;
+
+            items.RemoveAt(index);
+            order.ManufacturingQueueSequence = 0;
+            if (items.Count > 0)
+                return;
+
+            producer.GetManufacturingQueue().Remove(type);
+            if (
+                producer.GetProductionFacilityCount(type) > 0
+                && !string.IsNullOrEmpty(producer.GetOwnerInstanceID())
+            )
+                results.Add(CreateQueueIdleResult(producer, type));
+        }
+
+        /// <summary>
+        /// Creates the result emitted when a manufacturing queue becomes idle.
+        /// </summary>
+        /// <param name="planet">The production planet.</param>
+        /// <param name="type">The idle manufacturing type.</param>
+        /// <returns>The queue-idle result.</returns>
+        internal ManufacturingIdleResult CreateQueueIdleResult(
+            Planet planet,
+            ManufacturingType type
+        )
+        {
+            return new ManufacturingIdleResult
+            {
+                ProductionPlanet = planet,
+                Faction = _game.GetFactionByOwnerInstanceID(planet.GetOwnerInstanceID()),
+                ManufacturingType = type,
+                Tick = _game.CurrentTick,
+            };
         }
 
         /// <summary>

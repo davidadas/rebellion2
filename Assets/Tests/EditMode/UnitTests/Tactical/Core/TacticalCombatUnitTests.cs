@@ -103,11 +103,9 @@ namespace Rebellion.Tests.Tactical
         [Test]
         public void InitializeUnit_OrdinaryCapitalWithoutTurnCap_UsesUncappedManeuverRate()
         {
-            CombatUnit unit = TacticalCombatDeployment.CreateUnit(
-                CreateShip(),
-                CombatSide.Attacker,
-                1
-            );
+            CapitalShip ship = CreateShip();
+            ship.SublightSpeed = 1;
+            CombatUnit unit = TacticalCombatDeployment.CreateUnit(ship, CombatSide.Attacker, 1);
 
             Assert.That(unit.TurnRate, Is.GreaterThan(0.001f));
             Assert.AreEqual(0, unit.MaximumTurnRate);
@@ -118,6 +116,7 @@ namespace Rebellion.Tests.Tactical
         {
             CapitalShip ship = CreateShip();
             ship.TypeID = "CSEM014";
+            ship.SublightSpeed = 1;
             ship.TurnTimeSeconds = new() { Yaw = 2 * System.Math.PI / 0.0523598827f };
             CombatUnit unit = TacticalCombatDeployment.CreateUnit(ship, CombatSide.Attacker, 1);
 

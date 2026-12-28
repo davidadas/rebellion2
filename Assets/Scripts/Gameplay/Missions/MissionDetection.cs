@@ -163,17 +163,33 @@ namespace Rebellion.Gameplay
             GameConfig.MissionProbabilityTablesConfig missionTables
         )
         {
-            long score =
-                (long)decoy.GetEffectiveRating(SkillRating.Espionage)
-                - defender.Detection
-                - GetScaledCommanderEspionage(
-                    defender.Commander,
-                    missionTables.DecoyDefenderScalingPercent
-                );
+            int score = GetDecoyScore(decoy, defender.Commander, defender.Detection, missionTables);
             Dictionary<int, int> table = defender.Orbital
                 ? missionTables.FleetDecoy
                 : missionTables.PlanetaryDecoy;
-            return LookupProbability(table, IntegerMath.SaturateToInt(score));
+            return LookupProbability(table, score);
+        }
+
+        /// <summary>
+        /// Scores an attempt to divert a detector using the decoy and commander's espionage.
+        /// </summary>
+        /// <param name="decoy">The participant drawing attention.</param>
+        /// <param name="commander">The officer directing the detector, if present.</param>
+        /// <param name="detection">The detector's rating for this encounter.</param>
+        /// <param name="missionTables">The configured defender scaling.</param>
+        /// <returns>The score to look up in the fleet or planetary decoy table.</returns>
+        internal static int GetDecoyScore(
+            IMissionParticipant decoy,
+            Officer commander,
+            int detection,
+            GameConfig.MissionProbabilityTablesConfig missionTables
+        )
+        {
+            long score =
+                (long)decoy.GetEffectiveRating(SkillRating.Espionage)
+                - detection
+                - GetScaledCommanderEspionage(commander, missionTables.DecoyDefenderScalingPercent);
+            return IntegerMath.SaturateToInt(score);
         }
 
         /// <summary>
@@ -302,17 +318,6 @@ namespace Rebellion.Gameplay
                 if (participants[index] is SpecialForces)
                     specialForcesCount++;
             return average - specialForcesCount - missionTables.FoilFlatScoreAdjustment;
-        }
-
-        /// <summary>
-        /// Returns a detector's effective rating plus its commander's contribution to foiling.
-        /// </summary>
-        /// <param name="detector">The observed detector to evaluate.</param>
-        /// <param name="planet">Optional observed encounter planet.</param>
-        /// <returns>The defender contribution subtracted from a mission team's Espionage rating.</returns>
-        internal int GetMissionDetectorStrength(ISceneNode detector, Planet planet = null)
-        {
-            return GetMissionDetectorStrength(GetEncounterDefender(detector, planet));
         }
 
         /// <summary>
@@ -548,8 +553,7 @@ namespace Rebellion.Gameplay
                     .Any(building =>
                         building.IsDetectionBlocker
                         && building.OwnerInstanceID == mission.OwnerInstanceID
-                        && building.ManufacturingStatus == ManufacturingStatus.Complete
-                        && building.Movement == null
+                        && building.IsAtAssignedContainer()
                     ) == true;
         }
 
@@ -625,33 +629,50 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Returns the detector set for one estimated encounter.
+        /// Resolves defenders from the observed destination or the faction's view of the departure planet.
         /// </summary>
-        /// <param name="mission">The mission being estimated.</param>
-        /// <param name="planet">The encounter planet.</param>
-        /// <param name="phase">The encounter checkpoint.</param>
-        /// <param name="objective">The observed mission objective.</param>
-        /// <param name="observedDetectorSource">Optional observed detector source.</param>
-        /// <returns>The eligible detector units in traversal order.</returns>
-        internal IReadOnlyList<ISceneNode> GetEncounterDetectors(
-            Mission mission,
-            Planet planet,
-            MissionEncounterPhase phase,
-            ISceneNode objective,
-            Func<
-                Mission,
-                Planet,
-                MissionEncounterPhase,
-                ISceneNode,
-                IReadOnlyList<ISceneNode>
-            > observedDetectorSource
-        )
+        /// <param name="target">The observed destination used for the objective calculation.</param>
+        /// <param name="getObservedPlanet">The optional lookup for other observed planets.</param>
+        /// <returns>A source of observed defenders for each encounter checkpoint.</returns>
+        internal static Func<
+            Mission,
+            Planet,
+            MissionEncounterPhase,
+            ISceneNode,
+            IReadOnlyList<ISceneNode>
+        > CreateObservedDetectorSource(Planet target, Func<string, Planet> getObservedPlanet)
         {
-            if (observedDetectorSource != null)
-                return observedDetectorSource(mission, planet, phase, objective);
+            return (mission, planet, phase, objective) =>
+            {
+                if (planet == null)
+                    return Array.Empty<ISceneNode>();
 
-            IReadOnlyList<ISceneNode> candidates = GetDetectorCandidates(planet);
-            return FilterEncounterDetectors(mission, planet, phase, objective, candidates);
+                Planet observed =
+                    planet.InstanceID == target?.InstanceID
+                        ? target
+                        : getObservedPlanet?.Invoke(planet.InstanceID);
+                return observed == null
+                    ? Array.Empty<ISceneNode>()
+                    : FilterEncounterDetectors(
+                        mission,
+                        observed,
+                        phase,
+                        objective,
+                        GetDetectorCandidates(observed)
+                    );
+            };
+        }
+
+        /// <summary>
+        /// Determines whether the observed planet can supply ground defenders.
+        /// </summary>
+        /// <param name="planet">The observed planet.</param>
+        /// <param name="missionOwnerId">The faction undertaking the mission.</param>
+        /// <returns>True when the planet has a known owner other than the mission faction.</returns>
+        internal static bool CanUsePlanetaryDetectors(Planet planet, string missionOwnerId)
+        {
+            string owner = planet.GetOwnerInstanceID();
+            return !string.IsNullOrEmpty(owner) && owner != missionOwnerId;
         }
 
         /// <summary>
@@ -673,10 +694,7 @@ namespace Rebellion.Gameplay
         {
             if (UsesPlanetaryDetectors(phase, objective))
             {
-                if (
-                    string.IsNullOrEmpty(planet.GetOwnerInstanceID())
-                    || planet.GetOwnerInstanceID() == mission.GetOwnerInstanceID()
-                )
+                if (!CanUsePlanetaryDetectors(planet, mission.GetOwnerInstanceID()))
                     return Array.Empty<ISceneNode>();
                 return candidates
                     .Where(candidate =>

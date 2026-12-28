@@ -286,11 +286,7 @@ namespace Rebellion.Gameplay
                 .Distinct()
                 .ToList();
             List<CombatUnitSnapshot> units = ships
-                .SelectMany(ship =>
-                    new[] { ship }
-                        .Cast<ISceneNode>()
-                        .Concat(ship.GetChildren<ISceneNode>(recursive: true))
-                )
+                .SelectMany(ship => ship.GetEmbarkedUnits<IMovable>().Prepend(ship))
                 .Concat(fighters)
                 .Where(unit => unit != null)
                 .Distinct()

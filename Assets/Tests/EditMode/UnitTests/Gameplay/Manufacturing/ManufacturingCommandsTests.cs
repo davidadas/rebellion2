@@ -5296,6 +5296,69 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
+        public void QueueOrReplaceProduction_FullDestination_ReusesOnlyTheCanceledProjectsSpace()
+        {
+            GameRoot game = CreateOrderTestGame();
+            Planet producer = CreateOrderTestConstructionPlanet(game, "producer", "empire");
+            Planet destination = CreateOrderTestPlanet(game, "destination", "empire");
+            destination.EnergyCapacity = 1;
+            var queries = new ManufacturingQueries(game);
+            var commands = new ManufacturingCommands(game, new FleetCommands(game), queries);
+            Building mine = CreateOrderTestBuildingTemplate("mine");
+            Building refinery = CreateOrderTestBuildingTemplate("refinery");
+            refinery.BuildingType = BuildingType.Refinery;
+            Assert.IsTrue(
+                commands.QueueOrReplaceProduction(producer, mine, destination, 1, "empire")
+            );
+
+            Assert.IsFalse(
+                queries.CanQueueOrReplaceProduction(producer, mine, destination, 1, "empire")
+            );
+            Assert.IsFalse(
+                commands.QueueOrReplaceProduction(producer, refinery, destination, 2, "empire")
+            );
+            Assert.IsTrue(
+                queries.CanSetManufacturingOrder(producer, refinery, destination, 1, "empire")
+            );
+            Assert.IsTrue(
+                queries.CanQueueOrReplaceProduction(producer, refinery, destination, 1, "empire")
+            );
+            Assert.IsTrue(
+                commands.QueueOrReplaceProduction(producer, refinery, destination, 1, "empire")
+            );
+
+            var replacement = producer.GetManufacturingQueue()[ManufacturingType.Building].Single();
+            Assert.AreEqual("refinery", replacement.GetTypeID());
+            Assert.AreSame(destination, replacement.GetParent());
+        }
+
+        [Test]
+        public void QueueOrReplaceProduction_DifferentFullDestination_KeepsOriginalOrder()
+        {
+            GameRoot game = CreateOrderTestGame();
+            Planet producer = CreateOrderTestConstructionPlanet(game, "producer", "empire");
+            Planet full = CreateOrderTestPlanet(game, "full", "empire");
+            full.EnergyCapacity = 0;
+            var queries = new ManufacturingQueries(game);
+            var commands = new ManufacturingCommands(game, new FleetCommands(game), queries);
+            Building mine = CreateOrderTestBuildingTemplate("mine");
+            Building refinery = CreateOrderTestBuildingTemplate("refinery");
+            refinery.BuildingType = BuildingType.Refinery;
+            Assert.IsTrue(commands.QueueOrReplaceProduction(producer, mine, producer, 1, "empire"));
+
+            Assert.IsFalse(
+                queries.CanQueueOrReplaceProduction(producer, refinery, full, 1, "empire")
+            );
+            Assert.IsFalse(
+                commands.QueueOrReplaceProduction(producer, refinery, full, 1, "empire")
+            );
+
+            var original = producer.GetManufacturingQueue()[ManufacturingType.Building].Single();
+            Assert.AreEqual("mine", original.GetTypeID());
+            Assert.AreSame(producer, original.GetParent());
+        }
+
+        [Test]
         public void QueueOrReplaceProduction_DifferentProject_ReplacesEntireProductionLane()
         {
             GameRoot game = CreateOrderTestGame();

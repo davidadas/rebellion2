@@ -45,7 +45,7 @@ namespace Rebellion.Gameplay
         {
             List<Officer> fleetOfficers = (fleets ?? Array.Empty<Fleet>())
                 .SelectMany(SpaceCombatQueries.GetActiveCapitalShips)
-                .SelectMany(ship => ship.GetChildren<Officer>())
+                .SelectMany(ship => ship.GetEmbarkedUnits<Officer>())
                 .ToList();
             return GetCommandOfficers(fleetOfficers, planet, ownerInstanceId);
         }
@@ -82,7 +82,7 @@ namespace Rebellion.Gameplay
             );
 
             IEnumerable<Officer> commanderCandidates = (
-                planet?.GetAllOfficers() ?? new List<Officer>()
+                planet?.GetStationedUnits<Officer>() ?? Enumerable.Empty<Officer>()
             ).Concat(fleetOfficers);
             Officer commander = SelectBestCommandOfficer(
                 commanderCandidates,

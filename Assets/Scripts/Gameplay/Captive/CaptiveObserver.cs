@@ -85,9 +85,11 @@ namespace Rebellion.Gameplay
                 if (officer == null)
                     continue;
 
-                if (result.IsCaptured == false)
+                if (!result.IsCaptured)
                 {
-                    officer.NextEscapeAttemptTick = 0;
+                    // A later capture in the same batch may already have scheduled the next attempt.
+                    if (!officer.IsCaptured)
+                        officer.NextEscapeAttemptTick = 0;
                     continue;
                 }
 
@@ -98,6 +100,15 @@ namespace Rebellion.Gameplay
                     || !handledOfficerIds.Add(officer.InstanceID)
                 )
                     continue;
+
+                if (
+                    officer.GetParent() is OffMapLocation { IsPrison: true } prison
+                    && prison.CanAcceptChild(officer)
+                )
+                {
+                    AddCustodyObservations(officer, result.Tick, reactions);
+                    continue;
+                }
 
                 if (
                     result.AllowCustodyWithCapturingUnit

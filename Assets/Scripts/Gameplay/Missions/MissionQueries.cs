@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Rebellion.Game;
+using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Missions;
 using Rebellion.Game.Units;
@@ -359,37 +360,42 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
+        /// Returns the faction's active missions in the same order as mission processing.
+        /// </summary>
+        /// <param name="game">The current campaign.</param>
+        /// <param name="faction">The faction whose missions to return.</param>
+        /// <returns>Active missions belonging to the faction.</returns>
+        internal static List<Mission> GetActiveMissions(GameRoot game, Faction faction)
+        {
+            if (game == null || faction == null)
+                return new List<Mission>();
+
+            return game.GetSceneNodesByType<Mission>()
+                .Where(mission => mission.GetOwnerInstanceID() == faction.InstanceID)
+                .ToList();
+        }
+
+        /// <summary>
         /// Estimates a mission's visible objective-roll and foiling chances without resolving an
         /// outcome. Hidden betrayal and state changes produced during uprising resolution are
-        /// intentionally excluded. Foiling uses the caller's observed destination state.
+        /// intentionally excluded.
         /// </summary>
-        /// <param name="context">The mission configuration to evaluate.</param>
-        /// <param name="observedDetectors">
-        /// Optional detector snapshot already filtered for the mission owner.
-        /// </param>
+        /// <param name="context">The participants, observed destination and observed objective.</param>
+        /// <param name="getObservedPlanet">Looks up observed departure planets. Unknown origins contribute no defenders.</param>
         /// <param name="includePersonnelLoss">Whether to calculate personnel-loss risk.</param>
         /// <returns>The complete mission odds, or null when the request cannot create a mission.</returns>
         public MissionOdds GetDisplayedMissionOdds(
             MissionContext context,
-            IReadOnlyList<ISceneNode> observedDetectors = null,
+            Func<string, Planet> getObservedPlanet = null,
             bool includePersonnelLoss = true
         )
         {
-            Planet target = context?.Location as Planet;
             return GetMissionOddsCore(
                 context,
-                observedDetectors == null
-                    ? null
-                    : (mission, planet, phase, objective) =>
-                        planet?.InstanceID == target?.InstanceID
-                            ? MissionDetection.FilterEncounterDetectors(
-                                mission,
-                                planet,
-                                phase,
-                                objective,
-                                observedDetectors
-                            )
-                            : Array.Empty<ISceneNode>(),
+                MissionDetection.CreateObservedDetectorSource(
+                    context?.Location as Planet,
+                    getObservedPlanet
+                ),
                 includePersonnelLoss,
                 useDisplayedObjectiveProbability: true
             );
@@ -609,6 +615,10 @@ namespace Rebellion.Gameplay
             IReadOnlyList<IMissionParticipant> decoyParticipants = mission.GetDecoyParticipants(
                 includeDisabled: true
             );
+            observedDetectorSource ??= MissionDetection.CreateObservedDetectorSource(
+                context.Location as Planet,
+                null
+            );
             double foilProbability;
             double personnelLossProbability;
             if (includePersonnelLoss)
@@ -782,15 +792,6 @@ namespace Rebellion.Gameplay
                 participants,
                 encounterPlanet
             );
-
-        /// <summary>
-        /// Returns a detector's effective rating plus its commander's contribution to foiling.
-        /// </summary>
-        /// <param name="detector">The observed detector to evaluate.</param>
-        /// <param name="planet">Optional observed encounter planet.</param>
-        /// <returns>The defender contribution subtracted from a mission team's Espionage rating.</returns>
-        internal int GetMissionDetectorStrength(ISceneNode detector, Planet planet = null) =>
-            _detection.GetMissionDetectorStrength(detector, planet);
 
         /// <summary>
         /// Returns hostile detector units for a mission lifecycle checkpoint.

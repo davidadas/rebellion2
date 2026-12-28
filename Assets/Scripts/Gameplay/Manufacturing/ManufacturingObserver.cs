@@ -135,14 +135,26 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Cancels affected production lanes after individually reported buildings are destroyed.
+        /// Removes destroyed orders and cancels production that lost its facilities.
         /// </summary>
         /// <param name="results">The destruction results to inspect.</param>
-        /// <returns>No additional results.</returns>
+        /// <returns>Idle notifications for producers that lost their last order.</returns>
         public List<GameResult> HandleResults(IReadOnlyList<GameObjectDestroyedResult> results)
         {
+            List<GameResult> reactions = new();
             if (results == null)
-                return new List<GameResult>();
+                return reactions;
+
+            foreach (GameObjectDestroyedResult result in results)
+            {
+                if (
+                    result?.DestroyedObject is IManufacturable
+                    {
+                        ManufacturingStatus: ManufacturingStatus.Building
+                    } order
+                )
+                    _commands.RemoveDestroyedOrder(order, reactions);
+            }
 
             foreach (
                 IGrouping<Planet, GameObjectDestroyedResult> planetResults in results
@@ -158,7 +170,7 @@ namespace Rebellion.Gameplay
                 );
             }
 
-            return new List<GameResult>();
+            return reactions;
         }
 
         /// <summary>
@@ -312,12 +324,7 @@ namespace Rebellion.Gameplay
 
             foreach (
                 ManufacturingType type in removedBuildings
-                    .Where(building =>
-                        building != null
-                        && building.ManufacturingStatus == ManufacturingStatus.Complete
-                        && building.Movement == null
-                        && building.ProcessRate > 0
-                    )
+                    .Where(building => building.IsAtAssignedContainer() && building.ProcessRate > 0)
                     .Select(building => building.ProductionType)
                     .Where(type => type != ManufacturingType.None)
                     .Distinct()
@@ -327,8 +334,7 @@ namespace Rebellion.Gameplay
                     .GetChildren<Building>()
                     .Any(facility =>
                         facility.ProductionType == type
-                        && facility.ManufacturingStatus == ManufacturingStatus.Complete
-                        && facility.Movement == null
+                        && facility.IsAtAssignedContainer()
                         && facility.ProcessRate > 0
                     );
                 if (!hasProducer)

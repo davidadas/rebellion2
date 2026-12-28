@@ -15,21 +15,30 @@ namespace Rebellion.Gameplay
     public class MovementQueries
     {
         private readonly GameRoot _game;
-        private readonly MovementDestinations _destinations;
         private readonly MovementTravelTime _travelTime;
-        private readonly PersonnelMovementEncounterCalculator _encounters;
         private Func<Building, bool> _completedBuildingMovementPolicy;
+
+        /// <summary>
+        /// Calculates detection and evasion at movement checkpoints.
+        /// </summary>
+        internal PersonnelMovementEncounterCalculator Encounters { get; }
+
+        /// <summary>
+        /// Resolves movement destinations and recovery routes for this campaign.
+        /// </summary>
+        internal MovementDestinations Destinations { get; }
 
         /// <summary>
         /// Creates movement queries for the authoritative game state.
         /// </summary>
         /// <param name="game">The game containing the units and destinations.</param>
-        public MovementQueries(GameRoot game)
+        /// <param name="generation">The campaign's starting locations, when available.</param>
+        public MovementQueries(GameRoot game, GameGenerationConfig generation = null)
         {
             _game = game;
-            _destinations = new MovementDestinations(game);
+            Destinations = new MovementDestinations(game, generation);
             _travelTime = new MovementTravelTime(game);
-            _encounters = new PersonnelMovementEncounterCalculator(game);
+            Encounters = new PersonnelMovementEncounterCalculator(game);
         }
 
         /// <summary>
@@ -59,7 +68,7 @@ namespace Rebellion.Gameplay
             );
 
             if (
-                _destinations.CanUseSafeRelocationDestination(
+                Destinations.CanUseSafeRelocationDestination(
                     participant,
                     returnParent,
                     missionPlanet,
@@ -69,7 +78,7 @@ namespace Rebellion.Gameplay
                 return returnParent;
 
             if (
-                _destinations.CanUseSafeRelocationDestination(
+                Destinations.CanUseSafeRelocationDestination(
                     participant,
                     returnLocation,
                     missionPlanet,
@@ -78,7 +87,7 @@ namespace Rebellion.Gameplay
             )
                 return returnLocation;
 
-            return _destinations
+            return Destinations
                 .FindSafeRelocationDestinations(participant, missionPlanet)
                 .FirstOrDefault();
         }
@@ -130,7 +139,7 @@ namespace Rebellion.Gameplay
         )
         {
             transitTicks = 0;
-            ContainerNode liveDestination = _destinations.ResolveRegisteredContainer(destination);
+            ContainerNode liveDestination = Destinations.ResolveRegisteredContainer(destination);
             if (
                 liveDestination == null
                 || !TryResolveControlledSelection(
@@ -426,7 +435,7 @@ namespace Rebellion.Gameplay
             }
 
             if (
-                _destinations.TryResolveAcceptedDestination(
+                Destinations.TryResolveAcceptedDestination(
                     unit,
                     destination,
                     out ContainerNode accepted,
@@ -553,7 +562,7 @@ namespace Rebellion.Gameplay
                 }
 
                 if (
-                    !_destinations.TryResolveAcceptedDestination(
+                    !Destinations.TryResolveAcceptedDestination(
                         unit,
                         destination,
                         reservedChildren,
@@ -632,7 +641,7 @@ namespace Rebellion.Gameplay
                     return false;
                 }
                 if (
-                    !_destinations.TryResolveAcceptedDestination(
+                    !Destinations.TryResolveAcceptedDestination(
                         unit,
                         destination,
                         reservedChildren,
@@ -1035,12 +1044,14 @@ namespace Rebellion.Gameplay
         /// <param name="participants">The active personnel crossing together for one faction.</param>
         /// <param name="planet">The planetary system being crossed.</param>
         /// <param name="location">The local area the personnel are crossing.</param>
+        /// <param name="leader">The officer facing detection when companions act as decoys.</param>
         /// <returns>The complete encounter odds in scene traversal order.</returns>
         internal PersonnelMovementEncounterOdds GetPersonnelEncounterOdds(
             IReadOnlyList<IMissionParticipant> participants,
             Planet planet,
-            PersonnelMovementEncounterLocation location
-        ) => _encounters.Calculate(participants, planet, location);
+            PersonnelMovementEncounterLocation location,
+            Officer leader = null
+        ) => Encounters.Calculate(participants, planet, location, leader);
 
         /// <summary>
         /// Resolves a possibly copied scene node to the live scene node when available.
@@ -1073,7 +1084,7 @@ namespace Rebellion.Gameplay
         /// <param name="node">The container to resolve.</param>
         /// <returns>The registered container, or null.</returns>
         internal ContainerNode ResolveRegisteredContainer(ContainerNode node) =>
-            _destinations.ResolveRegisteredContainer(node);
+            Destinations.ResolveRegisteredContainer(node);
 
         /// <summary>
         /// Resolves a possibly copied container to the live scene container when available.
@@ -1095,18 +1106,7 @@ namespace Rebellion.Gameplay
         /// <param name="destination">The destination that became unsafe.</param>
         /// <returns>A safe friendly planet with space for the headquarters, or null.</returns>
         internal Planet FindHeadquartersDiversion(Building headquarters, Planet destination) =>
-            _destinations.FindHeadquartersDiversion(headquarters, destination);
-
-        /// <summary>
-        /// Selects a safe destination for an inbound unit using its relocation priorities.
-        /// </summary>
-        /// <param name="unit">The unit requiring a new destination.</param>
-        /// <param name="blockadedPlanet">The destination that became blockaded.</param>
-        /// <returns>The first valid destination, or null when none exists.</returns>
-        internal ContainerNode FindBlockadeAutorouteDestination(
-            IMovable unit,
-            Planet blockadedPlanet
-        ) => _destinations.FindBlockadeAutorouteDestination(unit, blockadedPlanet);
+            Destinations.FindHeadquartersDiversion(headquarters, destination);
 
         /// <summary>
         /// Resolves the last visited container retained by a movement, including older deliveries.
@@ -1114,7 +1114,7 @@ namespace Rebellion.Gameplay
         /// <param name="unit">The moving unit.</param>
         /// <returns>The previous live container, or null if it was cleared or removed.</returns>
         internal ContainerNode GetPreviousLocation(IMovable unit) =>
-            _destinations.GetPreviousLocation(unit);
+            Destinations.GetPreviousLocation(unit);
 
         /// <summary>
         /// Determines whether a unit has a valid friendly evacuation destination.
@@ -1125,7 +1125,7 @@ namespace Rebellion.Gameplay
         internal bool CanEvacuateToNearestFriendlyPlanet(
             IMovable unit,
             bool leaveOriginPlanet = false
-        ) => _destinations.CanEvacuateToNearestFriendlyPlanet(unit, leaveOriginPlanet);
+        ) => Destinations.CanEvacuateToNearestFriendlyPlanet(unit, leaveOriginPlanet);
 
         /// <summary>
         /// Finds all safe carriers and planets controlled by the unit's movement owner, ordered
@@ -1157,7 +1157,7 @@ namespace Rebellion.Gameplay
             bool preferFriendlyPlanets = false,
             IEnumerable<ContainerNode> receivingContainers = null
         ) =>
-            _destinations.FindSafeRelocationDestinations(
+            Destinations.FindSafeRelocationDestinations(
                 unit,
                 originPlanet,
                 forceInterplanetaryTravel,
@@ -1188,7 +1188,7 @@ namespace Rebellion.Gameplay
             bool canTravelRemotely = true,
             bool allowOriginPlanet = false
         ) =>
-            _destinations.CanUseSafeRelocationDestination(
+            Destinations.CanUseSafeRelocationDestination(
                 unit,
                 destination,
                 originPlanet,
@@ -1215,7 +1215,7 @@ namespace Rebellion.Gameplay
             bool canTravelRemotely = true,
             bool allowOriginPlanet = false
         ) =>
-            _destinations.CanUseSafeRelocationDestination(
+            Destinations.CanUseSafeRelocationDestination(
                 units,
                 destination,
                 canTravelRemotely,
@@ -1231,7 +1231,7 @@ namespace Rebellion.Gameplay
         internal ContainerNode ResolvePersonnelGroupDestination(
             IReadOnlyList<IMovable> units,
             ContainerNode destination
-        ) => _destinations.ResolvePersonnelGroupDestination(units, destination);
+        ) => Destinations.ResolvePersonnelGroupDestination(units, destination);
 
         /// <summary>
         /// Resolves a destination and verifies that it can receive the unit.
@@ -1249,7 +1249,7 @@ namespace Rebellion.Gameplay
             out string rejectionReason,
             bool forceInterplanetaryTravel = false
         ) =>
-            _destinations.TryResolveAcceptedDestination(
+            Destinations.TryResolveAcceptedDestination(
                 unit,
                 destination,
                 out resolvedDestination,
@@ -1275,7 +1275,7 @@ namespace Rebellion.Gameplay
             out string rejectionReason,
             bool forceInterplanetaryTravel = false
         ) =>
-            _destinations.TryResolveAcceptedDestination(
+            Destinations.TryResolveAcceptedDestination(
                 unit,
                 destination,
                 reservedChildren,

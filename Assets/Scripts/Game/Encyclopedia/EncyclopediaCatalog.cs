@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using Rebellion.Util.Serialization;
 
 namespace Rebellion.Game.Encyclopedia
 {
@@ -11,6 +12,10 @@ namespace Rebellion.Game.Encyclopedia
     public sealed class EncyclopediaCatalog : IReadOnlyList<EncyclopediaEntry>
     {
         private readonly List<EncyclopediaEntry> _entries;
+
+        [PersistableReadAlias("ArrivalEntries", Deprecated = true)]
+        internal Dictionary<string, EncyclopediaEntry> ArrivalEntries { get; } =
+            new(StringComparer.Ordinal);
 
         public int Count => _entries.Count;
 

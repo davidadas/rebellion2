@@ -68,7 +68,7 @@ namespace Rebellion.Gameplay
         /// <param name="mission">The unstarted mission to evaluate.</param>
         /// <param name="target">The mission destination.</param>
         /// <param name="objective">The observed objective whose container determines detector scope.</param>
-        /// <param name="observedDetectorSource">Optional observed detector candidates by planet.</param>
+        /// <param name="observedDetectorSource">Observed detector candidates by planet.</param>
         /// <param name="minimumOverallProbability">The required success percentage, or zero for an unbounded query.</param>
         /// <param name="objectiveSuccessProbability">The team's objective success percentage.</param>
         /// <param name="reusableDecoys">Whether decoys may be reused to calculate an optimistic bound.</param>
@@ -234,7 +234,7 @@ namespace Rebellion.Gameplay
         /// <param name="mainParticipants">The primary participants present.</param>
         /// <param name="allDecoys">Every decoy assigned to the mission.</param>
         /// <param name="encounterDecoyIndexes">Indexes of decoys present at this encounter.</param>
-        /// <param name="observedDetectorSource">Optional observed detector candidates by planet.</param>
+        /// <param name="observedDetectorSource">Observed detector candidates by planet.</param>
         /// <param name="survivingByDecoyPool">No-foil probability by available decoy pool.</param>
         /// <param name="reusableSurvival">The surviving probability when decoys remain available after every encounter.</param>
         /// <param name="minimumOverallProbability">The required overall success percentage.</param>
@@ -268,12 +268,11 @@ namespace Rebellion.Gameplay
             if (mainParticipants.Count == 0)
                 return true;
 
-            IReadOnlyList<ISceneNode> detectors = _detection.GetEncounterDetectors(
+            IReadOnlyList<ISceneNode> detectors = observedDetectorSource(
                 mission,
                 planet,
                 phase,
-                objective,
-                observedDetectorSource
+                objective
             );
             if (detectors.Count == 0)
                 return true;
@@ -460,7 +459,7 @@ namespace Rebellion.Gameplay
         /// <param name="mission">The validated unstarted mission.</param>
         /// <param name="target">The mission destination.</param>
         /// <param name="objective">The observed objective used to select detector scope.</param>
-        /// <param name="observedDetectorSource">An optional source of observed defenders.</param>
+        /// <param name="observedDetectorSource">The source of observed defenders.</param>
         /// <param name="minimumOverallProbability">The required success percentage.</param>
         /// <param name="objectiveSuccessProbability">The objective success percentage.</param>
         /// <param name="participants">The single validated primary participant.</param>
@@ -501,12 +500,11 @@ namespace Rebellion.Gameplay
                         or MissionEncounterPhase.DepartureComplete
                     ? origin
                     : target;
-                IReadOnlyList<ISceneNode> detectors = _detection.GetEncounterDetectors(
+                IReadOnlyList<ISceneNode> detectors = observedDetectorSource(
                     mission,
                     planet,
                     phase,
-                    objective,
-                    observedDetectorSource
+                    objective
                 );
                 if (detectors.Count == 0)
                     continue;
@@ -885,7 +883,7 @@ namespace Rebellion.Gameplay
         /// <param name="mainParticipants">The primary participants present.</param>
         /// <param name="allDecoys">Every decoy assigned to the mission.</param>
         /// <param name="encounterDecoyIndexes">Indexes of decoys present at this encounter.</param>
-        /// <param name="observedDetectorSource">Optional observed detector source.</param>
+        /// <param name="observedDetectorSource">Observed detector source.</param>
         /// <param name="survivingByDecoyPool">Unfoiled probability by available decoy pool.</param>
         /// <param name="foilProbability">Accumulated foil probability.</param>
         /// <param name="personnelLossProbability">Accumulated personnel-loss probability.</param>
@@ -915,12 +913,11 @@ namespace Rebellion.Gameplay
             if (survivingByDecoyPool.Count == 0 || mainParticipants.Count == 0)
                 return;
 
-            IReadOnlyList<ISceneNode> detectors = _detection.GetEncounterDetectors(
+            IReadOnlyList<ISceneNode> detectors = observedDetectorSource(
                 mission,
                 planet,
                 phase,
-                objective,
-                observedDetectorSource
+                objective
             );
             if (detectors.Count == 0)
                 return;

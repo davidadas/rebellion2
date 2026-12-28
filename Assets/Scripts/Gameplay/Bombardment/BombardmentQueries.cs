@@ -244,8 +244,7 @@ namespace Rebellion.Gameplay
             return planet
                 .GetAllBuildings()
                 .Where(building =>
-                    IsActiveBombardmentUnit(building)
-                    && building.BuildingType == BuildingType.Weapon
+                    building.IsAtAssignedContainer() && building.BuildingType == BuildingType.Weapon
                 );
         }
 
@@ -261,7 +260,7 @@ namespace Rebellion.Gameplay
         )
         {
             int leadership = GetBombardmentLeadership(
-                planet.GetAllOfficers(),
+                planet.GetStationedUnits<Officer>(),
                 OfficerRank.General,
                 planet.GetOwnerInstanceID()
             );
@@ -300,7 +299,7 @@ namespace Rebellion.Gameplay
                     .GetChildren<CapitalShip>()
                     .Where(IsCommittedBombardmentUnit)
                     .Sum(GetProjectedCapitalShipBombardmentStrength)
-                * GetBombardmentMultiplier(fleet, config);
+                * GetBombardmentMultiplier(fleet, config, projected: true);
         }
 
         /// <summary>
@@ -320,7 +319,7 @@ namespace Rebellion.Gameplay
                 return 0;
 
             return GetProjectedCapitalShipBombardmentStrength(capitalShip)
-                * GetBombardmentMultiplier(fleet, config);
+                * GetBombardmentMultiplier(fleet, config, projected: true);
         }
 
         /// <summary>
@@ -336,7 +335,7 @@ namespace Rebellion.Gameplay
             return planet
                 .GetAllBuildings()
                 .Where(building =>
-                    IsActiveBombardmentUnit(building) && building.IsPlanetaryShieldGenerator()
+                    building.IsAtAssignedContainer() && building.IsPlanetaryShieldGenerator()
                 )
                 .Sum(building => building.ShieldStrength);
         }
@@ -351,7 +350,7 @@ namespace Rebellion.Gameplay
             return planet
                     ?.GetAllBuildings()
                     .Any(building =>
-                        IsActiveBombardmentUnit(building) && IsBombardmentDefenseFacility(building)
+                        building.IsAtAssignedContainer() && IsBombardmentDefenseFacility(building)
                     ) == true;
         }
 
@@ -385,7 +384,7 @@ namespace Rebellion.Gameplay
                 || planet
                     .GetAllRegiments()
                     .Any(regiment =>
-                        IsActiveBombardmentUnit(regiment)
+                        regiment.IsAtAssignedContainer()
                         && regiment.GetOwnerInstanceID() == defenderInstanceId
                     );
         }
@@ -395,14 +394,16 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="fleet">The fleet to evaluate.</param>
         /// <param name="config">The applicable configuration.</param>
+        /// <param name="projected">Whether to include assigned officers still en route to the fleet.</param>
         /// <returns>The calculated value.</returns>
         private static int GetBombardmentMultiplier(
             Fleet fleet,
-            GameConfig.BombardmentConfig config
+            GameConfig.BombardmentConfig config,
+            bool projected = false
         )
         {
             int leadership = GetBombardmentLeadership(
-                fleet.GetOfficers(),
+                projected ? fleet.GetOfficers() : fleet.GetEmbarkedOfficers(),
                 OfficerRank.Admiral,
                 fleet.GetOwnerInstanceID()
             );
@@ -504,17 +505,6 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Determines whether a manufacturable unit is complete and stationary.
-        /// </summary>
-        /// <param name="unit">Unit to inspect.</param>
-        /// <returns>True when the unit can participate in bombardment.</returns>
-        internal static bool IsActiveBombardmentUnit(IManufacturable unit)
-        {
-            return unit.ManufacturingStatus == ManufacturingStatus.Complete
-                && unit.Movement == null;
-        }
-
-        /// <summary>
         /// Returns whether committed bombardment unit.
         /// </summary>
         /// <param name="unit">The unit to move.</param>
@@ -533,7 +523,7 @@ namespace Rebellion.Gameplay
         /// <returns>True when the ship is active and has remaining hull strength.</returns>
         internal static bool IsActiveBombardmentUnit(CapitalShip ship)
         {
-            return IsActiveBombardmentUnit((IManufacturable)ship) && ship.CurrentHullStrength > 0;
+            return ship.IsAtAssignedContainer() && ship.CurrentHullStrength > 0;
         }
 
         /// <summary>
@@ -543,8 +533,7 @@ namespace Rebellion.Gameplay
         /// <returns>True when the group is active and has remaining fighters.</returns>
         internal static bool IsActiveBombardmentUnit(Starfighter fighter)
         {
-            return IsActiveBombardmentUnit((IManufacturable)fighter)
-                && fighter.CurrentSquadronSize > 0;
+            return fighter.IsAtAssignedContainer() && fighter.CurrentSquadronSize > 0;
         }
 
         /// <summary>

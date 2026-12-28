@@ -58,6 +58,19 @@ namespace Rebellion.Gameplay.GameEvents
                         $"Game event instance ID '{gameEvent.InstanceID}' is missing or duplicated."
                     );
                 GameEventValidator.ValidateDefinition(gameEvent);
+                foreach (
+                    AddOfficerAction arrival in GameAction
+                        .EnumerateDefinitions(gameEvent.Actions)
+                        .OfType<AddOfficerAction>()
+                )
+                    if (
+                        !_game
+                            .GetFactions()
+                            .Any(f => f.InstanceID == arrival.Officer.OwnerInstanceID)
+                    )
+                        throw new InvalidOperationException(
+                            $"Event '{gameEvent.InstanceID}' officer '{arrival.Officer.InstanceID}' references unknown faction '{arrival.Officer.OwnerInstanceID}'."
+                        );
             }
 
             foreach (GameEvent gameEvent in definitions)
@@ -507,6 +520,8 @@ namespace Rebellion.Gameplay.GameEvents
             GameActionContext execution = _actions.Prepare(gameEvent.Actions, context);
             if (execution.RetryRequested)
             {
+                if (execution.ArrivalRejected)
+                    RearmRecurringSchedule(gameEvent, state);
                 results = new List<GameResult>();
                 return false;
             }

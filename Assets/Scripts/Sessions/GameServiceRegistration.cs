@@ -22,6 +22,7 @@ namespace Rebellion.Sessions
         {
             typeof(GameEventObserver),
             typeof(MovementObserver),
+            typeof(MaintenanceObserver),
             typeof(RecoveryObserver),
             typeof(HeadquartersObserver),
             typeof(MissionObserver),
@@ -103,7 +104,10 @@ namespace Rebellion.Sessions
                         .ProcessTriggeredEvents(new[] { encounter }),
                 locator.GetService<JediCommands>()
             ));
-            services.AddSingleton<MovementQueries>();
+            services.AddSingleton<MovementQueries>(_ => new MovementQueries(
+                game,
+                game.Summary?.CustomSettings?.GenerationConfig ?? gameData.GenerationConfig
+            ));
             services.AddSingleton<BlockadeTransitionResolver>();
             services.AddSingleton<MovementCommands>();
             services.AddSingleton<HeadquartersQueries>();
@@ -188,7 +192,7 @@ namespace Rebellion.Sessions
                 locator.GetService<HeadquartersCommands>(),
                 locator.GetService<PersonnelCommands>(),
                 locator.GetService<GameResultBus>(),
-                locator.GetService<GameDataCatalog>().Officers
+                locator.GetService<GameDataCatalog>().OfficerDefinitions
             ));
             services.AddSingleton<MessageObserver>();
             foreach (Type observerType in _resultObserverTypes)

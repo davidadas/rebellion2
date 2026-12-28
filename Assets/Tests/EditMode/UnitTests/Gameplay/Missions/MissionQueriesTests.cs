@@ -5,6 +5,7 @@ using NUnit.Framework;
 using Rebellion.AI;
 using Rebellion.Game;
 using Rebellion.Game.Factions;
+using Rebellion.Game.FogOfWar;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Missions;
 using Rebellion.Game.Research;
@@ -736,9 +737,10 @@ namespace Rebellion.Tests.Gameplay
             MissionQueries system = new MissionQueries(game);
             MissionContext context = CreateContext(EspionageMission.MissionTypeID, spy, planet);
 
+            Planet snapshot = (Planet)planet.CreateCopy();
+            snapshot.SetParent(planet.GetParent());
             MissionOdds observed = system.GetDisplayedMissionOdds(
-                context,
-                Array.Empty<ISceneNode>()
+                CreateContext(EspionageMission.MissionTypeID, spy, snapshot)
             );
             MissionOdds live = system.GetDisplayedMissionOdds(context);
 
@@ -746,6 +748,130 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsNotNull(live);
             Assert.AreEqual(0, observed.FoilProbability);
             Assert.AreEqual(100, live.FoilProbability);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void GetDisplayedMissionOdds_ObservedDepartureAndDestination_UseKnownDefenders(
+            bool includePersonnelLoss
+        )
+        {
+            (GameRoot game, Planet origin, Planet target, Officer spy, MissionQueries queries) =
+                BuildMissionOddsScene("rebels");
+            origin.OwnerInstanceID = "rebels";
+            game.AttachNode(CreateCompletedRegiment("origin-guard", "rebels"), origin);
+            game.AttachNode(CreateCompletedRegiment("target-guard", "rebels"), target);
+            SetFoilTable(game, new Dictionary<int, int> { { -1000, 100 } });
+            Planet observedOrigin = (Planet)origin.CreateCopy();
+            Planet observedTarget = (Planet)target.CreateCopy();
+            observedOrigin.SetParent(origin.GetParent());
+            observedTarget.SetParent(target.GetParent());
+            MissionContext context = CreateContext(
+                EspionageMission.MissionTypeID,
+                spy,
+                observedTarget
+            );
+
+            MissionOdds hidden = queries.GetDisplayedMissionOdds(
+                context,
+                id => id == origin.InstanceID ? observedOrigin : observedTarget,
+                includePersonnelLoss
+            );
+            Assert.AreEqual(0, hidden.FoilProbability, 0.001);
+
+            Regiment knownOriginGuard = (Regiment)
+                origin.GetChildren<Regiment>().Single().CreateCopy();
+            knownOriginGuard.SetParent(observedOrigin);
+            observedOrigin.AddChild(knownOriginGuard);
+            MissionOdds knownDeparture = queries.GetDisplayedMissionOdds(
+                context,
+                id => id == origin.InstanceID ? observedOrigin : observedTarget,
+                includePersonnelLoss
+            );
+            Assert.AreEqual(100, knownDeparture.FoilProbability, 0.001);
+
+            observedOrigin.RemoveChild(knownOriginGuard);
+            Regiment knownTargetGuard = (Regiment)
+                target.GetChildren<Regiment>().Single().CreateCopy();
+            knownTargetGuard.SetParent(observedTarget);
+            observedTarget.AddChild(knownTargetGuard);
+            MissionOdds knownDestination = queries.GetDisplayedMissionOdds(
+                context,
+                id => id == origin.InstanceID ? observedOrigin : observedTarget,
+                includePersonnelLoss
+            );
+            Assert.AreEqual(100, knownDestination.FoilProbability, 0.001);
+
+            observedTarget.RemoveChild(knownTargetGuard);
+            MissionOdds missingOrigin = queries.GetDisplayedMissionOdds(
+                context,
+                _ => null,
+                includePersonnelLoss
+            );
+            Assert.AreEqual(0, missingOrigin.FoilProbability, 0.001);
+        }
+
+        [Test]
+        public void GetDisplayedMissionOdds_HiddenCommander_DoesNotAffectKnownDetector()
+        {
+            (GameRoot game, Planet planet, Officer spy, Officer general) = BuildDetectionScene();
+            planet.AddVisitor("empire");
+            spy.SetBaseRating(SkillRating.Espionage, 100);
+            general.SetBaseRating(SkillRating.Espionage, 80);
+            planet.GetChildren<Regiment>().Single().DetectionRating = 20;
+            game.Config.ProbabilityTables.Mission.FoilFlatScoreAdjustment = 0;
+            game.Config.ProbabilityTables.Mission.FoilDefenderScalingPercent = 100;
+            SetFoilTable(game, new Dictionary<int, int> { { -1000, 90 }, { 25, 10 } });
+            Planet observed = (Planet)planet.CreateCopy();
+            observed.SetParent(planet.GetParent());
+            Regiment guard = (Regiment)planet.GetChildren<Regiment>().Single().CreateCopy();
+            guard.SetParent(observed);
+            observed.AddChild(guard);
+            MissionContext context = CreateContext(EspionageMission.MissionTypeID, spy, observed);
+            MissionQueries queries = new MissionQueries(game);
+
+            MissionOdds hidden = queries.GetDisplayedMissionOdds(context, _ => null);
+            Officer knownGeneral = (Officer)general.CreateCopy();
+            knownGeneral.SetParent(observed);
+            observed.AddChild(knownGeneral);
+            MissionOdds known = queries.GetDisplayedMissionOdds(context, _ => null);
+
+            Assert.AreEqual(10, hidden.FoilProbability, 0.001);
+            Assert.AreEqual(90, known.FoilProbability, 0.001);
+        }
+
+        [Test]
+        public void GetDisplayedMissionOdds_StaleFogSnapshot_ChangesOnlyAfterNewIntelligence()
+        {
+            (GameRoot game, Planet _, Planet target, Officer spy, MissionQueries queries) =
+                BuildMissionOddsScene("rebels");
+            Faction player = game.GetFactions().Single(faction => faction.InstanceID == "empire");
+            PlanetSector sector = target.GetParentOfType<PlanetSector>();
+            FogOfWarRecorder recorder = new FogOfWarRecorder();
+            FogOfWarQueries fog = new FogOfWarQueries(game);
+            recorder.RecordEspionageSnapshot(player, target, sector, 1);
+            game.AttachNode(CreateCompletedRegiment("hidden-guard", "rebels"), target);
+            SetFoilTable(game, new Dictionary<int, int> { { -1000, 100 } });
+
+            Planet FindObservedPlanet(string id) =>
+                fog.BuildFactionView(player)
+                    .GetChildren<Planet>(recursive: true)
+                    .Single(planet => planet.InstanceID == id);
+
+            Planet stale = FindObservedPlanet(target.InstanceID);
+            MissionOdds before = queries.GetDisplayedMissionOdds(
+                CreateContext(EspionageMission.MissionTypeID, spy, stale),
+                FindObservedPlanet
+            );
+            recorder.RecordEspionageSnapshot(player, target, sector, 2);
+            Planet updated = FindObservedPlanet(target.InstanceID);
+            MissionOdds after = queries.GetDisplayedMissionOdds(
+                CreateContext(EspionageMission.MissionTypeID, spy, updated),
+                FindObservedPlanet
+            );
+
+            Assert.AreEqual(0, before.FoilProbability, 0.001);
+            Assert.AreEqual(100, after.FoilProbability, 0.001);
         }
 
         [Test]
@@ -984,14 +1110,12 @@ namespace Rebellion.Tests.Gameplay
         public void GetDisplayedMissionOdds_GroundDetector_OnlyChecksBeforeObjective()
         {
             (GameRoot game, Planet planet, Officer spy, Officer _) = BuildDetectionScene();
-            Regiment detector = planet.GetChildren<Regiment>().Single();
             planet.AddVisitor("empire");
             SetFoilTable(game, new Dictionary<int, int> { { -1000, 50 } });
             MissionQueries system = new MissionQueries(game);
 
             MissionOdds odds = system.GetDisplayedMissionOdds(
-                CreateContext(EspionageMission.MissionTypeID, spy, planet),
-                new List<ISceneNode> { detector }
+                CreateContext(EspionageMission.MissionTypeID, spy, planet)
             );
 
             Assert.IsNotNull(odds);
@@ -1023,6 +1147,48 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.IsNotNull(odds);
             Assert.AreEqual(100, odds.FoilProbability, 0.001);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void GetDisplayedMissionOdds_HiddenDepartureFleet_OnlyCountsObservedShips(
+            bool includePersonnelLoss
+        )
+        {
+            var (game, origin, target, spy, queries) = BuildMissionOddsScene("empire");
+            Planet snapshot = (Planet)origin.CreateCopy();
+            Fleet fleet = EntityFactory.CreateFleet("hostile-fleet", "rebels");
+            game.AttachNode(fleet, origin);
+            game.AttachNode(
+                new CapitalShip
+                {
+                    InstanceID = "guard",
+                    OwnerInstanceID = "rebels",
+                    ManufacturingStatus = ManufacturingStatus.Complete,
+                },
+                fleet
+            );
+            SetFoilTable(game, new Dictionary<int, int> { { -1000, 100 } });
+            MissionContext request = CreateContext(EspionageMission.MissionTypeID, spy, target);
+
+            MissionOdds unknown = queries.GetDisplayedMissionOdds(
+                request,
+                includePersonnelLoss: includePersonnelLoss
+            );
+            MissionOdds hidden = queries.GetDisplayedMissionOdds(
+                request,
+                _ => snapshot,
+                includePersonnelLoss
+            );
+            MissionOdds observed = queries.GetDisplayedMissionOdds(
+                request,
+                _ => origin,
+                includePersonnelLoss
+            );
+
+            Assert.Zero(unknown.FoilProbability);
+            Assert.Zero(hidden.FoilProbability);
+            Assert.AreEqual(100, observed.FoilProbability);
         }
 
         [TestCase(false, false, false, 50)]
@@ -1073,6 +1239,7 @@ namespace Rebellion.Tests.Gameplay
                     decoys,
                     target
                 ),
+                id => id == origin.InstanceID ? origin : null,
                 includePersonnelLoss: includePersonnelLoss
             );
 
@@ -2242,7 +2409,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void GetDisplayedMissionOdds_SharedPlanetAssessment_KeepsEachTeamsSkillProbability()
+        public void GetMissionOdds_SharedPlanetAssessment_KeepsEachTeamsSkillProbability()
         {
             (GameRoot game, Planet origin, Planet target, Officer first, MissionQueries queries) =
                 BuildMissionOddsScene("rebels");
@@ -2301,7 +2468,7 @@ namespace Rebellion.Tests.Gameplay
         /// Prevents defender-count growth from multiplying commander scene-graph scans.
         /// </summary>
         [Test]
-        public void GetDisplayedMissionOdds_MoreDefenders_DoesNotRepeatCommanderContainerTraversals()
+        public void GetMissionOdds_MoreDefenders_DoesNotRepeatCommanderContainerTraversals()
         {
             int small = MeasureCommanderTraversals(8);
             int large = MeasureCommanderTraversals(128);
@@ -2328,16 +2495,12 @@ namespace Rebellion.Tests.Gameplay
             SetFoilTable(game, new Dictionary<int, int> { { -1000, 90 }, { 25, 10 } });
             MissionQueries queries = new MissionQueries(game);
             MissionContext context = CreateContext(EspionageMission.MissionTypeID, spy, planet);
-            ISceneNode[] detectors = { detector };
-            MissionOdds before = queries.GetDisplayedMissionOdds(context, detectors);
+            MissionOdds before = queries.GetDisplayedMissionOdds(context);
 
             general.CurrentRank = rank;
             general.InjuryPoints = injury;
-            MissionOdds after = queries.GetDisplayedMissionOdds(context, detectors);
-            MissionOdds fresh = new MissionQueries(game).GetDisplayedMissionOdds(
-                context,
-                detectors
-            );
+            MissionOdds after = queries.GetDisplayedMissionOdds(context);
+            MissionOdds fresh = new MissionQueries(game).GetDisplayedMissionOdds(context);
 
             Assert.Greater(before.FoilProbability, after.FoilProbability);
             Assert.AreEqual(fresh.FoilProbability, after.FoilProbability);
@@ -2347,7 +2510,7 @@ namespace Rebellion.Tests.Gameplay
         [TestCase(MissionTypeIDs.Espionage)]
         [TestCase(MissionTypeIDs.InciteUprising)]
         [TestCase(MissionTypeIDs.SubdueUprising)]
-        public void GetDisplayedMissionOdds_UnchangedObservedPlanetWithDifferentTeams_MatchesFreshEvaluations(
+        public void GetMissionOdds_UnchangedObservedPlanetWithDifferentTeams_MatchesFreshEvaluations(
             string missionType
         )
         {
@@ -2408,7 +2571,7 @@ namespace Rebellion.Tests.Gameplay
         /// Checks indexed fleet and planetary commanders against direct commander resolution.
         /// </summary>
         [Test]
-        public void GetDisplayedMissionOdds_DifferentCommanderScopes_MatchesAnalyticalRisk()
+        public void GetMissionOdds_DifferentCommanderScopes_MatchesAnalyticalRisk()
         {
             (GameRoot game, Planet planet, Officer spy, Officer general) = BuildDetectionScene();
             planet.AddVisitor("empire");
@@ -2549,7 +2712,6 @@ namespace Rebellion.Tests.Gameplay
                 OwnerInstanceID = "rebels",
             };
             game.AttachNode(fleet, planet);
-            List<ISceneNode> detectors = new List<ISceneNode>();
             for (int index = 0; index < defenderCount; index++)
             {
                 CapitalShip ship = new CapitalShip
@@ -2560,14 +2722,13 @@ namespace Rebellion.Tests.Gameplay
                     ManufacturingStatus = ManufacturingStatus.Complete,
                 };
                 game.AttachNode(ship, fleet);
-                detectors.Add(ship);
             }
             MissionQueries queries = new MissionQueries(game);
             MissionContext context = CreateContext(EspionageMission.MissionTypeID, spy, planet);
             Assert.That(queries.TryBuildMission(context, out _), Is.True);
             fleet.ChildEnumerationCount = 0;
 
-            Assert.That(queries.GetDisplayedMissionOdds(context, detectors), Is.Not.Null);
+            Assert.That(queries.GetDisplayedMissionOdds(context), Is.Not.Null);
 
             return fleet.ChildEnumerationCount;
         }

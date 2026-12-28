@@ -107,9 +107,9 @@ namespace Rebellion.Gameplay
                 if (damage.HullAfter <= 0)
                 {
                     foreach (
-                        ISceneNode unit in ship.GetChildren<Regiment>(includeDisabled: true)
+                        ISceneNode unit in ship.GetEmbarkedUnits<Regiment>(includeDisabled: true)
                             .Cast<ISceneNode>()
-                            .Concat(ship.GetChildren<SpecialForces>(includeDisabled: true))
+                            .Concat(ship.GetEmbarkedUnits<SpecialForces>(includeDisabled: true))
                     )
                     {
                         events.Add(CreateCombatDestructionResult(unit, planet, _game.CurrentTick));
@@ -205,12 +205,7 @@ namespace Rebellion.Gameplay
                 Tick = tick,
                 CountsAsMilitaryLoss =
                     unit is CapitalShip or Starfighter
-                    || unit
-                        is Regiment
-                        {
-                            ManufacturingStatus: ManufacturingStatus.Complete,
-                            Movement: null
-                        },
+                    || unit is Regiment regiment && regiment.IsAtAssignedContainer(),
             };
 
         /// <summary>

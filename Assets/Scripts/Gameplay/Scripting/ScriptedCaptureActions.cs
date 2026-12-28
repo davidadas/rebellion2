@@ -17,14 +17,20 @@ namespace Rebellion.Gameplay.Scripting
     internal sealed class ScriptedCaptureActions
     {
         private readonly MissionResolver _missionResolver;
+        private readonly MovementCommands _movementCommands;
 
         /// <summary>
         /// Binds the campaign services used by these actions.
         /// </summary>
         /// <param name="missionResolver">Reconciles mission participants after state changes.</param>
-        internal ScriptedCaptureActions(MissionResolver missionResolver)
+        /// <param name="movementCommands">Returns released prisoners to friendly territory.</param>
+        internal ScriptedCaptureActions(
+            MissionResolver missionResolver,
+            MovementCommands movementCommands
+        )
         {
             _missionResolver = missionResolver;
+            _movementCommands = movementCommands;
         }
 
         /// <summary>
@@ -85,7 +91,7 @@ namespace Rebellion.Gameplay.Scripting
                     action.CaptorLocationInstanceID
                 );
                 if (
-                    offMapCustody == null
+                    offMapCustody?.IsPrison != false
                     || !action.IsCaptured
                     || action.CanEscape
                     || !string.IsNullOrWhiteSpace(action.CaptorFactionInstanceID)
@@ -132,23 +138,19 @@ namespace Rebellion.Gameplay.Scripting
                 );
             if (captorUnit != null && selected.Contains(captorUnit))
                 throw new InvalidOperationException("An officer cannot take themselves captive.");
-            if (
-                selected
-                    .OfType<Officer>()
-                    .Any(officer =>
-                        (offMapCustody != null || officer.GetParent() is OffMapLocation)
-                        && (
-                            offMapCustody == null
-                            || officer.GetParent() != offMapCustody
-                            || officer.Movement != null
-                        )
-                    )
-            )
-                throw new InvalidOperationException(
-                    "Off-map captures require every officer to have arrived at the holding location."
-                );
+            List<Officer> officers = selected.Cast<Officer>().ToList();
+            foreach (Officer officer in officers)
+            {
+                OffMapLocation location = officer.GetParent() as OffMapLocation;
+                if (!action.IsCaptured && location is { IsPrison: true })
+                    continue;
+                if (location != offMapCustody || location != null && officer.Movement != null)
+                    throw new InvalidOperationException(
+                        "Off-map captures require every officer to have arrived at the holding location."
+                    );
+            }
 
-            return (selected.Cast<Officer>().ToList(), captorFactionID, captorUnit, offMapCustody);
+            return (officers, captorFactionID, captorUnit, offMapCustody);
         }
 
         /// <summary>
@@ -205,6 +207,20 @@ namespace Rebellion.Gameplay.Scripting
                         continue;
 
                     capturedOfficers.Add(officer);
+                }
+                else if (officer.GetParent() is OffMapLocation { IsPrison: true })
+                {
+                    MovementCommands movement =
+                        _movementCommands
+                        ?? throw new InvalidOperationException(
+                            "Movement commands are not configured."
+                        );
+                    movement.Recovery.TryReturnFromPrison(
+                        officer,
+                        results,
+                        context.Evaluation?.SourceEventInstanceID
+                    );
+                    continue;
                 }
                 else
                 {
