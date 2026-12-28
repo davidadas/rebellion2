@@ -98,6 +98,38 @@ public sealed class Mod : GameMod
     }
 
     /// <summary>
+    /// Checks the runtime folder separately from the local IDE's build output.
+    /// </summary>
+    /// <returns>Gameplay DLLs that the mod supplies to the game.</returns>
+    private IEnumerable<string> EnumerateGameplayDlls()
+    {
+        string folder = Path.GetDirectoryName(Output);
+        return Directory.Exists(folder)
+            ? Directory
+                .EnumerateFiles(folder)
+                .Where(file =>
+                    Path.GetExtension(file).Equals(".dll", StringComparison.OrdinalIgnoreCase)
+                )
+            : Array.Empty<string>();
+    }
+
+    /// <summary>
+    /// Keeps the code tools available until the author removes the gameplay DLL.
+    /// </summary>
+    internal void ValidateVisualConversion()
+    {
+        string[] files = EnumerateGameplayDlls().Take(2).ToArray();
+        if (files.Length == 0)
+            return;
+
+        throw new IOException(
+            files.Length == 1 && files[0] == Output && Exists
+                ? "Use Code > Clean to remove the compiled DLL before switching to Visuals and audio."
+                : "Move the DLLs in Assemblies outside the mod folder before switching to Visuals and audio."
+        );
+    }
+
+    /// <summary>
     /// Protects imported DLLs that cannot be regenerated from this project.
     /// </summary>
     /// <param name="creating">Whether the editor is about to create starter sources.</param>
@@ -107,15 +139,9 @@ public sealed class Mod : GameMod
         ContentEditorPaths.VerifyWritePath(project, output, true);
         if (!creating && !Exists)
             throw new IOException("Restore the C# project before building or cleaning this mod.");
-        string folder = Path.GetDirectoryName(output);
         if (
-            Directory.Exists(folder)
-            && Directory
-                .EnumerateFiles(folder)
-                .Any(file =>
-                    Path.GetExtension(file).Equals(".dll", StringComparison.OrdinalIgnoreCase)
-                    && (creating || Path.GetFileName(file) != Path.GetFileName(output))
-                )
+            EnumerateGameplayDlls()
+                .Any(file => creating || Path.GetFileName(file) != Path.GetFileName(output))
         )
             throw new IOException(
                 "This mod already contains a gameplay DLL. Restore its source project or move the DLL to a safe backup before continuing."
