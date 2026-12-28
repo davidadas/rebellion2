@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Security.Cryptography;
+using Rebellion.Util.Logging;
 
 namespace Rebellion.Modding
 {
@@ -37,40 +38,54 @@ namespace Rebellion.Modding
         /// Discovers one assembly per enabled mod in the resolved load order.
         /// </summary>
         /// <param name="resolver">The verified content selection.</param>
-        /// <param name="reject">Optional startup recovery callback for an unusable layer.</param>
+        /// <param name="excluded">During startup recovery, records unusable mods instead of failing the selection.</param>
+        /// <param name="approved">During recovery, checks consent before reserving an assembly name.</param>
         /// <returns>The ordered code layers.</returns>
         internal static List<CodeMod> Read(
             ContentFileResolver resolver,
-            Action<string, string> reject = null
+            ISet<string> excluded = null,
+            Func<CodeMod, bool> approved = null
         )
         {
             List<CodeMod> mods = new();
+            HashSet<string> installed = null;
             var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             for (int i = 0; i < resolver.Mods.Count; i++)
             {
                 var manifest = resolver.Mods[i];
+                if (
+                    excluded != null
+                    && manifest.Requires.Any(required => excluded.Contains(required.ID))
+                )
+                {
+                    excluded.Add(manifest.ID);
+                    continue;
+                }
                 string directory = resolver.GetAssemblyDirectory(i);
-                if (!Directory.Exists(directory))
+                if (directory == null)
                     continue;
                 try
                 {
-                    string[] candidates = Directory
-                        .EnumerateFiles(directory)
-                        .Where(file =>
-                            Path.GetExtension(file)
-                                .Equals(".dll", StringComparison.OrdinalIgnoreCase)
-                        )
-                        .Take(2)
-                        .ToArray();
-                    if (candidates.Length > 1)
-                        throw new InvalidDataException(
-                            $"Mod {manifest.ID} must supply a single gameplay DLL. Harmony is supplied by the game."
+                    string file = FindAssembly(directory);
+                    if (file == null)
+                    {
+                        installed ??= ContentInstallationRegistry.GetInstalledAssemblyDirectories(
+                            resolver.ContentRootPath
                         );
-                    if (candidates.Length == 0)
+                        if (installed.Contains(directory))
+                            throw new InvalidDataException(
+                                $"The installed gameplay DLL for '{manifest.ID}' is missing. Reinstall this mod."
+                            );
                         continue;
+                    }
                     // Inspect metadata without loading or executing unapproved code.
-                    var mod = new CodeMod(manifest, candidates[0]);
-                    string name = AssemblyName.GetAssemblyName(candidates[0]).Name;
+                    var mod = new CodeMod(manifest, file);
+                    if (excluded != null && approved?.Invoke(mod) == false)
+                    {
+                        excluded.Add(manifest.ID);
+                        continue;
+                    }
+                    string name = AssemblyName.GetAssemblyName(file).Name;
                     if (!names.TryAdd(name, manifest.ID))
                         throw new InvalidDataException(
                             $"Mods '{names[name]}' and '{manifest.ID}' use the same assembly '{name}'. Enable only one."
@@ -85,15 +100,39 @@ namespace Rebellion.Modding
                                 or UnauthorizedAccessException
                     )
                 {
-                    if (reject == null)
+                    if (excluded == null)
                         throw new InvalidDataException(
                             $"Cannot use mod '{manifest.ID}'. {error.Message}",
                             error
                         );
-                    reject(manifest.ID, error.Message);
+                    excluded.Add(manifest.ID);
+                    GameLogger.Warning($"Disabling mod '{manifest.ID}': {error.Message}");
                 }
             }
             return mods;
+        }
+
+        /// <summary>
+        /// Finds the sole gameplay assembly, treating any additional DLL as an ambiguous release.
+        /// </summary>
+        /// <param name="directory">The selected mod's assembly folder.</param>
+        /// <returns>The gameplay DLL path, or null when no DLL is present.</returns>
+        private static string FindAssembly(string directory)
+        {
+            if (!Directory.Exists(directory))
+                return null;
+            string candidate = null;
+            foreach (string file in Directory.EnumerateFiles(directory))
+            {
+                if (!Path.GetExtension(file).Equals(".dll", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (candidate != null)
+                    throw new InvalidDataException(
+                        "Supply a single gameplay DLL. Harmony is supplied by the game."
+                    );
+                candidate = file;
+            }
+            return candidate;
         }
 
         /// <summary>

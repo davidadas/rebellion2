@@ -426,6 +426,20 @@ namespace Rebellion.Tests.Managers
         }
 
         [Test]
+        public void LoadGameData_MissingCodeHashesInSaveHeader_RejectsCheckpoint()
+        {
+            var game = new GameRoot();
+            game.Summary.ModCodeHashes = new[] { "scout-build" };
+            _saveGameManager.SaveGameData(game, _saveFileName);
+            string path = _saveGameManager.GetSaveFilePath(_saveFileName);
+            XDocument save = XDocument.Load(path);
+            save.Root.Element("Metadata").Element("ModCodeHashes").Remove();
+            save.Save(path);
+
+            Assert.Throws<InvalidDataException>(() => _saveGameManager.LoadGameData(_saveFileName));
+        }
+
+        [Test]
         public void LoadGameData_SavedStrategyWindows_RestoresWindowState()
         {
             GameRoot game = new GameRoot { Summary = new GameSummary(), Galaxy = new GalaxyMap() };

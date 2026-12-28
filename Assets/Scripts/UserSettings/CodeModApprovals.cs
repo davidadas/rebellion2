@@ -41,31 +41,26 @@ internal sealed class CodeModApprovals
     internal ContentPack FilterStartup(ContentPack pack)
     {
         var excluded = new HashSet<string>(StringComparer.Ordinal);
-        IReadOnlyList<CodeMod> mods;
+        HashSet<string> approved = null;
         try
         {
-            mods = pack.CodeMods;
+            foreach (var mod in pack.CodeMods)
+            {
+                approved ??= ReadIdentities();
+                if (!approved.Contains(CodeMod.Identity(new[] { mod })))
+                    excluded.Add(mod.Manifest.ID);
+            }
         }
-        catch (Exception error)
-            when (error is InvalidDataException or IOException or UnauthorizedAccessException)
+        catch (InvalidDataException)
         {
-            mods = CodeMod.Read(
+            approved ??= ReadIdentities();
+            CodeMod.Read(
                 pack.FileResolver,
-                (id, message) =>
-                {
-                    excluded.Add(id);
-                    Rebellion.Util.Logging.GameLogger.Warning($"Disabling mod '{id}': {message}");
-                }
+                excluded,
+                mod => approved.Contains(CodeMod.Identity(new[] { mod }))
             );
             if (excluded.Count == 0)
                 throw;
-        }
-        if (mods.Count > 0)
-        {
-            var approved = ReadIdentities();
-            foreach (var mod in mods)
-                if (!approved.Contains(CodeMod.Identity(new[] { mod })))
-                    excluded.Add(mod.Manifest.ID);
         }
         if (excluded.Count == 0)
             return pack;

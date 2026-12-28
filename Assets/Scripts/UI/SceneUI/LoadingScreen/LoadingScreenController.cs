@@ -75,11 +75,11 @@ internal sealed class LoadingScreenController : MonoBehaviour
         controller._quitOnContinue = true;
         controller._loadInProgress = true;
         controller._view.ShowStartupFailure(
-            (
-                codeMod
-                    ? "Disable the affected mod in the editor Library and restart.\n\n"
-                    : "Reopen the launcher to check and repair your installation.\n\n"
-            ) + exception.GetBaseException().Message
+            codeMod
+                ? "Disable the affected mod in the editor Library and restart.\n\n"
+                    + exception.Message
+                : "Reopen the launcher to check and repair your installation.\n\n"
+                    + exception.GetBaseException().Message
         );
         controller._view.SetVisible(true);
     }

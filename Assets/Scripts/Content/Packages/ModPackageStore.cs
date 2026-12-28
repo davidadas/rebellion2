@@ -1129,6 +1129,25 @@ public sealed partial class ModPackageStore
     }
 
     /// <summary>
+    /// Identifies local sources, scripts and binaries that cannot be installed as content.
+    /// Gameplay DLLs have separate checks for their owning mod and location.
+    /// </summary>
+    /// <param name="path">The file being packaged or installed.</param>
+    /// <returns>Whether the file must stay outside the archive.</returns>
+    public static bool IsUnsupportedBuildFile(string path) =>
+        Path.GetExtension(path).ToLowerInvariant()
+            is ".cs"
+                or ".exe"
+                or ".dylib"
+                or ".so"
+                or ".asmdef"
+                or ".asmref"
+                or ".rsp"
+                or ".sh"
+                or ".bat"
+                or ".ps1";
+
+    /// <summary>
     /// Extracts ordinary content files on a worker without retaining the rendering context.
     /// </summary>
     /// <param name="archivePath">The owned source archive.</param>
@@ -1213,20 +1232,11 @@ public sealed partial class ModPackageStore
                     || Path.GetFileName(name) == ".DS_Store"
                 )
                     continue;
-                string extension = Path.GetExtension(name).ToLowerInvariant();
                 if (
-                    (extension == ".dll" && (parts.Length < 2 || parts[^2] != "Assemblies"))
-                    || extension
-                        is ".cs"
-                            or ".exe"
-                            or ".dylib"
-                            or ".so"
-                            or ".asmdef"
-                            or ".asmref"
-                            or ".rsp"
-                            or ".sh"
-                            or ".bat"
-                            or ".ps1"
+                    (
+                        name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)
+                        && (parts.Length < 2 || parts[^2] != "Assemblies")
+                    ) || IsUnsupportedBuildFile(name)
                 )
                     throw new InvalidDataException(
                         "This content manager does not install executable code: " + name

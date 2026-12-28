@@ -461,13 +461,7 @@ public class SaveGameManager
         game.Metadata.Difficulty = game.Summary?.Difficulty;
         game.Metadata.IsCustomGame = game.Summary?.IsCustomGame == true;
         game.Metadata.CurrentTick = game.CurrentTick;
-        game.Metadata.PackID = game.Summary?.PackID;
-        game.Metadata.PackVersion = game.Summary?.PackVersion;
-        game.Metadata.ScenarioID = game.Summary?.ScenarioID;
-        game.Metadata.ModIDs = game.Summary?.ModIDs ?? Array.Empty<string>();
-        game.Metadata.ModVersions = game.Summary?.ModVersions ?? Array.Empty<string>();
-        game.Metadata.ModCodeHashes =
-            game.Summary?.ModCodeHashes.ToArray() ?? Array.Empty<string>();
+        CaptureContentIdentity(game);
         if (normalizedDisplayName.Length > 0)
             game.Metadata.SaveDisplayName = normalizedDisplayName;
         else if (
@@ -478,6 +472,21 @@ public class SaveGameManager
             )
         )
             game.Metadata.SaveDisplayName = _quickSaveDisplayName;
+    }
+
+    /// <summary>
+    /// Records the campaign's selected content for save files and multiplayer recovery snapshots.
+    /// </summary>
+    /// <param name="game">The campaign whose metadata will accompany its serialized state.</param>
+    internal static void CaptureContentIdentity(GameRoot game)
+    {
+        game.Metadata.PackID = game.Summary?.PackID;
+        game.Metadata.PackVersion = game.Summary?.PackVersion;
+        game.Metadata.ScenarioID = game.Summary?.ScenarioID;
+        game.Metadata.ModIDs = game.Summary?.ModIDs?.ToArray() ?? Array.Empty<string>();
+        game.Metadata.ModVersions = game.Summary?.ModVersions?.ToArray() ?? Array.Empty<string>();
+        game.Metadata.ModCodeHashes =
+            game.Summary?.ModCodeHashes.ToArray() ?? Array.Empty<string>();
     }
 
     /// <summary>

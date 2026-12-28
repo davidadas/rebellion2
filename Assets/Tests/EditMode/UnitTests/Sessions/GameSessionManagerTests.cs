@@ -1832,6 +1832,27 @@ namespace Rebellion.Tests.Managers
         }
 
         [Test]
+        public async Task LoadGameAsync_InvalidGuestCheckpoint_ReportsFailureAndKeepsSessionAsync()
+        {
+            TestPersistenceCoordinator coordinator = new();
+            GameRoot current = CreateGame();
+            _sessionManager.StartGame(current, coordinator);
+            SaveGameOperation? reported = null;
+            _sessionManager.PersistenceFailed += (_, operation, _) => reported = operation;
+            Task<bool> loading = _sessionManager.LoadGameAsync("checkpoint");
+            LogAssert.Expect(LogType.Error, new Regex("different gameplay DLLs"));
+            coordinator.LoadCompletion.SetException(
+                new InvalidDataException(
+                    "The save and its metadata require different gameplay DLLs."
+                )
+            );
+
+            Assert.IsFalse(await loading);
+            Assert.AreEqual(SaveGameOperation.Load, reported);
+            Assert.AreSame(current, _sessionManager.GetActiveGame());
+        }
+
+        [Test]
         public async Task SaveGameAsync_FailureAfterSessionReplacement_DoesNotNotifyReplacementAsync()
         {
             TestPersistenceCoordinator coordinator = new();

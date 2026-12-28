@@ -230,6 +230,43 @@ public sealed class Mod : GameMod
     }
 
     /// <summary>
+    /// Keeps generated references and IDE build output private even when Source is renamed.
+    /// </summary>
+    /// <param name="root">The project root being staged.</param>
+    /// <param name="parts">The file's path segments relative to the root.</param>
+    /// <returns>Whether the file belongs to the local C# workspace.</returns>
+    internal static bool IsWorkspaceFile(string root, string[] parts)
+    {
+        if (
+            parts[^1].Equals(_projectName, StringComparison.OrdinalIgnoreCase)
+            || parts[^1].Equals(_referencesName, StringComparison.OrdinalIgnoreCase)
+        )
+            return true;
+
+        for (int i = 0; i < parts.Length - 1; i++)
+        {
+            if (!IsBuildDirectory(parts[i]))
+                continue;
+            string folder = Path.Combine(root, Path.Combine(parts[..i]));
+            if (
+                File.Exists(Path.Combine(folder, _projectName))
+                || File.Exists(Path.Combine(folder, _referencesName))
+            )
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Identifies the output and intermediate folders of the generated C# project.
+    /// </summary>
+    /// <param name="name">A single directory name.</param>
+    /// <returns>Whether the IDE generates build artifacts in this folder.</returns>
+    private static bool IsBuildDirectory(string name) =>
+        name.Equals("obj", StringComparison.OrdinalIgnoreCase)
+        || name.Equals("bin", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
     /// Keeps ordinary IDE builds under bin and reserves staged output for isolated builds.
     /// </summary>
     /// <param name="isolated">Whether this project will run in a private build directory.</param>
@@ -283,7 +320,8 @@ public sealed class Mod : GameMod
         Directory.CreateDirectory(work);
         try
         {
-            await Task.Run(() => CopySources(Source, work, token), token);
+            string source = Source;
+            await Task.Run(() => CopySources(source, work, token), token);
             File.WriteAllText(Path.Combine(work, _projectName), xml);
             var info = new ProcessStartInfo
             {
@@ -340,6 +378,9 @@ public sealed class Mod : GameMod
             {
                 return new List<ContentEditorValidationIssue> { new(error) };
             }
+            if (!await Task.Run(() => SourcesMatch(source, work, token), token))
+                throw new IOException("C# source files changed during compilation. Build again.");
+            token.ThrowIfCancellationRequested();
             VerifyOutput(creating: false);
             if (name != AssemblyName || output != Output)
                 throw new IOException("The mod ID changed during compilation. Build again.");
@@ -399,10 +440,7 @@ public sealed class Mod : GameMod
                 continue;
             if (item is DirectoryInfo)
             {
-                if (
-                    item.Name.Equals("obj", StringComparison.OrdinalIgnoreCase)
-                    || item.Name.Equals("bin", StringComparison.OrdinalIgnoreCase)
-                )
+                if (IsBuildDirectory(item.Name))
                     continue;
                 foreach (var file in SourceFiles(item.FullName, token))
                     yield return file;
@@ -426,6 +464,32 @@ public sealed class Mod : GameMod
             Directory.CreateDirectory(Path.GetDirectoryName(destination));
             File.Copy(file, destination);
         }
+    }
+
+    /// <summary>
+    /// Compares the authored paths and bytes with the compiler inputs before publishing the DLL.
+    /// </summary>
+    /// <param name="source">The working source directory.</param>
+    /// <param name="work">The staged source directory, excluding compiler outputs.</param>
+    /// <param name="token">Cancellation for the source scan.</param>
+    /// <returns>Whether this build still represents all authored C# files.</returns>
+    private static bool SourcesMatch(string source, string work, CancellationToken token)
+    {
+        var staged = SourceFiles(work, token)
+            .Select(path => Path.GetRelativePath(work, path))
+            .ToHashSet(StringComparer.Ordinal);
+        foreach (string file in SourceFiles(source, token))
+        {
+            string relative = Path.GetRelativePath(source, file);
+            if (
+                !staged.Remove(relative)
+                || !File.ReadAllBytes(file)
+                    .AsSpan()
+                    .SequenceEqual(File.ReadAllBytes(Path.Combine(work, relative)))
+            )
+                return false;
+        }
+        return staged.Count == 0;
     }
 
     /// <summary>

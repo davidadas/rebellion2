@@ -510,24 +510,25 @@ internal static class ContentPackEditorExporter
             localFiles ?? Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
         )
             .Where(source =>
-                !source.EndsWith(".meta", StringComparison.OrdinalIgnoreCase)
-                && !source.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase)
-                && !source.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)
-                && !Path.GetRelativePath(root, source)
-                    .Split(Path.DirectorySeparatorChar)[0]
-                    .Equals(
-                        ContentEditorPublishingStorage.DirectoryName,
-                        StringComparison.OrdinalIgnoreCase
+            {
+                string[] parts = Path.GetRelativePath(root, source)
+                    .Split(Path.DirectorySeparatorChar);
+                return !source.EndsWith(".meta", StringComparison.OrdinalIgnoreCase)
+                    && !source.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase)
+                    && !ModPackageStore.IsUnsupportedBuildFile(source)
+                    && !parts[0]
+                        .Equals(
+                            ContentEditorPublishingStorage.DirectoryName,
+                            StringComparison.OrdinalIgnoreCase
+                        )
+                    && (
+                        project.Mod == null
+                        || !parts[0].Equals("Source", StringComparison.OrdinalIgnoreCase)
                     )
-                && (
-                    project.Mod == null
-                    || !Path.GetRelativePath(root, source)
-                        .Split(Path.DirectorySeparatorChar)[0]
-                        .Equals("Source", StringComparison.OrdinalIgnoreCase)
-                )
-                && !IsEditorFile(project.PackRootPath, source)
-                && !removed.Contains(source)
-            )
+                    && !ContentEditorCodeProject.IsWorkspaceFile(root, parts)
+                    && !IsEditorFile(project.PackRootPath, source)
+                    && !removed.Contains(source);
+            })
             .ToArray();
         foreach (string source in sources)
         {

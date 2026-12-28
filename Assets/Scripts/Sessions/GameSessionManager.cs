@@ -489,7 +489,9 @@ public sealed class GameSessionManager
             return await execute();
         }
         catch (Exception exception)
-            when (exception is IOException || exception is UnauthorizedAccessException)
+            when (exception is IOException or UnauthorizedAccessException
+                || (operation == SaveGameOperation.Load && exception is InvalidDataException)
+            )
         {
             GameLogger.LogException(exception);
             if (ReferenceEquals(_activeGameSession, requestedSession))

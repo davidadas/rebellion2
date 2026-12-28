@@ -1,6 +1,9 @@
 using System;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using NUnit.Framework;
 using Rebellion.Modding;
 
@@ -110,20 +113,9 @@ namespace Rebellion.Tests.Managers
         public void FilterStartup_ChangedCode_RemovesItsDependentsAndKeepsUnrelatedMods()
         {
             ContentPack pack = TestPackFixture.Install(Path.Combine(_profile, "Content"));
-            string root = ContentFileResolver.ResolveModsRootPath(pack.ContentRootPath);
-            foreach (string id in new[] { "raid", "dependent", "independent" })
-            {
-                string folder = Path.Combine(root, id);
-                Directory.CreateDirectory(folder);
-                string requirement =
-                    id == "dependent" ? "<Requires><Mod><ID>raid</ID></Mod></Requires>" : "";
-                File.WriteAllText(
-                    Path.Combine(folder, "mod.xml"),
-                    $"<ContentModDefinition><ID>{id}</ID><DisplayName>{id}</DisplayName><Version>1.0.0</Version><BasePackID>{pack.Definition.ID}</BasePackID><BasePackVersion>{pack.Definition.Version}</BasePackVersion>{requirement}</ContentModDefinition>"
-                );
-            }
-            string dll = Path.Combine(root, "raid", "Assemblies", "Mod.dll");
-            Directory.CreateDirectory(Path.GetDirectoryName(dll));
+            string dll = AddMod(pack, "raid");
+            AddMod(pack, "dependent", "raid");
+            AddMod(pack, "independent");
             TestPackFixture.WriteAssembly(dll, "first");
             ContentPack before = ContentPackLoader.OpenActive(pack.ContentRootPath);
             Assert.AreEqual(3, before.FileResolver.Mods.Count);
@@ -142,21 +134,97 @@ namespace Rebellion.Tests.Managers
 
         [TestCase(false)]
         [TestCase(true)]
+        public async Task FilterStartup_InstalledAssemblyMissing_RejectsOnlyIncompleteModAsync(
+            bool removeDirectory
+        )
+        {
+            string content = Path.Combine(_profile, "Content");
+            var pack = TestPackFixture.Install(content);
+            string dll = AddMod(pack, "raid");
+            TestPackFixture.WriteAssembly(dll, "approved");
+            string source = Path.Combine(_profile, "source");
+            Directory.Move(Directory.GetParent(Path.GetDirectoryName(dll)).FullName, source);
+            string archive = Path.Combine(_profile, "raid.zip");
+            ZipFile.CreateFromDirectory(source, archive);
+            var store = new ModPackageStore(content, new ThunderstoreClient());
+            await store.InstallLocalAsync(
+                archive,
+                Array.Empty<string>(),
+                null,
+                CancellationToken.None
+            );
+            AddMod(pack, "independent");
+            var installed = ContentPackLoader.OpenActive(content);
+            _approvals.Remember(installed.CodeMods.Single());
+            Assert.AreSame(installed, _approvals.FilterStartup(installed));
+            int index = installed.FileResolver.Mods.ToList().FindIndex(mod => mod.ID == "raid");
+            string folder = installed.FileResolver.GetAssemblyDirectory(index);
+            File.Delete(Path.Combine(folder, "Mod.dll"));
+            if (removeDirectory)
+                Directory.Delete(folder);
+
+            var incomplete = ContentPackLoader.OpenActive(content);
+            var filtered = _approvals.FilterStartup(incomplete);
+
+            Assert.AreEqual("independent", filtered.FileResolver.Mods.Single().ID);
+            var failure = Assert.Throws<InvalidDataException>(() =>
+                CodeMod.Read(incomplete.FileResolver)
+            );
+            StringAssert.Contains("raid", failure.Message);
+            StringAssert.Contains("missing", failure.Message);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void FilterStartup_ChangedAssemblyName_PreservesApprovedMod(bool changedFirst)
+        {
+            var pack = TestPackFixture.Install(Path.Combine(_profile, "Content"));
+            string changed = AddMod(pack, changedFirst ? "alpha" : "zulu");
+            string approved = AddMod(pack, "patrol");
+            File.Copy(typeof(CodeModApprovalsTests).Assembly.Location, changed);
+            TestPackFixture.WriteAssembly(approved, "approved");
+            var initial = ContentPackLoader.OpenActive(pack.ContentRootPath);
+            foreach (var mod in initial.CodeMods)
+                _approvals.Remember(mod);
+            Assert.AreEqual(changedFirst, initial.CodeMods[0].Manifest.ID != "patrol");
+
+            File.Copy(approved, changed, true);
+            var filtered = _approvals.FilterStartup(
+                ContentPackLoader.OpenActive(pack.ContentRootPath)
+            );
+
+            Assert.AreEqual("patrol", filtered.FileResolver.Mods.Single().ID);
+            Assert.IsNull(_approvals.Pending(filtered.CodeMods));
+        }
+
+        [Test]
+        public void FilterStartup_ChangedDependency_DoesNotReserveDependentAssemblyName()
+        {
+            var pack = TestPackFixture.Install(Path.Combine(_profile, "Content"));
+            string first = AddMod(pack, "alpha");
+            string dependent = AddMod(pack, "beta", "alpha");
+            string independent = AddMod(pack, "patrol");
+            File.Copy(typeof(CodeModApprovalsTests).Assembly.Location, first);
+            TestPackFixture.WriteAssembly(dependent, "approved");
+            TestPackFixture.WriteAssembly(independent, "approved");
+            var candidate = ContentPackLoader.OpenActive(pack.ContentRootPath);
+            foreach (var mod in candidate.FileResolver.Mods.Where(mod => mod.ID != "alpha"))
+                _approvals.Remember(new CodeMod(mod, mod.ID == "beta" ? dependent : independent));
+
+            var filtered = _approvals.FilterStartup(candidate);
+
+            Assert.AreEqual("patrol", filtered.FileResolver.Mods.Single().ID);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
         public void FilterStartup_UnusableCode_PreservesSelectedScenario(bool duplicateDll)
         {
             ContentPack pack = TestPackFixture.Install(Path.Combine(_profile, "Content"));
-            string root = ContentFileResolver.ResolveModsRootPath(pack.ContentRootPath);
-            string folder = Path.Combine(root, "raid");
-            string assemblies = Directory
-                .CreateDirectory(Path.Combine(folder, "Assemblies"))
-                .FullName;
-            File.WriteAllText(
-                Path.Combine(folder, "mod.xml"),
-                $"<ContentModDefinition><ID>raid</ID><DisplayName>Raid</DisplayName><Version>1.0.0</Version><BasePackID>{pack.Definition.ID}</BasePackID><BasePackVersion>{pack.Definition.Version}</BasePackVersion></ContentModDefinition>"
-            );
-            TestPackFixture.WriteAssembly(Path.Combine(assemblies, "Mod.dll"), "new");
+            string dll = AddMod(pack, "raid");
+            TestPackFixture.WriteAssembly(dll, "new");
             if (duplicateDll)
-                File.WriteAllText(Path.Combine(assemblies, "Old.dll"), "old");
+                File.WriteAllText(Path.Combine(Path.GetDirectoryName(dll), "Old.dll"), "old");
             string file = Path.Combine(pack.PackRootPath, "pack.xml");
             string scenario = Path.Combine(
                 pack.PackRootPath,
@@ -198,6 +266,29 @@ namespace Rebellion.Tests.Managers
             prompt.Approve();
             Assert.IsNull(_approvals.Pending(new[] { first }));
             Assert.IsNotNull(_approvals.Pending(new[] { changed }));
+        }
+
+        /// <summary>
+        /// Installs one gameplay manifest and returns its DLL destination.
+        /// </summary>
+        /// <param name="pack">The base pack.</param>
+        /// <param name="id">The mod identity.</param>
+        /// <param name="requires">An optional required gameplay mod.</param>
+        /// <returns>The mod's assembly path.</returns>
+        private static string AddMod(ContentPack pack, string id, string requires = null)
+        {
+            string folder = Path.Combine(
+                ContentFileResolver.ResolveModsRootPath(pack.ContentRootPath),
+                id
+            );
+            Directory.CreateDirectory(Path.Combine(folder, "Assemblies"));
+            string requirement =
+                requires == null ? "" : $"<Requires><Mod><ID>{requires}</ID></Mod></Requires>";
+            File.WriteAllText(
+                Path.Combine(folder, "mod.xml"),
+                $"<ContentModDefinition><ID>{id}</ID><DisplayName>{id}</DisplayName><Version>1.0.0</Version><BasePackID>{pack.Definition.ID}</BasePackID><BasePackVersion>{pack.Definition.Version}</BasePackVersion>{requirement}</ContentModDefinition>"
+            );
+            return Path.Combine(folder, "Assemblies", "Mod.dll");
         }
 
         /// <summary>
