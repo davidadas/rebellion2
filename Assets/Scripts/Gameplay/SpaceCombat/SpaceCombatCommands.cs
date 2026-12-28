@@ -732,7 +732,10 @@ namespace Rebellion.Gameplay
             List<GameResult> results = new() { result };
             results.AddRange(
                 result.Events.Where(item =>
-                    item is GameObjectDestroyedResult or BlockadeChangedResult
+                    item
+                        is GameObjectDestroyedResult
+                            or BlockadeChangedResult
+                            or CapitalShipRepairedResult
                 )
             );
             return results;
@@ -2542,6 +2545,13 @@ namespace Rebellion.Gameplay
                     ship.ScheduleRepair(
                         _game.CurrentTick,
                         ShipRecoveryRules.GetRepairInterval(_game, ship, shipyardLocations)
+                    );
+                }
+                else if (wasDamaged && !ship.NeedsRepair)
+                {
+                    ship.ClearRepairSchedule();
+                    events.Add(
+                        new CapitalShipRepairedResult { Ship = ship, Tick = _game.CurrentTick }
                     );
                 }
             }

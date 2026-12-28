@@ -7,6 +7,7 @@ using Rebellion.Game.Galaxy;
 using Rebellion.Game.Messages;
 using Rebellion.Game.Missions;
 using Rebellion.Game.Results;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 using Rebellion.Util.Random;
@@ -518,6 +519,55 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(100, ship.CurrentHullStrength);
             Assert.IsEmpty(result.AttackerShipDamage);
             Assert.AreEqual(30, result.DefenseFireAbsorbedByShields);
+        }
+
+        [Test]
+        public void TryExecute_DefenseFireBelowSystemDamageThreshold_PreservesComponents()
+        {
+            (GameRoot game, Planet planet, Fleet fleet, CapitalShip ship) =
+                CreateSystemDamageBattle();
+
+            BombardmentResult result = MakeBombardment(
+                    game,
+                    new SequenceRNG(intValues: new[] { 0, 29 })
+                )
+                .TryExecute(new[] { fleet }, planet, BombardmentType.General);
+
+            Assert.IsNull(result.AttackerShipDamage.Single().ComponentDamage);
+            Assert.IsFalse(ship.GetInstalledComponents().Any(part => part.CurrentHealth.HasValue));
+        }
+
+        [TestCase(0, "shield", 75)]
+        [TestCase(16, "weapon", 75)]
+        [TestCase(31, "tractor", 75)]
+        [TestCase(41, "engine", 75)]
+        [TestCase(46, "drive", 0)]
+        public void TryExecute_DefenseFireSystemDamageRoll_DamagesSelectedComponent(
+            int outcome,
+            string componentId,
+            double expectedHealth
+        )
+        {
+            (GameRoot game, Planet planet, Fleet fleet, CapitalShip ship) =
+                CreateSystemDamageBattle();
+
+            BombardmentResult result = MakeBombardment(
+                    game,
+                    new SequenceRNG(intValues: new[] { 0, 30, outcome })
+                )
+                .TryExecute(new[] { fleet }, planet, BombardmentType.General);
+
+            ComponentDamageResult change = result
+                .AttackerShipDamage.Single()
+                .ComponentDamage.Single();
+            Assert.AreEqual(componentId, change.ComponentID);
+            Assert.AreEqual(expectedHealth, change.CurrentHealth);
+            Assert.AreEqual(
+                expectedHealth,
+                ship.GetInstalledComponents()
+                    .Single(part => part.ComponentID == componentId)
+                    .CurrentHealth
+            );
         }
 
         [Test]
@@ -1933,6 +1983,52 @@ namespace Rebellion.Tests.Gameplay
             };
             game.AttachNode(building, planet);
             return building;
+        }
+
+        /// <summary>
+        /// Creates a bombardment with one ship containing every damageable system.
+        /// </summary>
+        /// <returns>The game, target, attacking fleet, and ship.</returns>
+        private (
+            GameRoot Game,
+            Planet Planet,
+            Fleet Fleet,
+            CapitalShip Ship
+        ) CreateSystemDamageBattle()
+        {
+            GameRoot game = CreateGame();
+            (Planet planet, _) = CreatePlanet(game, "p1", "empire", energy: 10);
+            Building weapon = AddBuilding(game, planet, "weapon", "empire", BuildingType.Weapon);
+            weapon.WeaponPower = 20;
+            Fleet fleet = AddBombardmentFleet(game, planet, "alliance", bombardment: 1);
+            CapitalShip ship = fleet.GetChildren<CapitalShip>().Single();
+            ship.Components.Items.Add(
+                new ShieldGenerator
+                {
+                    ComponentID = "shield",
+                    Capacity = 0,
+                    Health = 100,
+                }
+            );
+            ship.Components.Items.Add(
+                new TractorBeam
+                {
+                    ComponentID = "tractor",
+                    Power = 10,
+                    Health = 100,
+                }
+            );
+            ship.Components.Items.Add(new SublightEngine { ComponentID = "engine", Health = 100 });
+            ship.Components.Items.Add(
+                new Hyperdrive
+                {
+                    ComponentID = "drive",
+                    Rating = 100,
+                    Health = 100,
+                }
+            );
+            ship.Components.Hardpoints.Add(new Hardpoint { ComponentID = "weapon", Health = 100 });
+            return (game, planet, fleet, ship);
         }
 
         /// <summary>

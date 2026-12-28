@@ -763,7 +763,7 @@ namespace Rebellion.Game.Results
     }
 
     /// <summary>
-    /// A capital ship finished repairs. Hull values match when the last repair was a component.
+    /// A capital ship's hull reached full strength.
     /// </summary>
     public class ShipHullDamageResult : GameResult
     {
@@ -771,6 +771,15 @@ namespace Rebellion.Game.Results
         public Fleet Fleet { get; set; }
         public int OldHull { get; set; }
         public int NewHull { get; set; }
+    }
+
+    /// <summary>
+    /// A capital ship finished repairing its hull and installed components.
+    /// </summary>
+    public sealed class CapitalShipRepairedResult : GameResult
+    {
+        public CapitalShip Ship { get; set; }
+        public Fleet Fleet { get; set; }
     }
 
     /// <summary>

@@ -460,6 +460,9 @@ namespace Rebellion.Gameplay
                 if (ship.HasHullDamage)
                     ship.RepairHull(ShipRecoveryRules.GetRepairAmount(ship));
 
+                bool hullReachedFullStrength =
+                    before != ship.CurrentHullStrength && !ship.HasHullDamage;
+
                 if (ship.HasDamagedComponents)
                     SpaceCombatComponentDamage.Repair(
                         ship.Components,
@@ -468,6 +471,19 @@ namespace Rebellion.Gameplay
                         ShipRecoveryRules.ComponentRepairFraction
                     );
 
+                if (hullReachedFullStrength)
+                {
+                    results.Add(
+                        new ShipHullDamageResult
+                        {
+                            Ship = ship,
+                            OldHull = before,
+                            NewHull = ship.CurrentHullStrength,
+                            Tick = game.CurrentTick,
+                        }
+                    );
+                }
+
                 if (ship.NeedsRepair)
                 {
                     ship.ScheduleRepair(game.CurrentTick, interval);
@@ -475,15 +491,7 @@ namespace Rebellion.Gameplay
                 }
 
                 ship.ClearRepairSchedule();
-                results.Add(
-                    new ShipHullDamageResult
-                    {
-                        Ship = ship,
-                        OldHull = before,
-                        NewHull = ship.CurrentHullStrength,
-                        Tick = game.CurrentTick,
-                    }
-                );
+                results.Add(new CapitalShipRepairedResult { Ship = ship, Tick = game.CurrentTick });
             }
         }
 

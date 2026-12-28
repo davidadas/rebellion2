@@ -1124,10 +1124,10 @@ namespace Rebellion.Game.Units
         }
 
         /// <summary>
-        /// Returns true if this ship has hull damage that can be repaired.
+        /// Returns true if this ship has hull or installed-component damage that can be repaired.
         /// </summary>
-        /// <returns>True if current hull strength is below maximum hull strength.</returns>
-        public bool IsDamaged() => HasHullDamage;
+        /// <returns>True if the hull or an installed component has not fully recovered.</returns>
+        public bool IsDamaged() => NeedsRepair;
 
         /// <summary>
         /// Repairs hull damage by the specified amount, capped at MaxHullStrength.

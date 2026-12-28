@@ -125,6 +125,44 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
+        /// Calculates a system rating after its component damage and optional hull damage.
+        /// </summary>
+        /// <param name="components">The ship's installed equipment.</param>
+        /// <param name="system">The component system supplying the rating.</param>
+        /// <param name="nominalRating">The undamaged rating.</param>
+        /// <param name="currentHull">The ship's remaining hull strength.</param>
+        /// <param name="maximumHull">The ship's undamaged hull strength.</param>
+        /// <param name="scaleByHull">Whether remaining hull further limits the rating.</param>
+        /// <returns>The rating available at the current condition.</returns>
+        internal static int GetEffectiveSystemRating(
+            ShipComponentCollection components,
+            TacticalShipSystem system,
+            int nominalRating,
+            int currentHull,
+            int maximumHull,
+            bool scaleByHull
+        )
+        {
+            if (
+                system
+                is not TacticalShipSystem.Weapons
+                    and not TacticalShipSystem.TractorBeam
+                    and not TacticalShipSystem.Engines
+            )
+                throw new ArgumentOutOfRangeException(nameof(system));
+
+            var damage = new SpaceCombatComponentDamage(components, detached: false);
+            long effective =
+                (long)Math.Max(0, nominalRating)
+                * (_maximumSystemDamageLevel - damage.GetLevel(system))
+                / _maximumSystemDamageLevel;
+            if (scaleByHull && maximumHull > 0)
+                effective =
+                    effective * Math.Min(maximumHull, Math.Max(0, currentHull)) / maximumHull;
+            return (int)effective;
+        }
+
+        /// <summary>
         /// Reads nominal shield ratings and their shared four-step damage level.
         /// </summary>
         /// <param name="components">The ship's installed equipment.</param>
@@ -223,6 +261,21 @@ namespace Rebellion.Gameplay
                     ChangeHealth(part, -damagePerPart);
 
             _levels[index] = GetLevel(parts);
+        }
+
+        /// <summary>
+        /// Disables the first working drive in installed order.
+        /// </summary>
+        internal void DisableNextDrive()
+        {
+            if (_parts[_driveSystem] is not { } drives)
+                return;
+            foreach (ShipComponent drive in drives)
+                if ((GetHealth(drive) ?? drive.Health) > 0)
+                {
+                    ChangeHealth(drive, -drive.Health);
+                    return;
+                }
         }
 
         /// <summary>
@@ -399,7 +452,7 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Maps installed components to the categories targeted by the original combat rolls.
+        /// Maps installed components to the categories targeted by combat damage rolls.
         /// </summary>
         /// <param name="part">The installed component.</param>
         /// <returns>The category, when the part participates in those rolls.</returns>

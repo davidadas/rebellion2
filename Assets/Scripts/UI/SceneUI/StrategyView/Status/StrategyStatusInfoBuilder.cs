@@ -2,8 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Rebellion.Game;
+using Rebellion.Game.Combat;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Missions;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 using Rebellion.SceneGraph;
@@ -683,14 +685,41 @@ internal sealed class StrategyStatusInfoBuilder
             )
         );
         info.Rows.Add(new StrategyStatusRow("Maximum Shield Strength:", capacity.ToString()));
+        int nominalTractorPower = capitalShip
+            .Components.Items.OfType<TractorBeam>()
+            .Sum(beam => beam.Power);
         info.Rows.Add(
             new StrategyStatusRow(
                 "Tractor Beam Power:",
-                capitalShip.Components.GetTractorPower().ToString()
+                FormatStatusRatio(
+                    SpaceCombatComponentDamage.GetEffectiveSystemRating(
+                        capitalShip.Components,
+                        TacticalShipSystem.TractorBeam,
+                        nominalTractorPower,
+                        capitalShip.CurrentHullStrength,
+                        capitalShip.MaxHullStrength,
+                        scaleByHull: true
+                    ),
+                    nominalTractorPower
+                )
             )
         );
+        int nominalSublightSpeed = (int)Math.Max(0, capitalShip.MaximumVelocity?.Z ?? 0);
         info.Rows.Add(
-            new StrategyStatusRow("Sub-Light Engine Rating:", capitalShip.SublightSpeed.ToString())
+            new StrategyStatusRow(
+                "Sub-Light Engine Rating:",
+                FormatStatusRatio(
+                    SpaceCombatComponentDamage.GetEffectiveSystemRating(
+                        capitalShip.Components,
+                        TacticalShipSystem.Engines,
+                        nominalSublightSpeed,
+                        capitalShip.CurrentHullStrength,
+                        capitalShip.MaxHullStrength,
+                        scaleByHull: true
+                    ),
+                    nominalSublightSpeed
+                )
+            )
         );
         info.Rows.Add(
             new StrategyStatusRow("Maneuverability:", capitalShip.Maneuverability.ToString())
@@ -699,12 +728,51 @@ internal sealed class StrategyStatusInfoBuilder
             new StrategyStatusRow("Detection Rating:", capitalShip.DetectionRating.ToString())
         );
         info.Rows.Add(
-            new StrategyStatusRow("Weapon Recharge Rate:", capitalShip.WeaponRecharge.ToString())
+            new StrategyStatusRow(
+                "Weapon Recharge Rate:",
+                FormatStatusRatio(
+                    SpaceCombatComponentDamage.GetEffectiveSystemRating(
+                        capitalShip.Components,
+                        TacticalShipSystem.Weapons,
+                        capitalShip.WeaponRecharge,
+                        capitalShip.CurrentHullStrength,
+                        capitalShip.MaxHullStrength,
+                        scaleByHull: false
+                    ),
+                    capitalShip.WeaponRecharge
+                )
+            )
         );
         info.Rows.Add(
-            new StrategyStatusRow("Bombardment Modifier:", capitalShip.Bombardment.ToString())
+            new StrategyStatusRow(
+                "Bombardment Modifier:",
+                ScaleByHull(
+                        capitalShip.Bombardment,
+                        capitalShip.CurrentHullStrength,
+                        capitalShip.MaxHullStrength
+                    )
+                    .ToString()
+            )
         );
         return info;
+    }
+
+    /// <summary>
+    /// Scales a nonnegative rating by the ship's remaining hull strength.
+    /// </summary>
+    /// <param name="rating">The undamaged rating.</param>
+    /// <param name="currentHull">The remaining hull strength.</param>
+    /// <param name="maximumHull">The undamaged hull strength.</param>
+    /// <returns>The rating available at the current hull condition.</returns>
+    private static int ScaleByHull(int rating, int currentHull, int maximumHull)
+    {
+        if (maximumHull <= 0)
+            return Math.Max(0, rating);
+        return (int)(
+            (long)Math.Max(0, rating)
+            * Math.Min(maximumHull, Math.Max(0, currentHull))
+            / maximumHull
+        );
     }
 
     /// <summary>

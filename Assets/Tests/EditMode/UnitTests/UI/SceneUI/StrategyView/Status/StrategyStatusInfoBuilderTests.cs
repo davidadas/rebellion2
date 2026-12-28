@@ -1096,19 +1096,22 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Status
                 "80",
                 info.Rows.Single(row => row.Left == "Maximum Shield Strength:").Right
             );
-            Assert.AreEqual("9", info.Rows.Single(row => row.Left == "Tractor Beam Power:").Right);
             Assert.AreEqual(
-                "11",
+                "7:9",
+                info.Rows.Single(row => row.Left == "Tractor Beam Power:").Right
+            );
+            Assert.AreEqual(
+                "9:11",
                 info.Rows.Single(row => row.Left == "Sub-Light Engine Rating:").Right
             );
             Assert.AreEqual("13", info.Rows.Single(row => row.Left == "Maneuverability:").Right);
             Assert.AreEqual("15", info.Rows.Single(row => row.Left == "Detection Rating:").Right);
             Assert.AreEqual(
-                "17",
+                "17:17",
                 info.Rows.Single(row => row.Left == "Weapon Recharge Rate:").Right
             );
             Assert.AreEqual(
-                "19",
+                "15",
                 info.Rows.Single(row => row.Left == "Bombardment Modifier:").Right
             );
             CollectionAssert.IsEmpty(info.Images);
@@ -1189,6 +1192,45 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Status
             Assert.AreEqual(
                 "200",
                 info.Rows.Single(row => row.Left == "Maximum Shield Strength:").Right
+            );
+        }
+
+        [Test]
+        public void Build_DamagedShipSystems_ShowsReducedCurrentRatings()
+        {
+            CapitalShip ship = CreateIntactShip("ship");
+            ship.CurrentHullStrength = 50;
+            ship.SublightSpeed = 12;
+            ship.WeaponRecharge = 16;
+            ship.Bombardment = 18;
+            ship.Components.Items.Add(
+                new TractorBeam
+                {
+                    Power = 20,
+                    Health = 100,
+                    CurrentHealth = 50,
+                }
+            );
+            ship.Components.Items.Add(new SublightEngine { Health = 100, CurrentHealth = 50 });
+            ship.Components.Hardpoints.Add(new Hardpoint { Health = 100, CurrentHealth = 50 });
+
+            StrategyStatusInfo info = _builder.Build(new StrategyStatusTarget(_mapPlanet, ship));
+
+            Assert.AreEqual(
+                "5:20",
+                info.Rows.Single(row => row.Left == "Tractor Beam Power:").Right
+            );
+            Assert.AreEqual(
+                "3:12",
+                info.Rows.Single(row => row.Left == "Sub-Light Engine Rating:").Right
+            );
+            Assert.AreEqual(
+                "8:16",
+                info.Rows.Single(row => row.Left == "Weapon Recharge Rate:").Right
+            );
+            Assert.AreEqual(
+                "9",
+                info.Rows.Single(row => row.Left == "Bombardment Modifier:").Right
             );
         }
 
