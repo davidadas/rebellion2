@@ -905,7 +905,10 @@ namespace Rebellion.Gameplay
             {
                 if (
                     result.Severity > 0
-                    && killedOfficerIDs.Contains(result.Officer?.InstanceID ?? string.Empty)
+                    && (
+                        result.PreviousInjuryPoints > 0
+                        || killedOfficerIDs.Contains(result.Officer?.InstanceID ?? string.Empty)
+                    )
                 )
                 {
                     continue;

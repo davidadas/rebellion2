@@ -46,6 +46,8 @@ namespace Rebellion.Gameplay
             officer.IsEnabled = false;
             officer.IsKilled = true;
             officer.Movement = null;
+            officer.CanEscape = false;
+            officer.NextEscapeAttemptTick = 0;
         }
 
         /// <summary>

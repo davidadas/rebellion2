@@ -351,6 +351,7 @@ namespace Rebellion.Gameplay
             if (injured is not Officer injuredOfficer)
                 return;
 
+            int previousInjury = injuredOfficer.InjuryPoints;
             injuredOfficer.ApplyInjury(injury, _game.Config.Recovery.MaxInjuryPoints);
             reactions.Add(
                 Stamp(
@@ -358,6 +359,7 @@ namespace Rebellion.Gameplay
                     {
                         Officer = injuredOfficer,
                         ParentAtInjury = injuredOfficer.GetParent(),
+                        PreviousInjuryPoints = previousInjury,
                         MissionInstanceID = (injuredOfficer.GetParent() as Mission)?.InstanceID,
                         Severity = injury,
                         Tick = _game.CurrentTick,

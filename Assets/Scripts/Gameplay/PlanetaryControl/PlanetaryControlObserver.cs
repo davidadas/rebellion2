@@ -815,40 +815,55 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Rechecks the waiting parties when combat ends or a force leaves without fighting.
-        /// Discards orders for officers who have moved or regained control while waiting.
+        /// Rechecks orders after the combat scan, including cancelled decisions and restored
+        /// orders for which there is no battle result to publish.
         /// </summary>
-        /// <param name="results">The newly published changes to orbital forces and control.</param>
+        /// <returns>The departures and interceptions to settle with the movement phase.</returns>
+        internal IReadOnlyList<GameResult> ReconcileEvacuations() =>
+            _waitingOfficers.Count == 0 ? Array.Empty<GameResult>() : ResumeEvacuations(null);
+
+        /// <summary>
+        /// Drops invalid orders and resumes each party in the order its orbit cleared.
+        /// </summary>
+        /// <param name="results">Changes to local forces, or null after combat reconciliation.</param>
         /// <returns>The results of departures that can now proceed.</returns>
         private List<GameResult> ResumeEvacuations(IReadOnlyList<GameResult> results)
         {
             List<GameResult> reactions = new();
-            foreach (
-                IGrouping<Planet, Officer> group in _waitingOfficers.GroupBy(officer =>
-                    officer.GetParent() as Planet
-                )
-            )
+            HashSet<Planet> waiting = new();
+            foreach (Officer officer in _waitingOfficers)
             {
-                Planet planet = group.Key;
-                bool canDepart =
-                    planet?.IsDestroyed == false
-                    && results.Any(result => CanSettleOrbit(result, planet))
-                    && !SpaceCombatQueries.HasContestedOrbit(planet);
-                List<Officer> ready = new();
-                foreach (Officer officer in group)
-                {
-                    bool displaced =
-                        planet?.IsDestroyed == false
-                        && officer.PendingEvacuationPlanetInstanceID == planet.InstanceID
-                        && officer.OwnerInstanceID != planet.OwnerInstanceID
-                        && IsStationedFreeOfficer(officer);
-                    if (displaced && !canDepart)
-                        continue;
-
+                if (officer.GetParent() is Planet planet && IsWaitingToDepart(officer, planet))
+                    waiting.Add(planet);
+                else
                     officer.PendingEvacuationPlanetInstanceID = null;
-                    if (displaced)
-                        ready.Add(officer);
-                }
+            }
+
+            // A save restores officers in scene order, which need not match loss order.
+            // Without notifications, use the same planet order as the combat scan.
+            IEnumerable<Planet> systems;
+            if (results != null)
+                systems = results.Select(GetSettlingOrbit).Where(waiting.Contains).Distinct();
+            else
+            {
+                waiting.RemoveWhere(SpaceCombatQueries.HasContestedOrbit);
+                systems =
+                    waiting.Count <= 1
+                        ? waiting
+                        : _game.GetSceneNodesByType<Planet>().Where(waiting.Contains);
+            }
+
+            foreach (Planet planet in systems)
+            {
+                if (SpaceCombatQueries.HasContestedOrbit(planet))
+                    continue;
+
+                List<Officer> ready = planet
+                    .GetChildren<Officer>()
+                    .Where(officer => IsWaitingToDepart(officer, planet))
+                    .ToList();
+                foreach (Officer officer in ready)
+                    officer.PendingEvacuationPlanetInstanceID = null;
                 if (ready.Count != 0)
                     _movement.EvacuateOfficers(
                         ready,
@@ -858,6 +873,7 @@ namespace Rebellion.Gameplay
                         _game.CurrentTick
                     );
             }
+
             _waitingOfficers.RemoveAll(officer =>
                 officer.PendingEvacuationPlanetInstanceID == null
             );
@@ -870,31 +886,45 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
+        /// Checks a saved departure against the officer's current location and allegiance.
+        /// </summary>
+        /// <param name="officer">The officer on the surface.</param>
+        /// <param name="planet">The officer's current planet.</param>
+        /// <returns>True while the original order still applies.</returns>
+        private static bool IsWaitingToDepart(Officer officer, Planet planet) =>
+            !planet.IsDestroyed
+            && officer.PendingEvacuationPlanetInstanceID == planet.InstanceID
+            && officer.OwnerInstanceID != planet.OwnerInstanceID
+            && IsStationedFreeOfficer(officer);
+
+        /// <summary>
         /// Identifies a completed battle or a change that can remove a side without combat.
         /// Ship losses and survivor transfers are published before the final battle result.
         /// </summary>
         /// <param name="result">A published change to the local forces.</param>
-        /// <param name="planet">The system where officers are waiting.</param>
-        /// <returns>True when the remaining forces should be checked for a departure.</returns>
-        private static bool CanSettleOrbit(GameResult result, Planet planet) =>
+        /// <returns>The planet to recheck, or null for an unrelated or intermediate result.</returns>
+        private static Planet GetSettlingOrbit(GameResult result) =>
             result switch
             {
-                SpaceCombatResult combat => combat.Planet == planet,
-                GameObjectEnrouteResult move => move.PreviousPlanet == planet
-                    && move.GameObject is Fleet or CapitalShip or Starfighter,
-                UnitPlacedResult placement => placement.PreviousPlanet == planet
-                    && placement.Unit is Fleet or CapitalShip or Starfighter
-                    && placement.Unit.GetParentOfType<Planet>() != planet,
-                GameObjectDestroyedResult loss => loss.Reason != UnitDestructionReason.Combat
-                    && (loss.Location ?? loss.Context) == planet
-                    && loss.DestroyedObject is Fleet or CapitalShip or Starfighter,
-                GameObjectScrappedResult scrap => scrap.Context == planet
-                    && scrap.ScrappedObject is CapitalShip or Starfighter,
-                UnitOwnershipChangedResult transfer => transfer.Location == planet
-                    && transfer.Unit is Fleet or CapitalShip or Starfighter,
-                SceneNodeActivationChangedResult activation => !activation.IsActive
-                    && activation.Node?.GetParentOfType<Planet>() == planet,
-                _ => false,
+                SpaceCombatResult combat => combat.Planet,
+                BombardmentResult bombardment => bombardment.Planet,
+                GameObjectEnrouteResult { GameObject: Fleet or CapitalShip or Starfighter } move =>
+                    move.PreviousPlanet,
+                UnitPlacedResult { Unit: Fleet or CapitalShip or Starfighter } placement
+                    when placement.Unit.GetParentOfType<Planet>() != placement.PreviousPlanet =>
+                    placement.PreviousPlanet,
+                GameObjectDestroyedResult
+                {
+                    Reason: not UnitDestructionReason.Combat,
+                    DestroyedObject: Fleet or CapitalShip or Starfighter
+                } loss => loss.Location ?? loss.Context as Planet,
+                GameObjectScrappedResult { ScrappedObject: CapitalShip or Starfighter } scrap =>
+                    scrap.Context as Planet,
+                UnitOwnershipChangedResult { Unit: Fleet or CapitalShip or Starfighter } transfer =>
+                    transfer.Location,
+                SceneNodeActivationChangedResult { IsActive: false } activation =>
+                    activation.Node?.GetParentOfType<Planet>(),
+                _ => null,
             };
 
         /// <summary>

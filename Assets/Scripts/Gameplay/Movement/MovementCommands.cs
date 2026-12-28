@@ -2021,31 +2021,41 @@ namespace Rebellion.Gameplay
             ICollection<GameResult> results
         )
         {
-            List<IMovable> personnel = arrivals
+            // A duel can replace or cancel another traveler's trip during this pass.
+            var personnel = arrivals
                 .Where(movable =>
                     IsFreePersonnel(movable)
                     && movable.GetParent() is not Mission
                     && movable.Movement?.ResolveEncounterOnArrival == true
                     && movable.Movement.IsComplete()
                 )
+                .Select(unit => (Unit: unit, Leg: unit.Movement))
                 .ToList();
             foreach (
-                IGrouping<(string GroupID, Planet Destination), IMovable> group in personnel
-                    .Where(movable => !string.IsNullOrEmpty(movable.Movement?.MovementGroupID))
-                    .GroupBy(movable =>
-                        (movable.Movement.MovementGroupID, movable.GetParentOfType<Planet>())
+                var group in personnel
+                    .Where(member => !string.IsNullOrEmpty(member.Leg.MovementGroupID))
+                    .GroupBy(member =>
+                        (
+                            member.Leg.MovementGroupID,
+                            Destination: member.Unit.GetParentOfType<Planet>()
+                        )
                     )
             )
             {
-                ResolvePersonnelEncounters(group.ToList(), group.Key.Destination, results);
+                ResolvePersonnelEncounters(
+                    group
+                        .Where(member => member.Unit.Movement == member.Leg)
+                        .Select(member => member.Unit)
+                        .ToList(),
+                    group.Key.Destination,
+                    results
+                );
             }
 
-            foreach (
-                IMovable movable in personnel.Where(movable =>
-                    string.IsNullOrEmpty(movable.Movement?.MovementGroupID)
-                )
-            )
+            foreach (var (movable, leg) in personnel)
             {
+                if (!string.IsNullOrEmpty(leg.MovementGroupID) || movable.Movement != leg)
+                    continue;
                 ResolvePersonnelEncounters(
                     new[] { movable },
                     movable.GetParentOfType<Planet>(),
