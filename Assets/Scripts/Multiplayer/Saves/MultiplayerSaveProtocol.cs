@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
+using Rebellion.Game;
 using UnityEngine;
 
 namespace Rebellion.Multiplayer
@@ -427,6 +428,24 @@ namespace Rebellion.Multiplayer
                         );
                     CompleteCurrent();
                     break;
+                case MultiplayerMessageType.PersistenceLoadRejected:
+                    ValidateCurrent(command);
+                    if (
+                        !_current.load
+                        || IsTransferringScene
+                        || _preparing
+                        || _guestPrepared
+                        || (_role == MultiplayerRole.Host ? _checkpoint == null : !_readySent)
+                    )
+                        throw new InvalidDataException(
+                            "The shared load is not awaiting validation."
+                        );
+                    CompleteCurrent(
+                        new IOException(
+                            "The other player could not load this saved game. Check that both players have the required mods enabled."
+                        )
+                    );
+                    break;
                 case MultiplayerMessageType.PersistenceFailed:
                     Fail(new IOException(command.error), false);
                     break;
@@ -453,7 +472,7 @@ namespace Rebellion.Multiplayer
             }
             catch (Exception exception)
             {
-                if (!_disposed)
+                if (!_disposed && !TryRejectLoad(command, exception))
                     Fail(
                         new IOException(
                             "The host could not prepare the shared checkpoint: "
@@ -486,7 +505,7 @@ namespace Rebellion.Multiplayer
             }
             catch (Exception exception)
             {
-                if (!_disposed)
+                if (!_disposed && !TryRejectLoad(checkpoint.Command, exception))
                     Fail(
                         new IOException(
                             "The peer copy or load preparation failed; the host copy may already exist: "
@@ -511,9 +530,40 @@ namespace Rebellion.Multiplayer
         }
 
         /// <summary>
-        /// Releases a completed checkpoint and resolves only the request owned by this process.
+        /// Rejects a load while both participants still own the outgoing game.
         /// </summary>
-        private void CompleteCurrent()
+        /// <param name="command">The request being prepared.</param>
+        /// <param name="error">The local preparation failure.</param>
+        /// <returns>Whether the failure was handled as a rejected load.</returns>
+        private bool TryRejectLoad(MultiplayerSaveRequest command, Exception error)
+        {
+            if (
+                !command.load
+                || _current?.token != command.token
+                || Failure != null
+                || IsTransferringScene
+                || _checkpoint != null
+                || error
+                    is not (
+                        InvalidOperationException
+                        or InvalidDataException
+                        or IOException
+                        or UnauthorizedAccessException
+                    )
+            )
+                return false;
+
+            Send(MultiplayerMessageType.PersistenceLoadRejected, _current);
+            if (Failure == null)
+                CompleteCurrent(new IOException(error.Message, error));
+            return true;
+        }
+
+        /// <summary>
+        /// Releases a checkpoint and resolves only the request owned by this process.
+        /// </summary>
+        /// <param name="rejection">A load failure before transfer, if any.</param>
+        private void CompleteCurrent(IOException rejection = null)
         {
             _lastCompletedToken = _current.token;
             bool localRequest = _current.guestRequest == (_role == MultiplayerRole.Guest);
@@ -530,6 +580,11 @@ namespace Rebellion.Multiplayer
             _guestPrepared = false;
             _readySent = false;
             IsTransferringScene = false;
+            if (rejection != null)
+            {
+                completion?.TrySetException(rejection);
+                return;
+            }
             completion?.TrySetResult(true);
             CheckpointCompleted?.Invoke();
         }
@@ -664,5 +719,7 @@ namespace Rebellion.Multiplayer
     {
         public MultiplayerSaveRequest Command { get; set; }
         public byte[] Payload { get; set; }
+        public GameRoot LoadedGame { get; set; }
+        public ContentPack LoadedContent { get; set; }
     }
 }

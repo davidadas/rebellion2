@@ -32,7 +32,7 @@ namespace Rebellion.Modding
                     $"[{ID}] Queries require an active campaign."
                 );
 
-        private readonly List<Func<GameResultBus, IDisposable>> _observers = new();
+        private readonly List<Action<IReadOnlyList<GameResult>>> _observers = new();
         private readonly List<IDisposable> _connections = new();
         private GameMod _mod;
         private GameSession _session;
@@ -80,25 +80,23 @@ namespace Rebellion.Modding
                 throw new InvalidOperationException(
                     $"[{ID}] Register observers during GameMod.Initialize."
                 );
-            _observers.Add(bus =>
-                bus.ObserveAll(results =>
+            _observers.Add(results =>
+            {
+                // Mod callbacks consume one result at a time. Share the settled batch across them.
+                for (int i = 0; i < results.Count; i++)
                 {
-                    // Mod callbacks consume one result at a time. Share the settled batch across them.
-                    for (int i = 0; i < results.Count; i++)
+                    if (results[i] is not T result)
+                        continue;
+                    try
                     {
-                        if (results[i] is not T result)
-                            continue;
-                        try
-                        {
-                            handler(Game, result);
-                        }
-                        catch (Exception error)
-                        {
-                            ReportFailure(typeof(T).Name, error);
-                        }
+                        handler(Game, result);
                     }
-                })
-            );
+                    catch (Exception error)
+                    {
+                        ReportFailure(typeof(T).Name, error);
+                    }
+                }
+            });
         }
 
         /// <summary>
@@ -125,13 +123,18 @@ namespace Rebellion.Modding
         /// </summary>
         /// <param name="session">The active session.</param>
         /// <param name="coordinated">Whether failures must abort coordinated gameplay.</param>
-        internal void Connect(GameSession session, bool coordinated)
+        /// <param name="restored">Settled results from reconstruction, delivered only to mod observers.</param>
+        internal void Connect(
+            GameSession session,
+            bool coordinated,
+            IReadOnlyList<GameResult> restored = null
+        )
         {
             _session = session;
             Game = session.Game;
             _coordinated = coordinated;
             foreach (var observe in _observers)
-                _connections.Add(observe(session.Results));
+                _connections.Add(session.Results.ObserveAll(observe));
             try
             {
                 _mod.OnGameLoaded(Game);
@@ -140,6 +143,9 @@ namespace Rebellion.Modding
             {
                 ReportFailure(nameof(GameMod.OnGameLoaded), error);
             }
+            if (restored is { Count: > 0 })
+                foreach (var observe in _observers)
+                    observe(restored);
         }
 
         /// <summary>

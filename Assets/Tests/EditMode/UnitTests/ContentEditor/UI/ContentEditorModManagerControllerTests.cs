@@ -1894,7 +1894,10 @@ namespace Rebellion.Tests.ContentEditor.UI
                 "Assemblies"
             );
             Directory.CreateDirectory(assemblies);
-            File.WriteAllText(Path.Combine(assemblies, "Mod.dll"), Guid.NewGuid().ToString("N"));
+            TestPackFixture.WriteAssembly(
+                Path.Combine(assemblies, "Mod.dll"),
+                Guid.NewGuid().ToString("N")
+            );
             string path = Path.Combine(UserDataPaths.GameRoot, "approved-gameplay-code.txt");
             string previous = File.Exists(path) ? File.ReadAllText(path) : null;
             try

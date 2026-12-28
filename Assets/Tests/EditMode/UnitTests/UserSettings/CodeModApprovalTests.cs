@@ -24,7 +24,7 @@ namespace Rebellion.Tests.Managers
                     "Assemblies",
                     "raid.dll"
                 );
-                File.WriteAllText(dll, Guid.NewGuid().ToString("N"));
+                TestPackFixture.WriteAssembly(dll, Guid.NewGuid().ToString("N"));
                 CodeModApproval pending = CodeModApproval.PrepareTest(pack, profile);
                 Assert.IsNotNull(pending);
                 Assert.IsFalse(Directory.Exists(profile));

@@ -14,8 +14,6 @@ namespace Rebellion.Multiplayer
         private MultiplayerSaveProtocol _saveProtocol;
         private MultiplayerDisconnectedSaves _localSaves;
         private UserGameplaySettings _hostAutosaveSettings;
-        private GameRoot _loadedSave;
-        private ContentPack _loadedSaveContent;
 
         /// <summary>
         /// Gets whether the admitted connection owns an agreed transition between strategy scenes.
@@ -333,8 +331,6 @@ namespace Rebellion.Multiplayer
                     throw new OperationCanceledException(
                         "The outgoing game no longer owns this load."
                     );
-                _loadedSave = game;
-                _loadedSaveContent = content;
                 MultiplayerSnapshot snapshot = MultiplayerSnapshotCodec.Capture(game);
                 command.snapshotHash = snapshot.Hash;
                 command.simulationBuild = MultiplayerCompatibility.SimulationBuild;
@@ -343,6 +339,8 @@ namespace Rebellion.Multiplayer
                 {
                     Command = command,
                     Payload = snapshot.Payload,
+                    LoadedGame = game,
+                    LoadedContent = content,
                 };
             }
 
@@ -421,8 +419,8 @@ namespace Rebellion.Multiplayer
                     throw new OperationCanceledException(
                         "The admitted connection no longer owns this load."
                     );
-                _loadedSave = game;
-                _loadedSaveContent = content;
+                checkpoint.LoadedGame = game;
+                checkpoint.LoadedContent = content;
                 return;
             }
 
@@ -540,7 +538,7 @@ namespace Rebellion.Multiplayer
         /// <param name="checkpoint">The preflighted authoritative saved state.</param>
         private void BeginPersistenceTransfer(MultiplayerSaveCheckpoint checkpoint)
         {
-            if (_loadedSave == null || _loadedSaveContent == null)
+            if (checkpoint.LoadedGame == null || checkpoint.LoadedContent == null)
                 throw new InvalidOperationException(
                     "The shared saved game has not finished preparation."
                 );
@@ -549,23 +547,21 @@ namespace Rebellion.Multiplayer
                     "Another application content transition is already active."
                 );
             MultiplayerLaunchConfiguration previous = _launchConfiguration;
-            _hostSummary = _loadedSave.Summary;
+            _hostSummary = checkpoint.LoadedGame.Summary;
             BeginInitialization(checkpoint.Command.token, checkpoint.Command.snapshotHash);
-            _lobbyContent = _loadedSaveContent;
+            _lobbyContent = checkpoint.LoadedContent;
             _launchConfiguration = new MultiplayerLaunchConfiguration(
                 _hostSummary,
                 _role == MultiplayerRole.Host ? previous.HostFactionID : previous.GuestFactionID,
                 previous.HostFactionID,
                 previous.GuestFactionID,
-                _loadedSave
+                checkpoint.LoadedGame
             );
             _remoteReady = false;
             _awaitingSnapshotReceipt = false;
             _pendingInitialSnapshot = null;
             DetachGameForSceneTransfer(_sessionManager);
-            _launchGame(_loadedSaveContent, _launchConfiguration);
-            _loadedSave = null;
-            _loadedSaveContent = null;
+            _launchGame(checkpoint.LoadedContent, _launchConfiguration);
             SetStatus("Loading the shared checkpoint");
         }
 
@@ -578,8 +574,6 @@ namespace Rebellion.Multiplayer
             bool interruptedTransfer = IsTransferringScene;
             _saveProtocol?.Dispose();
             _saveProtocol = null;
-            _loadedSave = null;
-            _loadedSaveContent = null;
             _hostAutosaveSettings = null;
             if (interruptedTransfer)
                 _recoverInterruptedLoad(

@@ -113,6 +113,70 @@ namespace Rebellion.Tests.ContentEditor
             Assert.That(File.ReadAllText(code.Output), Is.EqualTo("previous"));
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task BuildAsync_TwoMods_InitializesBeforePatchingAndRollsBackFailureAsync(
+            bool failPatch
+        )
+        {
+            using var seed = CreateLoadableProject();
+            string id = "first-" + Guid.NewGuid().ToString("N");
+            using var first = CreateMod(id);
+            using var second = CreateMod("second-" + Guid.NewGuid().ToString("N"));
+            var a = new ContentEditorCodeProject(first);
+            var b = new ContentEditorCodeProject(second);
+            a.Create();
+            b.Create();
+            File.WriteAllText(
+                Path.Combine(a.Source, "Mod.cs"),
+                @"using HarmonyLib;
+using Rebellion.Modding;
+[HarmonyPatch(typeof(Mod), nameof(Mod.Target))]
+public sealed class Mod : GameMod {
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    public static int Target() => 1;
+    [HarmonyPostfix] public static void Postfix(ref int __result) => __result = 2;
+}"
+            );
+            string owner = "rebellion2." + id;
+            string patch = failPatch ? @"[HarmonyPatch(typeof(Mod), ""Missing"")]" : "";
+            File.WriteAllText(
+                Path.Combine(b.Source, "Mod.cs"),
+                $@"using HarmonyLib;
+using Rebellion.Modding;
+{patch}
+public sealed class Mod : GameMod {{
+    public override void Initialize(ModContext context) {{
+        if (Harmony.HasAnyPatches(""{owner}"")) throw new System.Exception(""Premature patch"");
+    }}
+    [HarmonyPostfix] public static void Postfix() {{ }}
+}}"
+            );
+            await BuildStarterAsync(a);
+            await BuildStarterAsync(b);
+            var mods = new[]
+            {
+                new CodeMod(first.Mod, a.Output),
+                new CodeMod(second.Mod, b.Output),
+            };
+            if (!failPatch)
+            {
+                Assert.AreEqual(2, CodeModRuntime.Load(mods).Count);
+                return;
+            }
+            var failure = Assert.Throws<InvalidDataException>(() => CodeModRuntime.Load(mods));
+            StringAssert.Contains("Cannot patch", failure.Message);
+            var harmony = Assembly
+                .LoadFrom(ModRuntimePaths.HarmonyPath)
+                .GetType("HarmonyLib.Harmony", true);
+            Assert.IsFalse(
+                (bool)
+                    harmony
+                        .GetMethod("HasAnyPatches", new[] { typeof(string) })
+                        .Invoke(null, new object[] { owner })
+            );
+        }
+
         [Test]
         public async Task BuildAsync_CompiledHarmonyMod_RestoresPatchedValueOnReloadAsync()
         {
@@ -185,6 +249,32 @@ public sealed class Mod : ModBase
                 manager.EndGame();
             }
             Assert.IsNull(context.Game);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task ValidateWorkingCopyAsync_SaveWithoutBuild_LeavesSourceEditableAsync(
+            bool clean
+        )
+        {
+            using var seed = CreateLoadableProject();
+            using var mod = CreateMod();
+            var code = new ContentEditorCodeProject(mod);
+            code.Create();
+            if (clean)
+            {
+                await BuildStarterAsync(code);
+                code.Clean();
+            }
+
+            await ContentPackEditorExporter.ValidateWorkingCopyAsync(
+                mod,
+                null,
+                CancellationToken.None,
+                checkStartupAndMedia: false
+            );
+            Assert.IsFalse(File.Exists(code.Output));
+            await AssertBlockedAsync<IOException>(mod, "Build the C# project");
         }
 
         [Test]

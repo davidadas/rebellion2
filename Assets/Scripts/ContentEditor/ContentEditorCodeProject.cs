@@ -150,14 +150,18 @@ public sealed class Mod : GameMod
     /// <param name="project">The project supplying this snapshot.</param>
     /// <param name="staging">The frozen runtime folder.</param>
     /// <param name="token">Cancellation for the source scan.</param>
+    /// <param name="requireBuild">Whether editable source needs a compiled DLL.</param>
     internal static void ValidateSnapshot(
         ContentPackEditorProject project,
         string staging,
-        CancellationToken token
+        CancellationToken token,
+        bool requireBuild
     )
     {
         bool editable =
-            Available(project) && new ContentEditorCodeProject(project).RequiresBuild(token);
+            requireBuild
+            && Available(project)
+            && new ContentEditorCodeProject(project).RequiresBuild(token);
         string[] files = Directory
             .EnumerateFiles(staging, "*", SearchOption.AllDirectories)
             .Where(file =>

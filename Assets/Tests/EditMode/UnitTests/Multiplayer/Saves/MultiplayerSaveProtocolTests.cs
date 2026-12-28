@@ -595,6 +595,48 @@ namespace Rebellion.Tests.Multiplayer
             Assert.That(peers.HostOperations, Is.Empty);
         }
 
+        [TestCase(false, false)]
+        [TestCase(false, true)]
+        [TestCase(true, false)]
+        [TestCase(true, true)]
+        public async Task RequestAsync_LoadRejected_KeepsBothPlayersInTheGameAsync(
+            bool guestRequest,
+            bool guestRejects
+        )
+        {
+            using PeerPair peers = new();
+            if (guestRejects)
+                peers.GuestWriteFailure = new InvalidDataException("Content mismatch.");
+            else
+                peers.HostLoadFailure = new InvalidOperationException("Missing code mod.");
+            int completed = 0;
+            peers.Host.CheckpointCompleted += () => completed++;
+            peers.Guest.CheckpointCompleted += () => completed++;
+            Task<bool> request = guestRequest
+                ? peers.Guest.RequestAsync(
+                    "save",
+                    null,
+                    true,
+                    new MultiplayerSnapshot(new byte[] { 1 }, "hash")
+                )
+                : peers.Host.RequestAsync("save", null, true);
+            peers.Flush();
+
+            Assert.That(request.IsFaulted, Is.True);
+            Assert.That(request.Exception.InnerException, Is.TypeOf<IOException>());
+            Assert.That(peers.Host.Failure, Is.Null);
+            Assert.That(peers.Guest.Failure, Is.Null);
+            Assert.That(peers.HostTransfers + peers.GuestTransfers, Is.Zero);
+            Assert.That(completed, Is.Zero);
+            Assert.That(peers.Host.BlocksGameplay || peers.Guest.BlocksGameplay, Is.False);
+
+            peers.GuestWriteFailure = null;
+            Task<bool> save = peers.Host.RequestAsync("next", "Next", false);
+            peers.Flush();
+            Assert.That(save.IsCompleted, Is.True);
+            Assert.That(await save, Is.True);
+        }
+
         private sealed class PeerPair : IDisposable
         {
             internal readonly Queue<MultiplayerPacket> ToHost = new();
@@ -618,6 +660,7 @@ namespace Rebellion.Tests.Multiplayer
             };
             internal GameMetadata GuestMetadata;
             internal TaskCompletionSource<bool> GuestWriteGate;
+            internal Exception HostLoadFailure;
             internal Exception GuestWriteFailure;
             internal bool HostStable = true;
             internal bool GuestStable = true;
@@ -710,6 +753,8 @@ namespace Rebellion.Tests.Multiplayer
                 HostOperations.Add(command.load ? "load" : "save");
                 if (command.load)
                 {
+                    if (HostLoadFailure != null)
+                        throw HostLoadFailure;
                     LoadSources.Add(sourcePayload);
                     LoadSourceHashes.Add(command.snapshotHash);
                     command.snapshotHash = "verified-saved-state";

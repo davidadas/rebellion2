@@ -121,6 +121,49 @@ namespace Rebellion.Tests.Managers
                 Directory.Delete(_fixtureDirectory, true);
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void StartLoadedGame_DisplacedFighter_ReportsLossToModOnce(bool replace)
+        {
+            var mod = new ModContext(
+                ContentModDefinition.Create("patrol", "1", "Patrol", _contentPack.Definition)
+            );
+            var observer = new LossObserver();
+            mod.Initialize(observer);
+            _sessionManager = new GameSessionManager(
+                _contentPack,
+                _saveGameManager,
+                mods: new[] { mod }
+            );
+            if (replace)
+                _sessionManager.StartGame(CreateGame());
+            var game = new GameRoot { Summary = _contentPack.CreateDefaultGameSummary() };
+            foreach (var faction in _contentPack.GameData.Factions)
+                game.GetFactions().Add(faction);
+            var sector = new PlanetSector { InstanceID = "sector" };
+            var planet = new Planet { InstanceID = "home" };
+            var fighter = new Starfighter
+            {
+                TypeID = "SFEM01",
+                InstanceID = "fighter",
+                OwnerInstanceID = "FNEMP1",
+                CurrentSquadronSize = 12,
+                ManufacturingStatus = ManufacturingStatus.Complete,
+            };
+            game.AttachNode(sector, game.Galaxy);
+            game.AttachNode(planet, sector);
+            game.AttachNode(fighter, planet);
+            planet.OwnerInstanceID = "FNALL1";
+
+            if (replace)
+                _sessionManager.ReplaceGame(game);
+            else
+                _sessionManager.StartLoadedGame(game);
+
+            Assert.IsNull(game.GetSceneNodeByInstanceID<Starfighter>("fighter"));
+            CollectionAssert.AreEqual(new[] { game }, observer.Losses);
+        }
+
         [Test]
         public void StartGame_AnalyticsEnabled_RecordsRuntimeLifecycle()
         {
@@ -1839,6 +1882,24 @@ namespace Rebellion.Tests.Managers
             completion.SetResult(true);
 
             Assert.IsFalse(await waiting);
+        }
+
+        private sealed class LossObserver : GameMod
+        {
+            public List<GameRoot> Losses { get; } = new();
+
+            /// <summary>
+            /// Records which campaign owns each fighter loss reported to the mod.
+            /// </summary>
+            /// <param name="context">The mod's observer registry.</param>
+            public override void Initialize(ModContext context) =>
+                context.Observe<GameObjectDestroyedResult>(
+                    (game, result) =>
+                    {
+                        if (result.DestroyedObject is Starfighter)
+                            Losses.Add(game);
+                    }
+                );
         }
 
         private sealed class FailingMod : GameMod

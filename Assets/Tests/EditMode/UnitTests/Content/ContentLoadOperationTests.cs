@@ -722,7 +722,7 @@ namespace Rebellion.Tests.Content
             string file = Path.Combine(_modDirectory, "Assemblies", "Mod.dll");
             Directory.CreateDirectory(Path.GetDirectoryName(file));
             if (original != null)
-                File.WriteAllText(file, original);
+                TestPackFixture.WriteAssembly(file, original);
             var initial = OpenModSelection();
             var summary = initial.CreateDefaultGameSummary();
             _saves.SaveGameData(new GameRoot { Summary = summary }, "campaign");
@@ -742,7 +742,7 @@ namespace Rebellion.Tests.Content
             if (replacement == null)
                 File.Delete(file);
             else
-                File.WriteAllText(file, replacement);
+                TestPackFixture.WriteAssembly(file, replacement);
             Assert.IsTrue(initial.MatchesContentIdentity(metadata));
             var restarted = OpenModSelection();
             Assert.IsFalse(restarted.MatchesContentIdentity(metadata));

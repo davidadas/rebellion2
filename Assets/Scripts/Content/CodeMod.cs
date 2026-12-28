@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Security.Cryptography;
 
 namespace Rebellion.Modding
@@ -36,31 +37,61 @@ namespace Rebellion.Modding
         /// Discovers one assembly per enabled mod in the resolved load order.
         /// </summary>
         /// <param name="resolver">The verified content selection.</param>
+        /// <param name="reject">Optional startup recovery callback for an unusable layer.</param>
         /// <returns>The ordered code layers.</returns>
-        internal static List<CodeMod> Read(ContentFileResolver resolver)
+        internal static List<CodeMod> Read(
+            ContentFileResolver resolver,
+            Action<string, string> reject = null
+        )
         {
             List<CodeMod> mods = new();
+            var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             for (int i = 0; i < resolver.Mods.Count; i++)
             {
+                var manifest = resolver.Mods[i];
                 string directory = resolver.GetAssemblyDirectory(i);
                 if (!Directory.Exists(directory))
                     continue;
-                string[] files = Directory
-                    .GetFiles(directory)
-                    .Where(file =>
-                        string.Equals(
-                            Path.GetExtension(file),
-                            ".dll",
-                            StringComparison.OrdinalIgnoreCase
+                try
+                {
+                    string[] candidates = Directory
+                        .EnumerateFiles(directory)
+                        .Where(file =>
+                            Path.GetExtension(file)
+                                .Equals(".dll", StringComparison.OrdinalIgnoreCase)
                         )
+                        .Take(2)
+                        .ToArray();
+                    if (candidates.Length > 1)
+                        throw new InvalidDataException(
+                            $"Mod {manifest.ID} must supply a single gameplay DLL. Harmony is supplied by the game."
+                        );
+                    if (candidates.Length == 0)
+                        continue;
+                    // Inspect metadata without loading or executing unapproved code.
+                    var mod = new CodeMod(manifest, candidates[0]);
+                    string name = AssemblyName.GetAssemblyName(candidates[0]).Name;
+                    if (!names.TryAdd(name, manifest.ID))
+                        throw new InvalidDataException(
+                            $"Mods '{names[name]}' and '{manifest.ID}' use the same assembly '{name}'. Enable only one."
+                        );
+                    mods.Add(mod);
+                }
+                catch (Exception error)
+                    when (error
+                            is InvalidDataException
+                                or IOException
+                                or BadImageFormatException
+                                or UnauthorizedAccessException
                     )
-                    .ToArray();
-                if (files.Length > 1)
-                    throw new InvalidDataException(
-                        $"Mod {resolver.Mods[i].ID} must supply a single gameplay DLL. Harmony is supplied by the game."
-                    );
-                if (files.Length == 1)
-                    mods.Add(new CodeMod(resolver.Mods[i], files[0]));
+                {
+                    if (reject == null)
+                        throw new InvalidDataException(
+                            $"Cannot use mod '{manifest.ID}'. {error.Message}",
+                            error
+                        );
+                    reject(manifest.ID, error.Message);
+                }
             }
             return mods;
         }

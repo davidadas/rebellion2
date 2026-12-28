@@ -13,6 +13,49 @@ namespace Rebellion.Tests.ContentEditor.Publishing
     [TestFixture]
     public sealed class ThunderstorePackageExporterTests : ContentPackEditorTestBase
     {
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task WriteArchiveAsync_BackupSource_InstallsWithoutShippingSourceAsync(
+            bool thunderstore
+        )
+        {
+            using var baseline = CreateLoadableProject();
+            using var mod = ContentPackEditorStorage.CreateInFolder(
+                contentRoot,
+                baseline.BasePackID,
+                Path.Combine(contentRoot, "working"),
+                "backup-mod",
+                "Backup mod",
+                "1.0.0",
+                asMod: true
+            );
+            var backup = Directory.CreateDirectory(Path.Combine(mod.ProjectRootPath, "Source-old"));
+            File.WriteAllText(Path.Combine(backup.FullName, "Mod.CS"), "private draft");
+            string archive = Path.Combine(contentRoot, "backup.zip");
+            if (thunderstore)
+                await ThunderstorePackageExporter.WriteArchiveAsync(
+                    mod,
+                    CreateSettings(mod),
+                    archive
+                );
+            else
+                await ContentPackEditorExporter.WriteArchiveAsync(mod, archive);
+
+            using var zip = ZipFile.OpenRead(archive);
+            Assert.IsFalse(
+                zip.Entries.Any(entry =>
+                    entry.Name.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)
+                )
+            );
+            var store = new ModPackageStore(contentRoot, new ThunderstoreClient());
+            await store.InstallLocalAsync(
+                archive,
+                Array.Empty<string>(),
+                null,
+                CancellationToken.None
+            );
+        }
+
         [TestCase("Team-Dependency-1.2.3")]
         [TestCase("team-name-pack-name-1.2.3")]
         public async Task WriteArchiveAsync_PinnedDependencies_ExportsMetadataAndExcludesPrivateDraftsAsync(

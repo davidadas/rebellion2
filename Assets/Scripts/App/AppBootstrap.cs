@@ -262,7 +262,7 @@ public sealed class AppBootstrap : MonoBehaviour
             );
             _userSettingsManager.Save();
             ContentRecoveryMessage =
-                "Unapproved code and dependent mods were disabled. Enable them here to review.";
+                "Unapproved or incompatible code mods and their dependents were disabled. Review them in Mods.";
         }
         FrameRateMonitor.EnsureExists(
             transform,

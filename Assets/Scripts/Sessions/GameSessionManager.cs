@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
 using Rebellion.Game;
+using Rebellion.Game.Results;
 using Rebellion.Gameplay;
 using Rebellion.Modding;
 using Rebellion.PlayerRequests;
@@ -203,12 +204,14 @@ public sealed class GameSessionManager
         game.Metadata ??= new GameMetadata();
         if (string.IsNullOrEmpty(game.Metadata.CampaignID))
             game.Metadata.CampaignID = Guid.NewGuid().ToString("N");
+        var restored = _mods.Count == 0 ? null : new List<GameResult>();
         GameSession session = new GameSession(
             game,
             _contentPack.GameData,
-            () => _pendingAutosaveSettings == null && _pendingSaveCaptures == 0
+            () => _pendingAutosaveSettings == null && _pendingSaveCaptures == 0,
+            restored
         );
-        return BindSession(session, owner);
+        return BindSession(session, owner, restored);
     }
 
     /// <summary>
@@ -216,8 +219,13 @@ public sealed class GameSessionManager
     /// </summary>
     /// <param name="session">The initialized simulation session.</param>
     /// <param name="owner">The declared coordinated owner, or null for local execution.</param>
+    /// <param name="restored">Results settled before the mod observers could attach.</param>
     /// <returns>The active session.</returns>
-    private GameSession BindSession(GameSession session, IGameSessionOwner owner)
+    private GameSession BindSession(
+        GameSession session,
+        IGameSessionOwner owner,
+        IReadOnlyList<GameResult> restored
+    )
     {
         GameManager clock = new GameManager(() => session.Game, session.Tick);
         _activeGameSession = session;
@@ -243,7 +251,7 @@ public sealed class GameSessionManager
         try
         {
             owner?.BindSessionManager(this);
-            ConnectMods();
+            ConnectMods(restored);
         }
         catch
         {
@@ -256,10 +264,11 @@ public sealed class GameSessionManager
     /// <summary>
     /// Connects only playable campaigns, before loaded encounters can publish results.
     /// </summary>
-    private void ConnectMods()
+    /// <param name="restored">Results settled before the mod observers could attach.</param>
+    private void ConnectMods(IReadOnlyList<GameResult> restored)
     {
         foreach (ModContext mod in _mods)
-            mod.Connect(_activeGameSession, HasCoordinatedSession);
+            mod.Connect(_activeGameSession, HasCoordinatedSession, restored);
     }
 
     /// <summary>
@@ -745,11 +754,12 @@ public sealed class GameSessionManager
         bool pendingMultiplayerStart =
             _campaignAnalyticsTracker?.HasPendingMultiplayerStart == true
             && _activeGameSession.Game.Metadata.CampaignID == game.Metadata?.CampaignID;
-        _activeGameSession.ReplaceGame(game);
+        var restored = _mods.Count == 0 ? null : new List<GameResult>();
+        _activeGameSession.ReplaceGame(game, restored);
         DisconnectMods();
         try
         {
-            ConnectMods();
+            ConnectMods(restored);
         }
         catch
         {

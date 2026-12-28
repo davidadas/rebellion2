@@ -629,6 +629,7 @@ namespace Rebellion.Multiplayer
                     case MultiplayerMessageType.PersistenceReceipt:
                     case MultiplayerMessageType.PersistenceComplete:
                     case MultiplayerMessageType.PersistenceTransfer:
+                    case MultiplayerMessageType.PersistenceLoadRejected:
                     case MultiplayerMessageType.PersistenceFailed:
                         if (_saveProtocol == null)
                         {

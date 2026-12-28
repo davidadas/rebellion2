@@ -244,7 +244,13 @@ internal static class ContentPackEditorExporter
                     IsValidationDocument(path)
                     || path.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)
                 );
-            await WriteSnapshotAsync(project, staging, cancellationToken, documents);
+            await WriteSnapshotAsync(
+                project,
+                staging,
+                cancellationToken,
+                documents,
+                requireBuild: checkStartupAndMedia
+            );
             using ContentPackEditorProject snapshot = ContentPackEditorStorage.OpenFolder(
                 project.ContentRootPath,
                 staging,
@@ -458,12 +464,14 @@ internal static class ContentPackEditorExporter
     /// <param name="staging">The owned staging directory.</param>
     /// <param name="cancellationToken">The requested cancellation.</param>
     /// <param name="localFiles">An optional prefiltered set of authored files.</param>
+    /// <param name="requireBuild">Whether this snapshot must be ready to run.</param>
     /// <returns>The completion of the snapshot copy.</returns>
     internal static async Task WriteSnapshotAsync(
         ContentPackEditorProject project,
         string staging,
         CancellationToken cancellationToken,
-        IEnumerable<string> localFiles = null
+        IEnumerable<string> localFiles = null,
+        bool requireBuild = true
     )
     {
         foreach (ContentPackEditorDocument document in project.AllDocuments)
@@ -504,6 +512,7 @@ internal static class ContentPackEditorExporter
             .Where(source =>
                 !source.EndsWith(".meta", StringComparison.OrdinalIgnoreCase)
                 && !source.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase)
+                && !source.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)
                 && !Path.GetRelativePath(root, source)
                     .Split(Path.DirectorySeparatorChar)[0]
                     .Equals(
@@ -551,6 +560,11 @@ internal static class ContentPackEditorExporter
             File.WriteAllText(document.Path, document.Text);
             await Task.Yield();
         }
-        ContentEditorCodeProject.ValidateSnapshot(project, staging, cancellationToken);
+        ContentEditorCodeProject.ValidateSnapshot(
+            project,
+            staging,
+            cancellationToken,
+            requireBuild
+        );
     }
 }

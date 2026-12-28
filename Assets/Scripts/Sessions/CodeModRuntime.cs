@@ -120,16 +120,45 @@ namespace Rebellion.Modding
                 try
                 {
                     mod.Context.Initialize((GameMod)Activator.CreateInstance(mod.Entry));
-                    object patcher = Activator.CreateInstance(
-                        harmony,
-                        "rebellion2." + mod.Context.ID
-                    );
-                    patchAll.Invoke(patcher, new object[] { mod.Entry.Assembly });
                 }
                 catch (Exception error)
                 {
                     throw new InvalidDataException(
-                        $"Cannot start {mod.Context.ID}. {error.Message} {error.GetBaseException().Message}"
+                        $"Cannot initialize {mod.Context.ID}. {error.GetBaseException().Message}",
+                        error
+                    );
+                }
+            }
+
+            var unpatch =
+                harmony.GetMethod("UnpatchAll", new[] { typeof(string) })
+                ?? throw new MissingMethodException("Harmony.UnpatchAll");
+            var applied = new Stack<(object Patcher, string Owner)>();
+            foreach (var mod in pending)
+            {
+                try
+                {
+                    string owner = "rebellion2." + mod.Context.ID;
+                    object patcher = Activator.CreateInstance(harmony, owner);
+                    applied.Push((patcher, owner));
+                    patchAll.Invoke(patcher, new object[] { mod.Entry.Assembly });
+                }
+                catch (Exception error)
+                {
+                    foreach (var item in applied)
+                    {
+                        try
+                        {
+                            unpatch.Invoke(item.Patcher, new object[] { item.Owner });
+                        }
+                        catch (Exception cleanup)
+                        {
+                            Rebellion.Util.Logging.GameLogger.LogException(cleanup);
+                        }
+                    }
+                    throw new InvalidDataException(
+                        $"Cannot patch {mod.Context.ID}. {error.GetBaseException().Message}",
+                        error
                     );
                 }
             }

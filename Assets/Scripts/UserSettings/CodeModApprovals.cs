@@ -40,13 +40,33 @@ internal sealed class CodeModApprovals
     /// <returns>The approved selection in its previous relative order.</returns>
     internal ContentPack FilterStartup(ContentPack pack)
     {
-        if (pack.CodeMods.Count == 0)
-            return pack;
-        var approved = ReadIdentities();
-        var excluded = pack
-            .CodeMods.Where(mod => !approved.Contains(CodeMod.Identity(new[] { mod })))
-            .Select(mod => mod.Manifest.ID)
-            .ToHashSet(StringComparer.Ordinal);
+        var excluded = new HashSet<string>(StringComparer.Ordinal);
+        IReadOnlyList<CodeMod> mods;
+        try
+        {
+            mods = pack.CodeMods;
+        }
+        catch (Exception error)
+            when (error is InvalidDataException or IOException or UnauthorizedAccessException)
+        {
+            mods = CodeMod.Read(
+                pack.FileResolver,
+                (id, message) =>
+                {
+                    excluded.Add(id);
+                    Rebellion.Util.Logging.GameLogger.Warning($"Disabling mod '{id}': {message}");
+                }
+            );
+            if (excluded.Count == 0)
+                throw;
+        }
+        if (mods.Count > 0)
+        {
+            var approved = ReadIdentities();
+            foreach (var mod in mods)
+                if (!approved.Contains(CodeMod.Identity(new[] { mod })))
+                    excluded.Add(mod.Manifest.ID);
+        }
         if (excluded.Count == 0)
             return pack;
 
@@ -56,7 +76,7 @@ internal sealed class CodeModApprovals
             new List<ContentModIssue>(),
             retained.Select(mod => mod.ID).ToArray()
         );
-        return ContentPackLoader.OpenDefaultScenario(
+        ContentPack filtered = ContentPackLoader.OpenDefaultScenario(
             pack.ContentRootPath,
             pack.Definition.ID,
             excluded,
@@ -64,6 +84,16 @@ internal sealed class CodeModApprovals
             requireValidSelection: true,
             appliedModVersions: active.Select(mod => mod.Version).ToArray(),
             packVersion: pack.Definition.Version
+        );
+        if (
+            filtered.Scenario.ID == pack.Scenario.ID
+            || !filtered.Scenarios.Any(item => item.ID == pack.Scenario.ID)
+        )
+            return filtered;
+        return ContentPackLoader.LoadPack(
+            filtered.FileResolver,
+            filtered.Definition,
+            pack.Scenario.ID
         );
     }
 

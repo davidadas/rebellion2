@@ -56,6 +56,17 @@ internal static class TestPackFixture
     }
 
     /// <summary>
+    /// Copies a managed assembly with a fixture-specific marker for code identity tests.
+    /// </summary>
+    /// <param name="path">The test DLL path.</param>
+    /// <param name="marker">The bytes distinguishing this fixture version.</param>
+    internal static void WriteAssembly(string path, string marker)
+    {
+        File.Copy(typeof(ContentPack).Assembly.Location, path, true);
+        File.AppendAllText(path, marker);
+    }
+
+    /// <summary>
     /// Attaches a test-only gameplay assembly without executing it in the test process.
     /// </summary>
     /// <param name="pack">The installed fixture to layer the mod onto.</param>
@@ -68,7 +79,7 @@ internal static class TestPackFixture
             mod.ID
         );
         Directory.CreateDirectory(Path.Combine(root, "Assemblies"));
-        File.WriteAllText(Path.Combine(root, "Assemblies", "raid.dll"), "unloaded");
+        WriteAssembly(Path.Combine(root, "Assemblies", "raid.dll"), "unloaded");
         var resolver = new ContentFileResolver(
             pack.ContentRootPath,
             pack.PackRootPath,

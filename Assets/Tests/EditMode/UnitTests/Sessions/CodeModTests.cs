@@ -66,6 +66,37 @@ namespace Rebellion.Tests.Sessions
         }
 
         [Test]
+        public void Read_InvalidAssembly_ReportsTheModBeforeLoading()
+        {
+            var resolver = new ContentFileResolver(
+                root,
+                root,
+                new[] { Path.Combine(root, "Content") },
+                new[] { first }
+            );
+            var error = Assert.Throws<InvalidDataException>(() => CodeMod.Read(resolver));
+            StringAssert.Contains(first.ID, error.Message);
+        }
+
+        [Test]
+        public void Read_SameAssemblyUnderDifferentModIDs_RejectsSelectionBeforeLoading()
+        {
+            string other = Path.Combine(root, "copy");
+            Directory.CreateDirectory(Path.Combine(other, "Assemblies"));
+            File.Copy(typeof(CodeMod).Assembly.Location, assembly, true);
+            File.Copy(assembly, Path.Combine(other, "Assemblies", "Renamed.dll"));
+            var resolver = new ContentFileResolver(
+                root,
+                root,
+                new[] { Path.Combine(root, "Content"), Path.Combine(other, "Content") },
+                new[] { first, second }
+            );
+
+            var error = Assert.Throws<InvalidDataException>(() => CodeMod.Read(resolver));
+            StringAssert.Contains("same assembly", error.Message);
+        }
+
+        [Test]
         public void Read_EnabledXmlOnlyMod_RequiresNoCodeApproval()
         {
             File.Delete(assembly);

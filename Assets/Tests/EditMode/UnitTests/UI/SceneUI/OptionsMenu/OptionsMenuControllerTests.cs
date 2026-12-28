@@ -912,7 +912,10 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
             );
             string assemblies = Path.Combine(_testModDirectoryPath, "Assemblies");
             Directory.CreateDirectory(assemblies);
-            File.WriteAllText(Path.Combine(assemblies, "Mod.dll"), Guid.NewGuid().ToString("N"));
+            TestPackFixture.WriteAssembly(
+                Path.Combine(assemblies, "Mod.dll"),
+                Guid.NewGuid().ToString("N")
+            );
             File.WriteAllText(
                 Path.Combine(_testModDirectoryPath, "mod.xml"),
                 $"<ContentModDefinition><ID>{id}</ID><DisplayName>Patrol</DisplayName><Version>1.0.0</Version><BasePackID>{pack.Definition.ID}</BasePackID><BasePackVersion>{pack.Definition.Version}</BasePackVersion></ContentModDefinition>"

@@ -124,12 +124,12 @@ namespace Rebellion.Tests.Managers
             }
             string dll = Path.Combine(root, "raid", "Assemblies", "Mod.dll");
             Directory.CreateDirectory(Path.GetDirectoryName(dll));
-            File.WriteAllText(dll, "first");
+            TestPackFixture.WriteAssembly(dll, "first");
             ContentPack before = ContentPackLoader.OpenActive(pack.ContentRootPath);
             Assert.AreEqual(3, before.FileResolver.Mods.Count);
             _approvals.Pending(before.CodeMods).Approve();
             Assert.AreSame(before, _approvals.FilterStartup(before));
-            File.WriteAllText(dll, "replacement");
+            TestPackFixture.WriteAssembly(dll, "replacement");
             ContentPack after = _approvals.FilterStartup(
                 ContentPackLoader.OpenActive(pack.ContentRootPath)
             );
@@ -138,6 +138,55 @@ namespace Rebellion.Tests.Managers
                 after.FileResolver.Mods.Select(mod => mod.ID)
             );
             Assert.IsEmpty(after.CodeMods);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void FilterStartup_UnusableCode_PreservesSelectedScenario(bool duplicateDll)
+        {
+            ContentPack pack = TestPackFixture.Install(Path.Combine(_profile, "Content"));
+            string root = ContentFileResolver.ResolveModsRootPath(pack.ContentRootPath);
+            string folder = Path.Combine(root, "raid");
+            string assemblies = Directory
+                .CreateDirectory(Path.Combine(folder, "Assemblies"))
+                .FullName;
+            File.WriteAllText(
+                Path.Combine(folder, "mod.xml"),
+                $"<ContentModDefinition><ID>raid</ID><DisplayName>Raid</DisplayName><Version>1.0.0</Version><BasePackID>{pack.Definition.ID}</BasePackID><BasePackVersion>{pack.Definition.Version}</BasePackVersion></ContentModDefinition>"
+            );
+            TestPackFixture.WriteAssembly(Path.Combine(assemblies, "Mod.dll"), "new");
+            if (duplicateDll)
+                File.WriteAllText(Path.Combine(assemblies, "Old.dll"), "old");
+            string file = Path.Combine(pack.PackRootPath, "pack.xml");
+            string scenario = Path.Combine(
+                pack.PackRootPath,
+                "Scenarios",
+                "Standard",
+                "scenario.xml"
+            );
+            File.WriteAllText(
+                Path.Combine(Path.GetDirectoryName(scenario), "second.xml"),
+                File.ReadAllText(scenario).Replace("<ID>standard</ID>", "<ID>second</ID>")
+            );
+            File.WriteAllText(
+                file,
+                File.ReadAllText(file)
+                    .Replace(
+                        "</ScenarioPaths>",
+                        "<Path>Scenarios/Standard/second.xml</Path></ScenarioPaths>"
+                    )
+            );
+            var chosen = ContentPackLoader.OpenActive(
+                pack.ContentRootPath,
+                pack.Definition.ID,
+                "second",
+                null
+            );
+
+            var filtered = _approvals.FilterStartup(chosen);
+
+            Assert.IsEmpty(filtered.CodeMods);
+            Assert.AreEqual("second", filtered.Scenario.ID);
         }
 
         [Test]
