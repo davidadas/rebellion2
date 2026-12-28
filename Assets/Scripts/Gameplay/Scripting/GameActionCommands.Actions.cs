@@ -36,6 +36,7 @@ namespace Rebellion.Gameplay.Scripting
                     or RevealToFactionAction
                     or SendMessageAction
                     or PlayVideoAction
+                    or AddOfficerAction
                     or CreateOffMapLocationAction
                     or SendUnitsAction
                     or EscortCaptivesAction
@@ -124,6 +125,9 @@ namespace Rebellion.Gameplay.Scripting
                     Execute(definition, context);
                     break;
                 case ChangeOwnerAction definition:
+                    Execute(definition, context);
+                    break;
+                case AddOfficerAction definition:
                     Execute(definition, context);
                     break;
                 case PlaceUnitsAction definition:
@@ -356,9 +360,28 @@ namespace Rebellion.Gameplay.Scripting
                     action.RelatedSubjectInstanceID,
                     includeDisabled: true
                 );
-            string recipientID = !string.IsNullOrWhiteSpace(action.RecipientFactionBinding)
-                ? context.Evaluation?.GetBindingReference<string>(action.RecipientFactionBinding)
-                : action.RecipientFactionInstanceID;
+            string recipientID = action.RecipientFactionInstanceID;
+            if (!string.IsNullOrWhiteSpace(action.RecipientFactionBinding))
+            {
+                if (
+                    context.Evaluation == null
+                    || !context.Evaluation.TryGetBindingReference(
+                        action.RecipientFactionBinding,
+                        out object boundRecipient
+                    )
+                )
+                    throw new InvalidOperationException(
+                        $"SendMessage could not resolve recipient binding '{action.RecipientFactionBinding}'."
+                    );
+
+                // A neutralization can have a defender without an attacking faction.
+                if (boundRecipient == null)
+                    return;
+
+                recipientID = boundRecipient is Faction faction
+                    ? faction.InstanceID
+                    : boundRecipient as string;
+            }
             if (string.IsNullOrWhiteSpace(recipientID))
                 throw new InvalidOperationException(
                     "SendMessage requires a recipient faction instance ID or binding."
@@ -499,7 +522,7 @@ namespace Rebellion.Gameplay.Scripting
                     action.CaptorLocationInstanceID
                 );
                 if (
-                    offMapCustody == null
+                    offMapCustody?.IsPrison != false
                     || !action.IsCaptured
                     || action.CanEscape
                     || !string.IsNullOrWhiteSpace(action.CaptorFactionInstanceID)
@@ -546,23 +569,19 @@ namespace Rebellion.Gameplay.Scripting
                 );
             if (captorUnit != null && selected.Contains(captorUnit))
                 throw new InvalidOperationException("An officer cannot take themselves captive.");
-            if (
-                selected
-                    .OfType<Officer>()
-                    .Any(officer =>
-                        (offMapCustody != null || officer.GetParent() is OffMapLocation)
-                        && (
-                            offMapCustody == null
-                            || officer.GetParent() != offMapCustody
-                            || officer.Movement != null
-                        )
-                    )
-            )
-                throw new InvalidOperationException(
-                    "Off-map captures require every officer to have arrived at the holding location."
-                );
+            List<Officer> officers = selected.Cast<Officer>().ToList();
+            foreach (Officer officer in officers)
+            {
+                OffMapLocation location = officer.GetParent() as OffMapLocation;
+                if (!action.IsCaptured && location is { IsPrison: true })
+                    continue;
+                if (location != offMapCustody || location != null && officer.Movement != null)
+                    throw new InvalidOperationException(
+                        "Off-map captures require every officer to have arrived at the holding location."
+                    );
+            }
 
-            return (selected.Cast<Officer>().ToList(), captorFactionID, captorUnit, offMapCustody);
+            return (officers, captorFactionID, captorUnit, offMapCustody);
         }
 
         /// <summary>
@@ -619,6 +638,20 @@ namespace Rebellion.Gameplay.Scripting
                         continue;
 
                     capturedOfficers.Add(officer);
+                }
+                else if (officer.GetParent() is OffMapLocation { IsPrison: true })
+                {
+                    MovementCommands movement =
+                        _movementCommands
+                        ?? throw new InvalidOperationException(
+                            "Movement commands are not configured."
+                        );
+                    movement.TryReturnFromPrison(
+                        officer,
+                        results,
+                        context.Evaluation?.SourceEventInstanceID
+                    );
+                    continue;
                 }
                 else
                 {
@@ -1232,6 +1265,8 @@ namespace Rebellion.Gameplay.Scripting
                     ForceUserDiscoveredPaths = action.ForceUserDiscovered,
                     TraitorDiscoveredPaths = action.TraitorDiscovered,
                     RescueAttemptPaths = action.RescueAttempt,
+                    RescueOrderPaths = action.RescueOrder,
+                    ForceDiscoveryReportPaths = action.ForceDiscoveryReport,
                 }
             );
             return;
@@ -1725,6 +1760,10 @@ namespace Rebellion.Gameplay.Scripting
                     GameSelectorResolver.Select(selector, game, context.Random, context.Evaluation)
                 )
                 .ToHashSet();
+            new FleetCommands(game).RerouteIncomingShips(
+                selected.OfType<Fleet>().Where(fleet => !HasSelectedAncestor(fleet, selected)),
+                selected
+            );
             List<ISceneNode> destroyedRoots = selected
                 .Where(unit => !HasSelectedAncestor(unit, selected))
                 .ToList();
@@ -1742,8 +1781,18 @@ namespace Rebellion.Gameplay.Scripting
             {
                 ((BaseSceneNode)root).TraverseIncludingDisabled(unit =>
                 {
-                    if (unit is not Officer || selected.Contains(unit))
-                        destroyed.Add((unit, unit as Planet ?? unit.GetParentOfType<Planet>()));
+                    if (
+                        !selected.Contains(unit)
+                        && (
+                            unit is Officer
+                            || unit is IManufacturable item
+                                && item.GetParent() is CapitalShip
+                                && item.CanDivertFromCarrier()
+                        )
+                    )
+                        return;
+
+                    destroyed.Add((unit, unit as Planet ?? unit.GetParentOfType<Planet>()));
                 });
                 game.DeleteNode(root);
             }
@@ -2109,6 +2158,57 @@ namespace Rebellion.Gameplay.Scripting
             foreach (var mission in departedMissions)
                 _missionResolver.ReconcileMissionDeparture(mission.Key, mission.ToList(), results);
             context.Record(results);
+        }
+
+        /// <summary>
+        /// Places the officer before subsequent messages resolve their subject. If headquarters
+        /// is moving, use an owned colony so the officer never enters hostile territory.
+        /// </summary>
+        /// <param name="action">The officer and optional fixed arrival planet.</param>
+        /// <param name="context">The originating event and its game state.</param>
+        private void Execute(AddOfficerAction action, GameActionContext context)
+        {
+            GameRoot game = context.Game;
+            Officer template = action.Officer;
+            if (
+                game.GetSceneNodeByInstanceID<ISceneNode>(template.InstanceID, true) != null
+                || game.GetUnrecruitedOfficers()
+                    .Any(candidate => candidate.InstanceID == template.InstanceID)
+            )
+            {
+                context.StopAfterRejectedTransfer(arrivalRejected: true);
+                return;
+            }
+
+            Officer officer = (Officer)template.CreateCopy();
+
+            Faction faction = game.GetFactions()
+                .FirstOrDefault(f => f.InstanceID == officer.OwnerInstanceID);
+            if (faction == null)
+            {
+                context.StopAfterRejectedTransfer(arrivalRejected: true);
+                return;
+            }
+            bool useHeadquarters = string.IsNullOrEmpty(action.PlanetInstanceID);
+            Planet planet = game.GetSceneNodeByInstanceID<Planet>(
+                useHeadquarters ? faction.HQInstanceID : action.PlanetInstanceID
+            );
+            if (useHeadquarters && planet?.GetOwnerInstanceID() != officer.OwnerInstanceID)
+                planet = faction
+                    .GetOwnedColonizedPlanets()
+                    .OrderBy(candidate => candidate.InstanceID, StringComparer.Ordinal)
+                    .FirstOrDefault();
+            if (planet?.GetOwnerInstanceID() != officer.OwnerInstanceID)
+            {
+                context.StopAfterRejectedTransfer(arrivalRejected: true);
+                return;
+            }
+
+            context.BeginArrival();
+            officer.RollStartingAttributes(context.Random);
+            officer.ArrivalFactionInstanceID = officer.OwnerInstanceID;
+            game.AttachNode(officer, planet);
+            context.TrackPreparation(() => game.DetachNode(officer));
         }
 
         /// <summary>

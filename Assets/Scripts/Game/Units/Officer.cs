@@ -110,6 +110,14 @@ namespace Rebellion.Game.Units
         [PersistableCollectionItem(Name = "Path")]
         public List<string> RescueAttemptPaths { get; set; } = new List<string>();
 
+        [PersistableMember(Name = "RescueOrder")]
+        [PersistableCollectionItem(Name = "Path")]
+        public List<string> RescueOrderPaths { get; set; } = new List<string>();
+
+        [PersistableMember(Name = "ForceDiscoveryReport")]
+        [PersistableCollectionItem(Name = "Path")]
+        public List<string> ForceDiscoveryReportPaths { get; set; } = new List<string>();
+
         /// <summary>
         /// Returns the configured asset paths for one voice-line category.
         /// </summary>
@@ -171,6 +179,8 @@ namespace Rebellion.Game.Units
                 OfficerVoiceLineType.ForceUserDiscovered => ForceUserDiscoveredPaths,
                 OfficerVoiceLineType.TraitorDiscovered => TraitorDiscoveredPaths,
                 OfficerVoiceLineType.RescueAttempt => RescueAttemptPaths,
+                OfficerVoiceLineType.RescueOrder => RescueOrderPaths,
+                OfficerVoiceLineType.ForceDiscoveryReport => ForceDiscoveryReportPaths,
                 _ => null,
             };
 
@@ -247,6 +257,8 @@ namespace Rebellion.Game.Units
         ForceUserDiscovered,
         TraitorDiscovered,
         RescueAttempt,
+        RescueOrder,
+        ForceDiscoveryReport,
     }
 
     /// <summary>
@@ -285,6 +297,10 @@ namespace Rebellion.Game.Units
         public int ShipResearch { get; set; }
         public int TroopResearch { get; set; }
         public int FacilityResearch { get; set; }
+
+        // Discovery stays with the receiving faction after later ownership changes.
+        [PersistableMember(Name = "ArrivalFactionInstanceID")]
+        internal string ArrivalFactionInstanceID;
 
         // Officer Info.
         public bool IsMain { get; set; }
@@ -603,6 +619,7 @@ namespace Rebellion.Game.Units
             copy.ShipResearch = ShipResearch;
             copy.TroopResearch = TroopResearch;
             copy.FacilityResearch = FacilityResearch;
+            copy.ArrivalFactionInstanceID = ArrivalFactionInstanceID;
             copy.IsMain = IsMain;
             copy.RosterOrder = RosterOrder;
             copy.IsRecruitable = IsRecruitable;
@@ -1325,6 +1342,62 @@ namespace Rebellion.Game.Units
                 && !IsCaptured
                 && !IsKilled
                 && !IsOnMission();
+        }
+
+        /// <summary>
+        /// Rolls attributes once when an officer enters the campaign.
+        /// </summary>
+        /// <param name="rng">Campaign random number provider.</param>
+        internal void RollStartingAttributes(IRandomNumberProvider rng)
+        {
+            AddRatingVariance(SkillRating.Diplomacy, DiplomacyVariance, rng);
+            AddRatingVariance(SkillRating.Espionage, EspionageVariance, rng);
+            AddRatingVariance(SkillRating.Combat, CombatVariance, rng);
+            AddRatingVariance(SkillRating.Leadership, LeadershipVariance, rng);
+
+            TryAdjustLoyalty(RollVariance(LoyaltyVariance, rng));
+            ShipResearch += RollVariance(ShipResearchVariance, rng);
+            TroopResearch += RollVariance(TroopResearchVariance, rng);
+            FacilityResearch += RollVariance(FacilityResearchVariance, rng);
+
+            if (IsKnownJedi)
+            {
+                IsForceSensitive = true;
+                IsForceEligible = true;
+                InitializeForceValue(rng);
+            }
+            else if (JediProbability > 0)
+            {
+                double jediProbability = JediProbability / 100.0;
+                if (rng.NextDouble() < jediProbability)
+                {
+                    IsForceSensitive = true;
+                    IsForceEligible = false;
+                    ForceValue = 0;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Adds an inclusive variance roll to the officer's existing rating.
+        /// </summary>
+        /// <param name="rating">The rating to add variance to.</param>
+        /// <param name="variance">The signed extent of the random variance.</param>
+        /// <param name="rng">Random number provider.</param>
+        private void AddRatingVariance(SkillRating rating, int variance, IRandomNumberProvider rng)
+        {
+            SetBaseRating(rating, GetBaseRating(rating) + RollVariance(variance, rng));
+        }
+
+        /// <summary>
+        /// Returns a variance roll that includes both zero and the configured extent.
+        /// </summary>
+        /// <param name="variance">Signed extent of the roll.</param>
+        /// <param name="rng">Random number provider.</param>
+        /// <returns>A value from zero through a positive extent, or from a negative extent through zero.</returns>
+        private static int RollVariance(int variance, IRandomNumberProvider rng)
+        {
+            return variance >= 0 ? rng.NextInt(0, checked(variance + 1)) : rng.NextInt(variance, 1);
         }
 
         /// <summary>

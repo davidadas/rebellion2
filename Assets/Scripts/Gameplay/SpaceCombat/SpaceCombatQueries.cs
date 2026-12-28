@@ -483,7 +483,7 @@ namespace Rebellion.Gameplay
             if (fleet == null)
                 return Enumerable.Empty<CapitalShip>();
 
-            return fleet.GetChildren<CapitalShip>().Where(IsActiveCapitalShip);
+            return fleet.GetOperationalCapitalShips().Where(ship => ship.CurrentHullStrength > 0);
         }
 
         /// <summary>
@@ -497,8 +497,8 @@ namespace Rebellion.Gameplay
                 return Enumerable.Empty<Starfighter>();
 
             return GetActiveCapitalShips(fleet)
-                .SelectMany(ship => ship.GetChildren<Starfighter>())
-                .Where(IsActiveStarfighter);
+                .SelectMany(ship => ship.GetEmbarkedUnits<Starfighter>())
+                .Where(fighter => fighter.CurrentSquadronSize > 0);
         }
 
         /// <summary>
@@ -516,12 +516,13 @@ namespace Rebellion.Gameplay
                 return Enumerable.Empty<Starfighter>();
 
             return planet
-                .GetChildren<Starfighter>()
+                .GetStationedUnits<Starfighter>()
                 .Where(fighter =>
                     (
                         string.IsNullOrEmpty(ownerInstanceId)
                         || fighter.GetOwnerInstanceID() == ownerInstanceId
-                    ) && IsActiveStarfighter(fighter)
+                    )
+                    && fighter.CurrentSquadronSize > 0
                 );
         }
 
@@ -546,11 +547,9 @@ namespace Rebellion.Gameplay
 
             string ownerInstanceId = planetDestroyer.GetOwnerInstanceID();
             return planet
-                .GetChildren<Building>()
+                .GetStationedUnits<Building>()
                 .Any(building =>
-                    building.ManufacturingStatus == ManufacturingStatus.Complete
-                    && building.Movement == null
-                    && building.GetOwnerInstanceID() == ownerInstanceId
+                    building.GetOwnerInstanceID() == ownerInstanceId
                     && building.ProtectedUnitTypeIDs?.Contains(planetDestroyer.TypeID) == true
                 );
         }
@@ -560,11 +559,9 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="ship">Capital ship to inspect.</param>
         /// <returns>True when the ship is complete, stationary, and has remaining hull.</returns>
-        private static bool IsActiveCapitalShip(CapitalShip ship)
+        internal static bool IsActiveCapitalShip(CapitalShip ship)
         {
-            return ship.ManufacturingStatus == ManufacturingStatus.Complete
-                && ship.Movement == null
-                && ship.CurrentHullStrength > 0;
+            return ship.IsAtAssignedContainer() && ship.CurrentHullStrength > 0;
         }
 
         /// <summary>
@@ -574,9 +571,7 @@ namespace Rebellion.Gameplay
         /// <returns>True when the group is complete, stationary, and has remaining fighters.</returns>
         internal static bool IsActiveStarfighter(Starfighter starfighter)
         {
-            return starfighter.ManufacturingStatus == ManufacturingStatus.Complete
-                && starfighter.Movement == null
-                && starfighter.CurrentSquadronSize > 0;
+            return starfighter.IsAtAssignedContainer() && starfighter.CurrentSquadronSize > 0;
         }
     }
 }

@@ -1099,7 +1099,8 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                     .SelectMany(catalog =>
                         catalog.Records.Concat(catalog.Records.SelectMany(record => record.Planets))
                     )
-                    .FirstOrDefault(record => record.Key == selectedKey);
+                    .FirstOrDefault(record => record.Key == selectedKey)
+                    ?? navigation.Find(selectedKey)?.Record;
         selected ??= catalogs
             .FirstOrDefault(catalog =>
                 catalog.Name == (value.Mod?.ClientOnly == true ? "Mod settings" : "Officers")
@@ -3567,7 +3568,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// </summary>
     private void UpdateRecordActions()
     {
-        bool recordPage = selectedPage?.MissionID == null;
+        bool recordPage = selectedPage?.MissionID == null && selectedRecord?.IsEventOfficer != true;
         duplicateButton.gameObject.SetActive(recordPage);
         deleteButton.gameObject.SetActive(recordPage);
         duplicateButton.interactable =

@@ -169,7 +169,7 @@ namespace Rebellion.AI.Scorers
             double currentGround = context.Assessment.GetReadyFleetRegimentAttackStrength(fleet);
             int regimentCount = context.Assessment.GetReadyFleetRegimentCount(fleet);
             int currentGeneralBonus = PlanetaryAssaultResolver.GetLeadershipBonus(
-                fleet.GetOfficers(),
+                fleet.GetEmbarkedOfficers(),
                 OfficerRank.General,
                 context.Faction.InstanceID,
                 config.Combat.PlanetaryAssault
@@ -182,7 +182,7 @@ namespace Rebellion.AI.Scorers
             double beforeGround = proposal.Rank == OfficerRank.General ? baseGround : currentGround;
             int bombardmentDivisor = config.Combat.Bombardment.AttackerLeadershipDivisor;
             int currentAdmiral = BombardmentQueries.GetBombardmentLeadership(
-                fleet.GetOfficers(),
+                fleet.GetEmbarkedOfficers(),
                 OfficerRank.Admiral,
                 context.Faction.InstanceID
             );
@@ -397,17 +397,12 @@ namespace Rebellion.AI.Scorers
             {
                 if (utility.TravelTime.Weight > 0)
                 {
-                    Planet origin = context.Assessment.GetFleetPlanet(proposal.Fleet);
-                    if (origin == null || proposal.TargetPlanet == null)
+                    int transitTicks = context.GetAttackArrivalTicks(
+                        proposal.Fleet,
+                        proposal.TargetPlanet
+                    );
+                    if (transitTicks == int.MaxValue)
                         return 0;
-                    int transitTicks =
-                        origin.InstanceID == proposal.TargetPlanet.InstanceID
-                            ? 0
-                            : context.MovementQueries.CalculateTransitTicks(
-                                proposal.Fleet,
-                                origin,
-                                proposal.TargetPlanet
-                            );
                     score.AddCost(
                         AIUtility.Fulfillment(transitTicks, utility.TravelTime),
                         utility.TravelTime
@@ -554,7 +549,7 @@ namespace Rebellion.AI.Scorers
             Planet targetPlanet
         )
         {
-            int fleetStrength = context.Assessment.GetFleetCombatValue(fleet);
+            int fleetStrength = context.GetDefenseCombatValue(fleet, targetPlanet);
             int requiredStrength = context.StrategicPlan.GetDefenseStrength(targetPlanet);
             return AIUtility.Fulfillment(requiredStrength, fleetStrength);
         }
@@ -639,7 +634,10 @@ namespace Rebellion.AI.Scorers
             bool existingOrder
         )
         {
-            if (!CanScoreAttack(context, fleet, targetPlanet))
+            if (
+                !CanScoreAttack(context, fleet, targetPlanet)
+                || (!existingOrder && !context.CanPlanFleetTravel(fleet, targetPlanet))
+            )
                 return 0;
 
             AIUtilityScore score = GetAttackUtility(
@@ -1276,20 +1274,23 @@ namespace Rebellion.AI.Scorers
             AIAssessment assessment = context.Assessment;
             AIAttackDemand demand = context.GetAttackDemand(targetPlanet, fleet);
             var required = context.GetAttackRegimentRequirements(targetPlanet, fleet, false);
+            AIFleetDeparture departure = context.GetFleetDeparture(fleet, targetPlanet);
+            var regiments = departure?.GetRegiments();
             double combatReadiness = GetFulfillmentRatio(
-                assessment.GetReadyFleetCombatValueAgainstCapitalShips(fleet),
+                departure?.CombatStrength
+                    ?? assessment.GetReadyFleetCombatValueAgainstCapitalShips(fleet),
                 demand?.CombatStrength ?? 0
             );
             double regimentReadiness = GetFulfillmentRatio(
-                assessment.GetReadyFleetRegimentCount(fleet),
+                regiments?.Count ?? assessment.GetReadyFleetRegimentCount(fleet),
                 required.Count
             );
             double transportReadiness = GetFulfillmentRatio(
-                assessment.GetReadyFleetRegimentCapacity(fleet),
+                regiments?.Capacity ?? assessment.GetReadyFleetRegimentCapacity(fleet),
                 required.Count
             );
             double groundReadiness = GetFulfillmentRatio(
-                assessment.GetReadyFleetRegimentAttackStrength(fleet),
+                regiments?.Strength ?? assessment.GetReadyFleetRegimentAttackStrength(fleet),
                 required.Strength
             );
             double readinessSum =
@@ -1303,7 +1304,8 @@ namespace Rebellion.AI.Scorers
             if (requiredBombardment > 0)
             {
                 double bombardmentReadiness = GetFulfillmentRatio(
-                    assessment.GetFleetBombardmentStrength(fleet),
+                    departure?.GetBombardmentStrength()
+                        ?? assessment.GetFleetBombardmentStrength(fleet),
                     requiredBombardment
                 );
                 readinessSum += bombardmentReadiness;
@@ -1380,23 +1382,22 @@ namespace Rebellion.AI.Scorers
                 true,
                 additionalBombardment
             );
+            var force = context.GetProjectedAttackForce(targetFleet, targetPlanet);
             double combatReadiness = GetFulfillmentRatio(
-                assessment.GetProjectedFleetCombatValueAgainstCapitalShips(targetFleet)
+                force.Combat
                     + assessment.GetProjectedCapitalShipCombatValueAgainstCapitalShips(capitalShip),
                 demand?.CombatStrength ?? 0
             );
             double regimentReadiness = GetFulfillmentRatio(
-                assessment.GetFleetLoadedRegimentCount(targetFleet)
-                    + assessment.GetReadyCapitalShipRegimentCount(capitalShip),
+                force.Count + assessment.GetReadyCapitalShipRegimentCount(capitalShip),
                 required.Count
             );
             double transportReadiness = GetFulfillmentRatio(
-                assessment.GetFleetRegimentCapacity(targetFleet)
-                    + assessment.GetReadyCapitalShipRegimentCapacity(capitalShip),
+                force.Capacity + assessment.GetReadyCapitalShipRegimentCapacity(capitalShip),
                 required.Count
             );
             double groundReadiness = GetFulfillmentRatio(
-                assessment.GetProjectedFleetRegimentAttackStrength(targetFleet)
+                force.Strength
                     + assessment.GetProjectedCapitalShipRegimentAttackStrength(
                         targetFleet,
                         capitalShip
@@ -1415,7 +1416,7 @@ namespace Rebellion.AI.Scorers
             {
                 readiness.Add(
                     GetFulfillmentRatio(
-                        assessment.GetProjectedFleetBombardmentStrength(targetFleet)
+                        force.Bombardment
                             + assessment.GetProjectedCapitalShipBombardmentStrength(
                                 targetFleet,
                                 capitalShip
@@ -1444,12 +1445,14 @@ namespace Rebellion.AI.Scorers
             AIAssessment assessment = context.Assessment;
             AIAttackDemand demand = context.GetAttackDemand(targetPlanet, fleet);
             var required = context.GetAttackRegimentRequirements(targetPlanet, fleet, false);
+            AIFleetDeparture departure = context.GetFleetDeparture(fleet, targetPlanet);
+            var regiments = departure?.GetRegiments();
             double groundStrengthRatio = GetFulfillmentRatio(
-                assessment.GetReadyFleetRegimentAttackStrength(fleet),
+                regiments?.Strength ?? assessment.GetReadyFleetRegimentAttackStrength(fleet),
                 required.Strength
             );
             double troopRatio = GetFulfillmentRatio(
-                assessment.GetReadyFleetRegimentCount(fleet),
+                regiments?.Count ?? assessment.GetReadyFleetRegimentCount(fleet),
                 required.Count
             );
             List<double> viability = new List<double> { groundStrengthRatio, troopRatio };
@@ -1458,7 +1461,8 @@ namespace Rebellion.AI.Scorers
             {
                 viability.Add(
                     GetFulfillmentRatio(
-                        assessment.GetFleetBombardmentStrength(fleet),
+                        departure?.GetBombardmentStrength()
+                            ?? assessment.GetFleetBombardmentStrength(fleet),
                         requiredBombardment
                     )
                 );
@@ -1468,15 +1472,16 @@ namespace Rebellion.AI.Scorers
             if (
                 demand != null
                 && context.GetAttackRegimentRequirements(targetPlanet, fleet, true).Strength > 0
-                && fleet.GetCurrentRegimentCount() >= demand.RegimentCount
+                && (regiments?.Count ?? fleet.GetCurrentRegimentCount()) >= demand.RegimentCount
             )
             {
                 score *= GetFulfillmentRatio(
-                    assessment.GetPlanetaryAssaultSuccessPercent(
-                        fleet,
-                        targetPlanet,
-                        projected: true
-                    ),
+                    departure?.GetAssaultSuccessPercent(targetPlanet)
+                        ?? assessment.GetPlanetaryAssaultSuccessPercent(
+                            fleet,
+                            targetPlanet,
+                            projected: true
+                        ),
                     context.Game.Config.AI.FleetDeployment.MinimumPlanetaryAssaultSuccessPercent
                 );
             }
@@ -1496,8 +1501,7 @@ namespace Rebellion.AI.Scorers
             Planet targetPlanet
         )
         {
-            Planet currentPlanet = context.Assessment.GetFleetPlanet(fleet);
-            if (currentPlanet == null || targetPlanet == null)
+            if (context.Assessment.GetFleetPlanet(fleet) == null || targetPlanet == null)
                 return 0;
 
             GameConfig.AIConsiderationConfig utility = context
@@ -1510,14 +1514,7 @@ namespace Rebellion.AI.Scorers
             if (utility.Weight <= 0)
                 return 0;
 
-            int transitTicks =
-                currentPlanet.InstanceID == targetPlanet.InstanceID
-                    ? 0
-                    : context.MovementQueries.CalculateTransitTicks(
-                        fleet,
-                        currentPlanet,
-                        targetPlanet
-                    );
+            int transitTicks = context.GetAttackArrivalTicks(fleet, targetPlanet);
             double scale = Math.Max(1, utility.SaturationValue);
             return scale / (scale + Math.Max(0, transitTicks));
         }
@@ -1593,6 +1590,7 @@ namespace Rebellion.AI.Scorers
         {
             AIAssessment assessment = context.Assessment;
             List<double> risks = new List<double>();
+            AIFleetDeparture departure = context.GetFleetDeparture(fleet, targetPlanet);
             int orbitalDefense = Math.Max(
                 assessment.GetStrongestHostileFleetCombatValueAgainstCapitalShips(targetPlanet),
                 assessment.GetReachableHostileFleetStrength(
@@ -1606,7 +1604,8 @@ namespace Rebellion.AI.Scorers
                 risks.Add(
                     GetPressureRatio(
                         orbitalDefense,
-                        assessment.GetReadyFleetCombatValueAgainstCapitalShips(fleet)
+                        departure?.CombatStrength
+                            ?? assessment.GetReadyFleetCombatValueAgainstCapitalShips(fleet)
                     )
                 );
             }
@@ -1617,7 +1616,8 @@ namespace Rebellion.AI.Scorers
                 risks.Add(
                     GetPressureRatio(
                         groundDefense,
-                        assessment.GetReadyFleetRegimentAttackStrength(fleet)
+                        departure?.GetRegiments().Strength
+                            ?? assessment.GetReadyFleetRegimentAttackStrength(fleet)
                     )
                 );
             }
@@ -1629,7 +1629,8 @@ namespace Rebellion.AI.Scorers
                 risks.Add(
                     GetPressureRatio(
                         requiredBombardment,
-                        assessment.GetFleetBombardmentStrength(fleet)
+                        departure?.GetBombardmentStrength()
+                            ?? assessment.GetFleetBombardmentStrength(fleet)
                     )
                 );
             }

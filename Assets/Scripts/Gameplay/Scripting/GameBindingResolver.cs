@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Rebellion.Game;
+using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Results;
 using Rebellion.Game.Scripting;
@@ -247,6 +248,14 @@ namespace Rebellion.Gameplay.Scripting
         /// <param name="type">The declared binding result type.</param>
         /// <returns>Whether the binding supplies text.</returns>
         public static bool IsTextBinding(Type type) => type == typeof(string);
+
+        /// <summary>
+        /// Checks whether a binding can address a faction message.
+        /// </summary>
+        /// <param name="type">The declared binding result type.</param>
+        /// <returns>True for a faction or its instance ID.</returns>
+        public static bool IsMessageRecipientBinding(Type type) =>
+            type == typeof(Faction) || IsTextBinding(type);
 
         /// <summary>
         /// Resolves the authored source and stores its value in the evaluation context.

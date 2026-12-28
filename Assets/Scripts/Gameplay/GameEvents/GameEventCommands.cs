@@ -58,6 +58,19 @@ namespace Rebellion.Gameplay.GameEvents
                         $"Game event instance ID '{gameEvent.InstanceID}' is missing or duplicated."
                     );
                 ValidateDefinition(gameEvent);
+                foreach (
+                    AddOfficerAction arrival in GameAction
+                        .EnumerateDefinitions(gameEvent.Actions)
+                        .OfType<AddOfficerAction>()
+                )
+                    if (
+                        !_game
+                            .GetFactions()
+                            .Any(f => f.InstanceID == arrival.Officer.OwnerInstanceID)
+                    )
+                        throw new InvalidOperationException(
+                            $"Event '{gameEvent.InstanceID}' officer '{arrival.Officer.InstanceID}' references unknown faction '{arrival.Officer.OwnerInstanceID}'."
+                        );
             }
 
             foreach (GameEvent gameEvent in definitions)
@@ -225,10 +238,22 @@ namespace Rebellion.Gameplay.GameEvents
             IReadOnlyDictionary<string, Type> aliases
         )
         {
-            foreach (GameAction action in actions ?? Enumerable.Empty<GameAction>())
+            foreach (GameAction action in GameAction.EnumerateDefinitions(actions))
             {
                 switch (action)
                 {
+                    case AddOfficerAction arrival:
+                        if (
+                            arrival.Officer == null
+                            || string.IsNullOrWhiteSpace(arrival.Officer.InstanceID)
+                            || string.IsNullOrWhiteSpace(arrival.Officer.TypeID)
+                            || string.IsNullOrWhiteSpace(arrival.Officer.OwnerInstanceID)
+                            || arrival.Officer.IsRecruitable
+                        )
+                            throw new InvalidOperationException(
+                                $"Event '{gameEvent.InstanceID}' AddOfficer '{arrival.Officer?.InstanceID}' requires a non-recruitable officer with InstanceID, TypeID and OwnerInstanceID."
+                            );
+                        break;
                     case SendMessageAction message:
                         if (
                             string.IsNullOrWhiteSpace(message.RecipientFactionInstanceID)
@@ -242,7 +267,8 @@ namespace Rebellion.Gameplay.GameEvents
                             gameEvent,
                             aliases,
                             message.RecipientFactionBinding,
-                            "recipient"
+                            "recipient",
+                            isRecipient: true
                         );
                         ValidateMessageBinding(
                             gameEvent,
@@ -260,49 +286,43 @@ namespace Rebellion.Gameplay.GameEvents
                     case TriggerDuelAction duel:
                         ValidateTriggerDuelAction(gameEvent, duel);
                         break;
-                    case RollOutcomeAction rollOutcome:
-                        foreach (RandomOutcome outcome in rollOutcome.Outcomes)
-                            ValidateActions(gameEvent, outcome?.Actions, aliases);
-                        break;
-                    case RollChanceAction rollChance:
-                        ValidateActions(gameEvent, rollChance.Actions, aliases);
-                        break;
-                    case IfAction conditional:
-                        ValidateActions(gameEvent, conditional.Actions, aliases);
-                        ValidateActions(gameEvent, conditional.Else, aliases);
-                        break;
-                    case PerformSkillCheckAction skillCheck:
-                        ValidateActions(gameEvent, skillCheck.OnSuccess, aliases);
-                        ValidateActions(gameEvent, skillCheck.OnFailure, aliases);
-                        break;
                 }
             }
         }
 
         /// <summary>
-        /// Validates an optional binding consumed as text by a message action.
+        /// Validates an optional recipient or media binding for a message action.
         /// </summary>
         /// <param name="gameEvent">The event owning the message.</param>
         /// <param name="aliases">The declared binding result types.</param>
         /// <param name="binding">The authored alias.</param>
         /// <param name="field">The message field that consumes the value.</param>
+        /// <param name="isRecipient">Whether the field also accepts a faction.</param>
         private static void ValidateMessageBinding(
             GameEvent gameEvent,
             IReadOnlyDictionary<string, Type> aliases,
             string binding,
-            string field
+            string field,
+            bool isRecipient = false
         )
         {
+            if (string.IsNullOrWhiteSpace(binding))
+                return;
+
             if (
-                !string.IsNullOrWhiteSpace(binding)
+                aliases.TryGetValue(binding, out Type type)
                 && (
-                    !aliases.TryGetValue(binding, out Type type)
-                    || !GameBindingResolver.IsTextBinding(type)
+                    isRecipient
+                        ? GameBindingResolver.IsMessageRecipientBinding(type)
+                        : GameBindingResolver.IsTextBinding(type)
                 )
             )
-                throw new InvalidOperationException(
-                    $"Event '{gameEvent.InstanceID}' SendMessage {field} binding '{binding}' must refer to a binding that supplies text."
-                );
+                return;
+
+            string expected = isRecipient ? "text or a faction" : "text";
+            throw new InvalidOperationException(
+                $"Event '{gameEvent.InstanceID}' SendMessage {field} binding '{binding}' must refer to a binding that supplies {expected}."
+            );
         }
 
         /// <summary>
@@ -898,6 +918,8 @@ namespace Rebellion.Gameplay.GameEvents
             GameActionContext execution = _actions.Prepare(gameEvent.Actions, context);
             if (execution.RetryRequested)
             {
+                if (execution.ArrivalRejected)
+                    RearmRecurringSchedule(gameEvent, state);
                 results = new List<GameResult>();
                 return false;
             }

@@ -167,6 +167,14 @@ namespace Rebellion.Game.Results
         public PlanetOwnershipChangeReason Reason { get; set; }
         public List<string> ObserverFactionInstanceIDs { get; set; } = new List<string>();
         public List<string> BlockadedFactionInstanceIDs { get; set; }
+
+        /// <summary>
+        /// Captures the building and its journey at transfer time, before later orders run.
+        /// </summary>
+        internal IReadOnlyList<(
+            Building Headquarters,
+            MovementState Journey
+        )> HeadquartersAtChange { get; set; }
     }
 
     /// <summary>
@@ -509,6 +517,12 @@ namespace Rebellion.Game.Results
     public sealed class UnitOwnershipChangedResult : GameResult
     {
         public ISceneNode Unit { get; set; }
+
+        /// <summary>
+        /// The unit's planet at transfer time, before later actions can detach the unit.
+        /// </summary>
+        internal Planet Location { get; set; }
+
         public Faction PreviousOwner { get; set; }
         public Faction NewOwner { get; set; }
     }
@@ -807,6 +821,9 @@ namespace Rebellion.Game.Results
 
         [PersistableMember]
         internal string CarrierInstanceID { get; set; }
+
+        [PersistableMember]
+        internal bool DepartedIndependently { get; set; }
     }
 
     /// <summary>
@@ -862,25 +879,21 @@ namespace Rebellion.Game.Results
             Unit = battleCopy ?? unit.CreateCopy();
             Unit.ParentInstanceID = unit.ParentInstanceID;
             Unit.LastParentInstanceID = unit.LastParentInstanceID;
-            WasOperational =
-                unit is not IManufacturable manufacturable
-                || (
-                    manufacturable.ManufacturingStatus == ManufacturingStatus.Complete
-                    && manufacturable.Movement == null
-                );
+            WasOperational = unit is not IMovable movable || movable.IsAtAssignedContainer();
             Captured = unit is Officer { IsCaptured: true };
         }
 
         /// <summary>
-        /// Captures every unit carried by the supplied fleets.
+        /// Captures the ships and passengers present in the supplied fleets.
         /// </summary>
         /// <param name="fleets">The fleets whose units will be captured.</param>
         /// <returns>The detached unit snapshots in scene-graph order.</returns>
         public static List<CombatUnitSnapshot> CaptureFleetUnits(IEnumerable<Fleet> fleets)
         {
             return (fleets ?? Enumerable.Empty<Fleet>())
-                .Where(fleet => fleet != null)
-                .SelectMany(fleet => fleet.GetChildren<ISceneNode>(recursive: true))
+                .Where(fleet => fleet != null && fleet.Movement == null)
+                .SelectMany(fleet => fleet.GetOperationalCapitalShips())
+                .SelectMany(ship => ship.GetEmbarkedUnits<IMovable>().Prepend(ship))
                 .Distinct()
                 .Select(unit => new CombatUnitSnapshot(unit))
                 .ToList();
@@ -898,11 +911,9 @@ namespace Rebellion.Game.Results
         )
         {
             return planet
-                    ?.GetChildren<ISceneNode>(recursive: true)
+                    ?.GetStationedUnits<IMovable>()
                     .Where(unit =>
-                        unit.GetOwnerInstanceID() == ownerInstanceId
-                        && unit is not Fleet
-                        && unit.GetParentOfType<Fleet>() == null
+                        unit is not Fleet && unit.GetOwnerInstanceID() == ownerInstanceId
                     )
                     .Distinct()
                     .Select(unit => new CombatUnitSnapshot(unit))

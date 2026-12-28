@@ -385,5 +385,40 @@ namespace Rebellion.Tests.AI.Scorers
 
             Assert.AreSame(viablePlanet, selected);
         }
+
+        [Test]
+        public void SelectHubDestination_WithEqualCandidates_PrefersOrdinalIdentifier()
+        {
+            GameRoot game = AITestSceneBuilder.CreateGame(
+                out Faction empire,
+                out Faction _,
+                TestConfig.Create()
+            );
+            PlanetSector system = AITestSceneBuilder.AddSector(game, "system");
+            Planet later = AITestSceneBuilder.AddPlanet(
+                game,
+                system,
+                "planet-b",
+                empire.InstanceID
+            );
+            Planet earlier = AITestSceneBuilder.AddPlanet(
+                game,
+                system,
+                "planet-a",
+                empire.InstanceID
+            );
+            AITurnContext context = AITestSceneBuilder.CreateContext(game, empire);
+
+            Planet selected = new AIInfrastructurePlacementScorer(context).SelectHubDestination(
+                new[] { later, earlier },
+                null,
+                ManufacturingType.Ship,
+                BuildingType.Shipyard,
+                2,
+                planet => planet.GetAvailableEnergy()
+            );
+
+            Assert.AreSame(earlier, selected);
+        }
     }
 }
