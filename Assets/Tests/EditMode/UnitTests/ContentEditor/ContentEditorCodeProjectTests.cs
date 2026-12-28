@@ -387,13 +387,22 @@ public sealed class Mod : GameMod {
             await AssertBlockedAsync<IOException>(mod, "Source/RebellionMod.csproj");
         }
 
-        [Test]
-        public async Task WriteSnapshotAsync_BinaryWithoutEntryPoint_RejectsUnchangedFileWithoutSdkAsync()
+        [TestCase(null)]
+        [TestCase("RebellionMod.references.props")]
+        public async Task WriteSnapshotAsync_BinaryWithoutEntryPoint_RejectsUnchangedFileWithoutSdkAsync(
+            string workspaceFile
+        )
         {
+            using var seed = CreateLoadableProject();
             using var mod = CreateMod();
             var code = new ContentEditorCodeProject(mod);
             Directory.CreateDirectory(Path.GetDirectoryName(code.Output));
             File.Copy(typeof(GameRoot).Assembly.Location, code.Output);
+            if (workspaceFile != null)
+                File.WriteAllText(
+                    Path.Combine(Path.GetDirectoryName(code.Output), workspaceFile),
+                    "<Project />"
+                );
             byte[] before = File.ReadAllBytes(code.Output);
             await AssertBlockedAsync<InvalidDataException>(mod, "one public GameMod");
             CollectionAssert.AreEqual(before, File.ReadAllBytes(code.Output));
@@ -417,8 +426,12 @@ public sealed class Mod : GameMod {
             await AssertBlockedAsync<InvalidDataException>(mod, "one public GameMod");
         }
 
-        [Test]
-        public async Task WriteArchiveAsync_BinaryOnlyMod_InstallsInLongGameDirectoryWithIdenticalCodeAsync()
+        [TestCase(null)]
+        [TestCase("RebellionMod.csproj")]
+        [TestCase("RebellionMod.references.props")]
+        public async Task WriteArchiveAsync_BinaryOnlyMod_InstallsInLongGameDirectoryWithIdenticalCodeAsync(
+            string workspaceFile
+        )
         {
             using var seed = ContentEditorTestData.CreateLoadableProject(contentRoot);
             using var mod = CreateMod();
@@ -426,12 +439,26 @@ public sealed class Mod : GameMod {
             code.Create();
             await BuildStarterAsync(code);
             byte[] expected = File.ReadAllBytes(code.Output);
+            if (workspaceFile != null)
+            {
+                string folder = Path.GetDirectoryName(code.Output);
+                File.Copy(
+                    Path.Combine(code.Source, workspaceFile),
+                    Path.Combine(folder, workspaceFile)
+                );
+                File.WriteAllText(Path.Combine(folder, "local.settings.json"), code.Source);
+            }
             Directory.Move(code.Source, Path.Combine(contentRoot, "backup"));
             string zip = Path.Combine(contentRoot, "patrol.zip");
             await ContentPackEditorExporter.WriteArchiveAsync(mod, zip);
             using (var archive = ZipFile.OpenRead(zip))
             {
-                Assert.NotNull(archive.GetEntry("Assemblies/Mod.dll"));
+                CollectionAssert.AreEqual(
+                    new[] { "Assemblies/Mod.dll" },
+                    archive
+                        .Entries.Select(item => item.FullName)
+                        .Where(path => path.StartsWith("Assemblies/", StringComparison.Ordinal))
+                );
                 Assert.IsFalse(
                     archive.Entries.Any(item =>
                         item.FullName.StartsWith("Source/", StringComparison.Ordinal)

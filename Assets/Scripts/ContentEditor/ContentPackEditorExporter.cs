@@ -524,8 +524,16 @@ internal static class ContentPackEditorExporter
         string[] sources = files
             .Where(source =>
             {
-                string entry = Path.GetRelativePath(root, source)
-                    .Split(Path.DirectorySeparatorChar)[0];
+                string relative = Path.GetRelativePath(root, source);
+                string entry = relative.Split(Path.DirectorySeparatorChar)[0];
+                // A workspace marker must never hide a runtime DLL from snapshot validation.
+                bool runtimeDll =
+                    relative.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(
+                        Path.GetDirectoryName(relative),
+                        "Assemblies",
+                        StringComparison.OrdinalIgnoreCase
+                    );
                 return !source.EndsWith(".meta", StringComparison.OrdinalIgnoreCase)
                     && !source.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase)
                     && !ModPackageStore.IsUnsupportedBuildFile(source)
@@ -538,8 +546,11 @@ internal static class ContentPackEditorExporter
                         || !entry.Equals("Source", StringComparison.OrdinalIgnoreCase)
                     )
                     && !markers.Contains(source)
-                    && !workspaces.Any(folder =>
-                        source.StartsWith(folder, StringComparison.Ordinal)
+                    && (
+                        runtimeDll
+                        || !workspaces.Any(folder =>
+                            source.StartsWith(folder, StringComparison.Ordinal)
+                        )
                     )
                     && !IsEditorFile(project.PackRootPath, source)
                     && !removed.Contains(source);
