@@ -230,31 +230,15 @@ public sealed class Mod : GameMod
     }
 
     /// <summary>
-    /// Keeps generated references and IDE build output private even when Source is renamed.
+    /// Identifies files that mark the root of a local C# workspace, even after a rename.
     /// </summary>
-    /// <param name="root">The project root being staged.</param>
-    /// <param name="parts">The file's path segments relative to the root.</param>
-    /// <returns>Whether the file belongs to the local C# workspace.</returns>
-    internal static bool IsWorkspaceFile(string root, string[] parts)
+    /// <param name="path">A file in the project being staged.</param>
+    /// <returns>Whether the file is the toolkit project or its generated references.</returns>
+    internal static bool IsWorkspaceMarker(string path)
     {
-        if (
-            parts[^1].Equals(_projectName, StringComparison.OrdinalIgnoreCase)
-            || parts[^1].Equals(_referencesName, StringComparison.OrdinalIgnoreCase)
-        )
-            return true;
-
-        for (int i = 0; i < parts.Length - 1; i++)
-        {
-            if (!IsBuildDirectory(parts[i]))
-                continue;
-            string folder = Path.Combine(root, Path.Combine(parts[..i]));
-            if (
-                File.Exists(Path.Combine(folder, _projectName))
-                || File.Exists(Path.Combine(folder, _referencesName))
-            )
-                return true;
-        }
-        return false;
+        string name = Path.GetFileName(path);
+        return name.Equals(_projectName, StringComparison.OrdinalIgnoreCase)
+            || name.Equals(_referencesName, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>

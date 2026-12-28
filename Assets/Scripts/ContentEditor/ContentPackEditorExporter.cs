@@ -243,6 +243,7 @@ internal static class ContentPackEditorExporter
                 .Where(path =>
                     IsValidationDocument(path)
                     || path.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)
+                    || ContentEditorCodeProject.IsWorkspaceMarker(path)
                 );
             await WriteSnapshotAsync(
                 project,
@@ -506,26 +507,40 @@ internal static class ContentPackEditorExporter
                     .Select(document => document.TargetPath)
             )
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        string[] sources = (
+        string[] files = (
             localFiles ?? Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
-        )
+        ).ToArray();
+        var markers = files
+            .Where(ContentEditorCodeProject.IsWorkspaceMarker)
+            .ToHashSet(StringComparer.Ordinal);
+        string[] workspaces = markers
+            .Select(Path.GetDirectoryName)
+            .Where(folder =>
+                folder != root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+            )
+            .Distinct(StringComparer.Ordinal)
+            .Select(folder => folder + Path.DirectorySeparatorChar)
+            .ToArray();
+        string[] sources = files
             .Where(source =>
             {
-                string[] parts = Path.GetRelativePath(root, source)
-                    .Split(Path.DirectorySeparatorChar);
+                string entry = Path.GetRelativePath(root, source)
+                    .Split(Path.DirectorySeparatorChar)[0];
                 return !source.EndsWith(".meta", StringComparison.OrdinalIgnoreCase)
                     && !source.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase)
                     && !ModPackageStore.IsUnsupportedBuildFile(source)
-                    && !parts[0]
-                        .Equals(
-                            ContentEditorPublishingStorage.DirectoryName,
-                            StringComparison.OrdinalIgnoreCase
-                        )
+                    && !entry.Equals(
+                        ContentEditorPublishingStorage.DirectoryName,
+                        StringComparison.OrdinalIgnoreCase
+                    )
                     && (
                         project.Mod == null
-                        || !parts[0].Equals("Source", StringComparison.OrdinalIgnoreCase)
+                        || !entry.Equals("Source", StringComparison.OrdinalIgnoreCase)
                     )
-                    && !ContentEditorCodeProject.IsWorkspaceFile(root, parts)
+                    && !markers.Contains(source)
+                    && !workspaces.Any(folder =>
+                        source.StartsWith(folder, StringComparison.Ordinal)
+                    )
                     && !IsEditorFile(project.PackRootPath, source)
                     && !removed.Contains(source);
             })
