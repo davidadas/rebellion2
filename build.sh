@@ -60,7 +60,9 @@ run_unity_tests() {
         core)  filter_args=(-testCategory '!^RequiresMedia$') ;;
         media) filter_args=(-testCategory '^RequiresMedia$') ;;
     esac
-    local platform results
+    # Unity recreates Temp on launch, keeping test settings and saves local to this checkout.
+    local platform results project_dir
+    project_dir="$(cd "$PROJECT_PATH" && pwd)"
     for platform in EditMode PlayMode; do
         results="$TEST_RESULTS"
         local setup_args=()
@@ -77,7 +79,8 @@ run_unity_tests() {
             -testPlatform "$platform" \
             "${setup_args[@]}" \
             "${filter_args[@]}" \
-            -projectPath "$PROJECT_PATH" \
+            -projectPath "$project_dir" \
+            -userDataPath "$project_dir/Temp" \
             -testResults "$results" \
             -batchmode \
             -nographics \
