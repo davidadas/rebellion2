@@ -847,7 +847,9 @@ Updates the images used to present an officer.
 
 **Required options**
 
-- `OfficerInstanceID` **[Required]:** The `InstanceID` of the officer whose images will be updated.
+Supply exactly one of `OfficerInstanceID` for a specific officer or `OfficerBinding`
+for an officer selected by the event. See [combining command and Force ranks](Triggers.md#combining-command-and-force-ranks)
+for an example that uses the officer from either trigger.
 
 **Optional options**
 

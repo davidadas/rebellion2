@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Rebellion.Game;
 using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Missions;
@@ -22,8 +23,13 @@ namespace Rebellion.Gameplay.Scripting
         /// </summary>
         /// <param name="definition">The authored trigger and filters.</param>
         /// <param name="result">The existing simulation result.</param>
+        /// <param name="game">The campaign supplying thresholds for Force rank transitions.</param>
         /// <returns>Whether the result satisfies the trigger.</returns>
-        internal static bool Matches(GameTrigger definition, GameResult result) =>
+        internal static bool Matches(
+            GameTrigger definition,
+            GameResult result,
+            GameRoot game = null
+        ) =>
             definition switch
             {
                 PlanetOwnershipChangedTrigger value => Matches(value, result),
@@ -41,6 +47,12 @@ namespace Rebellion.Gameplay.Scripting
                 OfficerKilledTrigger value => Matches(value, result),
                 OfficerInjuredTrigger value => Matches(value, result),
                 OfficerRecruitedTrigger value => Matches(value, result),
+                OfficerRankChangedTrigger value => Matches(value, result),
+                ForceRankChangedTrigger value => Matches(
+                    value,
+                    result,
+                    (game ?? throw new ArgumentNullException(nameof(game))).GetConfig().Jedi
+                ),
                 ForceDiscoveryChangedTrigger value => Matches(value, result),
                 UnitOwnershipChangedTrigger value => Matches(value, result),
                 UnitCreatedTrigger value => Matches(value, result),
@@ -80,6 +92,8 @@ namespace Rebellion.Gameplay.Scripting
                 OfficerKilledTrigger => typeof(OfficerKilledResult),
                 OfficerInjuredTrigger => typeof(OfficerInjuredResult),
                 OfficerRecruitedTrigger => typeof(OfficerRecruitedResult),
+                OfficerRankChangedTrigger => typeof(CommandKindChangedResult),
+                ForceRankChangedTrigger => typeof(ForceProgressionResult),
                 ForceDiscoveryChangedTrigger => typeof(ForceDiscoveryResult),
                 UnitOwnershipChangedTrigger => typeof(UnitOwnershipChangedResult),
                 UnitCreatedTrigger => typeof(GameObjectCreatedResult),
@@ -424,6 +438,52 @@ namespace Rebellion.Gameplay.Scripting
         /// <param name="definition">The authored trigger or participant filter.</param>
         /// <param name="result">The result.</param>
         /// <returns>True when the value matches the required criteria; otherwise false.</returns>
+        private static bool Matches(OfficerRankChangedTrigger definition, GameResult result) =>
+            result is CommandKindChangedResult changed
+            && changed.Officer != null
+            && changed.CommandKind != changed.Detail
+            && MatchesInstanceID(definition.OfficerInstanceID, changed.Officer.InstanceID)
+            && (
+                !definition.PreviousRank.HasValue
+                || definition.PreviousRank == (OfficerRank)changed.Detail
+            )
+            && (!definition.Rank.HasValue || definition.Rank == (OfficerRank)changed.CommandKind)
+            && MatchesSource(definition.SourceEventInstanceID, changed);
+
+        /// <summary>
+        /// Compares the recorded ranks using campaign thresholds, even if the officer advanced again in the same batch.
+        /// </summary>
+        /// <param name="definition">The authored filters.</param>
+        /// <param name="result">The progression result.</param>
+        /// <param name="jedi">The campaign's rank thresholds.</param>
+        /// <returns>Whether the officer crossed a matching rank boundary.</returns>
+        private static bool Matches(
+            ForceRankChangedTrigger definition,
+            GameResult result,
+            GameConfig.JediConfig jedi
+        )
+        {
+            if (
+                result is not ForceProgressionResult changed
+                || changed.Officer == null
+                || changed.PreviousForceRank == changed.CurrentForceRank
+                || !MatchesInstanceID(definition.OfficerInstanceID, changed.Officer.InstanceID)
+                || !MatchesSource(definition.SourceEventInstanceID, changed)
+            )
+                return false;
+            ForceRankLabel previous = jedi.GetRankLabel(changed.PreviousForceRank);
+            ForceRankLabel current = jedi.GetRankLabel(changed.CurrentForceRank);
+            return previous != current
+                && (!definition.PreviousRank.HasValue || definition.PreviousRank == previous)
+                && (!definition.Rank.HasValue || definition.Rank == current);
+        }
+
+        /// <summary>
+        /// Matches the officer and discovery phase.
+        /// </summary>
+        /// <param name="definition">The authored filters.</param>
+        /// <param name="result">The discovery result.</param>
+        /// <returns>Whether the officer and phase match.</returns>
         private static bool Matches(ForceDiscoveryChangedTrigger definition, GameResult result) =>
             result is ForceDiscoveryResult changed
             && MatchesInstanceID(definition.OfficerInstanceID, changed.Officer?.InstanceID)
@@ -851,6 +911,28 @@ namespace Rebellion.Gameplay.Scripting
             Add<OfficerRecruitedResult, Officer>(arguments, "Officer", result => result.Officer);
             Add<OfficerRecruitedResult, Faction>(arguments, "Faction", result => result.Faction);
             Add<OfficerRecruitedResult, Planet>(arguments, "Planet", result => result.Planet);
+            Add<CommandKindChangedResult, Officer>(arguments, "Officer", result => result.Officer);
+            Add<CommandKindChangedResult, OfficerRank>(
+                arguments,
+                "PreviousRank",
+                result => (OfficerRank)result.Detail
+            );
+            Add<CommandKindChangedResult, OfficerRank>(
+                arguments,
+                "Rank",
+                result => (OfficerRank)result.CommandKind
+            );
+            Add<ForceProgressionResult, Officer>(arguments, "Officer", result => result.Officer);
+            Add<ForceProgressionResult, int>(
+                arguments,
+                "PreviousForceRank",
+                result => result.PreviousForceRank
+            );
+            Add<ForceProgressionResult, int>(
+                arguments,
+                "ForceRank",
+                result => result.CurrentForceRank
+            );
             Add<ForceDiscoveryResult, Officer>(arguments, "Officer", result => result.Officer);
             Add<ForceDiscoveryResult, Officer>(
                 arguments,

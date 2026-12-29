@@ -458,6 +458,15 @@ Passes when an officer has the specified authored or event-granted trait.
 <HasOfficerTrait OfficerBinding="$officer" TraitID="DUELIST"/>
 ```
 
+### HasOfficerRank
+
+Checks the current command post. Supply exactly one of `OfficerInstanceID` or
+`OfficerBinding`. Set `Rank` to `Commander`, `Admiral`, `General`, or `None` for no post.
+
+```xml
+<HasOfficerRank OfficerBinding="$officer" Rank="Admiral"/>
+```
+
 ## Ratings, Force, and planet state
 
 ### HasForceRank

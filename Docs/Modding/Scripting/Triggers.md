@@ -311,6 +311,69 @@ Activates when an officer's Force discovery state changes.
 </Triggers>
 ```
 
+Use `EventType="ForceUserDiscovered"` to change the discovered officer's artwork. The
+`Officer` argument identifies that officer. Starting a campaign with known Force abilities
+does not count as discovery. For example, Classic Luke keeps his original outfit until the
+Dagobah event explicitly changes it.
+
+### ForceRankChanged
+
+Training and experience can move an officer into a different Force rank. The trigger
+compares the two ratings recorded for that operation using the campaign's configured
+thresholds. A gain within one rank does nothing. A jump across several ranks produces
+one transition to the final rank. Discovery can also award experience, so it can
+produce both a rank change and a discovery event.
+
+- `OfficerInstanceID` limits the trigger to one officer.
+- `PreviousRank` and `Rank` filter the old and new labels. Either accepts `None`,
+  `Novice`, `Trainee`, `ForceStudent`, `ForceKnight`, or `ForceMaster`.
+- Bind `Officer`, `PreviousForceRank`, or `ForceRank`. The two rating bindings are numbers.
+
+### OfficerRankChanged
+
+Watches appointments, changes of post and relief from command. Replacing an incumbent
+can produce separate changes for the outgoing and incoming officers.
+
+- `OfficerInstanceID` limits the trigger to one officer.
+- `PreviousRank` and `Rank` filter the old and new posts. Either accepts `None`,
+  `Commander`, `Admiral`, or `General`. Use `Rank="None"` for relief from command.
+- Bind `Officer`, `PreviousRank`, or `Rank`.
+
+### Combining command and Force ranks
+
+This event changes a portrait whether the officer becomes an admiral first or earns
+the Force rank first. Both triggers bind the same officer alias. The conditions check
+the current combination before changing any paths.
+
+```xml
+<GameEvent>
+  <InstanceID>KNIGHT_ADMIRAL_PORTRAIT</InstanceID>
+  <Triggers>
+    <ForceRankChanged>
+      <Bindings><Bind Argument="Officer" As="$officer"/></Bindings>
+    </ForceRankChanged>
+    <OfficerRankChanged Rank="Admiral">
+      <Bindings><Bind Argument="Officer" As="$officer"/></Bindings>
+    </OfficerRankChanged>
+  </Triggers>
+  <Conditionals>
+    <HasOfficerRank OfficerBinding="$officer" Rank="Admiral"/>
+    <HasForceRank OfficerBinding="$officer" Comparison="GreaterThanOrEqual" Rank="ForceKnight"/>
+  </Conditionals>
+  <Actions>
+    <SetOfficerImages OfficerBinding="$officer">
+      <DisplayImagePath>Pack/Portraits/knight-admiral</DisplayImagePath>
+    </SetOfficerImages>
+  </Actions>
+</GameEvent>
+```
+
+Replace the example path with your own artwork. Add an officer filter to both triggers
+for a character-specific portrait. Images persist until another action replaces them.
+For example, use a second event with `PreviousRank="Admiral"` on `OfficerRankChanged`
+to restore the appropriate portrait on leaving command. Use mutually exclusive
+conditions when two outfits would otherwise write the same image.
+
 ## Unit lifecycle
 
 ### UnitOwnershipChanged

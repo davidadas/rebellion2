@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Research;
 using Rebellion.Game.Results;
+using Rebellion.Game.Units;
 using Rebellion.Util.Serialization;
 
 namespace Rebellion.Game.Scripting
@@ -320,6 +321,44 @@ namespace Rebellion.Game.Scripting
 
         [PersistableAttribute]
         public ForceEventType? EventType { get; set; }
+
+        [PersistableAttribute]
+        public string SourceEventInstanceID { get; set; }
+    }
+
+    /// <summary>
+    /// Activates when an officer takes, changes or leaves a command post.
+    /// </summary>
+    [PersistableObject(Name = "OfficerRankChanged")]
+    public sealed class OfficerRankChangedTrigger : GameTrigger
+    {
+        [PersistableAttribute]
+        public string OfficerInstanceID { get; set; }
+
+        [PersistableAttribute]
+        public OfficerRank? PreviousRank { get; set; }
+
+        [PersistableAttribute]
+        public OfficerRank? Rank { get; set; }
+
+        [PersistableAttribute]
+        public string SourceEventInstanceID { get; set; }
+    }
+
+    /// <summary>
+    /// Activates when progression changes the configured Force rank label.
+    /// </summary>
+    [PersistableObject(Name = "ForceRankChanged")]
+    public sealed class ForceRankChangedTrigger : GameTrigger
+    {
+        [PersistableAttribute]
+        public string OfficerInstanceID { get; set; }
+
+        [PersistableAttribute]
+        public ForceRankLabel? PreviousRank { get; set; }
+
+        [PersistableAttribute]
+        public ForceRankLabel? Rank { get; set; }
 
         [PersistableAttribute]
         public string SourceEventInstanceID { get; set; }

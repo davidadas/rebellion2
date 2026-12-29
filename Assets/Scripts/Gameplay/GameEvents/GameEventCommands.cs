@@ -242,6 +242,25 @@ namespace Rebellion.Gameplay.GameEvents
             {
                 switch (action)
                 {
+                    case SetOfficerImagesAction images:
+                        if (
+                            string.IsNullOrWhiteSpace(images.OfficerInstanceID)
+                            == string.IsNullOrWhiteSpace(images.OfficerBinding)
+                        )
+                            throw new InvalidOperationException(
+                                $"Event '{gameEvent.InstanceID}' SetOfficerImages requires exactly one OfficerInstanceID or OfficerBinding."
+                            );
+                        if (
+                            !string.IsNullOrWhiteSpace(images.OfficerBinding)
+                            && (
+                                !aliases.TryGetValue(images.OfficerBinding, out Type officerType)
+                                || !GameBindingResolver.IsOfficerBinding(officerType)
+                            )
+                        )
+                            throw new InvalidOperationException(
+                                $"Event '{gameEvent.InstanceID}' SetOfficerImages requires an officer binding for '{images.OfficerBinding}'."
+                            );
+                        break;
                     case AddOfficerAction arrival:
                         if (
                             arrival.Officer == null
@@ -739,7 +758,7 @@ namespace Rebellion.Gameplay.GameEvents
                     if (
                         processedEvents.Contains(gameEvent)
                         || !_game.GetEventPool().Contains(gameEvent)
-                        || !GameTriggerMatcher.Matches(trigger, triggerResult)
+                        || !GameTriggerMatcher.Matches(trigger, triggerResult, _game)
                     )
                         continue;
                     processedEvents.Add(gameEvent);

@@ -173,6 +173,12 @@ internal static class EventScriptDescriptions
                 "Checks this event when an officer is injured. You can use the severity elsewhere in the event.",
             ("OfficerRecruited", _) =>
                 "Checks this event when an officer is recruited. You can watch for a specific recruit.",
+            ("ForceRankChanged", _) =>
+                "Checks this event when training or experience changes an officer's Force rank label. Gains within one rank are ignored.",
+            ("OfficerRankChanged", _) =>
+                "Checks this event when an officer takes, changes or leaves a command. Choose None for the new rank to watch for relief from command.",
+            ("HasOfficerRank", _) =>
+                "Checks the officer's current command rank. None means the officer has no command.",
             ("ForceDiscoveryChanged", _) =>
                 "Checks this event when an officer discovers a Force user or is discovered as one.",
             ("UnitOwnershipChanged", _) =>

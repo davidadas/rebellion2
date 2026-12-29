@@ -50,6 +50,9 @@ internal static class EventScriptNaming
             "UnitOwnershipChanged" => "Unit changes owner",
             "OfficerCaptureChanged" => "Officer capture status changes",
             "ForceDiscoveryChanged" => "Force discovery changes",
+            "ForceRankChanged" => "Force rank changes",
+            "OfficerRankChanged" => "Officer command rank changes",
+            "HasOfficerRank" => "Officer holds a command rank",
             "PlanetOwnershipChanged" => "Planet changes owner",
             "PlanetStatChanged" => "Planet stat changes",
             "HeadquartersLost" => "Headquarters is lost",
@@ -226,8 +229,9 @@ internal static class EventScriptNaming
                 "OfficerCaptureChanged"
                 or "OfficerKilled"
                 or "OfficerInjured"
-                or "OfficerRecruited" => "Officers",
-                "ForceDiscoveryChanged" => "The Force",
+                or "OfficerRecruited"
+                or "OfficerRankChanged" => "Officers",
+                "ForceDiscoveryChanged" or "ForceRankChanged" => "The Force",
                 "SpaceCombatCompleted"
                 or "BombardmentCompleted"
                 or "PlanetaryAssaultCompleted"
@@ -242,7 +246,11 @@ internal static class EventScriptNaming
             "Conditionals" or "Until" or "All" or "Any" or "Not" or "Xor" => name switch
             {
                 "All" or "Any" or "Not" or "Xor" => "Combine conditions",
-                "IsCaptured" or "IsKilled" or "IsInjured" or "HasOfficerTrait" => "Officers",
+                "IsCaptured"
+                or "IsKilled"
+                or "IsInjured"
+                or "HasOfficerTrait"
+                or "HasOfficerRank" => "Officers",
                 "IsForceSensitive" or "HasForceRank" or "IsForceEligible" => "The Force",
                 "TickCount"
                 or "HasEventActivated"

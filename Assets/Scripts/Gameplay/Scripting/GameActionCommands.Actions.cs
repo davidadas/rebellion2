@@ -1213,14 +1213,20 @@ namespace Rebellion.Gameplay.Scripting
         /// <param name="context">The context.</param>
         private static void Execute(SetOfficerImagesAction action, GameActionContext context)
         {
-            GameRoot game = context.Game;
-            Officer officer = game.GetSceneNodeByInstanceID<Officer>(
-                action.OfficerInstanceID,
-                includeDisabled: true
-            );
+            bool useBinding = !string.IsNullOrWhiteSpace(action.OfficerBinding);
+            if (useBinding == !string.IsNullOrWhiteSpace(action.OfficerInstanceID))
+                throw new InvalidOperationException(
+                    "SetOfficerImages requires exactly one OfficerInstanceID or OfficerBinding."
+                );
+            Officer officer = useBinding
+                ? context.Evaluation?.GetBindingReference<Officer>(action.OfficerBinding)
+                : context.Game.GetSceneNodeByInstanceID<Officer>(
+                    action.OfficerInstanceID,
+                    includeDisabled: true
+                );
             if (officer == null)
                 throw new InvalidOperationException(
-                    $"SetOfficerImages could not resolve officer '{action.OfficerInstanceID}'."
+                    $"SetOfficerImages could not resolve officer '{(useBinding ? action.OfficerBinding : action.OfficerInstanceID)}'."
                 );
             officer.ImageSet.MergeFrom(
                 new OfficerImageSet

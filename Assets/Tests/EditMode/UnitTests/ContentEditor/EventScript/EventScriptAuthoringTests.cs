@@ -28,6 +28,35 @@ namespace Rebellion.Tests.ContentEditor.EventScript
         }
 
         [Test]
+        public void Add_RankTriggers_OffersBothAndPreservesSharedOfficerBinding()
+        {
+            EventScriptAuthoring draft = MakeDraft(
+                "<Conditionals><HasOfficerRank OfficerBinding='$officer' Rank='Admiral'/></Conditionals>"
+                    + "<Actions><SetOfficerImages OfficerBinding='$officer'><DisplayImagePath>portrait</DisplayImagePath></SetOfficerImages></Actions>"
+            );
+            EventScriptField triggers = catalog.Child(catalog.EventType, "Triggers");
+            foreach (string name in new[] { "ForceRankChanged", "OfficerRankChanged" })
+            {
+                draft.SetActivation(triggers, catalog.Child(triggers.Type, name));
+                XElement trigger = draft.Event.Element("Triggers").Element(name);
+                trigger.SetAttributeValue(
+                    "Rank",
+                    name == "ForceRankChanged" ? "ForceKnight" : "Admiral"
+                );
+                trigger.Add(
+                    XElement.Parse("<Bindings><Bind Argument='Officer' As='$officer'/></Bindings>")
+                );
+            }
+
+            GameEvent result = Deserialize(draft);
+            Assert.That(result.Triggers.Count, Is.EqualTo(2));
+            Assert.That(
+                ((SetOfficerImagesAction)result.Actions.Single()).OfficerBinding,
+                Is.EqualTo("$officer")
+            );
+        }
+
+        [Test]
         public void Add_OfficerSettings_PreservesTheAuthoredValues()
         {
             EventScriptAuthoring draft = MakeDraft(

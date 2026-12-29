@@ -243,6 +243,14 @@ namespace Rebellion.Gameplay.Scripting
         }
 
         /// <summary>
+        /// Accepts officers and selectors whose concrete scene node is only known at runtime.
+        /// </summary>
+        /// <param name="type">The binding's declared result type.</param>
+        /// <returns>Whether the binding can supply an officer.</returns>
+        public static bool IsOfficerBinding(Type type) =>
+            type == typeof(ISceneNode) || typeof(Officer).IsAssignableFrom(type);
+
+        /// <summary>
         /// Identifies bindings that can supply a text value such as a faction ID or artwork address.
         /// </summary>
         /// <param name="type">The declared binding result type.</param>
