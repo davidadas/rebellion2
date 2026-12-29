@@ -55,6 +55,31 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Hud
             UnityEngine.Object.DestroyImmediate(_rootObject);
         }
 
+        /// <summary>
+        /// Loads the requested portrait pair for this view.
+        /// </summary>
+        /// <param name="theme">The test faction's advisor settings.</param>
+        /// <param name="models">The test model cache.</param>
+        /// <param name="assets">The test portrait source.</param>
+        /// <returns>The view's loading task.</returns>
+        private Task PrepareModelsAsync(
+            StrategyAdvisorTheme theme,
+            ContentModelCache models,
+            ContentAssets assets
+        ) =>
+            _view.PrepareModelsAsync(
+                droid =>
+                    StrategyAdvisorModel.TryLoadAsync(
+                        theme,
+                        droid,
+                        models,
+                        assets,
+                        _view.transform,
+                        default
+                    ),
+                default
+            );
+
         [Test]
         public async Task AdvanceAnimation_MixedRoles_HoldsThePoseThroughTheVoiceAsync()
         {
@@ -76,7 +101,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Hud
                     ProtocolIdleAnimation = "Idle",
                 };
                 _view.Render(CreatePresentation(true));
-                Task ready = _view.PrepareModelsAsync(theme, models, assets, default);
+                Task ready = PrepareModelsAsync(theme, models, assets);
                 int starts = 0;
                 int completed = 0;
                 _view.PlaybackStarted += _ => starts++;
@@ -126,7 +151,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Hud
                 _view.AdvanceAnimation(.5f);
                 Assert.AreEqual(2, starts);
                 Assert.AreEqual(1, completed);
-                await _view.PrepareModelsAsync(null, models, assets, default);
+                await PrepareModelsAsync(null, models, assets);
                 Assert.IsTrue(portrait == null);
                 Assert.AreSame(_protocolIdleTexture, GetField<RawImage>("protocolImage").texture);
             }
@@ -157,8 +182,8 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Hud
                     ProtocolIdleAnimation = "Idle",
                 };
                 _view.Render(CreatePresentation(true));
-                Task first = _view.PrepareModelsAsync(outgoing, models, assets, default);
-                await _view.PrepareModelsAsync(new StrategyAdvisorTheme(), models, assets, default);
+                Task first = PrepareModelsAsync(outgoing, models, assets);
+                await PrepareModelsAsync(new StrategyAdvisorTheme(), models, assets);
                 await first;
 
                 Assert.AreSame(_protocolIdleTexture, GetField<RawImage>("protocolImage").texture);
@@ -197,7 +222,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Hud
                     DroidIdleAnimation = "Idle",
                 };
                 _view.Render(CreatePresentation(true));
-                await _view.PrepareModelsAsync(theme, models, assets, default);
+                await PrepareModelsAsync(theme, models, assets);
                 var good = GetField<RawImage>(validDroid ? "droidImage" : "protocolImage");
                 var missing = GetField<RawImage>(validDroid ? "protocolImage" : "droidImage");
                 Assert.IsInstanceOf<RenderTexture>(good.texture);
@@ -238,7 +263,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Hud
                 Assert.AreEqual(1, completed);
                 CollectionAssert.AreEqual(new[] { "alert", "report" }, starts);
                 Assert.AreEqual(1, _view.GetComponentsInChildren<SkinnedMeshRenderer>(true).Length);
-                await _view.PrepareModelsAsync(null, models, assets, default);
+                await PrepareModelsAsync(null, models, assets);
                 Assert.IsEmpty(_view.GetComponentsInChildren<SkinnedMeshRenderer>(true));
             }
             finally

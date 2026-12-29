@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+using Rebellion.Util.Logging;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -146,6 +147,41 @@ internal sealed class StrategyAdvisorModel : IDisposable
         commands.ReleaseTemporaryRT(_mirror);
         commands.Blit(_surface, target, material, 3);
         commands.ReleaseTemporaryRT(_surface);
+    }
+
+    /// <summary>
+    /// Loads one role independently so missing or incompatible artwork cannot disable its partner.
+    /// </summary>
+    /// <param name="theme">The requested faction's portrait settings.</param>
+    /// <param name="droid">Whether to load the alert role.</param>
+    /// <param name="cache">The pack's model cache.</param>
+    /// <param name="assets">The pack's artwork.</param>
+    /// <param name="parent">The owner of this instance.</param>
+    /// <param name="cancellationToken">Cancels a departing presentation.</param>
+    /// <returns>The prepared role, or null to keep using its image presentation.</returns>
+    internal static async Task<StrategyAdvisorModel> TryLoadAsync(
+        StrategyAdvisorTheme theme,
+        bool droid,
+        ContentModelCache cache,
+        ContentAssets assets,
+        Transform parent,
+        CancellationToken cancellationToken
+    )
+    {
+        try
+        {
+            return await LoadAsync(theme, droid, cache, assets, parent, cancellationToken);
+        }
+        catch (Exception exception)
+            when (exception is not (OperationCanceledException or OutOfMemoryException))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            string path = droid ? theme?.DroidModelPath : theme?.ProtocolModelPath;
+            GameLogger.Warning(
+                $"Cannot load advisor model '{path}'. Using portrait artwork. {exception.Message}"
+            );
+            return null;
+        }
     }
 
     /// <summary>
