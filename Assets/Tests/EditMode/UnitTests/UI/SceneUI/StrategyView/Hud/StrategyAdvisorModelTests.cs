@@ -174,9 +174,16 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Hud
         /// Writes a skinned triangle with two named transform clips.
         /// </summary>
         /// <param name="directory">The temporary pack root.</param>
-        internal static void WriteModel(string directory)
+        /// <param name="droid">Whether to author alert clips instead of report clips.</param>
+        internal static void WriteModel(string directory, bool droid = false)
         {
             WritePreview(directory);
+            string alert = Path.Combine(directory, "Portraits", "Alert", "Idle");
+            Directory.CreateDirectory(alert);
+            File.Copy(
+                Path.Combine(directory, "Portraits", "Report", "Idle", "frame-000.png"),
+                Path.Combine(alert, "frame-000.png")
+            );
             ContentModelCacheTests.WriteTriangle(directory);
             // One direct joint moves a triangle along X. The held clip shares the first two keys.
             using MemoryStream stream = new();
@@ -209,7 +216,11 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Hud
                     AddAccessor(doc, 204, 24, 2, "VEC3");
                     AddAccessor(doc, 216, 24, 2, "VEC3");
                     doc["buffers"][0]["byteLength"] = 240;
-                    doc["animations"] = new JArray(Clip("Idle", 6), Clip("Motion", 7));
+                    string prefix = droid ? "Notifications__Alert__" : "Notifications__Report__";
+                    doc["animations"] = new JArray(
+                        Clip(prefix + "Idle", 6),
+                        Clip(prefix + "Motion", 7)
+                    );
                 },
                 stream.ToArray()
             );
@@ -261,14 +272,14 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Hud
         /// <summary>
         /// Creates a translation clip for the single link.
         /// </summary>
-        /// <param name="suffix">The local clip name.</param>
+        /// <param name="name">The embedded clip name.</param>
         /// <param name="output">The translation accessor index.</param>
         /// <returns>The embedded clip description.</returns>
-        private static JObject Clip(string suffix, int output) =>
+        private static JObject Clip(string name, int output) =>
             JObject.FromObject(
                 new
                 {
-                    name = "Notifications__Report__" + suffix,
+                    name,
                     channels = new[]
                     {
                         new { sampler = 0, target = new { node = 1, path = "translation" } },

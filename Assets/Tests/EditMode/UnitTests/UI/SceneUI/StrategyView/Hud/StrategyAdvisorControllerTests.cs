@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using NUnit.Framework;
@@ -594,6 +595,115 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Hud
             }
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ProcessPending_UncachedVoice_WaitsForReleaseBeforeStartingNextRole(
+            bool missingModel
+        )
+        {
+            DestroyAudioManagers();
+            AudioManager audioManager = AudioManager.EnsureExists();
+            GameObject root = UIComponentTestHelper.InstantiatePrefab(_prefabPath);
+            Texture2D frame = new Texture2D(1, 1);
+            AudioClip clip = AudioClip.Create("Alert", 88200, 1, 44100, false);
+            try
+            {
+                var view = root.GetComponentInChildren<StrategyAdvisorView>(true);
+                UIComponentTestHelper.InvokeLifecycle(view, "Awake");
+                var theme = CreateTheme();
+                if (missingModel)
+                    theme.DroidModelPath = "Pack/Missing";
+                theme.Notifications.Add(
+                    new StrategyAdvisorNotificationTheme
+                    {
+                        NotificationType = AdvisorNotificationType.PositivePopularSupport,
+                        Droid = new StrategyAdvisorAnimationTheme
+                        {
+                            Animation = "Alert",
+                            FrameCount = 1,
+                            AudioPath = "Pack/Alert",
+                        },
+                        Protocol = new StrategyAdvisorAnimationTheme
+                        {
+                            Animation = "Report",
+                            FrameCount = 1,
+                        },
+                    }
+                );
+                AudioPlaybackHandle voice = null;
+                var controller = new StrategyAdvisorController(
+                    () => new Faction(),
+                    path => missingModel && path.Contains("/Alert/Alert/") ? null : frame,
+                    _ => { },
+                    TestPlayerRequests.RejectAll(),
+                    playSfxInstance: _ => voice = audioManager.PlaySfxInstance(clip),
+                    getAudioDuration: _ => 0f
+                );
+                controller.Initialize(new TestActions());
+                controller.BindView(view);
+                controller.Render(theme);
+                var roles = new List<bool>();
+                view.PlaybackStarted += data => roles.Add(data.UsesDroid);
+                controller.Notify(
+                    CreateAdvisorDelivery(AdvisorNotificationType.PositivePopularSupport),
+                    true
+                );
+                controller.ProcessPending(true);
+                view.AdvanceAnimation(theme.FrameIntervalSeconds);
+                Assert.IsTrue(voice.IsActive);
+                CollectionAssert.AreEqual(new[] { true }, roles);
+
+                voice.Stop();
+                view.AdvanceAnimation(0.01f);
+                CollectionAssert.AreEqual(new[] { true, false }, roles);
+            }
+            finally
+            {
+                audioManager.StopSfx();
+                UnityEngine.Object.DestroyImmediate(clip);
+                UnityEngine.Object.DestroyImmediate(frame);
+                UnityEngine.Object.DestroyImmediate(root);
+                DestroyAudioManagers();
+            }
+        }
+
+        [Test]
+        public void ReplaceAnimation_CancelledInStartCallback_DoesNotPlayAbandonedVoice()
+        {
+            GameObject root = UIComponentTestHelper.InstantiatePrefab(_prefabPath);
+            try
+            {
+                var view = root.GetComponentInChildren<StrategyAdvisorView>(true);
+                UIComponentTestHelper.InvokeLifecycle(view, "Awake");
+                var voices = new List<string>();
+                var controller = new StrategyAdvisorController(
+                    () => new Faction(),
+                    _ => Texture2D.whiteTexture,
+                    voices.Add,
+                    TestPlayerRequests.RejectAll()
+                );
+                controller.Initialize(new TestActions());
+                controller.BindView(view);
+                controller.Render(CreateTheme());
+                controller.ReplaceAnimation(
+                    new StrategyAdvisorAnimationViewData(
+                        new[] { Texture2D.whiteTexture },
+                        false,
+                        "Pack/Cancelled",
+                        0.5f
+                    ),
+                    controller.CancelAnimation,
+                    null
+                );
+                view.AdvanceAnimation(0.5f);
+                Assert.IsEmpty(voices);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(root);
+            }
+        }
+
         [Test]
         public void HandlePlaybackStarted_NextQueuedResponse_PreservesPreviousResponseAudio()
         {
@@ -1125,6 +1235,100 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Hud
                 UnityEngine.Object.DestroyImmediate(droidIdleTexture);
                 UnityEngine.Object.DestroyImmediate(protocolIdleTexture);
                 UnityEngine.Object.DestroyImmediate(rootObject);
+            }
+        }
+
+        [TestCase("Pack/Portraits/Report/Motion", false, "Notifications__Report__Motion")]
+        [TestCase("Pack/Portraits/Report/Motion", true, null)]
+        [TestCase("Pack/Other/Report/Motion", false, null)]
+        [TestCase("Unscoped/Report/Motion", false, null)]
+        [TestCase(null, true, null)]
+        [TestCase(null, false, null)]
+        public async Task ProcessPending_ModelBackedRole_ResolvesArtworkAndAdvancesQueueAsync(
+            string directory,
+            bool hasFrames,
+            string expectedClip
+        )
+        {
+            StrategyAdvisorModelTests.RequireGraphics();
+            string root = Path.Combine(
+                Path.GetTempPath(),
+                "advisor-" + Guid.NewGuid().ToString("N")
+            );
+            Directory.CreateDirectory(root);
+            GameObject screen = UIComponentTestHelper.InstantiatePrefab(_prefabPath);
+            try
+            {
+                StrategyAdvisorModelTests.WriteModel(root);
+                string name = directory == null ? "Custom" : "Motion";
+                if (hasFrames)
+                {
+                    string report = Path.Combine(root, "Portraits", "Report");
+                    Directory.CreateDirectory(Path.Combine(report, name));
+                    File.Copy(
+                        Path.Combine(report, "Idle", "frame-000.png"),
+                        Path.Combine(report, name, "frame-000.png")
+                    );
+                }
+                using ContentAssets assets = new(new ContentFileResolver(root, root));
+                using ContentModelCache cache = new(assets);
+                var theme = CreateTheme();
+                theme.AnimationImageRoot = "Pack/Portraits";
+                theme.ProtocolModelPath = "Pack/triangle";
+                var view = screen.GetComponentInChildren<StrategyAdvisorView>(true);
+                List<string> audio = new();
+                var controller = new StrategyAdvisorController(
+                    () => new Faction(),
+                    assets.GetTexture,
+                    audio.Add,
+                    TestPlayerRequests.RejectAll()
+                );
+                controller.Initialize(new TestActions());
+                controller.BindView(view);
+                controller.Render(theme);
+                await view.PrepareModelsAsync(theme, cache, assets, default);
+                List<StrategyAdvisorAnimationViewData> starts = new();
+                view.PlaybackStarted += starts.Add;
+                var first = CreateAdvisorDelivery(AdvisorNotificationType.None);
+                first.AdvisorNotification = new AdvisorNotification
+                {
+                    Protocol = new AdvisorAnimation
+                    {
+                        Animation = directory == null ? name : null,
+                        AnimationPath = directory,
+                        FrameCount = 1,
+                        AudioPath = "Pack/First",
+                    },
+                };
+                var second = CreateAdvisorDelivery(AdvisorNotificationType.None);
+                second.AdvisorNotification = new AdvisorNotification
+                {
+                    Protocol = new AdvisorAnimation
+                    {
+                        Animation = "Motion",
+                        FrameCount = 1,
+                        AudioPath = "Pack/Next",
+                    },
+                };
+                controller.Notify(first, true);
+                controller.Notify(second, true);
+                controller.ProcessPending(true);
+                Assert.AreEqual(1, starts.Count);
+                Assert.AreEqual(expectedClip, starts[0].ModelClip);
+                Assert.AreEqual(hasFrames ? 1 : 0, starts[0].Frames.Count);
+                Assert.AreEqual(1, starts[0].FrameCount);
+                view.AdvanceAnimation(theme.FrameIntervalSeconds);
+                controller.ProcessPending(true);
+                Assert.AreEqual(2, starts.Count);
+                Assert.AreEqual("Notifications__Report__Motion", starts[1].ModelClip);
+                CollectionAssert.AreEqual(new[] { "Pack/First", "Pack/Next" }, audio);
+                controller.UnbindView(view);
+                await view.PrepareModelsAsync(null, cache, assets, default);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(screen);
+                Directory.Delete(root, true);
             }
         }
 

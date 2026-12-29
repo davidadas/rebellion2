@@ -8,6 +8,7 @@ using Rebellion.Game.Results;
 using Rebellion.Game.UIState;
 using Rebellion.Game.Units;
 using Rebellion.PlayerRequests;
+using Rebellion.Util.Logging;
 using UnityEngine;
 
 /// <summary>
@@ -413,7 +414,7 @@ public sealed class StrategyAdvisorController : IContextMenuReceiver
         playbackStarted = null;
         playbackCompleted = null;
         StopActiveAudioPlaybacks();
-        CancelViewPlayback(targetView);
+        CancelViewPlayback(targetView, preservePause: animation?.FrameCount > 0);
 
         if (animation == null || animation.FrameCount == 0)
         {
@@ -485,12 +486,13 @@ public sealed class StrategyAdvisorController : IContextMenuReceiver
     /// Cancels view playback while retaining an interrupted advisor notification for replay.
     /// </summary>
     /// <param name="targetView">The bound advisor view.</param>
-    private void CancelViewPlayback(StrategyAdvisorView targetView)
+    /// <param name="preservePause">Whether a replacement should wait for the current pause to end.</param>
+    private void CancelViewPlayback(StrategyAdvisorView targetView, bool preservePause = false)
     {
         cancellingPlayback = true;
         try
         {
-            targetView.CancelPlayback();
+            targetView.CancelPlayback(preservePause);
         }
         finally
         {
@@ -832,25 +834,27 @@ public sealed class StrategyAdvisorController : IContextMenuReceiver
         if (animation == null || animation.FrameCount <= 0)
             return true;
 
-        string clip = string.IsNullOrWhiteSpace(animation.AnimationPath)
-            ? theme.GetModelClip(animation.Animation, usesDroid)
-            : null;
-        Texture2D[] frames = null;
+        bool explicitPath = !string.IsNullOrWhiteSpace(animation.AnimationPath);
+        string directory = explicitPath
+            ? animation.AnimationPath.Trim().TrimEnd('/', '\\')
+            : theme.GetFrameDirectory(animation.Animation, usesDroid);
+        var source = new StrategyAdvisorFrames(directory, getTexture);
+        string clip = explicitPath ? null : theme.GetModelClip(animation.Animation, usesDroid);
+        IReadOnlyList<Texture2D> frames = null;
         if (clip == null)
         {
-            frames = new Texture2D[animation.FrameCount];
-            bool ready = true;
-            for (int frameIndex = 0; frameIndex < animation.FrameCount; frameIndex++)
-            {
-                string framePath = string.IsNullOrWhiteSpace(animation.AnimationPath)
-                    ? theme.GetFramePath(animation.Animation, frameIndex, usesDroid)
-                    : $"{animation.AnimationPath}/frame-{frameIndex:D3}";
-                frames[frameIndex] = ResolveTexture(framePath);
-                ready &= frames[frameIndex] != null;
-            }
-
-            if (!ready)
+            frames = source.Read(animation.FrameCount, out string unresolved);
+            if (unresolved != null && !GetRequiredView().IsFrameUnavailable(unresolved))
                 return false;
+
+            if (frames == null)
+            {
+                clip = theme.GetModelClipForDirectory(directory, usesDroid);
+                if (clip == null)
+                    GameLogger.Warning(
+                        $"Cannot load advisor frames from '{directory}'. Holding the idle portrait."
+                    );
+            }
         }
 
         string audioPath =
@@ -860,30 +864,33 @@ public sealed class StrategyAdvisorController : IContextMenuReceiver
         float minimumPlaybackSeconds = string.IsNullOrEmpty(audioPath)
             ? 0f
             : getAudioDuration(audioPath);
-        if (clip != null)
-        {
-            playbacks.Add(
-                new StrategyAdvisorAnimationViewData(
+        StrategyAdvisorAnimationViewData playback =
+            clip != null
+                ? new StrategyAdvisorAnimationViewData(
                     clip,
                     animation.FrameCount,
                     usesDroid,
                     audioPath,
                     animation.DelayBeforeSeconds,
+                    minimumPlaybackSeconds,
+                    fallbackFrames: explicitPath ? default : source
+                )
+            : frames != null
+                ? new StrategyAdvisorAnimationViewData(
+                    frames,
+                    usesDroid,
+                    audioPath,
+                    animation.DelayBeforeSeconds,
                     minimumPlaybackSeconds
                 )
-            );
-            return true;
-        }
-
-        playbacks.Add(
-            new StrategyAdvisorAnimationViewData(
-                frames,
+            : new StrategyAdvisorAnimationViewData(
+                animation.FrameCount,
                 usesDroid,
                 audioPath,
                 animation.DelayBeforeSeconds,
                 minimumPlaybackSeconds
-            )
-        );
+            );
+        playbacks.Add(playback);
         return true;
     }
 
@@ -919,13 +926,21 @@ public sealed class StrategyAdvisorController : IContextMenuReceiver
         Action started = playbackStarted;
         playbackStarted = null;
         started?.Invoke();
-        if (string.IsNullOrEmpty(animation?.AudioPath))
+        if (
+            string.IsNullOrEmpty(animation?.AudioPath)
+            || view == null
+            || !ReferenceEquals(view.PlayingAnimation, animation)
+        )
             return;
 
         activeAudioPlaybacks.RemoveAll(playback => playback?.IsActive != true);
         AudioPlaybackHandle playback = playSfxInstance?.Invoke(animation.AudioPath);
         if (playback != null)
+        {
             activeAudioPlaybacks.Add(playback);
+            if (animation.MinimumPlaybackSeconds == 0f)
+                view.WaitForVoice(playback);
+        }
         if (playSfxInstance == null)
             playSfx(animation.AudioPath);
     }
@@ -1133,7 +1148,8 @@ public sealed class StrategyAdvisorController : IContextMenuReceiver
     /// <returns>The resolved texture, or null for an empty path.</returns>
     private Texture2D ResolveTexture(string path)
     {
-        return string.IsNullOrEmpty(path) ? null : getTexture(path);
+        StrategyAdvisorFrames.TryRead(getTexture, path, out Texture2D image);
+        return image;
     }
 
     /// <summary>

@@ -193,7 +193,11 @@ public sealed class StrategyBriefingController : IDisposable
                 audioPath,
                 segment.DelayBeforeSeconds,
                 minimumPlaybackSeconds,
-                holdFinalFrame
+                holdFinalFrame,
+                new StrategyAdvisorFrames(
+                    activeBriefing.GetFrameDirectory(segment.Animation),
+                    getTexture
+                )
             );
         }
 

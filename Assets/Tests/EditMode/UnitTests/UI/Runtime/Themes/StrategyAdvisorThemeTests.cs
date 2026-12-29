@@ -6,6 +6,27 @@ namespace Rebellion.Tests.UI.Runtime.Themes
     [TestFixture]
     public class StrategyAdvisorThemeTests
     {
+        [TestCase("Pack/Portraits/Report/Motion", false, "Notifications__Report__Motion")]
+        [TestCase(@"Pack\Portraits\Alert\Signal\", true, "Notifications__Alert__Signal")]
+        [TestCase("Pack/Portraits/Alert/Motion", false, null)]
+        [TestCase("Pack/Other/Report/Motion", false, null)]
+        [TestCase("Pack/Portraits/Report/Extra/Motion", false, null)]
+        [TestCase("Pack/Portraits/Report/", false, null)]
+        public void GetModelClipForDirectory_ExplicitPath_MatchesOnlyTheConfiguredRole(
+            string path,
+            bool droid,
+            string expected
+        )
+        {
+            var theme = new StrategyAdvisorTheme
+            {
+                AnimationImageRoot = "Pack/Portraits/",
+                ProtocolModelPath = "Pack/Report",
+                DroidModelPath = "Pack/Alert",
+            };
+            Assert.AreEqual(expected, theme.GetModelClipForDirectory(path, droid));
+        }
+
         [TestCase(true, "Notifications__Alert__Signal")]
         [TestCase(false, "Notifications__Report__Signal")]
         public void GetModelClip_ConfiguredRole_ResolvesItsOwnClip(bool droid, string expected)

@@ -932,7 +932,16 @@ public sealed class AudioManager : MonoBehaviour
     /// <returns>The playback coroutine.</returns>
     private IEnumerator LoadAndPlaySfxInstance(AudioPlaybackHandle playback, string path)
     {
-        Task<AudioClip> load = GetContentAssets().LoadAudioAsync(path);
+        Task<AudioClip> load;
+        try
+        {
+            load = GetContentAssets().LoadAudioAsync(path);
+        }
+        catch (ArgumentException exception)
+        {
+            // Address validation happens synchronously. Release the handle as for a missing file.
+            load = Task.FromException<AudioClip>(exception);
+        }
         while (!load.IsCompleted)
             yield return null;
 

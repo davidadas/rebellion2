@@ -216,7 +216,22 @@ internal sealed class StrategyAdvisorModel : IDisposable
     /// Completes a return to idle and restores a discarded render target on demand.
     /// </summary>
     /// <param name="delta">Elapsed unscaled presentation time.</param>
-    internal void Settle(float delta) => Sample(time, delta);
+    internal void Settle(float delta)
+    {
+        if (!disposed && (delta > 0f || !target.IsCreated()))
+            Sample(time, delta);
+    }
+
+    /// <summary>
+    /// Checks clip availability without disturbing the pose or starting a transition.
+    /// </summary>
+    /// <param name="name">The embedded clip name.</param>
+    /// <returns>Whether the current role can play this cue.</returns>
+    internal bool HasClip(string name) =>
+        !disposed
+        && name != null
+        && clips.TryGetValue(name, out AnimationClip value)
+        && value != null;
 
     /// <summary>
     /// Starts a clip, keeping the outgoing mechanical pose for the transition.

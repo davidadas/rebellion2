@@ -63,6 +63,18 @@ namespace Rebellion.Tests.UI.Audio
         }
 
         [UnityTest]
+        public IEnumerator PlaySfxInstance_InvalidContentAddress_ReleasesHandleWithoutStartingSource()
+        {
+            AudioPlaybackHandle voice = manager.PlaySfxInstance("/Invalid/Voice");
+            yield return null;
+
+            Assert.IsFalse(voice.IsActive);
+            Assert.IsNull(voice.LoadCoroutine);
+            Assert.IsNull(voice.Source);
+            Assert.IsTrue(track.isPlaying);
+        }
+
+        [UnityTest]
         public IEnumerator FocusLost_BackgroundEnabled_MusicAndAlertContinue()
         {
             Application.runInBackground = true;

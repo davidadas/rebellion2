@@ -140,8 +140,15 @@ public class StrategyBriefingTheme
     /// <returns>The external content address for the frame.</returns>
     public string GetFramePath(string animation, int frameIndex)
     {
-        return $"{AnimationImageRoot}/{animation}/frame-{frameIndex:D3}";
+        return $"{GetFrameDirectory(animation)}/frame-{frameIndex:D3}";
     }
+
+    /// <summary>
+    /// Locates the artwork for one briefing segment.
+    /// </summary>
+    /// <param name="animation">The configured animation name.</param>
+    /// <returns>The folder containing the source frames.</returns>
+    internal string GetFrameDirectory(string animation) => $"{AnimationImageRoot}/{animation}";
 
     /// <summary>
     /// Builds the content address for one briefing voice clip.
@@ -295,10 +302,37 @@ public class StrategyAdvisorTheme
     /// <returns>The clip name, or null for a role using individual images.</returns>
     public string GetModelClip(string animation, bool droid)
     {
-        if (string.IsNullOrWhiteSpace(droid ? DroidModelPath : ProtocolModelPath))
+        if (
+            string.IsNullOrWhiteSpace(droid ? DroidModelPath : ProtocolModelPath)
+            || string.IsNullOrWhiteSpace(animation)
+        )
             return null;
 
         return droid ? $"Notifications__Alert__{animation}" : $"Notifications__Report__{animation}";
+    }
+
+    /// <summary>
+    /// Maps a retired notification folder to its clip only for this faction and role.
+    /// </summary>
+    /// <param name="directory">The explicit animation folder with missing artwork.</param>
+    /// <param name="droid">Whether this is the alert role.</param>
+    /// <returns>The equivalent clip, or null for an unrelated folder.</returns>
+    internal string GetModelClipForDirectory(string directory, bool droid)
+    {
+        if (string.IsNullOrWhiteSpace(directory) || string.IsNullOrWhiteSpace(AnimationImageRoot))
+            return null;
+
+        string role = droid ? "Alert" : "Report";
+        string root = AnimationImageRoot.Trim().Replace('\\', '/').TrimEnd('/');
+        string prefix = $"{root}/{role}/";
+        string path = directory.Trim().Replace('\\', '/').TrimEnd('/');
+        if (!path.StartsWith(prefix, StringComparison.Ordinal))
+            return null;
+
+        string animation = path.Substring(prefix.Length);
+        return animation.Contains('/') || animation is "." or ".."
+            ? null
+            : GetModelClip(animation, droid);
     }
 
     /// <summary>
@@ -310,8 +344,19 @@ public class StrategyAdvisorTheme
     /// <returns>The animation frame resource path.</returns>
     public string GetFramePath(string animation, int frameIndex, bool droid)
     {
+        return $"{GetFrameDirectory(animation, droid)}/frame-{frameIndex:D3}";
+    }
+
+    /// <summary>
+    /// Locates the artwork for one notification.
+    /// </summary>
+    /// <param name="animation">The configured animation name.</param>
+    /// <param name="droid">Whether to use the alert folder.</param>
+    /// <returns>The folder containing the source frames.</returns>
+    internal string GetFrameDirectory(string animation, bool droid)
+    {
         string roleDirectory = droid ? "Alert" : "Report";
-        return $"{AnimationImageRoot}/{roleDirectory}/{animation}/frame-{frameIndex:D3}";
+        return $"{AnimationImageRoot}/{roleDirectory}/{animation}";
     }
 
     /// <summary>
