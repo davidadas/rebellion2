@@ -3132,6 +3132,40 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
+        public void Tick_HullRepairsBeforeDrivesAndShields_DeliversOneNoticeAfterLastRepair()
+        {
+            (GameSession manager, _, CapitalShip ship, _) = CreateRecoveryGame();
+            ship.Hyperdrives = new[]
+            {
+                new Hyperdrive { Rating = 80, CurrentHealth = 0 },
+                new Hyperdrive { Rating = 180, CurrentHealth = 0 },
+            };
+            ship.ShieldGenerator = new ShieldGenerator { RechargeRate = 10, CurrentHealth = 50 };
+            ship.DamageControl = 0;
+            int notices = 0;
+            manager.Pipeline.MessageDelivered += result =>
+            {
+                if (result.Message.ResultType == MessageResultType.CapitalShipRepaired)
+                    notices++;
+            };
+
+            manager.Tick.ProcessTick();
+
+            Assert.AreEqual(ship.MaxHullStrength, ship.CurrentHullStrength);
+            Assert.AreEqual(0, notices);
+            ship.DamageControl = 100;
+            for (int pulse = 0; pulse < 3; pulse++)
+                manager.Tick.ProcessTick();
+
+            Assert.AreEqual(0, notices);
+            manager.Tick.ProcessTick();
+            Assert.IsFalse(ship.HasDamagedComponents);
+            Assert.AreEqual(1, notices);
+            manager.Tick.ProcessTick();
+            Assert.AreEqual(1, notices);
+        }
+
+        [Test]
         public void Tick_InjuredOfficerAtFriendlyPlanet_Heals()
         {
             GameConfig config = TestConfig.Create();
@@ -4131,16 +4165,14 @@ namespace Rebellion.Tests.Gameplay
 
         [TestCase(false)]
         [TestCase(true)]
-        public void Tick_PendingPrisonerEscape_ResolvesBeforeWaypointContinuation(bool detected)
+        public void Tick_PendingPrisonerEscape_ResolvesBeforeWaypointContinuation(bool reload)
         {
             GameRoot game = TestGame.Create(TestConfig.Create());
+            game.Config.Movement.SameSectorMinTransitTicks = reload ? 2 : 1;
             game.Config.Captive.EscapeTable = new() { [int.MinValue] = 100 };
             game.Config.Captive.EscapeAttemptInterval.Minimum = 100;
             game.Config.Captive.EscapeAttemptInterval.Maximum = 100;
-            game.Config.ProbabilityTables.Mission.Foil = new()
-            {
-                [int.MinValue] = detected ? 100 : 0,
-            };
+            game.Config.ProbabilityTables.Mission.Foil = new() { [int.MinValue] = 100 };
             Faction captor = new() { InstanceID = "CAPTOR", DisplayName = "Captor" };
             Faction owner = new() { InstanceID = "OWNER", DisplayName = "Owner" };
             game.GetFactions().Add(captor);
@@ -4169,7 +4201,7 @@ namespace Rebellion.Tests.Gameplay
             captive.CanEscape = true;
             captive.NextEscapeAttemptTick = 1;
             game.AttachNode(captive, fleet.GetChildren<CapitalShip>().Single());
-            GameSession session = TestGameData.CreateSession(game);
+            using GameSession session = TestGameData.CreateSession(game);
             Assert.IsTrue(
                 session
                     .GetService<MovementCommands>()
@@ -4180,30 +4212,34 @@ namespace Rebellion.Tests.Gameplay
                     )
             );
 
-            game.CurrentTick = 1;
-            session
-                .GetService<CaptiveCommands>()
-                .ProcessEscapeAttempt(captive, new List<GameResult>());
-            Assert.IsTrue(captive.HasPendingEscapeAttempt);
+            if (reload)
+            {
+                session.Tick.ProcessTick();
+                Assert.IsTrue(captive.HasPendingEscapeAttempt);
+                using MemoryStream save = new();
+                new GameSerializer(typeof(GameRoot)).Serialize(save, game);
+                save.Position = 0;
+                game = SaveGameManager.DeserializeGame(save);
+                session.ReplaceGame(game);
+                captive = game.GetSceneNodeByInstanceID<Officer>(captive.InstanceID);
+                fleet = game.GetSceneNodeByInstanceID<Fleet>(fleet.InstanceID);
+                destination = game.GetSceneNodeByInstanceID<Planet>(destination.InstanceID);
+                refuge = game.GetSceneNodeByInstanceID<Planet>(refuge.InstanceID);
+                Assert.IsTrue(captive.HasPendingEscapeAttempt);
+                Assert.AreEqual(101, captive.NextEscapeAttemptTick);
+            }
             TestMovement.AdvanceTo(fleet.Movement, fleet.Movement.TransitTicks - 1);
 
             session.Tick.ProcessTick();
 
             Assert.IsFalse(captive.HasPendingEscapeAttempt);
-            Assert.AreEqual(detected, captive.IsCaptured);
+            Assert.IsFalse(captive.IsCaptured);
             Assert.IsFalse(captive.IsKilled);
             Assert.IsNotNull(fleet.Movement);
             Assert.AreSame(destination, fleet.GetParent());
-            if (detected)
-            {
-                Assert.AreSame(fleet, captive.GetParentOfType<Fleet>());
-                Assert.AreEqual(game.CurrentTick + 100, captive.NextEscapeAttemptTick);
-            }
-            else
-            {
-                Assert.AreSame(refuge, captive.GetParent());
-                Assert.IsNull(captive.GetParentOfType<Fleet>());
-            }
+            Assert.AreSame(refuge, captive.GetParent());
+            Assert.IsNull(captive.GetParentOfType<Fleet>());
+            Assert.AreEqual(0, captive.NextEscapeAttemptTick);
         }
 
         [Test]

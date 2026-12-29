@@ -97,6 +97,27 @@ namespace Rebellion.Tests.Tactical
         }
 
         [Test]
+        public void CreateUnit_DamagedGenerator_PreservesInstalledShieldRatings()
+        {
+            CapitalShip ship = new() { MaxHullStrength = 100, CurrentHullStrength = 100 };
+            ship.Components.Items.Add(
+                new ShieldGenerator
+                {
+                    Capacity = 120,
+                    RechargeRate = 6,
+                    CurrentHealth = 0,
+                }
+            );
+            ship.Components.Items.Add(new ShieldGenerator { Capacity = 80, RechargeRate = 4 });
+
+            CombatUnit unit = TacticalCombatDeployment.CreateUnit(ship, CombatSide.Defender, 1);
+
+            Assert.AreEqual(200, unit.Shields);
+            Assert.AreEqual(10, unit.ShieldRechargeSample);
+            Assert.AreEqual(5, TacticalCombatDamage.GetShieldRecharge(unit));
+        }
+
+        [Test]
         public void Destroy_ChargedUnit_ClearsHullAndRetainsShieldPool()
         {
             CombatUnit systems = CreateSystems();

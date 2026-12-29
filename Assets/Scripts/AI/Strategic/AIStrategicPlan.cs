@@ -204,28 +204,39 @@ namespace Rebellion.AI
                     .Select(proposal => proposal.Mission.InstanceID)
                     .ToHashSet(StringComparer.Ordinal)
                 ?? new HashSet<string>(StringComparer.Ordinal);
-            var missions = _assessment
-                .ActiveMissions.Where(mission =>
-                    mission.ConfigKey == MissionTypeIDs.Diplomacy
-                    && !aborted.Contains(mission.InstanceID)
+            List<(
+                Planet Planet,
+                string OwnerId,
+                double Success,
+                double Transit,
+                double Execution
+            )> missions = new();
+            foreach (Mission mission in _assessment.ActiveMissions)
+            {
+                if (
+                    mission.ConfigKey != MissionTypeIDs.Diplomacy
+                    || aborted.Contains(mission.InstanceID)
                 )
-                .Select(mission =>
-                {
-                    IReadOnlyList<IMissionParticipant> participants = mission.GetMainParticipants();
-                    return (
-                        Planet: _assessment.GetKnownPlanet(mission.LocationInstanceID),
-                        OwnerId: mission.GetOwnerInstanceID(),
-                        Success: mission.GetObjectiveSuccessProbability(participants, _game),
-                        Transit: (double)
-                            participants
-                                .Select(participant => participant.Movement?.TicksRemaining() ?? 0)
-                                .DefaultIfEmpty()
-                                .Max(),
-                        Execution: (double)
-                            Math.Max(0, mission.MaxProgress - mission.CurrentProgress)
-                    );
-                })
-                .ToList();
+                    continue;
+                Planet planet = _assessment.GetKnownPlanet(mission.LocationInstanceID);
+                if (planet == null)
+                    continue;
+
+                IReadOnlyList<IMissionParticipant> participants = mission.GetMainParticipants();
+                missions.Add(
+                    (
+                        planet,
+                        mission.GetOwnerInstanceID(),
+                        mission.GetObjectiveSuccessProbability(participants, _game, planet),
+                        participants.Count == 0
+                            ? 0
+                            : participants.Max(participant =>
+                                participant.Movement?.TicksRemaining() ?? 0
+                            ),
+                        Math.Max(0, mission.MaxProgress - mission.CurrentProgress)
+                    )
+                );
+            }
             if (context != null)
                 foreach (
                     AIMissionProposal proposal in context
@@ -293,10 +304,7 @@ namespace Rebellion.AI
                 productionTicks *= readiness * confidence;
                 List<Building> buildings = _assessment
                     .GetPlanetBuildings(planet)
-                    .Where(building =>
-                        building.ManufacturingStatus == ManufacturingStatus.Complete
-                        && building.Movement == null
-                    )
+                    .Where(building => building.IsAtAssignedContainer())
                     .ToList();
                 int resourceNodes = Math.Max(0, planet.GetRawResourceNodes());
                 nodes += resourceNodes * likelihood;
@@ -627,8 +635,7 @@ namespace Rebellion.AI
                     building.BuildingType is BuildingType.Mine or BuildingType.Refinery
                     && building.GetOwnerInstanceID() == planet.GetOwnerInstanceID()
                     && building.IsEnabled
-                    && building.ManufacturingStatus == ManufacturingStatus.Complete
-                    && building.Movement == null
+                    && building.IsAtAssignedContainer()
                 )
                 .OrderByDescending(building =>
                     building.BuildingType == BuildingType.Mine
@@ -1355,8 +1362,7 @@ namespace Rebellion.AI
                     .Count(building =>
                         building.GetOwnerInstanceID() == planet.GetOwnerInstanceID()
                         && building.IsPlanetaryShieldGenerator()
-                        && building.ManufacturingStatus == ManufacturingStatus.Complete
-                        && building.Movement == null
+                        && building.IsAtAssignedContainer()
                     ) >= shieldLimit
             )
                 return 0;
@@ -1770,8 +1776,7 @@ namespace Rebellion.AI
                 || fleet.IsInCombat
                 || capitalShip.GetParent() != fleet
                 || capitalShip.GetOwnerInstanceID() != fleet.GetOwnerInstanceID()
-                || capitalShip.ManufacturingStatus != ManufacturingStatus.Complete
-                || capitalShip.Movement != null
+                || !capitalShip.IsAtAssignedContainer()
                 || committedTransfers?.Contains(capitalShip) == true
             )
                 return false;
@@ -1827,8 +1832,7 @@ namespace Rebellion.AI
                 .GetChildren<CapitalShip>()
                 .Where(ship =>
                     ship != capitalShip
-                    && ship.ManufacturingStatus == ManufacturingStatus.Complete
-                    && ship.Movement == null
+                    && ship.IsAtAssignedContainer()
                     && committedTransfers?.Contains(ship) != true
                 )
                 .ToList();

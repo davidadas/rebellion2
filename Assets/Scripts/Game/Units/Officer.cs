@@ -110,6 +110,14 @@ namespace Rebellion.Game.Units
         [PersistableCollectionItem(Name = "Path")]
         public List<string> RescueAttemptPaths { get; set; } = new List<string>();
 
+        [PersistableMember(Name = "RescueOrder")]
+        [PersistableCollectionItem(Name = "Path")]
+        public List<string> RescueOrderPaths { get; set; } = new List<string>();
+
+        [PersistableMember(Name = "ForceDiscoveryReport")]
+        [PersistableCollectionItem(Name = "Path")]
+        public List<string> ForceDiscoveryReportPaths { get; set; } = new List<string>();
+
         /// <summary>
         /// Returns the configured asset paths for one voice-line category.
         /// </summary>
@@ -171,6 +179,8 @@ namespace Rebellion.Game.Units
                 OfficerVoiceLineType.ForceUserDiscovered => ForceUserDiscoveredPaths,
                 OfficerVoiceLineType.TraitorDiscovered => TraitorDiscoveredPaths,
                 OfficerVoiceLineType.RescueAttempt => RescueAttemptPaths,
+                OfficerVoiceLineType.RescueOrder => RescueOrderPaths,
+                OfficerVoiceLineType.ForceDiscoveryReport => ForceDiscoveryReportPaths,
                 _ => null,
             };
 
@@ -247,6 +257,8 @@ namespace Rebellion.Game.Units
         ForceUserDiscovered,
         TraitorDiscovered,
         RescueAttempt,
+        RescueOrder,
+        ForceDiscoveryReport,
     }
 
     /// <summary>
@@ -285,6 +297,10 @@ namespace Rebellion.Game.Units
         public int ShipResearch { get; set; }
         public int TroopResearch { get; set; }
         public int FacilityResearch { get; set; }
+
+        // Discovery stays with the receiving faction after later ownership changes.
+        [PersistableMember(Name = "ArrivalFactionInstanceID")]
+        internal string ArrivalFactionInstanceID;
 
         // Officer Info.
         public bool IsMain { get; set; }
@@ -435,6 +451,13 @@ namespace Rebellion.Game.Units
 
         // Movement Info.
         public MovementState Movement { get; set; }
+
+        /// <summary>
+        /// Identifies the surface this officer must leave once the local battle has settled.
+        /// </summary>
+        [PersistableAttribute]
+        internal string PendingEvacuationPlanetInstanceID { get; set; }
+
         public bool IsRetired { get; set; }
         public string MissionReturnParentInstanceID { get; set; }
         public string MissionReturnLocationInstanceID { get; set; }
@@ -604,6 +627,7 @@ namespace Rebellion.Game.Units
             copy.ShipResearch = ShipResearch;
             copy.TroopResearch = TroopResearch;
             copy.FacilityResearch = FacilityResearch;
+            copy.ArrivalFactionInstanceID = ArrivalFactionInstanceID;
             copy.IsMain = IsMain;
             copy.RosterOrder = RosterOrder;
             copy.IsRecruitable = IsRecruitable;
@@ -646,6 +670,7 @@ namespace Rebellion.Game.Units
             copy.TroopResearchVariance = TroopResearchVariance;
             copy.ShipResearchVariance = ShipResearchVariance;
             copy.Movement = Movement?.CreateCopy();
+            copy.PendingEvacuationPlanetInstanceID = PendingEvacuationPlanetInstanceID;
             copy.IsRetired = IsRetired;
             copy.MissionReturnParentInstanceID = MissionReturnParentInstanceID;
             copy.MissionReturnLocationInstanceID = MissionReturnLocationInstanceID;
@@ -1223,7 +1248,7 @@ namespace Rebellion.Game.Units
             }
 
             bool captureStateChanged = !IsCaptured;
-            if (captureStateChanged || !canEscape)
+            if (captureStateChanged)
                 HasPendingEscapeAttempt = false;
             IsCaptured = true;
             CaptorInstanceID = captorInstanceId;
@@ -1239,7 +1264,7 @@ namespace Rebellion.Game.Units
                 if (canEscape)
                     ScheduleEscapeAttempt(escapeInterval, random, currentTick);
                 else
-                    NextEscapeAttemptTick = 0;
+                    CancelEscapeAttempts();
             }
             return true;
         }
@@ -1250,9 +1275,7 @@ namespace Rebellion.Game.Units
         /// </summary>
         /// <param name="interval">The configured range between escape attempts.</param>
         /// <param name="random">The simulation random stream.</param>
-        /// <param name="previousTick">
-        /// The capture tick, preceding attempt's due tick, or deferred attempt's arrival tick.
-        /// </param>
+        /// <param name="previousTick">The capture tick or the preceding attempt's due tick.</param>
         internal void ScheduleEscapeAttempt(
             GameConfig.TickRangeConfig interval,
             IRandomNumberProvider random,
@@ -1266,6 +1289,15 @@ namespace Rebellion.Game.Units
         }
 
         /// <summary>
+        /// Discards both the scheduled roll and any escape waiting for arrival.
+        /// </summary>
+        internal void CancelEscapeAttempts()
+        {
+            NextEscapeAttemptTick = 0;
+            HasPendingEscapeAttempt = false;
+        }
+
+        /// <summary>
         /// Clears custody and disables the escape timer when this officer is released.
         /// </summary>
         internal void ReleaseFromCaptivity()
@@ -1273,8 +1305,7 @@ namespace Rebellion.Game.Units
             IsCaptured = false;
             CaptorInstanceID = null;
             CanEscape = false;
-            NextEscapeAttemptTick = 0;
-            HasPendingEscapeAttempt = false;
+            CancelEscapeAttempts();
         }
 
         /// <summary>
@@ -1332,6 +1363,62 @@ namespace Rebellion.Game.Units
                 && !IsCaptured
                 && !IsKilled
                 && !IsOnMission();
+        }
+
+        /// <summary>
+        /// Rolls attributes once when an officer enters the campaign.
+        /// </summary>
+        /// <param name="rng">Campaign random number provider.</param>
+        internal void RollStartingAttributes(IRandomNumberProvider rng)
+        {
+            AddRatingVariance(SkillRating.Diplomacy, DiplomacyVariance, rng);
+            AddRatingVariance(SkillRating.Espionage, EspionageVariance, rng);
+            AddRatingVariance(SkillRating.Combat, CombatVariance, rng);
+            AddRatingVariance(SkillRating.Leadership, LeadershipVariance, rng);
+
+            TryAdjustLoyalty(RollVariance(LoyaltyVariance, rng));
+            ShipResearch += RollVariance(ShipResearchVariance, rng);
+            TroopResearch += RollVariance(TroopResearchVariance, rng);
+            FacilityResearch += RollVariance(FacilityResearchVariance, rng);
+
+            if (IsKnownJedi)
+            {
+                IsForceSensitive = true;
+                IsForceEligible = true;
+                InitializeForceValue(rng);
+            }
+            else if (JediProbability > 0)
+            {
+                double jediProbability = JediProbability / 100.0;
+                if (rng.NextDouble() < jediProbability)
+                {
+                    IsForceSensitive = true;
+                    IsForceEligible = false;
+                    ForceValue = 0;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Adds an inclusive variance roll to the officer's existing rating.
+        /// </summary>
+        /// <param name="rating">The rating to add variance to.</param>
+        /// <param name="variance">The signed extent of the random variance.</param>
+        /// <param name="rng">Random number provider.</param>
+        private void AddRatingVariance(SkillRating rating, int variance, IRandomNumberProvider rng)
+        {
+            SetBaseRating(rating, GetBaseRating(rating) + RollVariance(variance, rng));
+        }
+
+        /// <summary>
+        /// Returns a variance roll that includes both zero and the configured extent.
+        /// </summary>
+        /// <param name="variance">Signed extent of the roll.</param>
+        /// <param name="rng">Random number provider.</param>
+        /// <returns>A value from zero through a positive extent, or from a negative extent through zero.</returns>
+        private static int RollVariance(int variance, IRandomNumberProvider rng)
+        {
+            return variance >= 0 ? rng.NextInt(0, checked(variance + 1)) : rng.NextInt(variance, 1);
         }
 
         /// <summary>
@@ -1436,7 +1523,7 @@ namespace Rebellion.Game.Units
         /// <returns>True if the officer can receive a normal movement order.</returns>
         public bool IsMovable()
         {
-            if (GetParent() is OffMapLocation)
+            if (PendingEvacuationPlanetInstanceID != null || GetParent() is OffMapLocation)
                 return false;
             if (GetParent() is Mission mission)
                 return mission.IsComplete() && Movement == null;

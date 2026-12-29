@@ -14,16 +14,13 @@ namespace Rebellion.Gameplay
     /// <summary>
     /// Establishes custody, releases officers, and evaluates scheduled escape attempts.
     /// Escape probability is based on the officer's skills and the forces guarding
-    /// the planet, fleet, or ship where the officer is held. An escape also requires
-    /// avoiding detection at the planet and in orbit. Successful attempts during
-    /// transit wait for arrival before resolving detection or release.
+    /// the officer's immediate location.
     /// </summary>
     public class CaptiveCommands
     {
         private readonly GameRoot _game;
         private readonly IRandomNumberProvider _provider;
         private readonly MovementCommands _movementCommands;
-        private readonly MovementQueries _movementQueries;
         private readonly ProbabilityTable _escapeTable;
 
         /// <summary>
@@ -47,7 +44,6 @@ namespace Rebellion.Gameplay
             _provider = provider ?? throw new ArgumentNullException(nameof(provider));
             _movementCommands =
                 movementCommands ?? throw new ArgumentNullException(nameof(movementCommands));
-            _movementQueries = new MovementQueries(game);
             _escapeTable = new ProbabilityTable(game.Config.Captive.EscapeTable);
         }
 
@@ -102,8 +98,16 @@ namespace Rebellion.Gameplay
         public bool TryReleaseOfficer(Officer officer)
         {
             Officer liveOfficer = ResolveOfficer(officer);
-            if (liveOfficer?.IsCaptured != true || liveOfficer.GetParent() is OffMapLocation)
+            if (liveOfficer?.IsCaptured != true)
                 return false;
+            if (liveOfficer.GetParent() is OffMapLocation)
+            {
+                List<GameResult> results = new();
+                if (!_movementCommands.TryReturnFromPrison(liveOfficer, results))
+                    return false;
+                ResultsProduced?.Invoke(results);
+                return true;
+            }
 
             OfficerCaptureStateResult result = CaptiveStateTransition.Release(
                 liveOfficer,
@@ -124,15 +128,15 @@ namespace Rebellion.Gameplay
         {
             if (!officer.IsCaptured || !officer.CanEscape || officer.IsKilled)
             {
-                officer.NextEscapeAttemptTick = 0;
-                officer.HasPendingEscapeAttempt = false;
+                officer.CancelEscapeAttempts();
                 return;
             }
 
             if (officer.HasPendingEscapeAttempt)
             {
                 ProcessPendingEscape(officer, results);
-                return;
+                if (!officer.IsCaptured)
+                    return;
             }
 
             if (officer.NextEscapeAttemptTick <= 0)
@@ -149,21 +153,17 @@ namespace Rebellion.Gameplay
                 return;
 
             int previousAttemptTick = officer.NextEscapeAttemptTick;
-            ContainerNode custodyContext = GetCustodyContext(officer);
-            Planet planet = officer.GetParentOfType<Planet>();
             if (
-                custodyContext != null
-                && planet != null
+                officer.GetParent() is ContainerNode custodyContext
+                && (
+                    officer.GetParentOfType<Planet>() != null
+                    || custodyContext is OffMapLocation { IsPrison: true }
+                )
                 && RollEscapeAttempt(officer, custodyContext)
             )
             {
-                if (((IMovable)officer).GetTransitMovement() != null)
-                {
-                    officer.HasPendingEscapeAttempt = true;
-                    officer.NextEscapeAttemptTick = 0;
-                    return;
-                }
-                ResolveEscapeAttempt(officer, planet, results);
+                officer.HasPendingEscapeAttempt = true;
+                ProcessPendingEscape(officer, results);
             }
             officer.ScheduleEscapeAttempt(
                 _game.Config?.Captive?.EscapeAttemptInterval,
@@ -173,64 +173,31 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Resolves a successful transit attempt once the officer is stationary at a planet.
+        /// Resolves a successful roll once the officer can leave custody. Further rolls during
+        /// travel keep their usual schedule and cannot undo an earlier success.
         /// </summary>
-        /// <param name="officer">The officer whose deferred attempt should resolve.</param>
-        /// <param name="results">The collection receiving a successful release.</param>
+        /// <param name="officer">The prisoner whose travel or assignment may have ended.</param>
+        /// <param name="results">The collection receiving any release and movement results.</param>
         internal void ProcessPendingEscape(Officer officer, List<GameResult> results)
         {
-            if (!officer.HasPendingEscapeAttempt)
-                return;
-            if (!officer.IsCaptured || !officer.CanEscape || officer.IsKilled)
-            {
-                officer.HasPendingEscapeAttempt = false;
-                officer.NextEscapeAttemptTick = 0;
-                return;
-            }
             if (
-                ((IMovable)officer).GetTransitMovement() != null
-                || officer.GetParentOfType<Planet>() is not Planet planet
+                !officer.HasPendingEscapeAttempt
+                || !officer.IsCaptured
+                || !officer.CanEscape
+                || officer.IsKilled
+                || !officer.IsPresentAtDestination()
+                || officer.IsOnMission()
             )
                 return;
 
             officer.HasPendingEscapeAttempt = false;
-            ResolveEscapeAttempt(officer, planet, results);
-            officer.ScheduleEscapeAttempt(
-                _game.Config?.Captive?.EscapeAttemptInterval,
-                _provider,
-                _game.CurrentTick
-            );
-        }
-
-        /// <summary>
-        /// Applies detection and release without repeating the successful cell escape roll.
-        /// </summary>
-        /// <param name="officer">The prisoner attempting to reach safety.</param>
-        /// <param name="planet">The system where the attempt resolves.</param>
-        /// <param name="results">The collection receiving a successful release.</param>
-        private void ResolveEscapeAttempt(Officer officer, Planet planet, List<GameResult> results)
-        {
-            if (
-                IsDetectedDuringEscape(officer, planet, PersonnelMovementEncounterLocation.Surface)
-                || IsDetectedDuringEscape(officer, planet, PersonnelMovementEncounterLocation.Orbit)
+            if (officer.GetParent() is OffMapLocation { IsPrison: true })
+                _movementCommands.TryReturnFromPrison(officer, results);
+            else if (
+                officer.GetParentOfType<Planet>() is { } planet
+                && TryReleaseToSafety(officer, planet) is { } result
             )
-                return;
-
-            OfficerCaptureStateResult result = TryReleaseToSafety(officer, planet);
-            if (result != null)
                 results.Add(result);
-        }
-
-        /// <summary>
-        /// Returns the local container whose forces guard a captive.
-        /// </summary>
-        /// <param name="officer">The captive officer.</param>
-        /// <returns>The fleet, ship, or planet holding the officer.</returns>
-        private static ContainerNode GetCustodyContext(Officer officer)
-        {
-            ContainerNode fleet = officer.GetParentOfType<Fleet>();
-            ContainerNode ship = officer.GetParentOfType<CapitalShip>();
-            return fleet ?? ship ?? officer.GetParentOfType<Planet>();
         }
 
         /// <summary>
@@ -252,30 +219,6 @@ namespace Rebellion.Gameplay
                 return roll <= probability;
             probability = Math.Clamp(probability + adjustment, 0, 100);
             return probability > 0 && roll <= probability;
-        }
-
-        /// <summary>
-        /// Checks detection without resolving a confrontation or changing the officer's custody.
-        /// </summary>
-        /// <param name="officer">The prisoner attempting escape.</param>
-        /// <param name="planet">The system where the officer is held.</param>
-        /// <param name="location">The surface or orbital detection checkpoint.</param>
-        /// <returns>True if an eligible detector finds the prisoner.</returns>
-        private bool IsDetectedDuringEscape(
-            Officer officer,
-            Planet planet,
-            PersonnelMovementEncounterLocation location
-        )
-        {
-            PersonnelMovementEncounterOdds odds = _movementQueries.GetPersonnelEncounterOdds(
-                new IMissionParticipant[] { officer },
-                planet,
-                location
-            );
-            return odds.Detectors.Any(detector =>
-                detector.DetectionProbability > 0
-                && _provider.NextDouble() * 100 < detector.DetectionProbability
-            );
         }
 
         /// <summary>
@@ -417,11 +360,13 @@ namespace Rebellion.Gameplay
             string captorInstanceId
         )
         {
-            List<Officer> guards = GetCustodyUnits<Officer>(custodyContext)
+            List<Officer> guards = custodyContext
+                .GetChildren<Officer>()
                 .Where(officer =>
                     officer.GetOwnerInstanceID() == captorInstanceId
                     && !officer.IsCaptured
                     && !officer.IsKilled
+                    && officer.IsPresentAtDestination()
                 )
                 .ToList();
 
@@ -442,21 +387,12 @@ namespace Rebellion.Gameplay
             string captorInstanceId
         )
         {
-            return GetCustodyUnits<Regiment>(custodyContext)
-                .Count(regiment => regiment.OwnerInstanceID == captorInstanceId);
-        }
-
-        /// <summary>
-        /// Returns units directly on a planet or recursively carried by a fleet or ship.
-        /// </summary>
-        /// <typeparam name="T">The unit type to return.</typeparam>
-        /// <param name="custodyContext">The planet, fleet, or ship holding the captive.</param>
-        /// <returns>The units guarding the captive.</returns>
-        private static IReadOnlyList<T> GetCustodyUnits<T>(ContainerNode custodyContext)
-            where T : class, ISceneNode
-        {
-            bool recursive = custodyContext is Fleet or CapitalShip;
-            return custodyContext.GetChildren<T>(recursive);
+            return custodyContext
+                .GetChildren<Regiment>()
+                .Count(regiment =>
+                    regiment.OwnerInstanceID == captorInstanceId
+                    && regiment.IsPresentAtDestination()
+                );
         }
     }
 }

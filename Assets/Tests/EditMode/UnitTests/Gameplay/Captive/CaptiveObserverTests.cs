@@ -50,10 +50,8 @@ namespace Rebellion.Tests.Gameplay
                 CapitalShip ship,
                 MovementCommands movement
             ) = BuildFleetCustodyScene();
-            game.Config.Captive.EscapeAttemptInterval.Maximum = 100;
-            game.Config.ProbabilityTables.Mission.Foil = new() { [int.MinValue] = 0 };
             captive.HasPendingEscapeAttempt = true;
-            captive.NextEscapeAttemptTick = 0;
+            captive.NextEscapeAttemptTick = 101;
             if (stillTravelling)
                 fleet.Movement = TestMovement.Create(transitTicks: 10);
             IGameEntity arrivalUnit = carrierType switch
@@ -69,7 +67,48 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.AreEqual(stillTravelling, captive.HasPendingEscapeAttempt);
             Assert.AreEqual(stillTravelling, captive.IsCaptured);
+            Assert.AreEqual(stillTravelling ? 101 : 0, captive.NextEscapeAttemptTick);
             Assert.AreEqual(stillTravelling ? 0 : 1, results.Count);
+        }
+
+        [Test]
+        public void HandleResults_ArrivalWithoutRefuge_PreservesNextScheduledAttempt()
+        {
+            var (game, planet, captive, fleet, _, movement) = BuildFleetCustodyScene();
+            game.ChangeOwnership(planet, "rebels");
+            game.ChangeOwnership(game.GetSceneNodeByInstanceID<Planet>("emp_planet"), "rebels");
+            captive.HasPendingEscapeAttempt = true;
+            captive.NextEscapeAttemptTick = 101;
+            using CaptiveObserver observer = CreateObserver(game, movement);
+            UnitArrivedResult arrival = new() { Unit = fleet, Destination = planet };
+
+            List<GameResult> results = observer.HandleResults(new[] { arrival, arrival });
+
+            Assert.IsEmpty(results);
+            Assert.IsTrue(captive.IsCaptured);
+            Assert.IsFalse(captive.HasPendingEscapeAttempt);
+            Assert.AreEqual(101, captive.NextEscapeAttemptTick);
+        }
+
+        [Test]
+        public void Connect_PlacementEndsFleetJourney_ResolvesEscapeBeforeAnotherDeparture()
+        {
+            var (game, planet, captive, fleet, _, movement) = BuildFleetCustodyScene();
+            fleet.Movement = TestMovement.Create(transitTicks: 20);
+            captive.HasPendingEscapeAttempt = true;
+            captive.NextEscapeAttemptTick = 101;
+            GameResultBus bus = new();
+            using CaptiveObserver observer = CreateObserver(game, movement);
+            observer.Connect(bus);
+            List<GameResult> placements = new();
+            Assert.IsTrue(movement.TryPlaceUnits(new() { fleet }, new[] { planet }, placements));
+            Assert.IsNull(fleet.Movement);
+
+            List<GameResult> results = bus.Publish(placements);
+
+            Assert.IsFalse(captive.IsCaptured);
+            Assert.AreSame(planet, captive.GetParent());
+            Assert.AreEqual(1, results.OfType<OfficerCaptureStateResult>().Count());
         }
 
         [Test]

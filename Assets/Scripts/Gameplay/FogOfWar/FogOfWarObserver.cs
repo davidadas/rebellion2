@@ -181,9 +181,11 @@ namespace Rebellion.Gameplay
             if (result?.Success != true)
                 return;
 
-            _commands.ObserveEntities(
+            _recorder.RecordAssaultLanding(
                 FindFaction(result.DefenderOwnerInstanceID),
-                result.AttackingFleets.Cast<ISceneNode>().Concat(result.LandedRegiments),
+                result.Planet,
+                result.AttackingFleets,
+                result.LandedRegiments,
                 result.Tick
             );
         }
