@@ -514,8 +514,13 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(_tatooine.InstanceID, _alliance.Fog.EntityLastSeenAt[vader.InstanceID]);
         }
 
-        [Test]
-        public void ObservePlanet_AfterEspionage_PreservesIncomingEnemyFleet()
+        [TestCase(14, true)]
+        [TestCase(15, false)]
+        [TestCase(20, false)]
+        public void ObservePlanet_AfterEspionage_PreservesFleetAndItsOriginalArrivalTime(
+            int tick,
+            bool inTransit
+        )
         {
             Fleet empireFleet = CreateFleet("INCOMING_FLEET", _empire);
             _game.AttachNode(empireFleet, _coruscant);
@@ -524,7 +529,7 @@ namespace Rebellion.Tests.Gameplay
             FogOfWarRecorder recorder = new FogOfWarRecorder();
             recorder.RecordEspionageSnapshot(_alliance, _coruscant, _coreSector, 10);
 
-            ObservePlanet(_alliance, _coruscant, _coreSector, 20);
+            ObservePlanet(_alliance, _coruscant, _coreSector, tick);
 
             GalaxyMap view = _queries.BuildFactionView(_alliance);
             Planet viewCoruscant = view.GetChildren<PlanetSector>()
@@ -534,7 +539,16 @@ namespace Rebellion.Tests.Gameplay
             Fleet viewFleet = viewCoruscant
                 .GetChildren<Fleet>()
                 .Single(fleet => fleet.InstanceID == empireFleet.InstanceID);
-            Assert.IsNotNull(viewFleet.Movement);
+            Assert.AreEqual(inTransit, viewFleet.Movement != null);
+            PlanetSnapshot snapshot = _alliance.Fog.Snapshots[_coreSector.InstanceID].Planets[
+                _coruscant.InstanceID
+            ];
+            Fleet report = snapshot.Fleets.Single(fleet =>
+                fleet.InstanceID == empireFleet.InstanceID
+            );
+            Assert.AreEqual(10, report.Movement.ObservedAtTick);
+            Assert.AreEqual(5, report.Movement.TicksRemaining());
+            Assert.AreEqual(5, empireFleet.Movement.TicksRemaining());
         }
 
         [Test]

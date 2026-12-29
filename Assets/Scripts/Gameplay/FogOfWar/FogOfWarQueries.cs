@@ -128,6 +128,7 @@ namespace Rebellion.Gameplay
             GalaxyMap factionView = new GalaxyMap();
             IReadOnlyList<Faction> factions = _game.GetFactions();
             HashSet<string> projectedUnitIds = new(StringComparer.Ordinal);
+            Dictionary<string, (Planet View, bool Visible)> planets = new(StringComparer.Ordinal);
 
             foreach (PlanetSector masterSector in _game.Galaxy.GetChildren<PlanetSector>())
             {
@@ -209,12 +210,13 @@ namespace Rebellion.Gameplay
                     AttachDetachedChildrenToView(viewPlanet);
                     viewPlanet.SetParent(viewSector);
                     viewSector.AddChild(viewPlanet);
+                    planets.Add(viewPlanet.InstanceID, (viewPlanet, planetIsVisible));
                 }
 
                 factionView.AddChild(viewSector);
             }
 
-            ApplyObservedArrivals(factionView, faction);
+            ApplyObservedArrivals(factionView, planets);
             return factionView;
         }
 
@@ -222,53 +224,36 @@ namespace Rebellion.Gameplay
         /// Projects dated arrivals on copied intelligence without advancing live units or stored reports.
         /// </summary>
         /// <param name="view">The completed faction view.</param>
-        /// <param name="faction">The faction receiving the projected arrivals.</param>
-        private void ApplyObservedArrivals(GalaxyMap view, Faction faction)
+        /// <param name="planets">Projected planets and their visibility when the view was built.</param>
+        private void ApplyObservedArrivals(
+            GalaxyMap view,
+            IReadOnlyDictionary<string, (Planet View, bool Visible)> planets
+        )
         {
-            Dictionary<string, Planet> planets = view.GetChildren<Planet>(recursive: true)
-                .ToDictionary(planet => planet.InstanceID);
-            IMovable[] arrivals = view.GetChildren<IMovable>(recursive: true, includeDisabled: true)
-                .Where(unit => unit.Movement?.HasObservedArrival(_game.CurrentTick) == true)
-                .ToArray();
-            foreach (IMovable unit in arrivals)
+            List<(Planet Destination, IMovable Unit)> transfers = null;
+            foreach (
+                IMovable unit in view.GetChildren<IMovable>(recursive: true, includeDisabled: true)
+            )
             {
                 MovementState movement = unit.Movement;
+                if (movement?.HasObservedArrival(_game.CurrentTick) != true)
+                    continue;
+
                 string destinationID =
                     movement.NextLeg?.DestinationPlanetInstanceID
                     ?? movement.DestinationPlanetInstanceID;
                 if (
                     destinationID != null
-                    && planets.TryGetValue(destinationID, out Planet destination)
-                    && !destination.IsUnexploredView
                     && unit.GetParent() is Planet previous
                     && previous.InstanceID != destinationID
+                    && planets.TryGetValue(destinationID, out var destination)
+                    && !destination.View.IsUnexploredView
                 )
                 {
                     previous.RemoveChild(unit);
                     unit.SetParent(null);
-                    Planet liveDestination = _game.GetSceneNodeByInstanceID<Planet>(destinationID);
-                    if (
-                        !IsPlanetVisible(liveDestination, faction)
-                        && !destination
-                            .GetChildren<ISceneNode>(recursive: true, includeDisabled: true)
-                            .Any(existing => existing.InstanceID == unit.InstanceID)
-                    )
-                    {
-                        ISceneNode[] children = destination
-                            .GetChildren(includeDisabled: true)
-                            .Append(unit)
-                            .ToArray();
-                        destination.SetChildren(
-                            children.OfType<Fleet>(),
-                            children.OfType<Officer>(),
-                            children.OfType<Regiment>(),
-                            children.OfType<SpecialForces>(),
-                            children.OfType<Starfighter>(),
-                            children.OfType<Mission>(),
-                            children.OfType<Building>()
-                        );
-                        unit.SetParent(destination);
-                    }
+                    if (!destination.Visible)
+                        (transfers ??= new()).Add((destination.View, unit));
                 }
                 unit.Movement = null;
                 if (
@@ -278,6 +263,36 @@ namespace Rebellion.Gameplay
                     } delivered
                 )
                     delivered.ManufacturingStatus = ManufacturingStatus.Complete;
+            }
+
+            if (transfers == null)
+                return;
+
+            // A redirected group can arrive together. Merge its reports once per destination.
+            foreach (var group in transfers.GroupBy(transfer => transfer.Destination))
+            {
+                Planet destination = group.Key;
+                HashSet<string> present = destination
+                    .GetChildren<ISceneNode>(recursive: true, includeDisabled: true)
+                    .Select(child => child.InstanceID)
+                    .ToHashSet(StringComparer.Ordinal);
+                List<ISceneNode> children = destination.GetChildren(includeDisabled: true).ToList();
+                foreach (var transfer in group)
+                {
+                    if (!present.Add(transfer.Unit.InstanceID))
+                        continue;
+                    children.Add(transfer.Unit);
+                    transfer.Unit.SetParent(destination);
+                }
+                destination.SetChildren(
+                    children.OfType<Fleet>(),
+                    children.OfType<Officer>(),
+                    children.OfType<Regiment>(),
+                    children.OfType<SpecialForces>(),
+                    children.OfType<Starfighter>(),
+                    children.OfType<Mission>(),
+                    children.OfType<Building>()
+                );
             }
         }
 
@@ -642,8 +657,7 @@ namespace Rebellion.Gameplay
 
             foreach (
                 Fleet fleet in snapshot.Fleets.Where(fleet =>
-                    fleet.Movement != null
-                    && !fleet.Movement.HasObservedArrival(_game.CurrentTick)
+                    fleet.Movement?.HasObservedArrival(_game.CurrentTick) == false
                     && viewPlanet
                         .GetChildren<Fleet>(includeDisabled: true)
                         .All(current => current.InstanceID != fleet.InstanceID)

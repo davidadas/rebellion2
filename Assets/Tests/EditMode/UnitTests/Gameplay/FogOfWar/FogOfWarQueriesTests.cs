@@ -115,6 +115,55 @@ namespace Rebellion.Tests.Gameplay
             );
         }
 
+        [TestCase(14, false, 2, 0)]
+        [TestCase(15, false, 0, 2)]
+        [TestCase(15, true, 0, 0)]
+        public void BuildFactionView_RedirectedOfficers_UsesFinalArrivalAndCurrentVisibility(
+            int tick,
+            bool destinationVisible,
+            int expectedAtFirstStop,
+            int expectedAtDestination
+        )
+        {
+            MakeTatooineImperial();
+            foreach (string id in new[] { "FIRST", "SECOND" })
+            {
+                Officer officer = CreateOfficer(id, _empire);
+                _game.AttachNode(officer, _coruscant);
+                officer.Movement = TestMovement.Create(transitTicks: 2);
+                officer.Movement.Redirect(
+                    new MovementLeg(3, default, _tatooine.InstanceID),
+                    _coruscant.InstanceID,
+                    _hoth.InstanceID
+                );
+            }
+            FogOfWarRecorder recorder = new();
+            recorder.RecordEspionageSnapshot(_alliance, _coruscant, _coreSector, 10);
+            recorder.RecordEspionageSnapshot(_alliance, _tatooine, _outerRim, 10);
+            if (destinationVisible)
+            {
+                Fleet fleet = CreateFleet("OBSERVER", _alliance);
+                _game.AttachNode(fleet, _tatooine);
+                AddCapitalShip(fleet, _alliance, "SHIP");
+            }
+            _game.CurrentTick = tick;
+
+            GalaxyMap view = _queries.BuildFactionView(_alliance);
+            var planets = view.GetChildren<Planet>(recursive: true).ToDictionary(p => p.InstanceID);
+            var incoming = planets[_coruscant.InstanceID].GetChildren<Officer>();
+            var arrived = planets[_tatooine.InstanceID].GetChildren<Officer>();
+
+            Assert.AreEqual(expectedAtFirstStop, incoming.Count);
+            Assert.AreEqual(expectedAtDestination, arrived.Count);
+            Assert.IsTrue(incoming.All(officer => officer.Movement != null));
+            Assert.IsTrue(
+                arrived.All(officer =>
+                    officer.Movement == null && officer.GetParent() == planets[_tatooine.InstanceID]
+                )
+            );
+            Assert.AreEqual(2, _coruscant.GetChildren<Officer>().Count);
+        }
+
         [TestCase(null, false)]
         [TestCase(10, true)]
         public void BuildFactionView_UnrelatedReport_PreservesKnownOrUnknownArrivalTime(
