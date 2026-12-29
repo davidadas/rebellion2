@@ -573,10 +573,8 @@ namespace Rebellion.Gameplay
 
             if (
                 items.Count > 0
-                && (
-                    _movementSystem == null
-                    || !_movementSystem.TryRetargetProduction(items, destination, ownerInstanceId)
-                )
+                && _movementSystem?.TryRetargetProduction(items, destination, ownerInstanceId)
+                    != true
             )
                 return false;
 
