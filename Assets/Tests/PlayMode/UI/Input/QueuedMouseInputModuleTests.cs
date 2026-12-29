@@ -314,6 +314,33 @@ namespace Rebellion.Tests.UI.Input
         }
 
         [UnityTest]
+        public IEnumerator Process_ImmediateDragWithinOneFrame_PreservesFirstMoveAndDrop()
+        {
+            Button first = CreateButton("First", 30);
+            Button second = CreateButton("Second", 160);
+            var source = first.gameObject.AddComponent<QueuedMouseTestPointer>();
+            source.StartImmediately = true;
+            var target = second.gameObject.AddComponent<QueuedMouseTestPointer>();
+            yield return null;
+
+            Vector2 origin = Position(first);
+            Vector2 initial = origin + Vector2.right;
+            Vector2 release = Position(second);
+            QueueMouse(origin, true);
+            QueueMouse(initial, true);
+            QueueMouse(origin + Vector2.right * 10, true);
+            QueueMouse(release, true);
+            QueueMouse(release, false);
+            ProcessFrame();
+
+            Assert.AreEqual(initial, source.DragOrigin);
+            Assert.AreEqual(2, source.Drags);
+            Assert.AreEqual(1, source.DragEnds);
+            Assert.AreEqual(1, target.Drops);
+        }
+
+        [UnityTest]
+        [Category("RequiresMedia")]
         public IEnumerator Process_ManufacturingDragWithinOneFrame_PreservesFirstMoveAndDrop()
         {
             Button first = CreateButton("First", 30);
@@ -1084,6 +1111,7 @@ namespace Rebellion.Tests.UI.Input
         : MonoBehaviour,
             IPointerClickHandler,
             IPointerUpHandler,
+            IInitializePotentialDragHandler,
             IBeginDragHandler,
             IDragHandler,
             IEndDragHandler,
@@ -1097,6 +1125,8 @@ namespace Rebellion.Tests.UI.Input
             new List<PointerEventData.InputButton>();
         public readonly List<Vector2> Scrolls = new List<Vector2>();
         public int Releases;
+        public bool StartImmediately;
+        public Vector2 DragOrigin;
         public int DragStarts;
         public int Drags;
         public int DragEnds;
@@ -1125,11 +1155,22 @@ namespace Rebellion.Tests.UI.Input
         }
 
         /// <summary>
+        /// Models controls that begin dragging on the first movement.
+        /// </summary>
+        /// <param name="eventData">The potential drag.</param>
+        public void OnInitializePotentialDrag(PointerEventData eventData)
+        {
+            if (StartImmediately)
+                eventData.useDragThreshold = false;
+        }
+
+        /// <summary>
         /// Counts drag starts.
         /// </summary>
         /// <param name="eventData">The routed pointer event.</param>
         public void OnBeginDrag(PointerEventData eventData)
         {
+            DragOrigin = eventData.position;
             DragStarts++;
         }
 
