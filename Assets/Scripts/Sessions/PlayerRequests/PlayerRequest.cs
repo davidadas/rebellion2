@@ -352,6 +352,7 @@ namespace Rebellion.Game.PlayerRequests
         public string ProducerPlanetID { get; set; }
         public string DestinationID { get; set; }
         public ManufacturingType ManufacturingType { get; set; }
+        public ManufacturingType[] AdditionalTypes { get; set; }
     }
 
     /// <summary>

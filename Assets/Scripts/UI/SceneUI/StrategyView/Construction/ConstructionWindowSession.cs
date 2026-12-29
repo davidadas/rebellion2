@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using Rebellion.Game.Galaxy;
 using Rebellion.Game.Units;
+using Rebellion.SceneGraph;
 
 /// <summary>
 /// Owns the ordered build-template snapshot and mutable interaction state for one construction window.
@@ -95,9 +98,37 @@ internal sealed class ConstructionWindowSession
     /// Replaces the stale strategy-planet projection without changing local interaction state.
     /// </summary>
     /// <param name="planet">The refreshed strategy planet.</param>
-    public void RebindPlanet(GalaxyMapPlanet planet)
+    /// <param name="findVisibleNode">Resolves the current idle lane target on the visible map.</param>
+    public void RebindPlanet(GalaxyMapPlanet planet, Func<string, ISceneNode> findVisibleNode)
     {
         Planet = planet;
+        // Advisor requests own their destination. Facility dialogs follow the lane
+        // when its last product completes or the producer changes hands.
+        if (
+            SourceWindow == null
+            || planet?.Planet == null
+            || FacilityManufacturingLaneCatalog.GetManufacturingType(ManufacturingTab)
+                is not ManufacturingType type
+        )
+            return;
+
+        planet.Planet.ManufacturingQueue.TryGetValue(type, out var queue);
+        IManufacturable current = queue?.FirstOrDefault(item =>
+            item.GetManufacturingStatus() == ManufacturingStatus.Building
+        );
+        string savedId = planet.Planet.GetManufacturingDestinationID(type);
+        ISceneNode target =
+            current != null ? current.GetManufacturingDestination()
+            : savedId == null ? planet.Planet
+            : findVisibleNode(savedId);
+        if (target == null)
+        {
+            // Keep a missing explicit target unresolved so Start cannot redirect the order.
+            DestinationItemId = savedId ?? DestinationItemId;
+            return;
+        }
+        DestinationPlanetId = (target as Planet ?? target.GetParentOfType<Planet>())?.InstanceID;
+        DestinationItemId = target is Planet ? null : target.InstanceID;
     }
 
     /// <summary>

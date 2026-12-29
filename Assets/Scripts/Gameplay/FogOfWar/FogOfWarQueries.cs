@@ -182,6 +182,9 @@ namespace Rebellion.Gameplay
                         ApplyKnownState(viewPlanet, masterPlanet, masterSector, planetSnapshot);
                     }
 
+                    if (masterPlanet.OwnerInstanceID != faction.InstanceID)
+                        viewPlanet.ClearManufacturingDestinations();
+
                     if (masterPlanet.WasVisitedBy(faction.InstanceID))
                         viewPlanet.VisitingFactionIDs.Add(faction.InstanceID);
 

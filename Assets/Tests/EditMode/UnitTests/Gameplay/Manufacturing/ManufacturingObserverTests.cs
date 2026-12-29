@@ -327,10 +327,13 @@ namespace Rebellion.Tests.Gameplay
         [Test]
         public void HandleResults_PlanetDestroyed_ClearsQueuesWithoutOperationalProducer()
         {
+            Planet other = CreatePlanet("other", _empire.InstanceID);
+            other.SetManufacturingDestinationID(ManufacturingType.Ship, _coruscant.InstanceID);
             Building mine = CreateOrderTestBuildingTemplate("destroyed-planet-order");
             mine.OwnerInstanceID = _empire.InstanceID;
             Assert.IsTrue(_manager.Enqueue(_coruscant, mine, _coruscant));
             _game.DeleteNode(_shipyard);
+            _coruscant.SetManufacturingDestinationID(ManufacturingType.Ship, "fleet");
             _coruscant.IsDestroyed = true;
 
             List<GameResult> reactions = _observer.HandleResults(
@@ -344,6 +347,8 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsEmpty(_coruscant.GetManufacturingQueue());
             Assert.IsNull(mine.GetParent());
             Assert.IsNull(_game.GetSceneNodeByInstanceID<Building>(mine.InstanceID));
+            Assert.IsNull(other.GetManufacturingDestinationID(ManufacturingType.Ship));
+            Assert.IsNull(_coruscant.GetManufacturingDestinationID(ManufacturingType.Ship));
         }
 
         [Test]
@@ -370,9 +375,51 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
+        public void HandleResults_BlockadeBegins_ResetsOnlyMatchingIdleLanes()
+        {
+            Planet target = CreatePlanet("destination", _empire.InstanceID);
+            Building mine = CreateOrderTestBuildingTemplate("mine");
+            mine.OwnerInstanceID = _empire.InstanceID;
+            Assert.IsTrue(_manager.Enqueue(_coruscant, mine, target));
+            _coruscant.SetManufacturingDestinationID(ManufacturingType.Ship, target.InstanceID);
+            _coruscant.SetManufacturingDestinationID(ManufacturingType.Building, target.InstanceID);
+            _coruscant.SetManufacturingDestinationID(ManufacturingType.Troop, "other");
+            _observer.HandleResults(
+                new[]
+                {
+                    new BlockadeChangedResult { Planet = target, Blockaded = false },
+                }
+            );
+            Assert.AreEqual(
+                target.InstanceID,
+                _coruscant.GetManufacturingDestinationID(ManufacturingType.Ship)
+            );
+            _observer.HandleResults(
+                new[]
+                {
+                    new BlockadeChangedResult { Planet = target, Blockaded = true },
+                }
+            );
+            Assert.IsNull(_coruscant.GetManufacturingDestinationID(ManufacturingType.Ship));
+            Assert.AreEqual(
+                target.InstanceID,
+                _coruscant.GetManufacturingDestinationID(ManufacturingType.Building)
+            );
+            Assert.AreEqual(
+                "other",
+                _coruscant.GetManufacturingDestinationID(ManufacturingType.Troop)
+            );
+            Assert.AreSame(target, mine.GetParent());
+        }
+
+        [Test]
         public void HandleResults_IncompatibleRemoteOrder_CancelsOnlyCapturedDestinationOrder()
         {
             Planet destination = CreatePlanet("CAPTURED", _empire.InstanceID);
+            _coruscant.SetManufacturingDestinationID(
+                ManufacturingType.Ship,
+                destination.InstanceID
+            );
             Building remoteMine = CreateOrderTestBuildingTemplate("remote-mine");
             remoteMine.OwnerInstanceID = _empire.InstanceID;
             Building localMine = CreateOrderTestBuildingTemplate("local-mine");
@@ -395,6 +442,7 @@ namespace Rebellion.Tests.Gameplay
             List<IManufacturable> queue = _coruscant.GetManufacturingQueue()[
                 ManufacturingType.Building
             ];
+            Assert.IsNull(_coruscant.GetManufacturingDestinationID(ManufacturingType.Ship));
             CollectionAssert.AreEqual(new[] { localMine }, queue);
             Assert.IsNull(remoteMine.GetParent());
             Assert.IsNull(_game.GetSceneNodeByInstanceID<Building>(remoteMine.InstanceID));

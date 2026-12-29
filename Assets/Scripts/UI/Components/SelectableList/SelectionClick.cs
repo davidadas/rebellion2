@@ -1,11 +1,12 @@
-using System;
+using System.Collections.Generic;
 
 /// <summary>
 /// Retains selection modifiers for one pointer click on a stable item identity.
 /// </summary>
-public sealed class SelectionClick
+/// <typeparam name="TId">The stable identity of a selectable item.</typeparam>
+public sealed class SelectionClick<TId>
 {
-    private string pressedItemId;
+    private TId pressedItemId;
     private int pressedPointerId;
     private SelectionModifierState? pressedModifiers;
 
@@ -15,7 +16,7 @@ public sealed class SelectionClick
     /// <param name="itemId">The pressed item's stable identity.</param>
     /// <param name="pointerId">The pointer responsible for the press.</param>
     /// <param name="modifiers">The modifiers held when the press began.</param>
-    public void Capture(string itemId, int pointerId, SelectionModifierState modifiers)
+    public void Capture(TId itemId, int pointerId, SelectionModifierState modifiers)
     {
         pressedItemId = itemId;
         pressedPointerId = pointerId;
@@ -28,11 +29,11 @@ public sealed class SelectionClick
     /// <param name="itemId">The released item's stable identity.</param>
     /// <param name="pointerId">The pointer completing the click.</param>
     /// <returns>The captured modifiers, or null when no matching press exists.</returns>
-    public SelectionModifierState? Complete(string itemId, int pointerId)
+    public SelectionModifierState? Complete(TId itemId, int pointerId)
     {
         SelectionModifierState? result =
             pressedPointerId == pointerId
-            && string.Equals(pressedItemId, itemId, StringComparison.Ordinal)
+            && EqualityComparer<TId>.Default.Equals(pressedItemId, itemId)
                 ? pressedModifiers
                 : null;
         Cancel();
@@ -45,6 +46,6 @@ public sealed class SelectionClick
     internal void Cancel()
     {
         pressedModifiers = null;
-        pressedItemId = null;
+        pressedItemId = default;
     }
 }

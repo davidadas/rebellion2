@@ -140,6 +140,9 @@ namespace Rebellion.Game.Galaxy
         [PersistableMember(Name = "ReservedManufacturingTypes")]
         private List<ManufacturingType> _reservedManufacturingTypes = new List<ManufacturingType>();
 
+        [PersistableMember(Name = "ManufacturingDestinations")]
+        private Dictionary<ManufacturingType, string> _manufacturingDestinations = new();
+
         [PersistableIgnore]
         public Dictionary<ManufacturingType, List<IManufacturable>> ManufacturingQueue
         {
@@ -233,6 +236,9 @@ namespace Rebellion.Game.Galaxy
             copy.NextUprisingTimerOrder = NextUprisingTimerOrder;
             copy.NextBlockadeSupportShiftTick = NextBlockadeSupportShiftTick;
             copy.BlockadeSupportShiftIntervalTicks = BlockadeSupportShiftIntervalTicks;
+            copy._manufacturingDestinations = new Dictionary<ManufacturingType, string>(
+                _manufacturingDestinations
+            );
             copy._reservedManufacturingTypes.Clear();
             copy._reservedManufacturingTypes.AddRange(_reservedManufacturingTypes);
         }
@@ -797,6 +803,55 @@ namespace Rebellion.Game.Galaxy
         public double GetProductionRate(ManufacturingType type)
         {
             return GetCombinedProductionRate(type);
+        }
+
+        /// <summary>
+        /// Removes private production targets from a foreign projection or a lost system.
+        /// </summary>
+        internal void ClearManufacturingDestinations() => _manufacturingDestinations.Clear();
+
+        /// <summary>
+        /// Restores local delivery for idle managers whose selected target became invalid.
+        /// </summary>
+        /// <param name="targetId">The lost or blockaded target.</param>
+        internal void ResetIdleManufacturingDestinations(string targetId)
+        {
+            if (_manufacturingDestinations.Count == 0 || string.IsNullOrEmpty(targetId))
+                return;
+
+            ResetIfIdle(ManufacturingType.Ship);
+            ResetIfIdle(ManufacturingType.Building);
+            ResetIfIdle(ManufacturingType.Troop);
+
+            void ResetIfIdle(ManufacturingType type)
+            {
+                if (
+                    GetManufacturingDestinationID(type) == targetId
+                    && (!ManufacturingQueue.TryGetValue(type, out var items) || items.Count == 0)
+                )
+                    SetManufacturingDestinationID(type, null);
+            }
+        }
+
+        /// <summary>
+        /// Returns the lane's chosen delivery target even when no product is queued.
+        /// </summary>
+        /// <param name="type">The production lane.</param>
+        /// <returns>The destination ID, or null for local delivery.</returns>
+        public string GetManufacturingDestinationID(ManufacturingType type) =>
+            _manufacturingDestinations.TryGetValue(type, out string id) ? id : null;
+
+        /// <summary>
+        /// Stores a delivery target or restores the producing system as the default.
+        /// </summary>
+        /// <param name="type">The production lane.</param>
+        /// <param name="id">The target ID, or null to restore local delivery.</param>
+        public void SetManufacturingDestinationID(ManufacturingType type, string id)
+        {
+            if (string.IsNullOrEmpty(id) || id == InstanceID)
+                _manufacturingDestinations.Remove(type);
+            else
+                _manufacturingDestinations[type] = id;
         }
 
         /// <summary>

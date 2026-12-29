@@ -472,6 +472,30 @@ namespace Rebellion.Tests.Game.Galaxy
         }
 
         [Test]
+        public void SerializeAndDeserialize_ManufacturingDestinations_PreservesNamedLaneKeys()
+        {
+            _planet.SetManufacturingDestinationID(ManufacturingType.Ship, "fleet");
+            _planet.SetManufacturingDestinationID(ManufacturingType.Troop, "carrier");
+            _planet.SetManufacturingDestinationID(ManufacturingType.Building, "system");
+            string xml = SerializationHelper.Serialize(_planet);
+            StringAssert.Contains("<Key>Ship</Key>", xml);
+            StringAssert.Contains("<Key>Troop</Key>", xml);
+            StringAssert.Contains("<Key>Building</Key>", xml);
+
+            Planet restored = SerializationHelper.Deserialize<Planet>(xml);
+            restored.SetManufacturingDestinationID(ManufacturingType.Troop, null);
+            Assert.AreEqual(
+                "fleet",
+                restored.GetManufacturingDestinationID(ManufacturingType.Ship)
+            );
+            Assert.IsNull(restored.GetManufacturingDestinationID(ManufacturingType.Troop));
+            Assert.AreEqual(
+                "system",
+                restored.GetManufacturingDestinationID(ManufacturingType.Building)
+            );
+        }
+
+        [Test]
         public void SerializeAndDeserialize_Planet_RetainsProperties()
         {
             _planet.SetPopularSupport("FNALL1", 100);
@@ -481,6 +505,7 @@ namespace Rebellion.Tests.Game.Galaxy
             _planet.SetManufacturingReserved(ManufacturingType.Troop, true);
             _planet.AddChild(new Fleet { OwnerInstanceID = "FNALL1" });
 
+            _planet.SetManufacturingDestinationID(ManufacturingType.Troop, "fleet");
             string serialized = SerializationHelper.Serialize(_planet);
             Planet deserialized = SerializationHelper.Deserialize<Planet>(serialized);
 
@@ -493,6 +518,10 @@ namespace Rebellion.Tests.Game.Galaxy
                 _planet.GetPopularSupport("FNALL1"),
                 deserialized.GetPopularSupport("FNALL1"),
                 "Deserialized planet should retain popular support."
+            );
+            Assert.AreEqual(
+                "fleet",
+                deserialized.GetManufacturingDestinationID(ManufacturingType.Troop)
             );
             Assert.IsTrue(deserialized.IsManufacturingReserved(ManufacturingType.Ship));
             Assert.IsTrue(deserialized.IsManufacturingReserved(ManufacturingType.Building));

@@ -3784,6 +3784,102 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
+        /// Resolves every unfinished product before moving any of them. Products can already
+        /// be assigned to different systems, so they do not form a travelling movement group.
+        /// </summary>
+        /// <param name="items">The unfinished products in all selected lanes.</param>
+        /// <param name="destination">The requested delivery system, fleet, or ship.</param>
+        /// <param name="ownerInstanceId">The issuing faction.</param>
+        /// <returns>True when every product could be assigned.</returns>
+        internal bool TryRetargetProduction(
+            IReadOnlyList<ISceneNode> items,
+            ContainerNode destination,
+            string ownerInstanceId
+        )
+        {
+            if (
+                !_queries.TryResolveControlledSelection(items, ownerInstanceId, out var live, out _)
+                || live.Any(item =>
+                    item
+                        is not IManufacturable { ManufacturingStatus: ManufacturingStatus.Building }
+                )
+            )
+                return false;
+
+            // Existing assignments already consume capacity. Reserve space only for
+            // incoming products, including when a fleet is selected via one of its ships.
+            List<IMovable> products = new();
+            List<IManufacturable> retained = new();
+            foreach (ISceneNode item in live)
+            {
+                ISceneNode parent = item.GetParent();
+                if (
+                    ReferenceEquals(parent, destination)
+                    || parent is CapitalShip
+                        && destination is Fleet
+                        && ReferenceEquals(parent.GetParent(), destination)
+                    || item is CapitalShip
+                        && parent is Fleet
+                        && destination is Planet
+                        && ReferenceEquals(parent.GetParent(), destination)
+                )
+                    retained.Add((IManufacturable)item);
+                else
+                    products.Add((IMovable)item);
+            }
+
+            // Fleet creation advances the faction's saved fleet number. Resolve capacity
+            // and blockade rules against an unregistered fleet until every lane is valid.
+            Fleet previewFleet = null;
+            if (destination is Planet planet && products.Any(unit => unit is CapitalShip))
+            {
+                previewFleet = new Fleet { OwnerInstanceID = ownerInstanceId };
+                previewFleet.SetParent(planet);
+            }
+
+            if (
+                !_queries.TryResolvePlacementGroupDestinations(
+                    products,
+                    destination,
+                    out List<ContainerNode> resolved,
+                    out _,
+                    previewFleet
+                )
+            )
+                return false;
+
+            if (previewFleet != null)
+            {
+                Fleet deliveryFleet = _fleetSystem.CreateAtPlanet(
+                    (Planet)destination,
+                    ownerInstanceId
+                );
+                if (deliveryFleet == null)
+                    return false;
+                for (int index = 0; index < resolved.Count; index++)
+                    if (ReferenceEquals(resolved[index], previewFleet))
+                        resolved[index] = deliveryFleet;
+            }
+
+            HashSet<Fleet> sourceFleets = new();
+            for (int index = 0; index < products.Count; index++)
+            {
+                IMovable product = products[index];
+                if (product is CapitalShip && product.GetParent() is Fleet source)
+                    sourceFleets.Add(source);
+                ApplyManufacturingDestination(product, destination, resolved[index]);
+            }
+
+            foreach (IManufacturable item in retained)
+                item.RecordManufacturingDestination(destination);
+
+            foreach (Fleet source in sourceFleets)
+                if (!source.GetChildren<CapitalShip>(includeDisabled: true).Any())
+                    _fleetSystem.RemoveEmptyFleet(source);
+            return true;
+        }
+
+        /// <summary>
         /// Changes the destination of an item that is still under construction.
         /// </summary>
         /// <param name="unit">The item being manufactured.</param>

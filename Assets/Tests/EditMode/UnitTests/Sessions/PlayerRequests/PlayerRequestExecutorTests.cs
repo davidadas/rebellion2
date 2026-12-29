@@ -921,7 +921,7 @@ namespace Rebellion.Tests.PlayerRequests
         }
 
         [Test]
-        public void Execute_RetargetEmptyProductionLane_AcceptsExistingDomainNoOp()
+        public void Execute_RetargetEmptyProductionLane_RemembersDestination()
         {
             PlayerRequestOutcome result = _executor.Execute(
                 _ownerID,
@@ -935,6 +935,39 @@ namespace Rebellion.Tests.PlayerRequests
 
             Assert.IsTrue(result.Accepted);
             Assert.IsEmpty(_origin.GetManufacturingQueue());
+            Assert.AreEqual(
+                _destination.InstanceID,
+                _origin.GetManufacturingDestinationID(ManufacturingType.Ship)
+            );
+        }
+
+        [Test]
+        public void Execute_RetargetThreeLanes_InvalidConstructionTargetLeavesEveryLaneUnchanged()
+        {
+            Fleet fleet = CreateFleet("target", _ownerID, _origin, out _);
+            RetargetManufacturingRequest request = new()
+            {
+                ProducerPlanetID = _origin.InstanceID,
+                DestinationID = _destination.InstanceID,
+                ManufacturingType = ManufacturingType.Ship,
+                AdditionalTypes = new[] { ManufacturingType.Troop, ManufacturingType.Building },
+            };
+            Assert.IsTrue(_executor.Execute(_ownerID, request).Accepted);
+
+            request.DestinationID = fleet.InstanceID;
+            Assert.IsFalse(_executor.Execute(_ownerID, request).Accepted);
+            foreach (
+                ManufacturingType type in new[]
+                {
+                    ManufacturingType.Ship,
+                    ManufacturingType.Troop,
+                    ManufacturingType.Building,
+                }
+            )
+                Assert.AreEqual(
+                    _destination.InstanceID,
+                    _origin.GetManufacturingDestinationID(type)
+                );
         }
 
         [Test]
