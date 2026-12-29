@@ -52,8 +52,13 @@ public sealed class StrategyAdvisorViewData
 public sealed class StrategyAdvisorAnimationViewData
 {
     private readonly IReadOnlyList<Texture2D> frames;
+    private readonly StrategyAdvisorFrames fallbackFrames;
 
     public IReadOnlyList<Texture2D> Frames => frames;
+
+    public int FrameCount { get; }
+
+    internal string ModelClip { get; }
 
     public bool UsesDroid { get; }
 
@@ -84,11 +89,111 @@ public sealed class StrategyAdvisorAnimationViewData
     )
     {
         this.frames = Copy(frames);
+        FrameCount = this.frames.Count;
         UsesDroid = usesDroid;
         AudioPath = audioPath;
-        DelayBeforeSeconds = Math.Max(0f, delayBeforeSeconds);
-        MinimumPlaybackSeconds = Math.Max(0f, minimumPlaybackSeconds);
+        DelayBeforeSeconds = float.IsFinite(delayBeforeSeconds)
+            ? Math.Max(0f, delayBeforeSeconds)
+            : 0f;
+        MinimumPlaybackSeconds = float.IsFinite(minimumPlaybackSeconds)
+            ? Math.Max(0f, minimumPlaybackSeconds)
+            : 0f;
         HoldFinalFrame = holdFinalFrame;
+    }
+
+    /// <summary>
+    /// Queues a named model clip on the same clock as the authored cue.
+    /// </summary>
+    /// <param name="modelClip">The embedded glTF animation name.</param>
+    /// <param name="frameCount">The number of source intervals to play.</param>
+    /// <param name="usesDroid">Whether this cue targets the droid.</param>
+    /// <param name="audioPath">The audio cue requested when playback starts.</param>
+    /// <param name="delayBeforeSeconds">The unscaled delay before playback starts.</param>
+    /// <param name="minimumPlaybackSeconds">The minimum time the playback remains active.</param>
+    /// <param name="holdFinalFrame">Whether to retain the last pose on completion.</param>
+    /// <param name="fallbackFrames">Alternative artwork for a missing clip.</param>
+    internal StrategyAdvisorAnimationViewData(
+        string modelClip,
+        int frameCount,
+        bool usesDroid,
+        string audioPath,
+        float delayBeforeSeconds,
+        float minimumPlaybackSeconds,
+        bool holdFinalFrame = false,
+        StrategyAdvisorFrames fallbackFrames = default
+    )
+        : this(
+            frameCount,
+            usesDroid,
+            audioPath,
+            delayBeforeSeconds,
+            minimumPlaybackSeconds,
+            holdFinalFrame
+        )
+    {
+        if (string.IsNullOrWhiteSpace(modelClip))
+            throw new ArgumentException("A model cue requires a clip name.", nameof(modelClip));
+        ModelClip = modelClip;
+        this.fallbackFrames = fallbackFrames;
+    }
+
+    /// <summary>
+    /// Holds the role's idle portrait for the authored interval when artwork is unavailable.
+    /// </summary>
+    /// <param name="frameCount">The number of source intervals to play.</param>
+    /// <param name="usesDroid">Whether the cue targets the droid.</param>
+    /// <param name="audioPath">The voice or effect.</param>
+    /// <param name="delayBeforeSeconds">Delay before starting the cue.</param>
+    /// <param name="minimumPlaybackSeconds">The minimum duration of the cue.</param>
+    /// <param name="holdFinalFrame">Whether to hold the portrait between segments.</param>
+    internal StrategyAdvisorAnimationViewData(
+        int frameCount,
+        bool usesDroid,
+        string audioPath,
+        float delayBeforeSeconds,
+        float minimumPlaybackSeconds,
+        bool holdFinalFrame = false
+    )
+        : this(
+            null,
+            usesDroid,
+            audioPath,
+            delayBeforeSeconds,
+            minimumPlaybackSeconds,
+            holdFinalFrame
+        )
+    {
+        if (frameCount <= 0)
+            throw new ArgumentOutOfRangeException(nameof(frameCount));
+
+        FrameCount = frameCount;
+    }
+
+    /// <summary>
+    /// Uses a complete image sequence or retains the idle portrait on the same playback clock.
+    /// </summary>
+    /// <returns>A cue that no longer requires a model.</returns>
+    internal StrategyAdvisorAnimationViewData ResolveMissingClip()
+    {
+        var images = fallbackFrames.Read(FrameCount, out _);
+        if (images != null)
+            return new StrategyAdvisorAnimationViewData(
+                images,
+                UsesDroid,
+                AudioPath,
+                DelayBeforeSeconds,
+                MinimumPlaybackSeconds,
+                HoldFinalFrame
+            );
+
+        return new StrategyAdvisorAnimationViewData(
+            FrameCount,
+            UsesDroid,
+            AudioPath,
+            DelayBeforeSeconds,
+            MinimumPlaybackSeconds,
+            HoldFinalFrame
+        );
     }
 
     /// <summary>

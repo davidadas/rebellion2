@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using Rebellion.Game;
 using Rebellion.Game.Factions;
 using Rebellion.Game.Messages;
@@ -119,6 +121,26 @@ public sealed class StrategyHudController : IContextMenuReceiver
         view.SpeedContextRequested += HandleSpeedContextRequested;
         view.SpeedResponseRequested += HandleSpeedResponseRequested;
         advisorController.BindView(view.AdvisorView);
+    }
+
+    /// <summary>
+    /// Binds the current faction's cues immediately while its portraits load.
+    /// </summary>
+    /// <param name="cache">The active pack's model cache.</param>
+    /// <param name="assets">The active pack's preview artwork.</param>
+    /// <param name="cancellationToken">Cancels a departing presentation.</param>
+    /// <returns>A task that completes when both advisor roles are available.</returns>
+    internal Task PrepareAdvisorsAsync(
+        ContentModelCache cache,
+        ContentAssets assets,
+        CancellationToken cancellationToken
+    )
+    {
+        StrategyAdvisorTheme theme = getPlayerTheme()?.StrategyAdvisor;
+        Task ready = GetRequiredView()
+            .AdvisorView.PrepareModelsAsync(theme, cache, assets, cancellationToken);
+        advisorController.Render(theme);
+        return ready;
     }
 
     /// <summary>
