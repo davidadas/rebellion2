@@ -6241,6 +6241,32 @@ namespace Rebellion.Tests.Gameplay
             );
         }
 
+        [Test]
+        public void CompleteTacticalCombat_FinalComponentRepair_ClearsScheduleAndEmitsRepairResult()
+        {
+            (_, SpaceCombatCommands commands, CapitalShip attacker) = CreateTacticalEncounter();
+            TacticalTestData.DamageComponents(attacker, TacticalShipSystem.Weapons, 0);
+            attacker.Components.GetDrive(0).CurrentHealth = 0;
+            attacker.ScheduleRepair(0, 30);
+            attacker.DamageControl = 0;
+            attacker.ClearPrimaryWeaponDamage();
+            TacticalCombatSession battle = commands.BeginTacticalCombat();
+            CombatUnit repaired = battle.GetUnit(attacker.InstanceID);
+            TacticalCombatDamage.ApplyComponentEvent(repaired, TacticalShipSystem.Hyperdrive, true);
+            battle.Units.Single(unit => unit.Side != battle.PlayerSide).Status =
+                CombatUnitStatus.Destroyed;
+            for (int frame = 0; frame < 6000 && !battle.IsComplete; frame++)
+                battle.Advance(50);
+
+            List<GameResult> results = commands.CompleteTacticalCombat(battle);
+
+            Assert.IsNull(attacker.Components.GetDrive(0).CurrentHealth);
+            Assert.AreEqual(0, attacker.NextRepairTick);
+            Assert.IsTrue(
+                results.OfType<CapitalShipRepairedResult>().Any(repair => repair.Ship == attacker)
+            );
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void CompleteTacticalCombat_UnrecoveredSurvivorAtEnemyPlanet_UsesFriendlyFallback(

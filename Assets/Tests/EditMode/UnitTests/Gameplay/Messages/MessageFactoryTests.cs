@@ -1174,12 +1174,7 @@ namespace Rebellion.Tests.Gameplay
                             imageKey: "capital_ship_repaired"
                         ),
                     },
-                    new ShipHullDamageResult
-                    {
-                        Ship = ship,
-                        OldHull = 50,
-                        NewHull = 100,
-                    }
+                    new CapitalShipRepairedResult { Ship = ship }
                 ),
                 alliance
             );
@@ -1229,15 +1224,7 @@ namespace Rebellion.Tests.Gameplay
 
             Message message = FirstMessageFor(
                 factory.CreateMessages(
-                    new GameResult[]
-                    {
-                        new ShipHullDamageResult
-                        {
-                            Ship = ship,
-                            OldHull = 50,
-                            NewHull = 100,
-                        },
-                    },
+                    new GameResult[] { new CapitalShipRepairedResult { Ship = ship } },
                     game
                 ),
                 alliance

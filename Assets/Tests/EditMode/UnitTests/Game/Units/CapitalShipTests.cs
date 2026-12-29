@@ -127,6 +127,15 @@ namespace Rebellion.Tests.Game.Units
         }
 
         [Test]
+        public void IsDamaged_FullHullWithComponentDamage_ReturnsTrue()
+        {
+            _capitalShip.CurrentHullStrength = _capitalShip.MaxHullStrength;
+            _capitalShip.SublightEngine = new SublightEngine { CurrentHealth = 50 };
+
+            Assert.IsTrue(_capitalShip.IsDamaged());
+        }
+
+        [Test]
         public void GetOperationalHyperdrive_DamagedPrimary_UsesInstalledBackup()
         {
             UnitFactory factory = TacticalTestData.CreateUnitFactory(TestConfig.Create());
