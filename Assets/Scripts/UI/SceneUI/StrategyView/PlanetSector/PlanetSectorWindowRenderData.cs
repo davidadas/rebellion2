@@ -15,6 +15,10 @@ public sealed class PlanetSectorWindowRenderData
 
     public IReadOnlyList<PlanetSectorWaypointRenderData> Waypoints { get; }
 
+    public IReadOnlyList<MapTransitRenderData> Transits { get; }
+
+    public Vector2Int SectorOrigin { get; }
+
     /// <summary>
     /// Creates a planet-sector window presentation.
     /// </summary>
@@ -22,17 +26,23 @@ public sealed class PlanetSectorWindowRenderData
     /// <param name="planets">The displayed planet presentations.</param>
     /// <param name="waypointSegments">The route segments whose endpoints are visible in this window.</param>
     /// <param name="waypoints">The numbered route stops visible in this window.</param>
+    /// <param name="transits">The visible journeys in galaxy coordinates.</param>
+    /// <param name="sectorOrigin">The sector's top-left galaxy position.</param>
     public PlanetSectorWindowRenderData(
         string title,
         IReadOnlyList<PlanetSectorPlanetRenderData> planets,
         IReadOnlyList<PlanetSectorWaypointSegmentRenderData> waypointSegments = null,
-        IReadOnlyList<PlanetSectorWaypointRenderData> waypoints = null
+        IReadOnlyList<PlanetSectorWaypointRenderData> waypoints = null,
+        IReadOnlyList<MapTransitRenderData> transits = null,
+        Vector2Int sectorOrigin = default
     )
     {
         Title = title ?? string.Empty;
         Planets = Copy(planets);
         WaypointSegments = Copy(waypointSegments);
         Waypoints = Copy(waypoints);
+        Transits = Copy(transits);
+        SectorOrigin = sectorOrigin;
     }
 
     /// <summary>

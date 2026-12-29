@@ -44,6 +44,7 @@ internal sealed class PlanetSectorWindowProjector
     /// <param name="filterMode">The galactic-information filter applied to visible planets.</param>
     /// <param name="visibleSectors">All faction-filtered strategy sectors.</param>
     /// <param name="missionDropPlanetInstanceId">The planet exposing a transient mission drop target.</param>
+    /// <param name="transits">The visible journeys across all sectors.</param>
     /// <returns>The immutable planet-sector presentation.</returns>
     public PlanetSectorWindowRenderData CreateRenderData(
         GalaxyMapSector mapSector,
@@ -56,7 +57,8 @@ internal sealed class PlanetSectorWindowProjector
         bool showAllWaypointRoutes = false,
         GalacticInformationFilterMode filterMode = GalacticInformationFilterMode.DisplayOff,
         IReadOnlyList<GalaxyMapSector> visibleSectors = null,
-        string missionDropPlanetInstanceId = null
+        string missionDropPlanetInstanceId = null,
+        IReadOnlyList<MapTransitRenderData> transits = null
     )
     {
         UIContext uiContext = GetUIContext();
@@ -99,11 +101,14 @@ internal sealed class PlanetSectorWindowProjector
             showAllWaypointRoutes,
             visibleSectors
         );
+        Point origin = sector?.GetPosition() ?? Point.Empty;
         return new PlanetSectorWindowRenderData(
             sector?.GetDisplayName(),
             presentations,
             waypointSegments,
-            waypoints
+            waypoints,
+            transits,
+            new Vector2Int(origin.X, origin.Y)
         );
     }
 

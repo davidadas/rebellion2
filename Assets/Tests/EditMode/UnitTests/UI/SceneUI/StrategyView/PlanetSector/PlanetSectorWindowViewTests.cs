@@ -59,6 +59,124 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.PlanetSector
         }
 
         [Test]
+        public void Render_IncomingTransit_ClipsAtInteriorUntilIconEntersSector()
+        {
+            Vector2Int origin = new(150, 100);
+            Vector2Int offset = new(28, 15);
+            PlanetSectorPlanetRenderData planet = CreatePlanet(0, offset, "Coruscant");
+            void RenderAt(int x)
+            {
+                MapTransitRenderData transit = new(
+                    origin + new Vector2Int(x, offset.y),
+                    origin + offset,
+                    Color.green,
+                    _fleetTexture,
+                    default
+                );
+                _view.Render(
+                    new PlanetSectorWindowRenderData(
+                        "Sesswenna",
+                        new[] { planet },
+                        transits: new[] { transit },
+                        sectorOrigin: origin
+                    )
+                );
+            }
+            RenderAt(-100);
+            Transform root = GetField<RectTransform>("planetsRoot");
+            Transform icons = root.Find("TransitIcons");
+            Assert.AreEqual(0, icons.childCount);
+            RectTransform line = (RectTransform)root.Find("TransitLines").GetChild(0);
+            Assert.AreEqual(0.5f, line.sizeDelta.y);
+            Assert.AreEqual(new Color(0.8f, 0.8f, 0.8f, 0.65f), line.GetComponent<Image>().color);
+            RectInt image = GetPlanetViews()[0].GetRenderedPlanetImageSourceRect();
+            Assert.AreEqual(_view.GetPlanetAreaSourceRect().xMin, line.anchoredPosition.x, 0.001f);
+            Assert.AreEqual(
+                image.x + image.width / 2,
+                line.anchoredPosition.x + line.sizeDelta.x,
+                0.001f
+            );
+            Assert.AreEqual(image.y + image.height / 2, -line.anchoredPosition.y, 0.001f);
+            RenderAt(12);
+            RectInt icon = GetSourceRect(icons.GetChild(0));
+            Assert.AreEqual(
+                ProjectPlanetPosition(new Vector2Int(12, offset.y)) + image.size / 2,
+                icon.position + icon.size / 2
+            );
+        }
+
+        [Test]
+        public void Render_TravelingTogether_GroupsMatchingUnitsWithoutHidingOtherRoutes()
+        {
+            Vector2Int origin = new(150, 100);
+            MapTransitRenderData shared = new(
+                origin + new Vector2Int(12, 15),
+                origin + new Vector2Int(28, 15),
+                Color.green,
+                _fleetTexture,
+                default,
+                type: MapTransitType.Fleet,
+                ownerInstanceID: "alliance"
+            );
+            MapTransitRenderData otherRoute = new(
+                shared.Position,
+                origin + new Vector2Int(60, 15),
+                shared.Color,
+                shared.Icon,
+                shared.IconBounds,
+                type: shared.Type,
+                ownerInstanceID: shared.OwnerInstanceID
+            );
+            _view.Render(
+                new PlanetSectorWindowRenderData(
+                    "Sesswenna",
+                    null,
+                    transits: new[] { shared, shared, otherRoute },
+                    sectorOrigin: origin
+                )
+            );
+
+            Transform root = GetField<RectTransform>("planetsRoot");
+            Assert.AreEqual(2, root.Find("TransitIcons").childCount);
+            Assert.AreEqual(2, root.Find("TransitLines").childCount);
+        }
+
+        [Test]
+        public void Render_OffscreenEndpoints_ClipsCrossingRouteAndSkipsUnrelatedRoute()
+        {
+            MapTransitRenderData crossing = new(
+                new Vector2Int(20, 90),
+                new Vector2Int(20, -50),
+                Color.green,
+                _fleetTexture,
+                default
+            );
+            MapTransitRenderData outside = new(
+                new Vector2Int(-20, 90),
+                new Vector2Int(-20, -50),
+                Color.red,
+                _fleetTexture,
+                default
+            );
+            _view.Render(
+                new PlanetSectorWindowRenderData(
+                    "Sesswenna",
+                    null,
+                    transits: new[] { crossing, outside }
+                )
+            );
+            Transform root = GetField<RectTransform>("planetsRoot");
+            Assert.AreEqual(0, root.Find("TransitIcons").childCount);
+            Transform lines = root.Find("TransitLines");
+            Assert.AreEqual(1, lines.childCount);
+            RectTransform line = (RectTransform)lines.GetChild(0);
+            Rect area = _view.GetPlanetAreaSourceRect();
+            Assert.AreEqual(area.yMax, -line.anchoredPosition.y, 0.001f);
+            Assert.AreEqual(area.height, line.sizeDelta.x, 0.001f);
+            Assert.AreEqual(90f, line.localEulerAngles.z, 0.001f);
+        }
+
+        [Test]
         public void Render_PlanetsCreatedAfterTheWindowIsThemed_UseTheEditedPlanetImageSize()
         {
             var layer = new InterfaceLayer

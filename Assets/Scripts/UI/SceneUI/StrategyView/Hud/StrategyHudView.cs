@@ -131,6 +131,7 @@ public sealed class StrategyHudView : MonoBehaviour
     private float resourceBreakdownShowTime;
     private RectInt? authoredSaveIndicatorBounds;
     private RectInt? appliedSaveIndicatorBounds;
+    private TransitFilterBar transitFilters;
 
     /// <summary>
     /// Gets the shared transform for the save animation and its label.
@@ -151,6 +152,7 @@ public sealed class StrategyHudView : MonoBehaviour
     /// </summary>
     private void Update()
     {
+        transitFilters?.Advance();
         if (
             hoveredResourceBreakdownIndex >= 0
             && !resourceBreakdownPanels[hoveredResourceBreakdownIndex].gameObject.activeSelf
@@ -164,8 +166,29 @@ public sealed class StrategyHudView : MonoBehaviour
     /// </summary>
     private void OnDestroy()
     {
+        transitFilters?.Destroy();
         UnbindEvents();
         Destroyed?.Invoke(this);
+    }
+
+    /// <summary>
+    /// Initializes the HUD transit filter switches if they have not been created yet.
+    /// </summary>
+    /// <param name="toggle">Callback invoked when a transit category switch is clicked.</param>
+    internal void ConfigureTransitFilters(Action<MapTransitType> toggle)
+    {
+        transitFilters ??= new TransitFilterBar((RectTransform)transform, toggle);
+    }
+
+    /// <summary>
+    /// Updates the HUD transit filter switches for the current faction and filter mask.
+    /// </summary>
+    /// <param name="context">The active UI context providing theme colors and textures.</param>
+    /// <param name="visible">The bitmask of currently enabled transit categories.</param>
+    /// <param name="active">Whether the transit filter bar should be visible.</param>
+    internal void RenderTransitFilters(UIContext context, MapTransitType visible, bool active)
+    {
+        transitFilters?.Render(context, visible, active);
     }
 
     /// <summary>
