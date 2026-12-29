@@ -29,6 +29,7 @@ namespace Rebellion.Gameplay
         /// <param name="subjectTemplate">The optional subject template override.</param>
         /// <param name="bodyTemplate">The optional body template override.</param>
         /// <param name="messageType">The category selected for this report, if specified.</param>
+        /// <param name="overlayImageFallbackPath">The original subject image if trained artwork is missing.</param>
         /// <returns>The prepared delivery, or null when no definition was provided.</returns>
         public MessageDelivery Build(
             MessageDefinition definition,
@@ -40,7 +41,8 @@ namespace Rebellion.Gameplay
             string officerVoicePath = null,
             string subjectTemplate = null,
             string bodyTemplate = null,
-            MessageType? messageType = null
+            MessageType? messageType = null,
+            string overlayImageFallbackPath = null
         )
         {
             if (definition == null)
@@ -73,6 +75,8 @@ namespace Rebellion.Gameplay
                         imageOverride
                         ?? definition.GetDefaultImagePath((imageFaction ?? faction)?.InstanceID),
                     OverlayImagePath = definition.OverlayImage?.Path ?? overlayImagePath,
+                    OverlayImageFallbackPath =
+                        definition.OverlayImage?.Path == null ? overlayImageFallbackPath : null,
                     BackgroundAudioPath = GetAssetPath(
                         definition.BackgroundAudioPath,
                         definition.BackgroundAudioPaths,

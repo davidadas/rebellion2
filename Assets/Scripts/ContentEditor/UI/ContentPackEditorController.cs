@@ -6,6 +6,7 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Xml;
+using Rebellion.Game.Units;
 using Rebellion.SceneGraph;
 using Rebellion.Util.Logging;
 using UnityEngine;
@@ -1017,10 +1018,9 @@ public sealed class ContentPackEditorController : MonoBehaviour
             || ResolveArtworkFile(source) != null
         )
             return Array.Empty<ContentPackEditorField>();
-        var others = ContentEditorUnitArtworkLayout
-            .GetMembers(source.Record)
-            .Where(member => member != source.MemberName)
-            .Select(source.Record.GetField)
+        var others = ContentEditorInspectorLayout
+            .GetRelatedArtworkFields(source)
+            .Where(field => field.MemberName != source.MemberName)
             .Where(ContentEditorUnitArtworkLayout.IsCutSource)
             .ToArray();
         return others.Any(field => ResolveArtworkFile(field) != null)
@@ -1225,21 +1225,26 @@ public sealed class ContentPackEditorController : MonoBehaviour
     /// <param name="record">The unit defining the pattern.</param>
     /// <param name="member">The exact gameplay image slot being built.</param>
     /// <param name="displayMember">The matching normal artwork slot.</param>
+    /// <param name="artworkFields">The trained artwork fields, when editing an alternate set.</param>
     /// <returns>The authored pair, or an empty pattern for procedural artwork.</returns>
     private ContentEditorTravelPattern GetRegisteredTravelPattern(
         ContentPackEditorRecord record,
         string member,
-        string displayMember
+        string displayMember,
+        IReadOnlyDictionary<string, ContentPackEditorField> artworkFields = null
     )
     {
-        ContentPackEditorField field = record.GetField(member);
+        ContentPackEditorField field =
+            artworkFields?.GetValueOrDefault(member) ?? record.GetField(member);
         string authored = field.Value;
         string image =
             string.IsNullOrWhiteSpace(authored)
             || authored.Contains("/Generated/", StringComparison.Ordinal)
                 ? null
                 : ResolveArtworkAddress(field.GetMediaAddress(authored));
-        bool inherited = image == null || field.IsInherited;
+        bool inherited = artworkFields == null && (image == null || field.IsInherited);
+        if (image == null && artworkFields != null)
+            return default;
         if (image == null)
         {
             authored = field.Document.GetInheritedRecordMember(record.Element, member);
@@ -1262,7 +1267,8 @@ public sealed class ContentPackEditorController : MonoBehaviour
             }.Distinct()
         )
         {
-            ContentPackEditorField subject = record.GetField(name);
+            ContentPackEditorField subject =
+                artworkFields?.GetValueOrDefault(name) ?? record.GetField(name);
             string value = inherited
                 ? field.Document.GetInheritedRecordMember(record.Element, name) ?? subject.Value
                 : subject.Value;
@@ -1366,6 +1372,8 @@ public sealed class ContentPackEditorController : MonoBehaviour
         {
             ContentPackEditorRecord record = selectedField.Record;
             string recordKey = record.Key;
+            bool jediArtwork =
+                selectedField.Container?.Name.LocalName == nameof(Officer.JediArtwork);
             project.RequireOwnedRecord(record);
             if (!ContentEditorArtworkEffectGenerator.TryGetStyle(record, effect, out var style))
                 throw new ArgumentException(
@@ -1373,13 +1381,9 @@ public sealed class ContentPackEditorController : MonoBehaviour
                     nameof(effect)
                 );
             string prefix = effect == ContentEditorArtworkEffect.Travel ? "InTransit" : "Damaged";
-            var fields = ContentEditorUnitArtworkLayout
-                .GetMembers(record)
-                .ToDictionary(
-                    member => member,
-                    member => record.GetField(member),
-                    StringComparer.Ordinal
-                );
+            var fields = ContentEditorInspectorLayout
+                .GetRelatedArtworkFields(selectedField)
+                .ToDictionary(field => field.MemberName, StringComparer.Ordinal);
             string display = ResolveArtworkFile(fields.GetValueOrDefault("DisplayImagePath"));
             string compact = ResolveArtworkFile(fields.GetValueOrDefault("SmallDisplayImagePath"));
             string battle = ResolveArtworkFile(fields.GetValueOrDefault("BattleResultImagePath"));
@@ -1591,7 +1595,8 @@ public sealed class ContentPackEditorController : MonoBehaviour
                         ContentEditorTravelPattern exact = GetRegisteredTravelPattern(
                             record,
                             member,
-                            output.SubjectMember
+                            output.SubjectMember,
+                            jediArtwork ? fields : null
                         );
                         if (exact.Image == null)
                             exact = ContentEditorTravelReference.ResolveUnitPattern(
@@ -2442,7 +2447,13 @@ public sealed class ContentPackEditorController : MonoBehaviour
                                 .FirstOrDefault(candidate => candidate.Key == recordKey);
                             if (refreshed != null)
                                 PreviewArtworkEffect(
-                                    refreshed.GetField(outputs[output].Field.MemberName),
+                                    jediArtwork
+                                        ? ContentEditorInspectorLayout
+                                            .GetJediArtworkFields(refreshed)
+                                            .Single(field =>
+                                                field.MemberName == outputs[output].Field.MemberName
+                                            )
+                                        : refreshed.GetField(outputs[output].Field.MemberName),
                                     effect,
                                     false
                                 );

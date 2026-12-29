@@ -120,7 +120,10 @@ internal static class ContentEditorInspectorLayout
         if (record.Kind == nameof(Officer))
         {
             fields.RemoveAll(field =>
-                field.Group is nameof(Officer.VoiceSet) or nameof(Officer.CurrentRank)
+                field.Group
+                    is nameof(Officer.VoiceSet)
+                        or nameof(Officer.CurrentRank)
+                        or nameof(Officer.JediArtwork)
             );
             fields.AddRange(ContentEditorUnitAudio.GetFields(record));
         }
@@ -223,6 +226,59 @@ internal static class ContentEditorInspectorLayout
         }
         return fields;
     }
+
+    /// <summary>
+    /// Determines whether an officer is eligible for trained artwork authoring.
+    /// </summary>
+    /// <param name="record">The selected content record.</param>
+    /// <returns>Whether its Jedi probability is positive.</returns>
+    internal static bool HasJediArtwork(ContentPackEditorRecord record) =>
+        record?.Kind == nameof(Officer)
+        && int.TryParse(record.GetField(nameof(Officer.JediProbability)).Value, out int probability)
+        && probability > 0;
+
+    /// <summary>
+    /// Creates optional artwork fields for a trained officer.
+    /// </summary>
+    /// <param name="record">The officer being edited.</param>
+    /// <param name="artwork">An existing or detached artwork container to reuse.</param>
+    /// <returns>The trained artwork fields in workflow order.</returns>
+    internal static IReadOnlyList<ContentPackEditorField> GetJediArtworkFields(
+        ContentPackEditorRecord record,
+        XElement artwork = null
+    )
+    {
+        artwork ??=
+            record.Element.Element(nameof(Officer.JediArtwork))
+            ?? new XElement(nameof(Officer.JediArtwork));
+        return ContentEditorUnitArtworkLayout
+            .GetMembers(nameof(Officer))
+            .Select(member =>
+                ContentPackEditorField.CreateOptional(
+                    record,
+                    artwork,
+                    member,
+                    typeof(string),
+                    containerTypeOverride: typeof(OfficerJediArtwork)
+                )
+            )
+            .ToArray();
+    }
+
+    /// <summary>
+    /// Finds the artwork fields belonging to the same artwork set as a selected field.
+    /// </summary>
+    /// <param name="field">A field in the ordinary or trained artwork set.</param>
+    /// <returns>The corresponding artwork fields.</returns>
+    internal static IReadOnlyList<ContentPackEditorField> GetRelatedArtworkFields(
+        ContentPackEditorField field
+    ) =>
+        field.Container?.Name.LocalName == nameof(Officer.JediArtwork)
+            ? GetJediArtworkFields(field.Record, field.Container)
+            : ContentEditorUnitArtworkLayout
+                .GetMembers(field.Record)
+                .Select(field.Record.GetField)
+                .ToArray();
 
     /// <summary>
     /// Finds the fields displayed beside the ship model picker.

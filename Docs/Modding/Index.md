@@ -428,6 +428,16 @@ Cleanup skips read-only and locked files and leaves installed content and `Mods/
 Canceling stops further work. Files already removed stay removed.
 If you reinstall a mod later, you may need to download or import its ZIP again.
 
+## Trained officer artwork
+
+Officers with a Jedi probability above zero have a **Jedi/Sith** artwork tab. Its optional
+images use the officer's normal artwork folder and a `jedi-` filename prefix, for example
+`jedi-display` and `jedi-message`. After a successful training mission, each student who
+made progress switches to the supplied images; unset slots retain their current artwork.
+If a configured trained image is missing, the game displays the original image instead.
+Existing scripted image changes, such as Luke's Dagobah event, remain independent and may
+replace those images later; update the event too if it should use different artwork.
+
 ## Officer trait modifiers
 
 `OfficerTraitsPath` in `pack.xml` selects the trait definitions. Assign them to an officer using

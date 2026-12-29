@@ -1097,14 +1097,19 @@ namespace Rebellion.Tests.Game.Units
             originalOfficer.NextEscapeAttemptTick = 725;
             originalOfficer.MissionReturnParentInstanceID = "return-parent";
             originalOfficer.MissionReturnLocationInstanceID = "return-location";
+            originalOfficer.JediArtwork = new OfficerJediArtwork { DisplayImagePath = "jedi" };
             originalOfficer.Traits.Add("smuggler");
             originalOfficer.TraitGrants.Add(
                 new OfficerTraitGrant { TraitID = "leadership", SourceID = "event" }
             );
             string xml = SerializationHelper.Serialize(originalOfficer);
             Officer deserializedOfficer = SerializationHelper.Deserialize<Officer>(xml);
+            Officer copiedOfficer = (Officer)originalOfficer.CreateCopy();
 
             StringAssert.Contains("<CanBetray>False</CanBetray>", xml);
+            Assert.AreEqual("jedi", deserializedOfficer.JediArtwork.DisplayImagePath);
+            Assert.AreEqual("jedi", copiedOfficer.JediArtwork.DisplayImagePath);
+            Assert.AreNotSame(originalOfficer.JediArtwork, copiedOfficer.JediArtwork);
             StringAssert.Contains("<Loyalty>75</Loyalty>", xml);
             Assert.AreEqual(713, deserializedOfficer.NextForceDiscoveryTick);
             Assert.AreEqual(4294967300L, deserializedOfficer.ForceDiscoveryOrder);

@@ -9,6 +9,101 @@ namespace Rebellion.Tests.ContentEditor
     [TestFixture]
     public sealed class ContentPackEditorRecordTests
     {
+        [TestCase("0", false)]
+        [TestCase("1", true)]
+        [TestCase("100", true)]
+        public void HasJediArtwork_OfficerProbability_ControlsEligibility(
+            string probability,
+            bool expected
+        )
+        {
+            string path = Path.Combine(Path.GetTempPath(), "jedi-eligibility.xml");
+            var record = new ContentPackEditorCatalog(
+                new ContentPackEditorDocument(
+                    "Pack/Factions/Alliance/Data/officers.xml",
+                    path,
+                    path,
+                    "<Officers><Officer><TypeID>OF01</TypeID><JediProbability>"
+                        + probability
+                        + "</JediProbability></Officer></Officers>"
+                )
+            ).Records.Single();
+
+            Assert.AreEqual(expected, ContentEditorInspectorLayout.HasJediArtwork(record));
+        }
+
+        [Test]
+        public void JediArtworkFields_OptionalValues_UseSeparatePathsInOfficerFolder()
+        {
+            string path = Path.Combine(Path.GetTempPath(), "jedi-officer.xml");
+            var record = new ContentPackEditorCatalog(
+                new ContentPackEditorDocument(
+                    "Pack/Factions/Alliance/Data/officers.xml",
+                    path,
+                    path,
+                    "<Officers><Officer><TypeID>OF01</TypeID><JediProbability>50</JediProbability><DisplayImagePath>Pack/Factions/Alliance/Units/Officers/OF01/display</DisplayImagePath></Officer></Officers>"
+                )
+            ).Records.Single();
+            var fields = ContentEditorInspectorLayout.GetJediArtworkFields(record);
+            var display = fields.Single(field => field.MemberName == "DisplayImagePath");
+
+            Assert.AreEqual(
+                "Pack/Factions/Alliance/Units/Officers/OF01/jedi-display",
+                ContentEditorArtworkPaths.GetAddress(display)
+            );
+            Assert.IsNull(record.Element.Element("JediArtwork"));
+            var generated = ContentEditorInspectorLayout.GetRelatedArtworkFields(display);
+            generated
+                .Single(field => field.MemberName == "MessageImagePath")
+                .SetValue("Pack/Factions/Alliance/Units/Officers/OF01/jedi-message");
+            display.SetValue("Pack/Factions/Alliance/Units/Officers/OF01/jedi-display");
+            Assert.AreEqual(1, record.Element.Elements("JediArtwork").Count());
+            Assert.AreEqual(
+                "Pack/Factions/Alliance/Units/Officers/OF01/jedi-display",
+                record.Element.Element("JediArtwork").Element("DisplayImagePath").Value
+            );
+            Assert.AreEqual(
+                "Pack/Factions/Alliance/Units/Officers/OF01/display",
+                record.Element.Element("DisplayImagePath").Value
+            );
+            Assert.That(
+                ContentEditorInspectorLayout.GetFields(record),
+                Has.None.Matches<ContentPackEditorField>(field => field.Group == "JediArtwork")
+            );
+            display.SetValue("Pack/Factions/Alliance/Units/Officers/OF01/custom-trained");
+            Assert.AreEqual(
+                "Pack/Factions/Alliance/Units/Officers/OF01/custom-trained",
+                ContentEditorArtworkPaths.GetAddress(display)
+            );
+            display.SetValue("Pack/Factions/Alliance/Units/Officers/OF01/display");
+            Assert.AreEqual(
+                "Pack/Factions/Alliance/Units/Officers/OF01/jedi-display",
+                ContentEditorArtworkPaths.GetAddress(display)
+            );
+        }
+
+        [Test]
+        public void JediArtworkFields_CustomDisplayPath_UseTheAuthoredOfficerArtworkFolder()
+        {
+            string path = Path.Combine(Path.GetTempPath(), "jedi-custom-folder.xml");
+            var record = new ContentPackEditorCatalog(
+                new ContentPackEditorDocument(
+                    "Pack/Factions/Alliance/Data/officers.xml",
+                    path,
+                    path,
+                    "<Officers><Officer><TypeID>OF01</TypeID><DisplayImagePath>Pack/Custom/Officer/display</DisplayImagePath></Officer></Officers>"
+                )
+            ).Records.Single();
+            var display = ContentEditorInspectorLayout
+                .GetJediArtworkFields(record)
+                .Single(field => field.MemberName == "DisplayImagePath");
+
+            Assert.AreEqual(
+                "Pack/Custom/Officer/jedi-display",
+                ContentEditorArtworkPaths.GetAddress(display)
+            );
+        }
+
         [Test]
         public void GetFields_StarfighterFormationMetadata_UsesTypedOptionalControls()
         {

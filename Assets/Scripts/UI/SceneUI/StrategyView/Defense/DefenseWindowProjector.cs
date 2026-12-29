@@ -365,9 +365,16 @@ internal sealed class DefenseWindowProjector
         if (item is IManufacturable { ManufacturingStatus: ManufacturingStatus.Building })
             return null;
 
-        return uiContext.GetTexture(
-            SelectStatusPath(item.InTransitSmallImagePath, item.InTransitImagePath)
-        );
+        string path = SelectStatusPath(item.InTransitSmallImagePath, item.InTransitImagePath);
+        return item is Officer officer
+            ? uiContext.GetOfficerArtworkTexture(
+                officer,
+                string.IsNullOrEmpty(item.InTransitSmallImagePath)
+                    ? OfficerArtworkSlot.InTransit
+                    : OfficerArtworkSlot.InTransitSmall,
+                path
+            )
+            : uiContext.GetTexture(path);
     }
 
     /// <summary>
@@ -383,8 +390,15 @@ internal sealed class DefenseWindowProjector
             || item is IManufacturable { ManufacturingStatus: ManufacturingStatus.Building }
         )
             return null;
-        if (item is Officer { InjuryPoints: > 0 } && !string.IsNullOrEmpty(item.InjuredImagePath))
-            return uiContext.GetTexture(item.InjuredImagePath);
+        if (
+            item is Officer { InjuryPoints: > 0 } officer
+            && !string.IsNullOrEmpty(item.InjuredImagePath)
+        )
+            return uiContext.GetOfficerArtworkTexture(
+                officer,
+                OfficerArtworkSlot.Injured,
+                item.InjuredImagePath
+            );
 
         bool damaged =
             item is CapitalShip capitalShip && capitalShip.NeedsRepair

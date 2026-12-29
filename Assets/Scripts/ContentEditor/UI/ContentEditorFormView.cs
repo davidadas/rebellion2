@@ -1414,10 +1414,14 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             RenderUnitFields(fields);
             return;
         }
-        if (unit && section == "Artwork")
+        if (unit && section is "Artwork" or "Jedi/Sith")
         {
             RenderArtworkFields(
-                pageFields
+                (
+                    section == "Jedi/Sith"
+                        ? ContentEditorInspectorLayout.GetJediArtworkFields(selectedRecord)
+                        : pageFields
+                )
                     .Where(field =>
                         field.MediaType == ContentPackEditorMediaType.Image
                         && !field.IsMediaDirectory
@@ -4324,7 +4328,11 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             is "Officer"
                 or "CapitalShip"
                 or "Starfighter"
-            ? selectedRecord.GetField(ContentEditorUnitArtworkLayout.BackgroundMember)
+            ? ContentEditorInspectorLayout
+                .GetRelatedArtworkFields(field)
+                .FirstOrDefault(candidate =>
+                    candidate.MemberName == ContentEditorUnitArtworkLayout.BackgroundMember
+                )
             : null;
         Texture2D texture = GetArtworkBackground(
             new[] { field },

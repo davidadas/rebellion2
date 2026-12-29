@@ -66,6 +66,7 @@ namespace Rebellion.Gameplay
             message.BackgroundImageKey = content.BackgroundImageKey;
             message.DisplayImagePath = content.DisplayImagePath;
             message.OverlayImagePath = content.OverlayImagePath;
+            message.OverlayImageFallbackPath = content.OverlayImageFallbackPath;
             message.BackgroundAudioPath = content.BackgroundAudioPath;
             message.OfficerVoicePath = content.OfficerVoicePath;
             message.EventLocationInstanceID = content.EventLocationInstanceID;
@@ -236,6 +237,7 @@ namespace Rebellion.Gameplay
                                 { "enemy", opposingFaction?.GetDisplayName() ?? string.Empty },
                             },
                             overlayImagePath: GetMessageImagePath(discoverer),
+                            overlayImageFallbackPath: GetMessageImageFallbackPath(discoverer),
                             officerVoicePath: discoverer?.GetVoicePath(
                                 OfficerVoiceLineType.TraitorDiscovered,
                                 game?.Random
@@ -364,6 +366,9 @@ namespace Rebellion.Gameplay
                     overlayImagePath: reporter == null
                         ? GetMissionParticipantOverlayImagePath(result)
                         : GetMessageImagePath(reporter),
+                    overlayImageFallbackPath: reporter == null
+                        ? GetMessageImageFallbackPath(GetMissionParticipantOverlayEntity(result))
+                        : GetMessageImageFallbackPath(reporter),
                     officerVoicePath: definition?.Outcome == MessageResultOutcome.Progress
                         ? null
                         : officerVoicePath,
@@ -552,6 +557,7 @@ namespace Rebellion.Gameplay
                     },
                     imageFaction: GetOwnerFaction(game, officer),
                     overlayImagePath: GetMessageImagePath(officer),
+                    overlayImageFallbackPath: GetMessageImageFallbackPath(officer),
                     officerVoicePath: GetOfficerMessageVoicePath(resultType, officer, game)
                 ),
                 planet,
@@ -608,6 +614,7 @@ namespace Rebellion.Gameplay
                             },
                         },
                         overlayImagePath: GetMessageImagePath(result.Officer),
+                        overlayImageFallbackPath: GetMessageImageFallbackPath(result.Officer),
                         officerVoicePath: result.Officer.GetVoicePath(
                             OfficerVoiceLineType.ForceGrowth,
                             game?.Random
@@ -651,6 +658,7 @@ namespace Rebellion.Gameplay
                         { "officer", result.Officer.GetDisplayName() ?? string.Empty },
                     },
                     overlayImagePath: GetMessageImagePath(result.Discoverer),
+                    overlayImageFallbackPath: GetMessageImageFallbackPath(result.Discoverer),
                     officerVoicePath: result.Discoverer.GetVoicePath(
                         OfficerVoiceLineType.ForceDiscoveryReport,
                         game?.Random
@@ -1094,6 +1102,7 @@ namespace Rebellion.Gameplay
         /// <param name="officerVoicePath">The optional officer voice line to play for this message.</param>
         /// <param name="subjectTemplate">The optional subject template override.</param>
         /// <param name="bodyTemplate">The optional body template override.</param>
+        /// <param name="overlayImageFallbackPath">The original subject image if trained artwork is missing.</param>
         /// <returns>The created message, or null when the definition is missing.</returns>
         private MessageDelivery CreateMessage(
             MessageDefinition definition,
@@ -1104,7 +1113,8 @@ namespace Rebellion.Gameplay
             string overlayImagePath = null,
             string officerVoicePath = null,
             string subjectTemplate = null,
-            string bodyTemplate = null
+            string bodyTemplate = null,
+            string overlayImageFallbackPath = null
         )
         {
             return WithAdvisorNotification(
@@ -1117,7 +1127,10 @@ namespace Rebellion.Gameplay
                     definition?.ShowSubjectImage == true ? overlayImagePath : null,
                     officerVoicePath,
                     subjectTemplate,
-                    bodyTemplate
+                    bodyTemplate,
+                    overlayImageFallbackPath: definition?.ShowSubjectImage == true
+                        ? overlayImageFallbackPath
+                        : null
                 ),
                 AdvisorNotificationPolicy.GetDefault(definition?.ResultType)
             );
@@ -1781,32 +1794,46 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
+        /// Gets the original subject image for a trained officer.
+        /// </summary>
+        /// <param name="entity">The message subject.</param>
+        /// <returns>The original image address, when the subject uses trained artwork.</returns>
+        private static string GetMessageImageFallbackPath(IGameEntity entity) =>
+            (entity as Officer)?.GetJediArtworkFallback(OfficerArtworkSlot.Message);
+
+        /// <summary>
         /// Gets the overlay image path for the first mission participant with a message image.
         /// </summary>
         /// <param name="result">The completed mission result.</param>
         /// <returns>The participant image path, or null when none is available.</returns>
         private static string GetMissionParticipantOverlayImagePath(MissionCompletedResult result)
         {
-            string imagePath = GetFirstParticipantImagePath(result?.Participants);
-            if (!string.IsNullOrEmpty(imagePath))
-                return imagePath;
-
-            return GetFirstParticipantImagePath(result?.Mission?.GetAllParticipants());
+            return GetMessageImagePath(GetMissionParticipantOverlayEntity(result));
         }
 
         /// <summary>
-        /// Gets the first configured message image path from a participant collection.
+        /// Gets the first mission participant with a configured message image.
+        /// </summary>
+        /// <param name="result">The completed mission result.</param>
+        /// <returns>The participant, or null when no image is available.</returns>
+        private static IGameEntity GetMissionParticipantOverlayEntity(
+            MissionCompletedResult result
+        ) =>
+            GetFirstParticipantWithImage(result?.Participants)
+            ?? GetFirstParticipantWithImage(result?.Mission?.GetAllParticipants());
+
+        /// <summary>
+        /// Gets the first participant with a configured message image.
         /// </summary>
         /// <param name="participants">The mission participants to inspect.</param>
-        /// <returns>The first message image path, or null when none is available.</returns>
-        private static string GetFirstParticipantImagePath(
+        /// <returns>The first participant, or null when none is available.</returns>
+        private static IGameEntity GetFirstParticipantWithImage(
             IEnumerable<IMissionParticipant> participants
         )
         {
             return (participants ?? Enumerable.Empty<IMissionParticipant>())
                 .OfType<IGameEntity>()
-                .Select(GetMessageImagePath)
-                .FirstOrDefault(path => !string.IsNullOrEmpty(path));
+                .FirstOrDefault(entity => !string.IsNullOrEmpty(GetMessageImagePath(entity)));
         }
 
         /// <summary>
@@ -2226,6 +2253,13 @@ namespace Rebellion.Gameplay
                     game.Random
                 )
             );
+            IGameEntity subject = reporter ?? array[0];
+            if (
+                message?.Message != null
+                && !string.IsNullOrEmpty(subject.MessageImagePath)
+                && message.Message.OverlayImagePath == subject.MessageImagePath
+            )
+                message.Message.OverlayImageFallbackPath = GetMessageImageFallbackPath(subject);
             SetArrivalLocation(message, destination, reporter ?? array[0] as ISceneNode);
             return reporter == null
                 ? WithAdvisorNotification(message, AdvisorNotificationType.FieldPersonnel)
@@ -4441,6 +4475,11 @@ namespace Rebellion.Gameplay
             if (message == null)
                 return null;
 
+            if (
+                subject is Officer officer
+                && message.Message.OverlayImagePath == officer.MessageImagePath
+            )
+                message.Message.OverlayImageFallbackPath = GetMessageImageFallbackPath(officer);
             message.Message.EventLocationInstanceID = location?.InstanceID;
             message.Message.NavigationTargetInstanceID = subject?.InstanceID;
             message.AdvisorNotification = notification;

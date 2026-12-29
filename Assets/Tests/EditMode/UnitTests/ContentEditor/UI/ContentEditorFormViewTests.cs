@@ -9530,6 +9530,44 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
+        public void Render_JediArtwork_GeneratesCutsOnlyForAlternateSlots()
+        {
+            ContentPackEditorRecord officer = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .First(record => record.Kind == "Officer" && record.Catalog.Faction == "Alliance");
+            string defaultMessage = officer.GetField("MessageImagePath").Value;
+            var alternate = ContentEditorInspectorLayout.GetJediArtworkFields(officer);
+            project.SetField(
+                alternate.Single(field => field.MemberName == "MessageImagePath"),
+                defaultMessage
+            );
+            ContentPackEditorField requestedSource = null;
+            IReadOnlyList<ContentPackEditorField> requestedTargets = null;
+            view.ArtworkCutsRequested += (source, targets) =>
+            {
+                requestedSource = source;
+                requestedTargets = targets;
+            };
+            SelectRecord(officer);
+            RenderSection("Jedi/Sith");
+
+            view.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "GenerateArtworkCuts")
+                .onClick.Invoke();
+
+            Assert.AreEqual("JediArtwork", requestedSource.Container.Name.LocalName);
+            Assert.That(requestedTargets, Is.Not.Empty);
+            Assert.That(
+                requestedTargets,
+                Has.All.Matches<ContentPackEditorField>(field =>
+                    field.Container.Name.LocalName == "JediArtwork"
+                )
+            );
+            Assert.AreEqual(defaultMessage, officer.GetField("MessageImagePath").Value);
+        }
+
+        [Test]
         public void Render_UnitArtworkWithLargeImage_OffersGenerationForOrdinaryOutputs()
         {
             ContentPackEditorRecord unit = project

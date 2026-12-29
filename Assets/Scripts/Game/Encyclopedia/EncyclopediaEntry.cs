@@ -48,6 +48,13 @@ namespace Rebellion.Game.Encyclopedia
         public string OwnerInstanceID { get; set; }
         public string ImagePath { get; set; }
         public string BackgroundImagePath { get; set; }
+
+        [PersistableIgnore]
+        public string ImageFallbackPath { get; set; }
+
+        [PersistableIgnore]
+        public string BackgroundFallbackPath { get; set; }
+
         public List<EncyclopediaEntryStat> Stats { get; set; } = new List<EncyclopediaEntryStat>();
         public string Description { get; set; }
 

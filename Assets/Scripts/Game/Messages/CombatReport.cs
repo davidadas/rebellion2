@@ -52,6 +52,7 @@ namespace Rebellion.Game.Messages
         public string InTransitSmallImagePath { get; set; }
         public string ResultInTransitImagePath { get; set; }
         public string CapturedOverlayImagePath { get; set; }
+        public OfficerJediArtwork ArtworkFallback { get; set; }
         public List<GameplayArtworkLayer> ArtworkLayerOrder { get; set; }
         public bool WasOperational { get; set; }
         public bool Damaged { get; set; }
@@ -80,6 +81,7 @@ namespace Rebellion.Game.Messages
                 InTransitSmallImagePath = InTransitSmallImagePath,
                 ResultInTransitImagePath = ResultInTransitImagePath,
                 CapturedOverlayImagePath = CapturedOverlayImagePath,
+                ArtworkFallback = ArtworkFallback?.CreateCopy(),
                 ArtworkLayerOrder = ArtworkLayerOrder == null ? null : new(ArtworkLayerOrder),
                 WasOperational = WasOperational,
                 Damaged = Damaged,
@@ -572,6 +574,26 @@ namespace Rebellion.Game.Messages
                 InTransitSmallImagePath = unit.InTransitSmallImagePath,
                 ResultInTransitImagePath = resultInTransitImagePath,
                 CapturedOverlayImagePath = unit.CapturedOverlayImagePath,
+                ArtworkFallback = unit is Officer { HasAppliedJediArtwork: true } officer
+                    ? new OfficerJediArtwork
+                    {
+                        DisplayImagePath = officer.GetJediArtworkFallback(
+                            OfficerArtworkSlot.Display
+                        ),
+                        SmallDisplayImagePath = officer.GetJediArtworkFallback(
+                            OfficerArtworkSlot.SmallDisplay
+                        ),
+                        InTransitImagePath = officer.GetJediArtworkFallback(
+                            OfficerArtworkSlot.InTransit
+                        ),
+                        InTransitSmallImagePath = officer.GetJediArtworkFallback(
+                            OfficerArtworkSlot.InTransitSmall
+                        ),
+                        CapturedOverlayImagePath = officer.GetJediArtworkFallback(
+                            OfficerArtworkSlot.CapturedOverlay
+                        ),
+                    }
+                    : null,
                 ArtworkLayerOrder = unit switch
                 {
                     Officer

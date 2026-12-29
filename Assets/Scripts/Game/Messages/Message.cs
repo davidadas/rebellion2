@@ -42,6 +42,9 @@ namespace Rebellion.Game.Messages
         [PersistableMember(Name = nameof(OverlayImagePath))]
         private string _overlayImagePath;
 
+        [PersistableMember(Name = nameof(OverlayImageFallbackPath))]
+        private string _overlayImageFallbackPath;
+
         [PersistableMember(Name = nameof(BackgroundAudioPath))]
         private string _backgroundAudioPath;
 
@@ -112,6 +115,13 @@ namespace Rebellion.Game.Messages
         {
             get => _overlayImagePath;
             set => _overlayImagePath = value;
+        }
+
+        [PersistableIgnore]
+        public string OverlayImageFallbackPath
+        {
+            get => _overlayImageFallbackPath;
+            set => _overlayImageFallbackPath = value;
         }
 
         [PersistableIgnore]
@@ -215,6 +225,7 @@ namespace Rebellion.Game.Messages
             copy._body = _body;
             copy._backgroundImageKey = _backgroundImageKey;
             copy._overlayImagePath = _overlayImagePath;
+            copy._overlayImageFallbackPath = _overlayImageFallbackPath;
             copy._backgroundAudioPath = _backgroundAudioPath;
             copy._officerVoicePath = _officerVoicePath;
             copy._eventLocationInstanceId = _eventLocationInstanceId;

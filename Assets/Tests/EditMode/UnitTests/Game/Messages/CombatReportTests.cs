@@ -61,6 +61,36 @@ namespace Rebellion.Tests.Game.Messages
         }
 
         [Test]
+        public void Capture_TrainedOfficer_PreservesOriginalArtworkInCopiesAndSaves()
+        {
+            Officer officer = new()
+            {
+                DisplayImagePath = "original-display",
+                InTransitImagePath = "original-transit",
+                CapturedOverlayImagePath = "original-captured",
+                JediArtwork = new OfficerJediArtwork
+                {
+                    DisplayImagePath = "missing-display",
+                    InTransitImagePath = "missing-transit",
+                    CapturedOverlayImagePath = "missing-captured",
+                },
+            };
+            officer.ApplyJediArtwork();
+            SpaceCombatResult result = new()
+            {
+                AttackingUnits = { new CombatUnitSnapshot(officer) },
+            };
+            CombatReport report = CombatReport.Capture(result, "FNALL1", "Battle", "Resolved");
+            CombatReport restored = SerializationHelper.Deserialize<CombatReport>(
+                SerializationHelper.Serialize((CombatReport)report.CreateCopy())
+            );
+            OfficerJediArtwork fallback = restored.AttackingUnits.Single().ArtworkFallback;
+            Assert.That(fallback.DisplayImagePath, Is.EqualTo("original-display"));
+            Assert.That(fallback.InTransitImagePath, Is.EqualTo("original-transit"));
+            Assert.That(fallback.CapturedOverlayImagePath, Is.EqualTo("original-captured"));
+        }
+
+        [Test]
         public void CaptureBombardment_DestroyedMine_AppearsInDefendingUnits()
         {
             Building mine = new Building

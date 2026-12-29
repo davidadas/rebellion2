@@ -54,6 +54,45 @@ namespace Rebellion.Game.Units
     }
 
     /// <summary>
+    /// Identifies an officer artwork slot when resolving a trained image.
+    /// </summary>
+    public enum OfficerArtworkSlot
+    {
+        Background,
+        Display,
+        SmallDisplay,
+        Message,
+        Encyclopedia,
+        InTransitSmall,
+        InTransit,
+        Injured,
+        CapturedOverlay,
+    }
+
+    /// <summary>
+    /// Optional officer artwork used after successful Force training.
+    /// </summary>
+    [PersistableObject]
+    public sealed class OfficerJediArtwork
+    {
+        public string BackgroundImagePath { get; set; }
+        public string DisplayImagePath { get; set; }
+        public string SmallDisplayImagePath { get; set; }
+        public string MessageImagePath { get; set; }
+        public string EncyclopediaImagePath { get; set; }
+        public string InTransitSmallImagePath { get; set; }
+        public string InTransitImagePath { get; set; }
+        public string InjuredImagePath { get; set; }
+        public string CapturedOverlayImagePath { get; set; }
+
+        /// <summary>
+        /// Copies the configured artwork paths.
+        /// </summary>
+        /// <returns>An independent artwork set.</returns>
+        public OfficerJediArtwork CreateCopy() => (OfficerJediArtwork)MemberwiseClone();
+    }
+
+    /// <summary>
     /// Groups the recordings an officer can use for simulation and message events.
     /// </summary>
     [PersistableObject]
@@ -463,6 +502,13 @@ namespace Rebellion.Game.Units
         public string BackgroundImagePath { get; set; }
         public OfficerVoiceSet VoiceSet { get; set; }
         public OfficerImageSet ImageSet { get; set; }
+        public OfficerJediArtwork JediArtwork { get; set; }
+
+        [PersistableMember(Name = "JediArtworkFallback")]
+        private OfficerJediArtwork _jediArtworkFallback;
+
+        [PersistableIgnore]
+        public bool HasAppliedJediArtwork => _jediArtworkFallback != null;
 
         /// <summary>
         /// Gets or sets content-only AI configuration; saved officers use the active catalog instead.
@@ -536,6 +582,112 @@ namespace Rebellion.Game.Units
             SmallDisplayImagePath = ImageSet.SmallDisplayImagePath ?? SmallDisplayImagePath;
             MessageImagePath = ImageSet.MessageImagePath ?? MessageImagePath;
             EncyclopediaImagePath = ImageSet.EncyclopediaImagePath ?? EncyclopediaImagePath;
+        }
+
+        /// <summary>
+        /// Applies configured trained artwork without replacing unspecified images.
+        /// </summary>
+        public void ApplyJediArtwork()
+        {
+            if (JediArtwork == null)
+                return;
+            _jediArtworkFallback ??= new OfficerJediArtwork
+            {
+                BackgroundImagePath = BackgroundImagePath,
+                DisplayImagePath = DisplayImagePath,
+                SmallDisplayImagePath = SmallDisplayImagePath,
+                MessageImagePath = MessageImagePath,
+                EncyclopediaImagePath = EncyclopediaImagePath,
+                InTransitSmallImagePath = InTransitSmallImagePath,
+                InTransitImagePath = InTransitImagePath,
+                InjuredImagePath = InjuredImagePath,
+                CapturedOverlayImagePath = CapturedOverlayImagePath,
+            };
+            BackgroundImagePath = Select(JediArtwork.BackgroundImagePath, BackgroundImagePath);
+            DisplayImagePath = Select(JediArtwork.DisplayImagePath, DisplayImagePath);
+            SmallDisplayImagePath = Select(
+                JediArtwork.SmallDisplayImagePath,
+                SmallDisplayImagePath
+            );
+            MessageImagePath = Select(JediArtwork.MessageImagePath, MessageImagePath);
+            EncyclopediaImagePath = Select(
+                JediArtwork.EncyclopediaImagePath,
+                EncyclopediaImagePath
+            );
+            InTransitSmallImagePath = Select(
+                JediArtwork.InTransitSmallImagePath,
+                InTransitSmallImagePath
+            );
+            InTransitImagePath = Select(JediArtwork.InTransitImagePath, InTransitImagePath);
+            InjuredImagePath = Select(JediArtwork.InjuredImagePath, InjuredImagePath);
+            CapturedOverlayImagePath = Select(
+                JediArtwork.CapturedOverlayImagePath,
+                CapturedOverlayImagePath
+            );
+
+            static string Select(string alternate, string current) =>
+                string.IsNullOrWhiteSpace(alternate) ? current : alternate;
+        }
+
+        /// <summary>
+        /// Gets the original image when a trained artwork reference cannot be loaded.
+        /// </summary>
+        /// <param name="slot">The artwork slot being displayed.</param>
+        /// <returns>The original image address, or null when the active image is not trained artwork.</returns>
+        public string GetJediArtworkFallback(OfficerArtworkSlot slot)
+        {
+            if (JediArtwork == null || _jediArtworkFallback == null)
+                return null;
+            (string current, string trained, string original) = slot switch
+            {
+                OfficerArtworkSlot.Background => (
+                    BackgroundImagePath,
+                    JediArtwork.BackgroundImagePath,
+                    _jediArtworkFallback.BackgroundImagePath
+                ),
+                OfficerArtworkSlot.Display => (
+                    DisplayImagePath,
+                    JediArtwork.DisplayImagePath,
+                    _jediArtworkFallback.DisplayImagePath
+                ),
+                OfficerArtworkSlot.SmallDisplay => (
+                    SmallDisplayImagePath,
+                    JediArtwork.SmallDisplayImagePath,
+                    _jediArtworkFallback.SmallDisplayImagePath
+                ),
+                OfficerArtworkSlot.Message => (
+                    MessageImagePath,
+                    JediArtwork.MessageImagePath,
+                    _jediArtworkFallback.MessageImagePath
+                ),
+                OfficerArtworkSlot.Encyclopedia => (
+                    EncyclopediaImagePath,
+                    JediArtwork.EncyclopediaImagePath,
+                    _jediArtworkFallback.EncyclopediaImagePath
+                ),
+                OfficerArtworkSlot.InTransitSmall => (
+                    InTransitSmallImagePath,
+                    JediArtwork.InTransitSmallImagePath,
+                    _jediArtworkFallback.InTransitSmallImagePath
+                ),
+                OfficerArtworkSlot.InTransit => (
+                    InTransitImagePath,
+                    JediArtwork.InTransitImagePath,
+                    _jediArtworkFallback.InTransitImagePath
+                ),
+                OfficerArtworkSlot.Injured => (
+                    InjuredImagePath,
+                    JediArtwork.InjuredImagePath,
+                    _jediArtworkFallback.InjuredImagePath
+                ),
+                OfficerArtworkSlot.CapturedOverlay => (
+                    CapturedOverlayImagePath,
+                    JediArtwork.CapturedOverlayImagePath,
+                    _jediArtworkFallback.CapturedOverlayImagePath
+                ),
+                _ => throw new ArgumentOutOfRangeException(nameof(slot)),
+            };
+            return !string.IsNullOrWhiteSpace(trained) && current == trained ? original : null;
         }
 
         /// <summary>
@@ -675,6 +827,8 @@ namespace Rebellion.Game.Units
             copy.BackgroundImagePath = BackgroundImagePath;
             copy.VoiceSet = VoiceSet?.CreateCopy();
             copy.ImageSet = ImageSet?.CreateCopy();
+            copy.JediArtwork = JediArtwork?.CreateCopy();
+            copy._jediArtworkFallback = _jediArtworkFallback?.CreateCopy();
             copy.Traits = new List<string>(Traits);
             copy.TraitGrants = TraitGrants.ConvertAll(grant => new OfficerTraitGrant
             {

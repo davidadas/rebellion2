@@ -240,7 +240,13 @@ internal sealed class BattleResultTableProjector
                             unit.SmallDisplayImagePath,
                             unit.DisplayImagePath
                         )
-                    ),
+                    )
+                        ?? GetTexture(
+                            uiContext,
+                            !string.IsNullOrEmpty(unit.SmallDisplayImagePath)
+                                ? unit.ArtworkFallback?.SmallDisplayImagePath
+                                : unit.ArtworkFallback?.DisplayImagePath
+                        ),
                     !unit.Destroyed && withdrawing
                         ? GetTexture(
                             uiContext,
@@ -250,6 +256,12 @@ internal sealed class BattleResultTableProjector
                                 unit.InTransitSmallImagePath
                             )
                         )
+                            ?? GetTexture(
+                                uiContext,
+                                !string.IsNullOrEmpty(unit.InTransitImagePath)
+                                    ? unit.ArtworkFallback?.InTransitImagePath
+                                    : unit.ArtworkFallback?.InTransitSmallImagePath
+                            )
                         : null,
                     unit.Damaged || unit.Destroyed
                         ? GetTexture(
@@ -261,7 +273,10 @@ internal sealed class BattleResultTableProjector
                             )
                         )
                         : null,
-                    unit.Captured ? GetTexture(uiContext, unit.CapturedOverlayImagePath) : null,
+                    unit.Captured
+                        ? GetTexture(uiContext, unit.CapturedOverlayImagePath)
+                            ?? GetTexture(uiContext, unit.ArtworkFallback?.CapturedOverlayImagePath)
+                        : null,
                     GameplayArtworkOrder.Resolve(
                         unit.ArtworkLayerOrder,
                         unit.Category
@@ -416,7 +431,15 @@ internal sealed class BattleResultTableProjector
                 GetBaseTexture(uiContext, node),
                 GetWithdrawingOverlayTexture(uiContext, node, state),
                 GetDamagedOverlayTexture(uiContext, node, state),
-                unit.Captured ? GetTexture(uiContext, node.CapturedOverlayImagePath) : null,
+                unit.Captured
+                    ? node is Officer officer
+                        ? uiContext?.GetOfficerArtworkTexture(
+                            officer,
+                            OfficerArtworkSlot.CapturedOverlay,
+                            node.CapturedOverlayImagePath
+                        )
+                        : GetTexture(uiContext, node.CapturedOverlayImagePath)
+                    : null,
                 GameplayArtworkLayout.GetUnitOrder(node)
             )
         );
@@ -489,13 +512,19 @@ internal sealed class BattleResultTableProjector
             );
         }
 
-        return GetTexture(
-            uiContext,
-            BattleResultPresentation.FirstNonBlank(
-                node?.InTransitImagePath,
-                node?.InTransitSmallImagePath
-            )
+        string path = BattleResultPresentation.FirstNonBlank(
+            node?.InTransitImagePath,
+            node?.InTransitSmallImagePath
         );
+        return node is Officer officer
+            ? uiContext?.GetOfficerArtworkTexture(
+                officer,
+                string.IsNullOrEmpty(node.InTransitImagePath)
+                    ? OfficerArtworkSlot.InTransitSmall
+                    : OfficerArtworkSlot.InTransit,
+                path
+            )
+            : GetTexture(uiContext, path);
     }
 
     /// <summary>

@@ -366,6 +366,28 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Messages
         }
 
         [Test]
+        public void Project_MissingOverlay_UsesStoredFallback()
+        {
+            Message message = CreateMessage("subject", "Subject", MessageType.Advice);
+            message.OverlayImagePath = "Pack/missing-trained-image";
+            message.OverlayImageFallbackPath = _imagePath;
+            MessagesWindowRenderData data = MessagesWindowProjector.Project(
+                _uiContext,
+                new[] { message },
+                MessagesTab.Advice,
+                true,
+                message.InstanceID,
+                new[] { message.InstanceID },
+                true,
+                true,
+                1,
+                1,
+                false
+            );
+            Assert.AreSame(_uiContext.GetTexture(_imagePath), data.DetailPanel.OverlayTexture);
+        }
+
+        [Test]
         public void Project_AdviceWithoutExplicitImage_ReturnsConfiguredAdviceImage()
         {
             Message message = CreateMessage("advice", "Advice", MessageType.Advice);

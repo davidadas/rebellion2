@@ -16,12 +16,14 @@ internal static class ContentEditorArtworkPaths
     /// <returns>The extensionless slot address, or null for other editor fields.</returns>
     internal static string GetAddress(ContentPackEditorField field, bool preserveCurrent = true)
     {
+        bool jediArtwork =
+            field.Record.Kind == "Officer" && field.Container?.Name.LocalName == "JediArtwork";
         if (
             field.MediaType != ContentPackEditorMediaType.Image
             || field.IsList
             || field.IsMediaDirectory
             || field.XmlAttributeName != null
-            || field.Container != null && field.Container != field.Record.Element
+            || field.Container != null && field.Container != field.Record.Element && !jediArtwork
         )
             return null;
         string category = field.Record.Kind switch
@@ -42,10 +44,20 @@ internal static class ContentEditorArtworkPaths
         ValidateSegment(faction);
         string scope = faction == "Shared" ? "Shared" : "Factions/" + faction;
         string folder = "Pack/" + scope + "/Units/" + category + "/" + id + "/";
-        string inherited = field.Document.GetInheritedRecordMember(
-            field.Record.Element,
-            field.MemberName
-        );
+        if (jediArtwork)
+        {
+            string display =
+                field.Record.Element.Element("DisplayImagePath")?.Value
+                ?? field.Document.GetInheritedRecordMember(
+                    field.Record.Element,
+                    "DisplayImagePath"
+                );
+            if (display?.StartsWith("Pack/", StringComparison.Ordinal) == true)
+                folder = display[..(display.LastIndexOf('/') + 1)];
+        }
+        string inherited = jediArtwork
+            ? null
+            : field.Document.GetInheritedRecordMember(field.Record.Element, field.MemberName);
         string current = field.Value;
         if (ContentEditorUnitArtworkLayout.IsHeadquartersIcon(field.Record))
             foreach (string value in new[] { current, inherited })
@@ -59,6 +71,8 @@ internal static class ContentEditorArtworkPaths
         if (member.EndsWith("ImagePath", StringComparison.Ordinal))
             member = member[..^"ImagePath".Length];
         string role = Regex.Replace(member, "([a-z0-9])([A-Z])", "$1-$2").ToLowerInvariant();
+        if (jediArtwork)
+            role = "jedi-" + role;
         foreach (
             string value in preserveCurrent ? new[] { current, inherited } : new[] { inherited }
         )
@@ -74,7 +88,17 @@ internal static class ContentEditorArtworkPaths
                         && value == current
                         && field
                             .Record.Element.Elements()
-                            .Count(element => !element.HasElements && element.Value == value) == 1
+                            .Count(element => !element.HasElements && element.Value == value)
+                            + (
+                                jediArtwork
+                                    ? field
+                                        .Container.Elements()
+                                        .Count(element =>
+                                            !element.HasElements && element.Value == value
+                                        )
+                                    : 0
+                            )
+                            == 1
                 )
             )
                 return Path.ChangeExtension(value, null);

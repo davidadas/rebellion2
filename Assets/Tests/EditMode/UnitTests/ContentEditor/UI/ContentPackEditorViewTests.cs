@@ -20,6 +20,53 @@ namespace Rebellion.Tests.ContentEditor.UI
     [Category("RequiresMedia")]
     public sealed class ContentPackEditorViewTests : ContentEditorViewTestBase
     {
+        [TestCase(0, false)]
+        [TestCase(1, true)]
+        public void RenderProject_OfficerJediProbability_ControlsTrainedArtworkTab(
+            int probability,
+            bool visible
+        )
+        {
+            ContentPackEditorRecord officer = project
+                .GetCatalogs()
+                .First(catalog => catalog.Name == "Officers")
+                .Records.First();
+            officer.GetField("JediProbability").SetValue(probability.ToString());
+            view.RenderProject(project, assets);
+
+            Button tab = view.GetComponentsInChildren<Button>(true)
+                .Single(button => button.name == "JediArtworkTab");
+            Assert.AreEqual(visible, tab.gameObject.activeInHierarchy);
+            if (visible)
+            {
+                tab.onClick.Invoke();
+                Assert.That(
+                    view.GetComponentsInChildren<TMP_Text>().Select(label => label.text),
+                    Does.Contain("Gameplay images")
+                );
+            }
+        }
+
+        [Test]
+        public void OfficerJediProbability_Edit_RefreshesTrainedArtworkTab()
+        {
+            ContentPackEditorRecord officer = project
+                .GetCatalogs()
+                .First(catalog => catalog.Name == "Officers")
+                .Records.First();
+            officer.GetField("JediProbability").SetValue("0");
+            view.RenderProject(project, assets);
+            Button tab = view.GetComponentsInChildren<Button>(true)
+                .Single(button => button.name == "JediArtworkTab");
+            Assert.IsFalse(tab.gameObject.activeSelf);
+
+            officer.GetField("JediProbability").SetValue("1");
+            typeof(ContentPackEditorView)
+                .GetMethod("HandleFieldChanged", BindingFlags.Instance | BindingFlags.NonPublic)
+                .Invoke(view, null);
+            Assert.IsTrue(tab.gameObject.activeSelf);
+        }
+
         [Test]
         public void RenderProject_ProjectContainsEvents_SelectsFirstOfficer()
         {

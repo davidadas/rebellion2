@@ -61,11 +61,13 @@ internal static class EncyclopediaWindowProjector
             new EncyclopediaWindowDetailRenderData(
                 selectedEntry?.DisplayName,
                 selectedEntry?.GetInfoText(),
-                uiContext.GetTexture(selectedEntry?.ImagePath),
+                uiContext.GetTexture(selectedEntry?.ImagePath)
+                    ?? uiContext.GetTexture(selectedEntry?.ImageFallbackPath),
                 session.SelectedIndex <= 0,
                 session.SelectedIndex < 0
                     || session.SelectedIndex >= session.ProjectedEntries.Count - 1,
                 uiContext.GetTexture(selectedEntry?.BackgroundImagePath)
+                    ?? uiContext.GetTexture(selectedEntry?.BackgroundFallbackPath)
             )
         );
     }

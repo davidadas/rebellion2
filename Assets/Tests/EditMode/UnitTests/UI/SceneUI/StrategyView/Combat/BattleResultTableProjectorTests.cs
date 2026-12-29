@@ -512,6 +512,47 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
 
         [TestCase(false)]
         [TestCase(true)]
+        public void Project_MissingTrainedOfficerArtwork_UsesSnapshotFallbacks(bool saved)
+        {
+            UIContext context = CreateContext();
+            Officer officer = CreateOfficer("withdrawing", _playerFactionId, "Officer");
+            string original = officer.SmallDisplayImagePath;
+            officer.InTransitImagePath = original;
+            officer.CapturedOverlayImagePath = original;
+            officer.IsCaptured = true;
+            officer.JediArtwork = new OfficerJediArtwork
+            {
+                SmallDisplayImagePath = "Pack/missing-jedi-small",
+                InTransitImagePath = "Pack/missing-jedi-transit",
+                CapturedOverlayImagePath = "Pack/missing-jedi-captured",
+            };
+            officer.ApplyJediArtwork();
+            SpaceCombatResult result = new()
+            {
+                AttackerOwnerInstanceID = _playerFactionId,
+                AttackerOutcome = SpaceCombatResult.SideOutcome.Withdrawn,
+                AttackingUnits = { Capture(officer) },
+            };
+            BattleResultPresentation presentation = saved
+                ? BattleResultPresentation.Create(
+                    SerializationHelper.Deserialize<CombatReport>(
+                        SerializationHelper.Serialize(
+                            CombatReport.Capture(result, _playerFactionId, "Battle", "Resolved")
+                        )
+                    )
+                )
+                : BattleResultPresentation.Create(result);
+            BattleResultItemRenderData row = new BattleResultTableProjector()
+                .Project(context, presentation, _playerFactionId, BattleResultCategory.Personnel)
+                .Operational.Single();
+            Assert.IsNotNull(context.GetTexture(original));
+            Assert.AreSame(context.GetTexture(original), row.BaseTexture);
+            Assert.AreSame(context.GetTexture(original), row.WithdrawingOverlayTexture);
+            Assert.AreSame(context.GetTexture(original), row.CapturedOverlayTexture);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
         public void Project_PartialShipArtworkOrder_AppendsMissingShipLayers(bool saved)
         {
             UIContext context = CreateContext();

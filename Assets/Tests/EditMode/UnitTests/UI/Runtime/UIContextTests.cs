@@ -263,6 +263,74 @@ namespace Rebellion.Tests.UI.Runtime
             Assert.That(_context.EncyclopediaCatalog.Count, Is.Zero);
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void EncyclopediaCatalog_AfterTraining_UpdatesArtworkAndPreservesAuthoredContent(
+            bool arrival
+        )
+        {
+            Officer officer = new()
+            {
+                InstanceID = "pilot",
+                TypeID = "pilot-type",
+                OwnerInstanceID = _playerFactionId,
+                EncyclopediaImagePath = "Pack/original",
+                BackgroundImagePath = "Pack/original-background",
+                JediArtwork = new OfficerJediArtwork
+                {
+                    EncyclopediaImagePath = "Pack/missing-jedi",
+                    BackgroundImagePath = "Pack/missing-jedi-background",
+                },
+            };
+            EncyclopediaEntries authored = new()
+            {
+                new EncyclopediaEntry
+                {
+                    TypeID = officer.TypeID,
+                    Category = EncyclopediaEntryCategory.Personnel,
+                    DisplayName = "Authored name",
+                    Description = "Authored description",
+                    ImagePath = "Pack/authored",
+                    BackgroundImagePath = "Pack/authored-background",
+                },
+            };
+            EncyclopediaCatalog pack = new EncyclopediaCatalogBuilder().Build(
+                authored,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                Array.Empty<Officer>(),
+                arrivalOfficers: arrival ? new[] { officer } : null
+            );
+            PlanetSector sector = new() { InstanceID = "sector" };
+            Planet planet = new() { InstanceID = "planet", OwnerInstanceID = _playerFactionId };
+            _game.AttachNode(sector, _game.Galaxy);
+            _game.AttachNode(planet, sector);
+            _game.AttachNode(officer, planet);
+            UIContext ui = new(_game, _themeLibrary, pack, _assets.GetTexture);
+            Assert.That(
+                ui.EncyclopediaCatalog.FindEntry(officer.TypeID, _playerFactionId),
+                Is.Not.Null
+            );
+
+            officer.ApplyJediArtwork();
+            EncyclopediaEntry entry = ui.EncyclopediaCatalog.FindEntry(
+                officer.TypeID,
+                _playerFactionId
+            );
+            Assert.That(entry.ImagePath, Is.EqualTo("Pack/missing-jedi"));
+            Assert.That(entry.BackgroundImagePath, Is.EqualTo("Pack/missing-jedi-background"));
+            Assert.That(entry.ImageFallbackPath, Is.EqualTo("Pack/original"));
+            Assert.That(entry.BackgroundFallbackPath, Is.EqualTo("Pack/original-background"));
+            Assert.That(entry.DisplayName, Is.EqualTo("Authored name"));
+            Assert.That(entry.Description, Is.EqualTo("Authored description"));
+            if (arrival)
+                Assert.That(ui.EncyclopediaCatalog.FindEntry(officer.TypeID, "other"), Is.Null);
+        }
+
         [Test]
         public void Constructor_NullDependency_ThrowsArgumentNullException()
         {
@@ -534,6 +602,56 @@ namespace Rebellion.Tests.UI.Runtime
         }
 
         [Test]
+        public void GetOfficerArtwork_MissingTrainedImages_UsesSavedOriginals()
+        {
+            string original = _context
+                .GetPlayerFactionTheme()
+                .ConfirmDialogTheme.BackgroundImagePath;
+            Officer officer = new Officer
+            {
+                DisplayImagePath = original,
+                SmallDisplayImagePath = original,
+                InjuredImagePath = original,
+                CapturedOverlayImagePath = original,
+                JediArtwork = new OfficerJediArtwork
+                {
+                    DisplayImagePath = "Pack/missing-jedi-display",
+                    SmallDisplayImagePath = "Pack/missing-jedi-small",
+                    InjuredImagePath = "Pack/missing-jedi-injured",
+                    CapturedOverlayImagePath = "Pack/missing-jedi-captured",
+                },
+            };
+            officer.ApplyJediArtwork();
+            officer.ApplyJediArtwork();
+            officer = SerializationHelper.Deserialize<Officer>(
+                SerializationHelper.Serialize(officer)
+            );
+            officer.InjuryPoints = 1;
+            officer.IsCaptured = true;
+            Texture2D expected = _context.GetTexture(original);
+
+            Assert.AreSame(expected, _context.GetEntityTexture(officer, false));
+            Assert.AreSame(expected, _context.GetEntityTexture(officer, true));
+            Assert.AreSame(expected, _context.GetEntityStatusTexture(officer, false));
+            Assert.AreSame(expected, _context.GetEntityCapturedOverlayTexture(officer));
+        }
+
+        [Test]
+        public void GetEntityTexture_MissingTrainedDisplay_UsesDerivedOriginalSmallImage()
+        {
+            Officer officer = new()
+            {
+                DisplayImagePath = "Pack/neutral-research",
+                JediArtwork = new OfficerJediArtwork { DisplayImagePath = "Pack/missing-jedi" },
+            };
+            officer.ApplyJediArtwork();
+            Assert.AreSame(
+                _context.GetTexture("Pack/neutral-research_small"),
+                _context.GetEntityTexture(officer, true)
+            );
+        }
+
+        [Test]
         public void GetEntityStatusTexture_InjuredOfficer_ReturnsInjuryArtwork()
         {
             string path = _context.GetPlayerFactionTheme().ConfirmDialogTheme.BackgroundImagePath;
@@ -652,6 +770,7 @@ namespace Rebellion.Tests.UI.Runtime
                 {
                     "neutral-research",
                     "neutral-research-small",
+                    "neutral-research_small",
                     "default-diplomacy",
                     "default-diplomacy-small",
                     "alliance-diplomacy",

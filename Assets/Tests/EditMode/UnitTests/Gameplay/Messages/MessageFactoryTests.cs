@@ -31,6 +31,7 @@ namespace Rebellion.Tests.Gameplay
                 BackgroundImageKey = "mission_report",
                 DisplayImagePath = "background",
                 OverlayImagePath = "officer",
+                OverlayImageFallbackPath = "original-officer",
                 BackgroundAudioPath = "audio",
                 OfficerVoicePath = "voice",
                 EventLocationInstanceID = "planet",
@@ -56,6 +57,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(content.BackgroundImageKey, message.BackgroundImageKey);
             Assert.AreEqual(content.DisplayImagePath, message.DisplayImagePath);
             Assert.AreEqual(content.OverlayImagePath, message.OverlayImagePath);
+            Assert.AreEqual(content.OverlayImageFallbackPath, message.OverlayImageFallbackPath);
             Assert.AreEqual(content.BackgroundAudioPath, message.BackgroundAudioPath);
             Assert.AreEqual(content.OfficerVoicePath, message.OfficerVoicePath);
             Assert.AreEqual(content.EventLocationInstanceID, message.EventLocationInstanceID);
@@ -4276,6 +4278,57 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual("force", message.Title);
             Assert.AreEqual("body:Jedi Knight", message.Body);
             Assert.AreEqual("student-card", message.OverlayImagePath);
+        }
+
+        [Test]
+        public void CreateMessages_TrainedOfficersSharingArtwork_RetainIndividualFallbacks()
+        {
+            (GameRoot game, Faction alliance, Planet origin, _) = BuildMessageScene();
+            foreach (string original in new[] { "first-card", "second-card" })
+            {
+                Officer officer = new()
+                {
+                    DisplayName = original,
+                    OwnerInstanceID = alliance.InstanceID,
+                    MessageImagePath = original,
+                    JediArtwork = new OfficerJediArtwork { MessageImagePath = "missing-jedi" },
+                };
+                game.AttachNode(officer, origin);
+                officer.ApplyJediArtwork();
+                Message message = FirstMessageFor(
+                    CreateMessages(
+                        game,
+                        new[]
+                        {
+                            Definition(
+                                MessageResultType.ForceGrowth,
+                                MessageType.Mission,
+                                "force",
+                                "body",
+                                showSubjectImage: true
+                            ),
+                        },
+                        new ForceExperienceResult
+                        {
+                            Officer = officer,
+                            ExperienceGained = 1,
+                            PreviousForceRank = 1,
+                            CurrentForceRank = 2,
+                        }
+                    ),
+                    alliance
+                );
+                Assert.That(message.OverlayImagePath, Is.EqualTo("missing-jedi"));
+                Assert.That(message.OverlayImageFallbackPath, Is.EqualTo(original));
+                Assert.That(
+                    ((Message)message.CreateCopy()).OverlayImageFallbackPath,
+                    Is.EqualTo(original)
+                );
+                Message restored = SerializationHelper.Deserialize<StatusMessage>(
+                    SerializationHelper.Serialize(message)
+                );
+                Assert.That(restored.OverlayImageFallbackPath, Is.EqualTo(original));
+            }
         }
 
         [Test]

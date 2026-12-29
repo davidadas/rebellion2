@@ -19,6 +19,7 @@ public sealed class UIContext
     private readonly EncyclopediaCatalog packCatalog;
     private EncyclopediaCatalog campaignCatalog;
     private Officer[] catalogOfficers;
+    private (string Image, string Background)[] catalogOfficerArtwork;
     private readonly Func<string, Texture2D> loadTexture;
     private readonly Func<string, Texture2D> loadSmoothTexture;
     private readonly Func<string, Color32, Texture2D> loadAlphaTintedTexture;
@@ -36,9 +37,19 @@ public sealed class UIContext
         get
         {
             IReadOnlyList<Officer> officers = game.RegisteredOfficers;
-            if (catalogOfficers?.SequenceEqual(officers) != true)
+            if (
+                catalogOfficers?.SequenceEqual(officers) != true
+                || catalogOfficerArtwork == null
+                || officers
+                    .Select(officer => (officer.EncyclopediaImagePath, officer.BackgroundImagePath))
+                    .Where((artwork, index) => artwork != catalogOfficerArtwork[index])
+                    .Any()
+            )
             {
                 catalogOfficers = officers.ToArray();
+                catalogOfficerArtwork = officers
+                    .Select(officer => (officer.EncyclopediaImagePath, officer.BackgroundImagePath))
+                    .ToArray();
                 campaignCatalog = EncyclopediaCatalogBuilder.IncludeCampaignOfficers(
                     packCatalog,
                     officers,
@@ -241,6 +252,19 @@ public sealed class UIContext
     }
 
     /// <summary>
+    /// Resolves an officer image, retaining its original artwork if the trained image is missing.
+    /// </summary>
+    /// <param name="officer">The represented officer.</param>
+    /// <param name="slot">The artwork slot being displayed.</param>
+    /// <param name="path">The active image address.</param>
+    /// <returns>The active or original image, when available.</returns>
+    public Texture2D GetOfficerArtworkTexture(
+        Officer officer,
+        OfficerArtworkSlot slot,
+        string path
+    ) => GetTexture(path) ?? GetTexture(officer?.GetJediArtworkFallback(slot));
+
+    /// <summary>
     /// Resolves artwork through the loader intended for substantial on-screen reduction.
     /// </summary>
     /// <param name="path">The resource path.</param>
@@ -305,16 +329,34 @@ public sealed class UIContext
 
         if (small)
         {
-            Texture2D configuredSmallTexture = GetTexture(node.SmallDisplayImagePath);
+            Texture2D configuredSmallTexture = node is Officer officer
+                ? GetOfficerArtworkTexture(
+                    officer,
+                    OfficerArtworkSlot.SmallDisplay,
+                    node.SmallDisplayImagePath
+                )
+                : GetTexture(node.SmallDisplayImagePath);
             if (configuredSmallTexture != null)
                 return configuredSmallTexture;
 
             Texture2D smallTexture = GetTexture(GetSmallTexturePath(path));
             if (smallTexture != null)
                 return smallTexture;
+            if (
+                node is Officer trained
+                && trained.GetJediArtworkFallback(OfficerArtworkSlot.Display) is string original
+                && !string.IsNullOrEmpty(original)
+            )
+            {
+                Texture2D originalSmallTexture = GetTexture(GetSmallTexturePath(original));
+                if (originalSmallTexture != null)
+                    return originalSmallTexture;
+            }
         }
 
-        return GetTexture(path);
+        return node is Officer character
+            ? GetOfficerArtworkTexture(character, OfficerArtworkSlot.Display, path)
+            : GetTexture(path);
     }
 
     /// <summary>
@@ -325,7 +367,16 @@ public sealed class UIContext
     /// <returns>The resolved status texture, or <see langword="null"/>.</returns>
     public Texture2D GetEntityStatusTexture(ISceneNode node, bool small)
     {
-        return GetTexture(GetEntityStatusImagePath(node, small));
+        string path = GetEntityStatusImagePath(node, small);
+        if (node is not Officer officer || string.IsNullOrEmpty(path))
+            return GetTexture(path);
+        OfficerArtworkSlot slot =
+            officer.InjuryPoints > 0 && !string.IsNullOrEmpty(officer.InjuredImagePath)
+                ? OfficerArtworkSlot.Injured
+            : small && !string.IsNullOrEmpty(officer.InTransitSmallImagePath)
+                ? OfficerArtworkSlot.InTransitSmall
+            : OfficerArtworkSlot.InTransit;
+        return GetOfficerArtworkTexture(officer, slot, path);
     }
 
     /// <summary>
@@ -335,8 +386,12 @@ public sealed class UIContext
     /// <returns>The captured overlay texture, or <see langword="null"/>.</returns>
     public Texture2D GetEntityCapturedOverlayTexture(ISceneNode node)
     {
-        return node is Officer { IsCaptured: true }
-            ? GetTexture(node.CapturedOverlayImagePath)
+        return node is Officer { IsCaptured: true } officer
+            ? GetOfficerArtworkTexture(
+                officer,
+                OfficerArtworkSlot.CapturedOverlay,
+                node.CapturedOverlayImagePath
+            )
             : null;
     }
 

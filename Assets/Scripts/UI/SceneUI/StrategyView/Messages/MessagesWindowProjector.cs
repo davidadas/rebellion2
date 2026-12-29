@@ -387,7 +387,8 @@ public static class MessagesWindowProjector
                 ? AppendMissionContinuationPrompt(message.Body)
                 : message.Body,
             GetTexture(uiContext, imagePath),
-            GetTexture(uiContext, message.OverlayImagePath),
+            GetTexture(uiContext, message.OverlayImagePath)
+                ?? GetTexture(uiContext, message.OverlayImageFallbackPath),
             GetTexture(uiContext, theme?.GetNormalIconImagePath(message.Type)),
             selectedIndex == 0,
             selectedIndex == messages.Count - 1,
