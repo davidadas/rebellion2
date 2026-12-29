@@ -3873,8 +3873,9 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsNull(message.OverlayImagePath);
         }
 
-        [Test]
-        public void CreateMessages_OfficerCapture_NotifiesOwnerAndCaptor()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void CreateMessages_OfficerCapture_NotifiesOwnerAndCaptor(bool alreadyReleased)
         {
             (GameRoot game, Faction alliance, Faction empire, Planet origin, _) =
                 BuildTwoFactionMessageScene();
@@ -3883,7 +3884,7 @@ namespace Rebellion.Tests.Gameplay
                 TypeID = "OFAL001",
                 DisplayName = "Target",
                 OwnerInstanceID = alliance.InstanceID,
-                CaptorInstanceID = empire.InstanceID,
+                CaptorInstanceID = alreadyReleased ? null : empire.InstanceID,
                 MessageImagePath = "target-card",
             };
             game.AttachNode(target, origin);
@@ -3911,6 +3912,7 @@ namespace Rebellion.Tests.Gameplay
                 {
                     TargetOfficer = target,
                     IsCaptured = true,
+                    CaptorInstanceID = alreadyReleased ? empire.InstanceID : null,
                     Context = origin,
                 }
             );

@@ -1510,7 +1510,7 @@ namespace Rebellion.Game.Units
         /// <returns>True if the officer can receive a normal movement order.</returns>
         public bool IsMovable()
         {
-            if (GetParent() is OffMapLocation)
+            if (PendingEvacuationPlanetInstanceID != null || GetParent() is OffMapLocation)
                 return false;
             if (GetParent() is Mission mission)
                 return mission.IsComplete() && Movement == null;

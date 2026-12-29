@@ -589,7 +589,7 @@ namespace Rebellion.Gameplay
                     continue;
                 }
 
-                ResolveDetectedPersonnel(decoy, detector, planet, results);
+                ResolveDetectedPersonnel(decoy, detector, planet, results, leader);
                 if (!CanFaceRecoveryEncounter(decoy))
                     decoys.Remove(decoy);
             }
@@ -618,7 +618,8 @@ namespace Rebellion.Gameplay
                 leader,
                 detectors[_movementRandom.NextInt(0, detectors.Count)],
                 planet,
-                results
+                results,
+                leader
             );
         }
 
@@ -658,6 +659,7 @@ namespace Rebellion.Gameplay
                             && officer.Movement.MovementGroupID == arrival.MovementGroupID
                 );
 
+            List<(OfficerCaptureStateResult Capture, MovementState Arrival)> captures = new();
             Officer opponent = null;
             foreach (var pair in opponents)
             {
@@ -667,14 +669,41 @@ namespace Rebellion.Gameplay
                     StillTravelingTogether(pair.Participant)
                     && CanFaceRecoveryEncounter(pair.Defender)
                 )
-                    ResolveRecoveryDuel(pair.Participant, pair.Defender, results);
+                    ResolveRecoveryDuel(pair.Participant, pair.Defender, results, captures);
             }
             if (
                 opponent != null
                 && StillTravelingTogether(leader)
                 && CanFaceRecoveryEncounter(opponent)
             )
-                ResolveRecoveryDuel(leader, opponent, results);
+                ResolveRecoveryDuel(leader, opponent, results, captures);
+
+            // A later duel can sink the patrol while earlier prisoners are still awaiting custody.
+            var currentCaptures =
+                captures.Count == 0 ? null : CaptiveStateTransition.GetCurrentCaptures(results);
+            foreach (var (capture, leg) in captures)
+            {
+                Officer prisoner = capture.TargetOfficer;
+                if (
+                    prisoner.IsKilled
+                    || prisoner.GetParent() != capture.ParentAtCapture
+                    || prisoner.Movement != null
+                )
+                    continue;
+                if (
+                    prisoner.IsCaptured
+                    && prisoner.CaptorInstanceID == capture.CaptorInstanceID
+                    && capture.InterceptingShip is CapitalShip ship
+                    && currentCaptures.GetValueOrDefault(prisoner.InstanceID) == capture
+                    && results
+                        .OfType<GameObjectDestroyedResult>()
+                        .FirstOrDefault(loss => loss.DestroyedObject == ship)
+                        is { } destroyed
+                )
+                    ResolveOfficerShipLoss(prisoner, planet, destroyed.Reason, results);
+                if (leg != null && CanFaceRecoveryEncounter(prisoner))
+                    prisoner.Movement = leg;
+            }
 
             party.RemoveAll(officer => !StillTravelingTogether(officer));
             return opponent != null || !party.Contains(leader);
@@ -717,14 +746,17 @@ namespace Rebellion.Gameplay
         /// <param name="traveler">The recovering officer.</param>
         /// <param name="defender">The matched opponent.</param>
         /// <param name="results">The collection receiving the confrontation results.</param>
+        /// <param name="captures">Interceptions to settle after the final duel.</param>
         private void ResolveRecoveryDuel(
             Officer traveler,
             Officer defender,
-            ICollection<GameResult> results
+            ICollection<GameResult> results,
+            ICollection<(OfficerCaptureStateResult, MovementState)> captures
         )
         {
             MovementState arrival = traveler.Movement;
             ISceneNode destination = traveler.GetParent();
+            CapitalShip ship = defender.GetParentOfType<CapitalShip>();
             traveler.Movement = null;
             try
             {
@@ -735,7 +767,18 @@ namespace Rebellion.Gameplay
                         defender
                     );
                 foreach (GameResult result in duel)
+                {
                     results.Add(result);
+                    if (
+                        result is OfficerCaptureStateResult { IsCaptured: true } taken
+                        && taken.TargetOfficer == traveler
+                        && taken.CapturingUnit == defender
+                    )
+                    {
+                        taken.InterceptingShip = ship;
+                        captures.Add((taken, arrival));
+                    }
+                }
             }
             finally
             {

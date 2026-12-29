@@ -2159,14 +2159,21 @@ namespace Rebellion.Gameplay
         /// <param name="encounter">The hostile detector and calculated probabilities.</param>
         /// <param name="planet">The planetary system where the encounter occurs.</param>
         /// <param name="results">The collection receiving encounter results.</param>
+        /// <param name="recoveryLeader">The selected leader of a forced return, if any.</param>
         private void ResolveDetectedPersonnel(
             IMissionParticipant participant,
             PersonnelMovementDetectorOdds encounter,
             Planet planet,
-            ICollection<GameResult> results
+            ICollection<GameResult> results,
+            Officer recoveryLeader = null
         )
         {
-            bool evaded = RollMovementPercent(encounter.GetEvasionProbability(participant));
+            // An earlier failed diversion can wound a decoy before the next check.
+            bool evaded = RollMovementPercent(
+                recoveryLeader != null && participant != recoveryLeader
+                    ? _queries.GetPersonnelEvasionProbability(participant, encounter.Commander)
+                    : encounter.GetEvasionProbability(participant)
+            );
             if (participant is SpecialForces specialForces)
             {
                 if (!evaded)
@@ -2226,6 +2233,11 @@ namespace Rebellion.Gameplay
                     CaptorInstanceID = capturingUnit.GetOwnerInstanceID(),
                     ParentAtCapture = officer.GetParent(),
                     CapturingUnit = capturingUnit,
+                    InterceptingShip =
+                        recoveryLeader == null
+                            ? null
+                            : capturingUnit as CapitalShip
+                                ?? capturingUnit.GetParentOfType<CapitalShip>(),
                     Context = planet,
                     Tick = _game.CurrentTick,
                 }
@@ -3909,28 +3921,11 @@ namespace Rebellion.Gameplay
             ICollection<GameResult> results
         )
         {
-            OfficerRank previousRank = officer.CurrentRank;
-            if (previousRank == OfficerRank.None)
-                return;
-
-            officer.CurrentRank = OfficerRank.None;
-            results.Add(
-                new CommandKindChangedResult
-                {
-                    Officer = officer,
-                    CommandKind = (int)OfficerRank.None,
-                    Detail = (int)previousRank,
-                    Tick = _game.CurrentTick,
-                }
-            );
-            results.Add(
-                new OfficerCommandingResult
-                {
-                    Officer = officer,
-                    CommandTarget = null,
-                    Context = previousCommandTarget,
-                    Tick = _game.CurrentTick,
-                }
+            PersonnelCommands.RelieveCommand(
+                officer,
+                _game.CurrentTick,
+                results,
+                previousCommandTarget
             );
         }
 

@@ -418,7 +418,7 @@ namespace Rebellion.Gameplay
             int maxTransitTicks = 0;
             foreach (IMovable liveUnit in liveUnits)
             {
-                if (!CanReceiveMoveOrder(liveUnit, out _))
+                if (!CanReceivePlayerMoveOrder(liveUnit, out _))
                     return false;
 
                 Planet origin = liveUnit.GetParentOfType<Planet>();
@@ -866,7 +866,7 @@ namespace Rebellion.Gameplay
                         ownerInstanceId,
                         StringComparison.Ordinal
                     )
-                    || !CanReceiveMoveOrder(movable, out rejectionReason)
+                    || !CanReceivePlayerMoveOrder(movable, out rejectionReason)
                 )
                     return false;
 
@@ -1134,6 +1134,24 @@ namespace Rebellion.Gameplay
             }
 
             return movables.Count > 0;
+        }
+
+        /// <summary>
+        /// Reserves displaced officers for the compulsory departure after the battle.
+        /// Scripted transfers and recovery use the underlying movement checks directly.
+        /// </summary>
+        /// <param name="unit">The live unit selected for a voluntary move.</param>
+        /// <param name="rejectionReason">The reason the order was rejected, if any.</param>
+        /// <returns>Whether the unit can accept the order.</returns>
+        private bool CanReceivePlayerMoveOrder(IMovable unit, out string rejectionReason)
+        {
+            if (unit is Officer { PendingEvacuationPlanetInstanceID: not null })
+            {
+                rejectionReason = $"{unit.GetDisplayName()} is awaiting evacuation.";
+                return false;
+            }
+
+            return CanReceiveMoveOrder(unit, out rejectionReason);
         }
 
         /// <summary>
@@ -2573,7 +2591,7 @@ namespace Rebellion.Gameplay
                     detector,
                     commander,
                     GetPersonnelDetectionProbability(team, detector, commander),
-                    participants.ToDictionary(
+                    team.ToDictionary(
                         participant => participant,
                         participant => GetPersonnelEvasionProbability(participant, commander)
                     )
@@ -2786,7 +2804,7 @@ namespace Rebellion.Gameplay
         /// <param name="participant">The participant attempting to evade.</param>
         /// <param name="commander">The eligible officer supporting the detector.</param>
         /// <returns>The evasion percentage.</returns>
-        private double GetPersonnelEvasionProbability(
+        internal double GetPersonnelEvasionProbability(
             IMissionParticipant participant,
             Officer commander
         )

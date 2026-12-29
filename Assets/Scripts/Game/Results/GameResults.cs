@@ -380,6 +380,13 @@ namespace Rebellion.Game.Results
         public ISceneNode CapturingUnit { get; set; }
 
         /// <summary>
+        /// Gets the ship that intercepted a returning officer. The defender can leave it
+        /// during the encounter, before custody is established.
+        /// </summary>
+        [PersistableIgnore]
+        internal CapitalShip InterceptingShip { get; set; }
+
+        /// <summary>
         /// Gets or sets whether a co-located capturing officer can hold the captive in place.
         /// </summary>
         public bool AllowCustodyWithCapturingUnit { get; set; }
