@@ -221,6 +221,7 @@ public sealed class AudioManager : MonoBehaviour
             if (
                 playback.LoadCoroutine != null
                 || playback.Paused
+                || AudioListener.pause
                 || playback.Source?.isPlaying == true
             )
                 continue;
@@ -535,11 +536,11 @@ public sealed class AudioManager : MonoBehaviour
         sfxSource.Pause();
         foreach (AudioPlaybackHandle playback in _activeSfxPlaybacks)
         {
-            if (playback.Source?.isPlaying != true)
+            if (playback.LoadCoroutine == null && playback.Source?.isPlaying != true)
                 continue;
 
             playback.Paused = true;
-            playback.Source.Pause();
+            playback.Source?.Pause();
         }
     }
 
@@ -552,10 +553,10 @@ public sealed class AudioManager : MonoBehaviour
         sfxSource.UnPause();
         foreach (AudioPlaybackHandle playback in _activeSfxPlaybacks)
         {
-            if (!playback.Paused || playback.Source == null)
+            if (!playback.Paused)
                 continue;
 
-            playback.Source.UnPause();
+            playback.Source?.UnPause();
             playback.Paused = false;
         }
     }
@@ -932,8 +933,21 @@ public sealed class AudioManager : MonoBehaviour
     /// <returns>The playback coroutine.</returns>
     private IEnumerator LoadAndPlaySfxInstance(AudioPlaybackHandle playback, string path)
     {
-        Task<AudioClip> load = GetContentAssets().LoadAudioAsync(path);
+        Task<AudioClip> load;
+        try
+        {
+            load = GetContentAssets().LoadAudioAsync(path);
+        }
+        catch (ArgumentException exception)
+        {
+            // Address validation happens synchronously. Release the handle as for a missing file.
+            load = Task.FromException<AudioClip>(exception);
+        }
         while (!load.IsCompleted)
+            yield return null;
+
+        // A pause can arrive before the clip has a source. Only a playable clip waits for resume.
+        while (playback.Paused && load.IsCompletedSuccessfully && load.Result != null)
             yield return null;
 
         playback.LoadCoroutine = null;

@@ -154,6 +154,28 @@ namespace Rebellion.Tests.Game.Units
         }
 
         [Test]
+        public void Serialize_ShipRecovery_PreservesLeaderAndArrivalEncounterAfterCopyAndReload()
+        {
+            MovementState movement = new MovementState(
+                new MovementLeg(10, new Point(10, 20), "destination"),
+                "origin",
+                "group"
+            )
+            {
+                RecoveryLeaderInstanceID = "leader",
+            };
+            movement.Advance(4, new Point(110, 70));
+
+            string xml = SerializationHelper.Serialize(movement.CreateCopy());
+            MovementState restored = SerializationHelper.Deserialize<MovementState>(xml);
+
+            Assert.AreEqual("leader", restored.RecoveryLeaderInstanceID);
+            Assert.AreEqual("group", restored.MovementGroupID);
+            Assert.AreEqual(6, restored.TicksRemaining());
+            Assert.IsTrue(restored.ResolveEncounterOnArrival);
+        }
+
+        [Test]
         public void Serialize_ContinuedJourney_RoundTripsTimingAndContextWithoutDuplicatingMetadata()
         {
             MovementState movement = CreateContinuedJourney();

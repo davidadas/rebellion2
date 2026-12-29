@@ -272,6 +272,23 @@ namespace Rebellion.Game.Scripting
     #endregion
 
     #region SceneConditions
+
+    /// <summary>
+    /// Requires a faction to have completed squadrons of all listed types at one planet.
+    /// </summary>
+    [PersistableObject(Name = "HasStarfighterTypes")]
+    public sealed class HasStarfighterTypesConditional : GameConditional
+    {
+        [PersistableAttribute]
+        public string PlanetInstanceID { get; set; }
+
+        [PersistableAttribute]
+        public string OwnerFactionInstanceID { get; set; }
+
+        [PersistableCollectionItem(Name = "TypeID")]
+        public List<string> TypeIDs { get; set; } = new List<string>();
+    }
+
     [PersistableObject(Name = "HasBuildingType")]
     public sealed class HasBuildingTypeConditional : GameConditional
     {

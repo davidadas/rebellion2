@@ -102,8 +102,16 @@ namespace Rebellion.Gameplay
         public bool TryReleaseOfficer(Officer officer)
         {
             Officer liveOfficer = ResolveOfficer(officer);
-            if (liveOfficer?.IsCaptured != true || liveOfficer.GetParent() is OffMapLocation)
+            if (liveOfficer?.IsCaptured != true)
                 return false;
+            if (liveOfficer.GetParent() is OffMapLocation)
+            {
+                List<GameResult> results = new();
+                if (!_movementCommands.TryReturnFromPrison(liveOfficer, results))
+                    return false;
+                ResultsProduced?.Invoke(results);
+                return true;
+            }
 
             OfficerCaptureStateResult result = CaptiveStateTransition.Release(
                 liveOfficer,
@@ -153,7 +161,7 @@ namespace Rebellion.Gameplay
             Planet planet = officer.GetParentOfType<Planet>();
             if (
                 custodyContext != null
-                && planet != null
+                && (planet != null || custodyContext is OffMapLocation)
                 && RollEscapeAttempt(officer, custodyContext)
             )
             {
@@ -163,7 +171,10 @@ namespace Rebellion.Gameplay
                     officer.NextEscapeAttemptTick = 0;
                     return;
                 }
-                ResolveEscapeAttempt(officer, planet, results);
+                if (custodyContext is OffMapLocation)
+                    _movementCommands.TryReturnFromPrison(officer, results);
+                else
+                    ResolveEscapeAttempt(officer, planet, results);
             }
             officer.ScheduleEscapeAttempt(
                 _game.Config?.Captive?.EscapeAttemptInterval,
@@ -225,9 +236,11 @@ namespace Rebellion.Gameplay
         /// Returns the local container whose forces guard a captive.
         /// </summary>
         /// <param name="officer">The captive officer.</param>
-        /// <returns>The fleet, ship, or planet holding the officer.</returns>
+        /// <returns>The fleet, ship, planet or faction prison holding the officer.</returns>
         private static ContainerNode GetCustodyContext(Officer officer)
         {
+            if (officer.GetParent() is OffMapLocation { IsPrison: true } prison)
+                return prison;
             ContainerNode fleet = officer.GetParentOfType<Fleet>();
             ContainerNode ship = officer.GetParentOfType<CapitalShip>();
             return fleet ?? ship ?? officer.GetParentOfType<Planet>();

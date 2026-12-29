@@ -147,7 +147,7 @@ namespace Rebellion.Tests.AI.Selectors
             AIMissionProposal proposal = new(
                 new[] { context.Game.GetSceneNodeByInstanceID<Officer>("spy") },
                 MissionTypeIDs.Espionage,
-                context.Assessment.GetKnownPlanet("target")
+                context.Assessment.GetKnownPlanet("reference")
             );
             new AIMissionProposalScorer().Score(context, proposal);
             context.SetSelectedProposals(new[] { proposal });

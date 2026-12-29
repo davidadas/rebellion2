@@ -53,7 +53,7 @@ public interface IPlanetSectorWindowActions
 /// Owns planet-sector window sessions, selection, targeting, and semantic command routing.
 /// </summary>
 public sealed class PlanetSectorWindowController
-    : IStrategyContextMenuProvider,
+    : IStrategyShortcutProvider,
         IContextMenuReceiver,
         ITargetingReceiver,
         ITargetingSubmissionReceiver,
@@ -474,6 +474,7 @@ public sealed class PlanetSectorWindowController
                 GetMissionDropPlanetInstanceId(session)
             )
         );
+        session.AwaitingRender = false;
     }
 
     /// <summary>
@@ -584,8 +585,72 @@ public sealed class PlanetSectorWindowController
             return false;
 
         PlanetSectorWindowSession session = GetSession(view);
-        CaptureContextTarget(view, session, context.EventData);
-        PlanetSectorWindowHit hit = session.GetContextHit();
+        PlanetSectorWindowHit hit = GetPointerHit(view, session, context.EventData);
+        session.CaptureHit(hit, GetMobileHeadquarters(hit) != null);
+        request = CreateContextMenuRequest(view, hit, context.X, context.Y);
+        width = context.Layout.PlanetSectorMenuWidth;
+        return request != null;
+    }
+
+    /// <summary>
+    /// Checks whether the selected overlay owns movement shortcuts, even if its units just left.
+    /// </summary>
+    /// <param name="window">The window receiving the shortcut.</param>
+    /// <returns>True for a pending redraw, selected fleet or mobile headquarters.</returns>
+    bool IStrategyShortcutProvider.RequiresShortcutSelection(UIWindow window) =>
+        windowManager.TryGetWindowView(window, out PlanetSectorWindowView view)
+        && sessions.TryGetValue(view, out PlanetSectorWindowSession session)
+        && (
+            session.AwaitingRender
+            || (
+                session.SelectedPlanetInstanceId != null
+                && session.SelectedIcon is PlanetIcon.Fleet or PlanetIcon.None
+            )
+        );
+
+    /// <summary>
+    /// Builds commands for a selected or hovered fleet overlay or mobile headquarters.
+    /// </summary>
+    /// <param name="window">The window receiving the shortcut.</param>
+    /// <param name="pointer">The hovered element, or null for the selection.</param>
+    /// <param name="x">The horizontal targeting position.</param>
+    /// <param name="y">The vertical targeting position.</param>
+    /// <returns>The command request, or null when no movable overlay was found.</returns>
+    ContextMenuRequest IStrategyShortcutProvider.CreateShortcutRequest(
+        UIWindow window,
+        PointerEventData pointer,
+        int x,
+        int y
+    )
+    {
+        if (!windowManager.TryGetWindowView(window, out PlanetSectorWindowView view))
+            return null;
+
+        PlanetSectorWindowSession session = GetSession(view);
+        if (pointer != null && session.AwaitingRender)
+            return null;
+        PlanetSectorWindowHit hit =
+            pointer == null ? session.GetSelectedHit() : GetPointerHit(view, session, pointer);
+        return hit?.Icon == PlanetIcon.Fleet || GetMobileHeadquarters(hit) != null
+            ? CreateContextMenuRequest(view, hit, x, y)
+            : null;
+    }
+
+    /// <summary>
+    /// Builds commands for a planet or overlay resolved by pointer or selection.
+    /// </summary>
+    /// <param name="view">The originating sector view.</param>
+    /// <param name="hit">The planet or overlay to act on.</param>
+    /// <param name="x">The horizontal command position.</param>
+    /// <param name="y">The vertical command position.</param>
+    /// <returns>The command request, or null if no commands apply.</returns>
+    private ContextMenuRequest CreateContextMenuRequest(
+        PlanetSectorWindowView view,
+        PlanetSectorWindowHit hit,
+        int x,
+        int y
+    )
+    {
         Building mobileHeadquarters = GetMobileHeadquarters(hit);
         List<ISceneNode> items =
             mobileHeadquarters != null
@@ -621,23 +686,17 @@ public sealed class PlanetSectorWindowController
         ISceneNode trackingItem = hit?.PlanetImage == true ? hit.Planet : null;
         AddTrackingCommand(commands, trackingItem, playerFactionId);
         if (commands.Count == 0)
-            return false;
+            return null;
 
         PlanetSectorContextMenuSource source = new PlanetSectorContextMenuSource(
-            context.Window,
-            context.X,
-            context.Y,
+            GetSession(view).Window,
+            x,
+            y,
             items,
             statusTarget,
             trackingItem
         );
-        request = new ContextMenuRequest(
-            source,
-            commands.Cast<IContextMenuCommand>().ToList(),
-            this
-        );
-        width = context.Layout.PlanetSectorMenuWidth;
-        return true;
+        return new ContextMenuRequest(source, commands.Cast<IContextMenuCommand>().ToList(), this);
     }
 
     /// <summary>
@@ -1040,28 +1099,21 @@ public sealed class PlanetSectorWindowController
     }
 
     /// <summary>
-    /// Captures the semantic planet target beneath a context pointer.
+    /// Resolves the planet or overlay under the pointer without changing selection.
     /// </summary>
     /// <param name="view">The source planet-sector view.</param>
     /// <param name="session">The active planet-sector session.</param>
     /// <param name="eventData">The pointer event.</param>
-    private static void CaptureContextTarget(
+    /// <returns>The hit in the current sector, or null for empty space.</returns>
+    private static PlanetSectorWindowHit GetPointerHit(
         PlanetSectorWindowView view,
         PlanetSectorWindowSession session,
         PointerEventData eventData
     )
     {
-        if (
-            view.TryCreateElement(eventData, out PlanetSectorWindowElement element)
-            && session.ResolveHit(element) is PlanetSectorWindowHit hit
-        )
-        {
-            session.StoreContextHit(hit);
-            session.SelectHit(hit);
-            return;
-        }
-
-        session.ClearContextHit();
+        return view.TryCreateElement(eventData, out PlanetSectorWindowElement element)
+            ? session.ResolveHit(element)
+            : null;
     }
 
     /// <summary>
@@ -1141,7 +1193,11 @@ public sealed class PlanetSectorWindowController
         )
             return;
 
-        if (eventData.button == PointerEventData.InputButton.Left)
+        if (
+            eventData.button
+            is PointerEventData.InputButton.Left
+                or PointerEventData.InputButton.Right
+        )
             session.Window.RequestFocus();
         if (
             targetingController.IsTargeting
@@ -1149,9 +1205,8 @@ public sealed class PlanetSectorWindowController
         )
             return;
 
-        session.StoreContextHit(hit);
-        bool selected = session.SelectHit(hit);
         Building mobileHeadquarters = GetMobileHeadquarters(hit);
+        session.CaptureHit(hit, mobileHeadquarters != null);
         if (eventData.button == PointerEventData.InputButton.Right)
         {
             session.Window.RequestContext(eventData);
@@ -1162,7 +1217,7 @@ public sealed class PlanetSectorWindowController
         if (eventData.button != PointerEventData.InputButton.Left)
             return;
 
-        if ((selected && hit.Icon == PlanetIcon.Fleet) || mobileHeadquarters != null)
+        if (hit.Icon == PlanetIcon.Fleet || mobileHeadquarters != null)
             startItemDrag(session.Window, eventData);
 
         markDirty();
@@ -1557,6 +1612,8 @@ public sealed class PlanetSectorWindowController
 
         public GalaxyMapSector Sector { get; private set; }
 
+        public bool AwaitingRender { get; set; }
+
         public PlanetIcon SelectedIcon { get; private set; }
 
         public string SelectedPlanetInstanceId { get; private set; }
@@ -1593,6 +1650,7 @@ public sealed class PlanetSectorWindowController
         public void ReconcileSector(GalaxyMapSector sector)
         {
             Sector = sector ?? throw new ArgumentNullException(nameof(sector));
+            AwaitingRender = true;
             ReconcileSelection();
         }
 
@@ -1620,7 +1678,11 @@ public sealed class PlanetSectorWindowController
         /// <returns>The current selected hit, or null.</returns>
         public PlanetSectorWindowHit GetSelectedHit()
         {
-            return GetStoredHit(SelectedPlanetInstanceId, SelectedIcon, false);
+            return GetStoredHit(
+                SelectedPlanetInstanceId,
+                SelectedIcon,
+                SelectedIcon == PlanetIcon.None
+            );
         }
 
         /// <summary>
@@ -1663,29 +1725,21 @@ public sealed class PlanetSectorWindowController
         }
 
         /// <summary>
-        /// Stores the active context hit.
+        /// Records a click for context commands. Only an icon or mobile headquarters replaces the selection.
         /// </summary>
-        /// <param name="hit">The semantic planet hit.</param>
-        public void StoreContextHit(PlanetSectorWindowHit hit)
+        /// <param name="hit">The planet-sector hit.</param>
+        /// <param name="mobileHeadquarters">Whether the planet image represents a movable headquarters.</param>
+        public void CaptureHit(PlanetSectorWindowHit hit, bool mobileHeadquarters)
         {
             contextPlanetInstanceId = hit?.Planet?.InstanceID;
             contextIcon = hit?.Icon ?? PlanetIcon.None;
             contextPlanetImage = hit?.PlanetImage == true;
-        }
 
-        /// <summary>
-        /// Selects a semantic planet icon.
-        /// </summary>
-        /// <param name="hit">The semantic planet hit.</param>
-        /// <returns>True when a selectable icon was stored.</returns>
-        public bool SelectHit(PlanetSectorWindowHit hit)
-        {
-            if (hit?.Planet == null || hit.Icon == PlanetIcon.None)
-                return false;
+            if (hit?.Planet == null || (hit.Icon == PlanetIcon.None && !mobileHeadquarters))
+                return;
 
             SelectedPlanetInstanceId = hit.Planet.InstanceID;
             SelectedIcon = hit.Icon;
-            return true;
         }
 
         /// <summary>
