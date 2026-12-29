@@ -1337,8 +1337,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Hud
                 );
                 controller.Initialize(new TestActions());
                 controller.BindView(view);
-                controller.Render(theme);
-                await view.PrepareModelsAsync(theme, cache, assets, default);
+                await controller.PrepareAsync(theme, cache, assets, default);
                 List<StrategyAdvisorAnimationViewData> starts = new();
                 view.PlaybackStarted += starts.Add;
                 var first = CreateAdvisorDelivery(AdvisorNotificationType.None);
@@ -1374,8 +1373,8 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Hud
                 Assert.AreEqual(2, starts.Count);
                 Assert.AreEqual("Notifications__Report__Motion", starts[1].ModelClip);
                 CollectionAssert.AreEqual(new[] { "Pack/First", "Pack/Next" }, audio);
+                await controller.PrepareAsync(null, cache, assets, default);
                 controller.UnbindView(view);
-                await view.PrepareModelsAsync(null, cache, assets, default);
             }
             finally
             {

@@ -134,14 +134,13 @@ public sealed class StrategyHudController : IContextMenuReceiver
         ContentModelCache cache,
         ContentAssets assets,
         CancellationToken cancellationToken
-    )
-    {
-        StrategyAdvisorTheme theme = getPlayerTheme()?.StrategyAdvisor;
-        Task ready = GetRequiredView()
-            .AdvisorView.PrepareModelsAsync(theme, cache, assets, cancellationToken);
-        advisorController.Render(theme);
-        return ready;
-    }
+    ) =>
+        advisorController.PrepareAsync(
+            getPlayerTheme()?.StrategyAdvisor,
+            cache,
+            assets,
+            cancellationToken
+        );
 
     /// <summary>
     /// Projects a current strategy HUD state snapshot and renders the bound authored view.

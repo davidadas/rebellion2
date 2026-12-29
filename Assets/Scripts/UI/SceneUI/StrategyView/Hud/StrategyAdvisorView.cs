@@ -62,8 +62,7 @@ public sealed class StrategyAdvisorView : MonoBehaviour
     private StrategyAdvisorModel protocolModel;
     private StrategyAdvisorModel droidModel;
     private StrategyAdvisorModel activeModel;
-    private AudioPlaybackHandle activeVoice;
-    private ContentAssets portraitAssets;
+    private Func<bool> isVoicePlaying;
     private StrategyAdvisorViewData presentation;
     private StrategyAdvisorAnimationViewData activeAnimation;
     private StrategyAdvisorPlaybackClock playbackClock;
@@ -90,12 +89,12 @@ public sealed class StrategyAdvisorView : MonoBehaviour
         animationStarted ? activeAnimation : null;
 
     /// <summary>
-    /// Tracks the voice so a completion callback cannot cut it off.
+    /// Defers completion until the controller reports that the response has finished.
     /// </summary>
-    /// <param name="voice">The controller's handle for this cue.</param>
-    internal void WaitForVoice(AudioPlaybackHandle voice)
+    /// <param name="isPlaying">Checks whether the current response is still playing.</param>
+    internal void WaitForVoice(Func<bool> isPlaying)
     {
-        activeVoice = voice;
+        isVoicePlaying = isPlaying;
     }
 
     /// <summary>
@@ -132,37 +131,31 @@ public sealed class StrategyAdvisorView : MonoBehaviour
     /// <summary>
     /// Loads both configured roles and queues incoming cues until the pair is ready.
     /// </summary>
-    /// <param name="theme">The current faction's presentation.</param>
-    /// <param name="cache">The model cache for the active content pack.</param>
-    /// <param name="assets">The portrait artwork source.</param>
+    /// <param name="loadRole">Loads the protocol (false) or alert (true) portrait for this view.</param>
     /// <param name="cancellationToken">Cancels loading when the strategy view is closed.</param>
     /// <returns>A task that completes once both roles are ready to play.</returns>
     internal async Task PrepareModelsAsync(
-        StrategyAdvisorTheme theme,
-        ContentModelCache cache,
-        ContentAssets assets,
+        Func<bool, Task<StrategyAdvisorModel>> loadRole,
         CancellationToken cancellationToken
     )
     {
         cancellationToken.ThrowIfCancellationRequested();
-        Transform parent = transform;
         int revision = ++modelRevision;
         ClearPlayback();
         ReleaseModels();
-        portraitAssets = assets;
         preparingModels = true;
         StrategyAdvisorModel protocol = null;
         StrategyAdvisorModel droid = null;
         try
         {
-            protocol = await LoadRoleAsync(theme, false, cache, assets, parent, cancellationToken);
+            protocol = await loadRole(false);
             cancellationToken.ThrowIfCancellationRequested();
-            if (revision != modelRevision || parent == null)
+            if (revision != modelRevision || this == null)
                 return;
 
-            droid = await LoadRoleAsync(theme, true, cache, assets, parent, cancellationToken);
+            droid = await loadRole(true);
             cancellationToken.ThrowIfCancellationRequested();
-            if (revision != modelRevision || parent == null)
+            if (revision != modelRevision || this == null)
                 return;
 
             protocolModel = protocol;
@@ -187,56 +180,6 @@ public sealed class StrategyAdvisorView : MonoBehaviour
     }
 
     /// <summary>
-    /// Loads one role independently so missing or incompatible artwork cannot disable its partner.
-    /// </summary>
-    /// <param name="theme">The requested faction's portrait settings.</param>
-    /// <param name="droid">Whether to load the alert role.</param>
-    /// <param name="cache">The pack's model cache.</param>
-    /// <param name="assets">The pack's artwork.</param>
-    /// <param name="parent">The owner of this instance.</param>
-    /// <param name="cancellationToken">Cancels a departing presentation.</param>
-    /// <returns>The prepared role, or null to keep using its image presentation.</returns>
-    private static async Task<StrategyAdvisorModel> LoadRoleAsync(
-        StrategyAdvisorTheme theme,
-        bool droid,
-        ContentModelCache cache,
-        ContentAssets assets,
-        Transform parent,
-        CancellationToken cancellationToken
-    )
-    {
-        try
-        {
-            return await StrategyAdvisorModel.LoadAsync(
-                theme,
-                droid,
-                cache,
-                assets,
-                parent,
-                cancellationToken
-            );
-        }
-        catch (Exception exception)
-            when (exception is not (OperationCanceledException or OutOfMemoryException))
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            string path = droid ? theme?.DroidModelPath : theme?.ProtocolModelPath;
-            GameLogger.Warning(
-                $"Cannot load advisor model '{path}'. Using portrait artwork. {exception.Message}"
-            );
-            return null;
-        }
-    }
-
-    /// <summary>
-    /// Distinguishes a failed lookup in the active pack from a frame that may still arrive.
-    /// </summary>
-    /// <param name="path">The requested frame address.</param>
-    /// <returns>Whether the content loader recorded an unavailable frame.</returns>
-    internal bool IsFrameUnavailable(string path) =>
-        portraitAssets?.IsTextureUnavailable(path) == true;
-
-    /// <summary>
     /// Returns both portrait targets and their hidden model instances to the renderer.
     /// </summary>
     private void ReleaseModels()
@@ -245,7 +188,6 @@ public sealed class StrategyAdvisorView : MonoBehaviour
         droidModel?.Dispose();
         protocolModel = null;
         droidModel = null;
-        portraitAssets = null;
     }
 
     /// <summary>
@@ -565,7 +507,7 @@ public sealed class StrategyAdvisorView : MonoBehaviour
         // A queued response leaves the preceding sound playing. Completing the batch can
         // stop it when the next briefing segment takes over. Uncached voices have no timer.
         if (
-            activeVoice?.IsActive == true
+            isVoicePlaying?.Invoke() == true
             && (playbackQueue.Count == 0 || activeAnimation.MinimumPlaybackSeconds == 0f)
         )
             return;
@@ -615,7 +557,7 @@ public sealed class StrategyAdvisorView : MonoBehaviour
     /// </summary>
     private void ClearActiveAnimation()
     {
-        activeVoice = null;
+        isVoicePlaying = null;
         activeModel = null;
         activeAnimation = null;
         activeFrameIndex = 0;
