@@ -581,6 +581,7 @@ namespace Rebellion.Gameplay
                         && (participant is not Officer officer || !opponents.ContainsKey(officer))
                     )
                     .ToList();
+                List<IMissionParticipant> escapedDecoys = new();
                 ResolveDecoys(
                     mission,
                     availableDecoys,
@@ -589,6 +590,7 @@ namespace Rebellion.Gameplay
                     phase
                         is MissionEncounterPhase.DepartureStart
                             or MissionEncounterPhase.DepartureComplete,
+                    escapedDecoys,
                     results
                 );
                 var modifier = _queries.GetFoilChanceModifier(mission, mainParticipants);
@@ -600,6 +602,13 @@ namespace Rebellion.Gameplay
                     foiled = true;
                     foilingFactionInstanceID = detector.GetOwnerInstanceID();
                 }
+                foreach (IMissionParticipant decoy in escapedDecoys)
+                    if (
+                        (!foiled || CanRemainAtMissionLocation(decoy, planet))
+                        && decoy.GetParent() == mission
+                        && mission.GetParent() != null
+                    )
+                        ReturnEscapedDecoy(decoy, planet, results);
             }
 
             if (foiled)
@@ -1109,6 +1118,7 @@ namespace Rebellion.Gameplay
         /// <param name="activeDetectors">The detectors that have not been diverted.</param>
         /// <param name="planet">The planet where detection occurs.</param>
         /// <param name="isDeparture">Whether the encounter occurs before travel begins.</param>
+        /// <param name="escapedDecoys">Escaped decoys awaiting the encounter outcome.</param>
         /// <param name="results">The result collection receiving confrontation outcomes.</param>
         private void ResolveDecoys(
             Mission mission,
@@ -1116,6 +1126,7 @@ namespace Rebellion.Gameplay
             List<ISceneNode> activeDetectors,
             Planet planet,
             bool isDeparture,
+            List<IMissionParticipant> escapedDecoys,
             List<GameResult> results
         )
         {
@@ -1139,7 +1150,7 @@ namespace Rebellion.Gameplay
                     if (isDeparture)
                         mission.RemoveDecoyParticipant(decoy);
                     else
-                        ReturnEscapedDecoy(decoy, planet, results);
+                        escapedDecoys.Add(decoy);
                 }
             }
         }

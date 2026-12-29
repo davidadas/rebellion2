@@ -62,58 +62,80 @@ namespace Rebellion.AI.Scorers
         /// <param name="context">The current faction turn.</param>
         /// <param name="proposal">The mission proposal to score.</param>
         /// <param name="commitments">Diplomats and their selected destinations.</param>
-        /// <param name="includeTravelTime">Whether to discount sabotage and espionage by their complete mission cycle.</param>
-        /// <param name="travelTicks">Optional complete preparation and travel time for the team.</param>
         /// <returns>The current mission score.</returns>
         internal double Score(
             AITurnContext context,
             AIProposal proposal,
-            IReadOnlyDictionary<Officer, Planet> commitments,
-            bool includeTravelTime = true,
-            long? travelTicks = null
+            IReadOnlyDictionary<Officer, Planet> commitments
         )
         {
-            AIMissionStagingProposal staging = proposal as AIMissionStagingProposal;
+            if (proposal is AIMissionStagingProposal staging)
+                return TryScoreStaging(context, staging, out double score) ? score : 0;
+
+            return ScoreMission(context, proposal as AIMissionProposal, commitments);
+        }
+
+        /// <summary>
+        /// Validates preparation and scores it with the same travel calculation. A valid move
+        /// can have a zero score, so the planner retains eligibility separately from rank.
+        /// </summary>
+        /// <param name="context">The current faction turn.</param>
+        /// <param name="staging">The relocation or wait to evaluate.</param>
+        /// <param name="score">The mission score, or zero when preparation is invalid.</param>
+        /// <returns>Whether preparation is valid for this team and objective.</returns>
+        internal bool TryScoreStaging(
+            AITurnContext context,
+            AIMissionStagingProposal staging,
+            out double score
+        )
+        {
+            score = 0;
+            if (!staging.TryGetTravelTicks(context, out var travel))
+                return false;
+
+            score = ScoreMission(context, staging.Mission, null, staging, travel);
+            return true;
+        }
+
+        /// <summary>
+        /// Scores a direct mission or a validated preparation for its exact team and objective.
+        /// </summary>
+        /// <param name="context">The current faction turn.</param>
+        /// <param name="missionProposal">The proposed mission.</param>
+        /// <param name="commitments">Diplomats and their selected destinations.</param>
+        /// <param name="staging">The preparation action, if any.</param>
+        /// <param name="stagingTravel">The travel durations validated for the preparation action.</param>
+        /// <returns>The current mission score.</returns>
+        private double ScoreMission(
+            AITurnContext context,
+            AIMissionProposal missionProposal,
+            IReadOnlyDictionary<Officer, Planet> commitments,
+            AIMissionStagingProposal staging = null,
             (
                 long DirectTicks,
                 long StagedTicks,
                 long MissionTicks,
                 long ReturnTicks
-            ) stagingTravel = default;
-            if (staging != null)
-            {
-                if (!staging.TryGetTravelTicks(context, out stagingTravel))
-                    return 0;
-                travelTicks = stagingTravel.StagedTicks;
-                proposal = staging.Mission;
-            }
-
-            if (proposal is AIAbortMissionProposal)
-                return 0;
-
+            ) stagingTravel = default
+        )
+        {
             if (
                 context?.Faction == null
                 || context.Game?.Config == null
                 || context.Missions == null
-                || proposal is not AIMissionProposal missionProposal
+                || missionProposal == null
             )
                 return 0;
 
+            long? travelTicks = staging == null ? null : stagingTravel.StagedTicks;
             long interceptionWait = 0;
             double interceptionConfidence = 1;
             if (missionProposal.IsInterception)
             {
-                long outbound = travelTicks.HasValue
-                    ? Math.Max(
-                        0,
-                        travelTicks.Value
-                            - (
-                                staging == null
-                                    ? missionProposal.EstimateReturnTravelTicks(context)
-                                    : stagingTravel.ReturnTicks
-                            )
-                    )
-                    : missionProposal.EstimateOutboundTravelTicks(context);
+                long outbound =
+                    staging == null
+                        ? missionProposal.EstimateOutboundTravelTicks(context)
+                        : Math.Max(0, stagingTravel.StagedTicks - stagingTravel.ReturnTicks);
                 if (
                     !missionProposal.TryGetInterceptionTiming(
                         context,
@@ -204,22 +226,20 @@ namespace Rebellion.AI.Scorers
             );
             double outboundTicks = 0;
             double missionTimeDiscount = 1;
-            if (usesMissionTime && includeTravelTime)
+            if (usesMissionTime)
             {
-                long completeTravelTicks =
-                    (travelTicks ?? missionProposal.EstimateTravelTicks(context))
-                    + interceptionWait;
-                outboundTicks = travelTicks.HasValue
-                    ? Math.Max(
-                        0,
-                        completeTravelTicks
-                            - (
-                                staging == null
-                                    ? missionProposal.EstimateReturnTravelTicks(context)
-                                    : stagingTravel.ReturnTicks
-                            )
-                    )
+                long directOutbound = travelTicks.HasValue
+                    ? 0
                     : missionProposal.EstimateOutboundTravelTicks(context);
+                long returnTicks =
+                    staging == null
+                        ? missionProposal.EstimateReturnTravelTicks(context)
+                        : stagingTravel.ReturnTicks;
+                long completeTravelTicks =
+                    (travelTicks ?? (directOutbound + returnTicks)) + interceptionWait;
+                outboundTicks = travelTicks.HasValue
+                    ? Math.Max(0, completeTravelTicks - returnTicks)
+                    : directOutbound;
                 if (isSabotage)
                 {
                     double scoredTravel =
@@ -227,15 +247,7 @@ namespace Rebellion.AI.Scorers
                             completeTravelTicks,
                             stagingTravel.MissionTicks
                         ) ?? completeTravelTicks;
-                    outboundTicks = Math.Max(
-                        0,
-                        scoredTravel
-                            - (
-                                staging == null
-                                    ? missionProposal.EstimateReturnTravelTicks(context)
-                                    : stagingTravel.ReturnTicks
-                            )
-                    );
+                    outboundTicks = Math.Max(0, scoredTravel - returnTicks);
                     missionTimeDiscount = GetElapsedDiscount(
                         scoredTravel + EstimateExecutionTicks(context, missionProposal),
                         utility.Objective.TravelTime ?? utility.Objective.TravelCost
@@ -256,7 +268,7 @@ namespace Rebellion.AI.Scorers
                     : score.RankValue;
             if (isSabotage && value < context.Game.Config.AI.MissionPlanning.MinimumMissionScore)
                 return 0;
-            if (usesMissionTime && includeTravelTime)
+            if (usesMissionTime)
             {
                 value *= missionTimeDiscount;
                 value *= GetElapsedDiscount(

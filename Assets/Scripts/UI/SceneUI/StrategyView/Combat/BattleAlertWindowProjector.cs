@@ -760,7 +760,8 @@ internal sealed class BattleAlertWindowProjector
         {
             if (
                 unit is IManufacturable { ManufacturingStatus: not ManufacturingStatus.Complete }
-                || unit is IMovable movable && movable.GetTransitMovement() != null
+                || unit is IMovable movable
+                    && (!movable.IsAtAssignedContainer() || movable.GetTransitMovement() != null)
             )
                 continue;
 

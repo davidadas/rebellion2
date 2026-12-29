@@ -118,15 +118,15 @@ namespace Rebellion.PlayerRequests
         }
 
         /// <summary>
-        /// Scraps a complete selection through live ownership and manufacturing validation.
+        /// Scraps a complete selection of units or fleets through live ownership and state validation.
         /// </summary>
         /// <param name="actor">The issuing faction.</param>
-        /// <param name="request">The selected manufacturable identities.</param>
+        /// <param name="request">The selected unit or fleet identities.</param>
         /// <returns>The completed scrap outcome.</returns>
         private PlayerRequestOutcome Scrap(Faction actor, ScrapRequest request)
         {
             return Complete(
-                TryResolveSelection(request.ItemIDs, out List<IManufacturable> items)
+                TryResolveSelection(request.ItemIDs, out List<ISceneNode> items)
                     && _session.GetService<MaintenanceCommands>().TryScrap(items, actor.InstanceID)
             );
         }

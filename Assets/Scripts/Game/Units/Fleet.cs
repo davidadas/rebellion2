@@ -195,12 +195,8 @@ namespace Rebellion.Game.Units
             if (Movement != null)
                 return null;
 
-            return GetChildren<CapitalShip>()
-                .FirstOrDefault(ship =>
-                    ship.ManufacturingStatus == ManufacturingStatus.Complete
-                    && ship.Movement == null
-                    && ship.GetExcessStarfighterCapacity() > 0
-                );
+            return GetOperationalCapitalShips()
+                .FirstOrDefault(ship => ship.GetExcessStarfighterCapacity() > 0);
         }
 
         /// <summary>
@@ -212,12 +208,8 @@ namespace Rebellion.Game.Units
             if (Movement != null)
                 return null;
 
-            return GetChildren<CapitalShip>()
-                .FirstOrDefault(ship =>
-                    ship.ManufacturingStatus == ManufacturingStatus.Complete
-                    && ship.Movement == null
-                    && ship.GetExcessRegimentCapacity() > 0
-                );
+            return GetOperationalCapitalShips()
+                .FirstOrDefault(ship => ship.GetExcessRegimentCapacity() > 0);
         }
 
         /// <summary>
@@ -248,10 +240,25 @@ namespace Rebellion.Game.Units
         }
 
         /// <summary>
+        /// Enumerates officers aboard ships that have joined this fleet.
+        /// </summary>
+        /// <returns>Officers present in the fleet, in ship order.</returns>
+        internal IEnumerable<Officer> GetEmbarkedOfficers() =>
+            GetOperationalCapitalShips().SelectMany(ship => ship.GetEmbarkedUnits<Officer>());
+
+        /// <summary>
         /// Returns the number of active, complete, stationary capital ships owned by this fleet's faction.
         /// </summary>
         /// <returns>The operational capital ship count.</returns>
         public int GetOperationalCapitalShipCount() => GetOperationalCapitalShips().Count();
+
+        /// <summary>
+        /// Enumerates the ships removed when scrapping this fleet.
+        /// </summary>
+        /// <returns>Finished ships present in the stationary fleet.</returns>
+        internal IEnumerable<CapitalShip> GetScrappableShips() =>
+            GetChildren<CapitalShip>(includeDisabled: true)
+                .Where(ship => ship.IsPresentAtDestination());
 
         /// <summary>
         /// Enumerates the capital ships that currently contribute to the fleet.
@@ -262,8 +269,7 @@ namespace Rebellion.Game.Units
             foreach (CapitalShip ship in GetChildren<CapitalShip>())
                 if (
                     ship.IsEnabled
-                    && ship.ManufacturingStatus == ManufacturingStatus.Complete
-                    && ship.Movement == null
+                    && ship.IsAtAssignedContainer()
                     && ship.OwnerInstanceID == OwnerInstanceID
                 )
                     yield return ship;
@@ -336,11 +342,7 @@ namespace Rebellion.Game.Units
         /// <returns>The requested combat value.</returns>
         public int GetCombatValue()
         {
-            IEnumerable<CapitalShip> activeShips = GetChildren<CapitalShip>()
-                .Where(ship =>
-                    ship.ManufacturingStatus == ManufacturingStatus.Complete
-                    && ship.Movement == null
-                );
+            IEnumerable<CapitalShip> activeShips = GetOperationalCapitalShips();
 
             int capitalShipCombat = activeShips.Sum(ship => ship.GetCombatValue());
 
@@ -363,7 +365,7 @@ namespace Rebellion.Game.Units
         /// <returns>The fleet's assault strength.</returns>
         public int GetAssaultStrength(int assaultPersonnelDivisor)
         {
-            Officer commander = GetOfficers()
+            Officer commander = GetEmbarkedOfficers()
                 .FirstOrDefault(o => o.CurrentRank == OfficerRank.General);
             int personnel = commander?.GetEffectiveRating(SkillRating.Leadership) ?? 0;
             return (personnel / assaultPersonnelDivisor + 1) * GetCombatValue();

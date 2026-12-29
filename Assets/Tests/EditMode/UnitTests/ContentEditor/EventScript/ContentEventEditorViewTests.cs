@@ -1110,14 +1110,15 @@ namespace Rebellion.Tests.ContentEditor.EventScript
         }
 
         [Test]
-        public void Show_ActionPalette_ShowsSingleActionsThenAlphabeticalTopics()
+        public void Show_ActionPalette_ListsActionsUnderAlphabeticalTopics()
         {
             OpenEvent();
             var palette = Editor
                 .GetComponentsInChildren<ScrollAreaLayout>()
                 .Single(scroll => scroll.name == "PaletteBlocks");
+            var headings = palette.GetComponentsInChildren<ContentEventEditorRow>();
             Assert.That(
-                palette.GetComponentsInChildren<ContentEventEditorRow>().Select(InspectorCaption),
+                headings.Select(InspectorCaption),
                 Is.EqualTo(
                     new[]
                     {
@@ -1131,13 +1132,18 @@ namespace Rebellion.Tests.ContentEditor.EventScript
                     }
                 )
             );
-            Assert.That(
-                palette
-                    .GetComponentsInChildren<ContentEventPaletteButton>()
-                    .Take(2)
-                    .Select(item => item.name),
-                Is.EqualTo(new[] { "Palette-CreateOffMapLocation", "Palette-TriggerDuel" })
-            );
+            foreach (
+                var (block, topic) in new[]
+                {
+                    ("CreateOffMapLocation", "Planets"),
+                    ("TriggerDuel", "Officers"),
+                }
+            )
+            {
+                int index = PaletteItem(block).transform.GetSiblingIndex();
+                var heading = headings.Last(row => row.transform.GetSiblingIndex() < index);
+                Assert.That(InspectorCaption(heading), Is.EqualTo(topic), block);
+            }
         }
 
         [TestCase("Ownership", "ChangeOwner")]
@@ -2479,7 +2485,42 @@ namespace Rebellion.Tests.ContentEditor.EventScript
         }
 
         [Test]
-        public void Show_MessageRecipientPicker_ListsOnlyTextBindings()
+        public void Show_HeadquartersMessageRecipientPicker_OffersBothFactionBindings()
+        {
+            OpenEvent();
+            SelectTab("Advanced");
+            XElement xml = XElement.Parse(XmlInput.text);
+            xml.Element("Schedule")
+                .ReplaceWith(
+                    XElement.Parse(
+                        "<Triggers><HeadquartersLost><Bindings>"
+                            + "<Bind Argument='Defender' As='defender'/>"
+                            + "<Bind Argument='Attacker' As='attacker'/>"
+                            + "<Bind Argument='Outcome' As='outcome'/>"
+                            + "<Bind Argument='Planet' As='planet'/>"
+                            + "</Bindings></HeadquartersLost></Triggers>"
+                    )
+                );
+            xml.Descendants("SendMessage")
+                .Single()
+                .SetAttributeValue("RecipientFactionBinding", "defender");
+            XmlInput.text = xml.ToString();
+            SelectTab("General");
+            ClickBlock("SendMessage");
+
+            TMP_Dropdown picker = Editor
+                .GetComponentsInChildren<ContentEventFieldRow>()
+                .Single(row => row.name == "EventField-RecipientFactionBinding")
+                .GetComponentInChildren<TMP_Dropdown>();
+
+            Assert.That(
+                picker.options.Skip(1).Select(option => option.text),
+                Is.EquivalentTo(new[] { "defender", "attacker" })
+            );
+        }
+
+        [Test]
+        public void Show_MessageRecipientPicker_ExcludesNumericBindings()
         {
             OpenEvent();
             WriteRecipientBindingDraft("factionId");

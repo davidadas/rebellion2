@@ -15,7 +15,7 @@ namespace Rebellion.Gameplay
     /// <summary>
     /// Applies maintenance capacity limits and explicit scrap operations.
     /// When a faction's committed maintenance cost exceeds its resource-facility capacity,
-    /// one random eligible unit is scrapped on each configured timer pulse until balance is restored.
+    /// each timer pulse selects a unit for scrapping once it is present at its destination.
     /// </summary>
     public class MaintenanceCommands
     {
@@ -51,38 +51,62 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Scraps owned manufacturable units selected by the player.
+        /// Scraps owned manufacturable units or complete fleets selected by the player.
         /// </summary>
-        /// <param name="items">The units selected for scrapping.</param>
-        /// <param name="ownerInstanceId">The faction authorized to scrap the units.</param>
-        /// <returns>True when every selected unit was scrapped.</returns>
-        public bool TryScrap(IReadOnlyList<IManufacturable> items, string ownerInstanceId)
+        /// <param name="items">The units or fleets selected for scrapping.</param>
+        /// <param name="ownerInstanceId">The faction authorized to scrap the selection.</param>
+        /// <returns>True when every selected item was scrapped.</returns>
+        public bool TryScrap(IReadOnlyList<ISceneNode> items, string ownerInstanceId)
         {
             if (items == null || items.Count == 0 || string.IsNullOrEmpty(ownerInstanceId))
                 return false;
 
             List<IManufacturable> liveItems = new List<IManufacturable>(items.Count);
-            foreach (IManufacturable item in items)
+            List<Fleet> liveFleets = new List<Fleet>();
+            HashSet<string> selectedItemIds = new HashSet<string>(StringComparer.Ordinal);
+            foreach (ISceneNode item in items)
             {
-                ISceneNode selectedNode = item;
-                ISceneNode liveNode = _game.GetSceneNodeByInstanceID<ISceneNode>(
-                    selectedNode?.InstanceID
-                );
+                ISceneNode liveNode = _game.GetSceneNodeByInstanceID<ISceneNode>(item?.InstanceID);
                 if (
-                    liveNode is not IManufacturable liveItem
+                    liveNode == null
                     || liveNode.GetParent() == null
                     || !string.Equals(
                         liveNode.GetOwnerInstanceID(),
                         ownerInstanceId,
                         StringComparison.Ordinal
                     )
-                    || liveItem.GetManufacturingStatus() != ManufacturingStatus.Complete
                 )
                     return false;
 
-                liveItems.Add(liveItem);
+                if (liveNode is Fleet fleet)
+                {
+                    List<CapitalShip> fleetShips = fleet.GetScrappableShips().ToList();
+                    if (
+                        fleetShips.Count == 0
+                        || fleetShips.Any(ship => ship.OwnerInstanceID != ownerInstanceId)
+                    )
+                        return false;
+
+                    liveFleets.Add(fleet);
+                    foreach (CapitalShip ship in fleetShips)
+                    {
+                        if (selectedItemIds.Add(ship.InstanceID))
+                            liveItems.Add(ship);
+                    }
+                    continue;
+                }
+
+                if (
+                    liveNode is not IManufacturable liveItem
+                    || !CanScrap(liveItem, ownerInstanceId)
+                )
+                    return false;
+
+                if (selectedItemIds.Add(liveItem.InstanceID))
+                    liveItems.Add(liveItem);
             }
 
+            _fleetSystem.RerouteIncomingShips(liveFleets);
             List<GameResult> results = new List<GameResult>();
             foreach (IManufacturable item in liveItems)
             {
@@ -96,6 +120,9 @@ namespace Rebellion.Gameplay
                 );
                 Scrap(item, results);
             }
+
+            foreach (Fleet fleet in liveFleets)
+                _fleetSystem.RemoveEmptyFleet(fleet);
 
             ResultsProduced?.Invoke(results);
             return true;
@@ -123,6 +150,25 @@ namespace Rebellion.Gameplay
                 return;
 
             ScrapRandomEligibleUnit(faction, results);
+        }
+
+        /// <summary>
+        /// Returns whether a live manufacturable is complete, stationary, and owned by the
+        /// faction issuing the scrap command.
+        /// </summary>
+        /// <param name="item">The manufacturable to validate.</param>
+        /// <param name="ownerInstanceId">The faction authorized to scrap the item.</param>
+        /// <returns>True when the item can be scrapped.</returns>
+        private static bool CanScrap(IManufacturable item, string ownerInstanceId)
+        {
+            ISceneNode node = item;
+            return node.GetParent() != null
+                && string.Equals(
+                    node.GetOwnerInstanceID(),
+                    ownerInstanceId,
+                    StringComparison.Ordinal
+                )
+                && item.IsPresentAtDestination();
         }
 
         /// <summary>
@@ -194,7 +240,8 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Scraps one random eligible unit, using ordinal unit IDs to make draws independent of index history.
+        /// Selects a finished unit for scrapping, deferring removal during transit or delivery.
+        /// Ordinal unit IDs keep the draw independent of index history.
         /// </summary>
         /// <param name="faction">The faction whose unit is scrapped.</param>
         /// <param name="results">The result collection receiving the scrap effects.</param>
@@ -204,7 +251,9 @@ namespace Rebellion.Gameplay
                 .GetAllOwnedManufacturables()
                 .Where(m =>
                     IsAutoScrapEligibleType(m)
-                    && m.GetManufacturingStatus() == ManufacturingStatus.Complete
+                    && m.GetManufacturingStatus()
+                        is ManufacturingStatus.Complete
+                            or ManufacturingStatus.Delivering
                     && m.GetMaintenanceCost() > 0
                 )
                 .OrderBy(m => m.InstanceID, StringComparer.Ordinal)
@@ -214,6 +263,49 @@ namespace Rebellion.Gameplay
                 return;
 
             IManufacturable victim = candidates[_provider.NextInt(0, candidates.Count)];
+            if (victim.GetTransitMovement() != null)
+            {
+                victim.IsAutoscrapRequested = true;
+                return;
+            }
+
+            Autoscrap(victim, results);
+        }
+
+        /// <summary>
+        /// Applies outstanding maintenance losses when a unit or its transport finishes moving.
+        /// </summary>
+        /// <param name="unit">The arriving unit or transport.</param>
+        /// <param name="results">Receives destruction and location changes.</param>
+        internal void CompletePendingAutoscraps(IMovable unit, List<GameResult> results)
+        {
+            if (unit == null || unit.GetTransitMovement() != null)
+                return;
+
+            if (unit is IManufacturable { IsAutoscrapRequested: true } item)
+            {
+                if (_game.GetSceneNodeByInstanceID<IManufacturable>(item.InstanceID, true) == item)
+                    Autoscrap(item, results);
+                return;
+            }
+
+            if (unit is Fleet or CapitalShip)
+                foreach (
+                    IManufacturable child in unit.GetChildren<IManufacturable>(
+                        includeDisabled: true
+                    )
+                )
+                    CompletePendingAutoscraps(child, results);
+        }
+
+        /// <summary>
+        /// Scraps the selected unit at its current planet and reports the maintenance loss.
+        /// </summary>
+        /// <param name="victim">The selected unit after transit has ended.</param>
+        /// <param name="results">Receives destruction and location changes.</param>
+        private void Autoscrap(IManufacturable victim, List<GameResult> results)
+        {
+            victim.IsAutoscrapRequested = false;
             Planet location = victim.GetParentOfType<Planet>();
 
             results.Add(
@@ -227,7 +319,7 @@ namespace Rebellion.Gameplay
             Scrap(victim, results);
 
             GameLogger.Log(
-                $"Maintenance shortfall: scrapped {victim.GetDisplayName()} from {faction.DisplayName}"
+                $"Maintenance shortfall: scrapped {victim.GetDisplayName()} at {location?.GetDisplayName()}"
             );
         }
 
@@ -260,8 +352,7 @@ namespace Rebellion.Gameplay
                 : null;
             Planet garrisonPlanet =
                 item is Regiment regiment
-                && regiment.ManufacturingStatus == ManufacturingStatus.Complete
-                && regiment.Movement == null
+                && regiment.IsAtAssignedContainer()
                 && regiment.GetParent() is Planet planet
                     ? planet
                     : null;

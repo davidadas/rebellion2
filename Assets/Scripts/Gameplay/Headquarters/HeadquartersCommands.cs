@@ -81,10 +81,25 @@ namespace Rebellion.Gameplay
             if (!moved || liveHeadquarters.Movement == null)
                 return false;
 
-            origin.IsHeadquarters = false;
-            Faction faction = _game.GetFactionByOwnerInstanceID(liveHeadquarters.OwnerInstanceID);
-            faction.HQInstanceID = null;
+            ClearDepartureMarker(
+                _game.GetFactionByOwnerInstanceID(liveHeadquarters.OwnerInstanceID),
+                origin
+            );
             return true;
+        }
+
+        /// <summary>
+        /// Clears the former location once, including when a script sends the headquarters.
+        /// </summary>
+        /// <param name="faction">The faction whose headquarters departed.</param>
+        /// <param name="origin">The planet the headquarters left.</param>
+        internal static void ClearDepartureMarker(Faction faction, Planet origin)
+        {
+            if (origin == null || faction == null || faction.HQInstanceID != origin.InstanceID)
+                return;
+
+            origin.IsHeadquarters = false;
+            faction.HQInstanceID = null;
         }
     }
 }

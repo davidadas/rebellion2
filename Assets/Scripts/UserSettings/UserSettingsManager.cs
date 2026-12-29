@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Rebellion.Multiplayer;
 using Rebellion.Util.IO;
 using Rebellion.Util.Logging;
 using UnityEngine;
@@ -222,12 +223,14 @@ public sealed class UserSettingsManager
     /// Validates and saves a mod selection without blocking the calling Unity interface.
     /// </summary>
     /// <param name="contentRoot">The installed content root.</param>
+    /// <param name="requestedMods">The selected package entries before dependency expansion.</param>
     /// <param name="mods">The exact mod releases to enable or disable.</param>
     /// <param name="enabled">Whether to enable the releases.</param>
     /// <param name="cancellationToken">Cancels validation before the selection is published.</param>
     /// <returns>A task that completes after the validated settings have been saved.</returns>
     public static Task UpdateModSelectionAsync(
         string contentRoot,
+        IReadOnlyList<InstalledModContent> requestedMods,
         IReadOnlyList<InstalledModContent> mods,
         bool enabled,
         CancellationToken cancellationToken
@@ -243,6 +246,7 @@ public sealed class UserSettingsManager
                     null,
                     mods,
                     enabled,
+                    requestedMods: requestedMods,
                     cancellationToken: cancellationToken
                 ),
             cancellationToken
@@ -261,6 +265,7 @@ public sealed class UserSettingsManager
     /// <param name="packVersion">The requested game pack release.</param>
     /// <param name="removedPacks">The removed pack releases to clear from settings.</param>
     /// <param name="removedMods">The removed mod releases to clear from settings.</param>
+    /// <param name="requestedMods">The package entries that determine the target releases for their dependencies.</param>
     /// <param name="cancellationToken">Cancels validation before publication.</param>
     private static void UpdateContentSelectionAtPath(
         string path,
@@ -272,6 +277,7 @@ public sealed class UserSettingsManager
         string packVersion = null,
         IReadOnlyList<InstalledModContent> removedPacks = null,
         IReadOnlyList<InstalledModContent> removedMods = null,
+        IReadOnlyList<InstalledModContent> requestedMods = null,
         CancellationToken cancellationToken = default
     )
     {
@@ -328,10 +334,23 @@ public sealed class UserSettingsManager
                         removed.ID,
                         available.FirstOrDefault(pack => pack.ID == removed.ID)?.Version
                     );
+                var removedAddOns = removedMods ?? Array.Empty<InstalledModContent>();
+                if (removedAddOns.Any(mod => mod.SupportsAllPacks))
+                {
+                    var universal = removedAddOns.Where(mod => mod.SupportsAllPacks).ToArray();
+                    foreach (var order in settings.Content.ModLoadOrders.ToArray())
+                        if (order != null)
+                            RemoveModSelection(
+                                settings.Content,
+                                order.PackID,
+                                order.PackVersion,
+                                universal
+                            );
+                }
                 foreach (
-                    var group in (removedMods ?? Array.Empty<InstalledModContent>()).GroupBy(mod =>
-                        (mod.BasePackID, mod.BasePackVersion)
-                    )
+                    var group in removedAddOns
+                        .Where(mod => !mod.SupportsAllPacks)
+                        .GroupBy(mod => (mod.BasePackID, mod.BasePackVersion))
                 )
                     RemoveModSelection(
                         settings.Content,
@@ -339,27 +358,42 @@ public sealed class UserSettingsManager
                         group.Key.BasePackVersion,
                         group
                     );
-                if (
-                    enabled
-                    && mods.GroupBy(mod => mod.BasePackID)
-                        .Any(group =>
-                            group
-                                .Select(mod => mod.BasePackVersion)
-                                .Distinct(StringComparer.Ordinal)
-                                .Count() > 1
-                        )
-                )
+                // A dependency follows the release of the add-on the player selected.
+                // Only a directly selected all-packs mod needs the active release.
+                requestedMods ??= mods;
+                string active = settings.Content.ActivePackID;
+                string activeVersion = null;
+                if (requestedMods.Any(mod => mod.SupportsAllPacks))
+                {
+                    if (string.IsNullOrWhiteSpace(active))
+                        active = ContentPackLoader.GetDefaultPackID(contentRoot);
+                    activeVersion =
+                        settings.Content.GetPackVersion(active)
+                        ?? ContentPackLoader
+                            .DiscoverPacks(contentRoot, includeInstalledReleases: true)
+                            .First(pack => pack.ID == active)
+                            .Version;
+                }
+                var targets = requestedMods
+                    .Select(mod =>
+                        mod.SupportsAllPacks
+                            ? (ID: active, Version: activeVersion)
+                            : (ID: mod.BasePackID, Version: mod.BasePackVersion)
+                    )
+                    .Distinct()
+                    .ToArray();
+                if (enabled && targets.GroupBy(target => target.ID).Any(group => group.Count() > 1))
                     throw new InvalidOperationException(
                         "These add-ons require different versions of the same game pack. Choose a compatible set for this campaign."
                     );
-                foreach (var group in mods.GroupBy(mod => (mod.BasePackID, mod.BasePackVersion)))
+                foreach (var target in targets)
                     UpdateModSelection(
                         contentRoot,
                         settings.Content,
-                        group.Key.BasePackID,
-                        group,
+                        target.ID,
+                        mods.Where(mod => mod.SupportsPack(target.ID, target.Version)).ToArray(),
                         enabled,
-                        group.Key.BasePackVersion,
+                        target.Version,
                         cancellationToken
                     );
                 string document = JsonUtility.ToJson(settings, true);
@@ -669,7 +703,10 @@ public sealed class UserSettingsManager
             })
             .Select(mod => mod.ID)
             .ToHashSet(StringComparer.Ordinal);
-        selection.SetDisabledModsForPack(removedIDs, removedIDs);
+        selection.SetDisabledModsForPack(
+            removedIDs,
+            removed.Where(mod => !mod.SupportsAllPacks).Select(mod => mod.ID)
+        );
         if (previous == null || removedIDs.Count == 0)
             return;
         var remaining = previous
@@ -745,7 +782,10 @@ public sealed class UserSettingsManager
                 selection.ActiveScenarioID = string.Empty;
             selection.SetActivePack(packID, nextVersion, selection.ActiveScenarioID);
         }
-        selection.SetDisabledModsForPack(ids, enabled ? Array.Empty<string>() : ids);
+        string[] scopedIDs = mods.Where(mod => !mod.SupportsAllPacks)
+            .Select(mod => mod.ID)
+            .ToArray();
+        selection.SetDisabledModsForPack(ids, enabled ? Array.Empty<string>() : scopedIDs);
         string[] requested = enabled
             ? previous.Union(ids, StringComparer.Ordinal).ToArray()
             : previous.Except(ids, StringComparer.Ordinal).ToArray();
@@ -844,6 +884,7 @@ public sealed class UserSettingsManager
         Settings ??= CreateDefaults();
         Settings.Normalize();
 
+        MultiplayerCoordinator.ApplyBackgroundPreference(Settings.Gameplay.RunInBackground);
         _audioManager?.ApplySettings(Settings.Audio);
         _inputManager?.LoadBindingOverrides(Settings.Input.BindingOverridesJson);
         _displayManager.Apply(Settings.Video);
@@ -858,6 +899,15 @@ public sealed class UserSettingsManager
     {
         Settings ??= CreateDefaults();
         CaptureRuntimeSettings();
+        SaveToDisk(Settings);
+    }
+
+    /// <summary>
+    /// Writes the active settings without sampling temporary runtime previews.
+    /// </summary>
+    internal void SaveActiveSettings()
+    {
+        Settings ??= CreateDefaults();
         SaveToDisk(Settings);
     }
 

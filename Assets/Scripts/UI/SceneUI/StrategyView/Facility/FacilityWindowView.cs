@@ -929,21 +929,13 @@ public sealed class FacilityWindowView : MonoBehaviour, IPointerClickHandler, IC
         inventoryItemTemplateRect = UILayout.GetSourceRect(
             inventoryItemTemplate.transform as RectTransform
         );
-        inventoryColumnCount = Mathf.Max(
-            1,
-            Mathf.FloorToInt(
-                (inventoryRootRect.width - inventoryItemTemplateRect.x)
-                    / inventoryItemTemplateRect.width
-            )
-        );
+        int availableWidth = inventoryRootRect.width - 2 * inventoryItemTemplateRect.x;
+        inventoryColumnCount = Mathf.Max(1, availableWidth / inventoryItemTemplateRect.width);
         inventoryColumnStride =
             inventoryColumnCount > 1
                 ? Mathf.FloorToInt(
-                    (
-                        inventoryRootRect.width
-                        - inventoryItemTemplateRect.x * 2
-                        - inventoryItemTemplateRect.width
-                    ) / (float)(inventoryColumnCount - 1)
+                    (availableWidth - inventoryItemTemplateRect.width)
+                        / (float)(inventoryColumnCount - 1)
                 )
                 : inventoryItemTemplateRect.width;
     }

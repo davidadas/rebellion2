@@ -2113,11 +2113,15 @@ public sealed partial class ContentEventEditorView : UIBehaviour
                     ? references.ForBindings(
                         draft.Event,
                         node,
-                        field.Name == "RecipientFactionBinding"
-                        || field.Name == "Binding"
-                            && type.Name is "BackgroundImageType" or "MessageAudioType"
-                            ? GameBindingResolver.IsTextBinding
-                            : null
+                        field.Name switch
+                        {
+                            "RecipientFactionBinding" =>
+                                GameBindingResolver.IsMessageRecipientBinding,
+                            "Binding"
+                                when type.Name is "BackgroundImageType" or "MessageAudioType" =>
+                                GameBindingResolver.IsTextBinding,
+                            _ => null,
+                        }
                     )
                 : field.Options.Count > 0
                     ? field

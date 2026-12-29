@@ -55,6 +55,14 @@ public sealed class ContentPackEditorField
         record.Kind == nameof(FactionTheme) && Group == nameof(FactionTheme.ColorScheme);
     internal bool IsProjectileColor =>
         MemberName == nameof(ProjectileData.ColorHex) && ContainerType == typeof(ProjectileData);
+    internal bool IsExitArtwork =>
+        MemberName
+            is nameof(MainMenuControlLayout.ImagePath)
+                or nameof(MainMenuControlLayout.AnimationImagePath)
+        && Container?.Name == "Control"
+        && (string)Container.Attribute(nameof(MainMenuControlLayout.ID)) == "ExitButton";
+    internal bool IsExitAnimation =>
+        MemberName == nameof(MainMenuControlLayout.AnimationImagePath) && IsExitArtwork;
     internal bool CanResetToDefault =>
         CanInherit
             ? !IsInherited && (!IsFactionColor || element.Parent != null)

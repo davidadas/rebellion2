@@ -217,13 +217,13 @@ public sealed class RenderPipelineConfigurationTests
     }
 
     /// <summary>
-    /// Verifies that Windows starts with DirectX 12 while retaining the raster DirectX 11 fallback.
+    /// Verifies that Windows starts with DirectX 11 while retaining the DirectX 12 fallback.
     /// </summary>
     [Test]
-    public void WindowsGraphicsApi_ProjectConfiguration_PrioritizesDirect3D12WithFallback()
+    public void WindowsGraphicsApi_ProjectConfiguration_PrioritizesDirect3D11WithFallback()
     {
         CollectionAssert.AreEqual(
-            new[] { GraphicsDeviceType.Direct3D12, GraphicsDeviceType.Direct3D11 },
+            new[] { GraphicsDeviceType.Direct3D11, GraphicsDeviceType.Direct3D12 },
             PlayerSettings.GetGraphicsAPIs(BuildTarget.StandaloneWindows64)
         );
     }
@@ -281,6 +281,7 @@ public sealed class RenderPipelineConfigurationTests
     [TestCase("Custom/LoadingShuttleExhaust", false)]
     [TestCase("Custom/PlanetClouds", false)]
     [TestCase("Custom/PlanetDayNightShade", false)]
+    [TestCase("Custom/AdvisorStage", true)]
     [TestCase("Custom/PlanetSurface", true)]
     [TestCase("Custom/PremultipliedTexture", true)]
     [TestCase("UI/Crisp Sprite", true)]
@@ -390,6 +391,7 @@ public sealed class RenderPipelineConfigurationTests
     /// Verifies that runtime glTF materials remain included in player builds.
     /// </summary>
     /// <param name="shaderName">The glTF shader name to resolve.</param>
+    [TestCase("Custom/AdvisorStage")]
     [TestCase("UnityGLTF/PBRGraph")]
     [TestCase("UnityGLTF/UnlitGraph")]
     public void RuntimeGltfShader_ExternalModelMaterial_IsAlwaysIncluded(string shaderName)

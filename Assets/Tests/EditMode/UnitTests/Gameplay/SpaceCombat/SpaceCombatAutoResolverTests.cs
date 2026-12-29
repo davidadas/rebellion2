@@ -2110,6 +2110,54 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(12, GetFighterOutcome(result, fighter).SquadronSizeAfter);
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Resolve_WithdrawsWithStrandedAndMobileCarriers_RecoversFighterOnMobileCarrier(
+            bool mobileFirst
+        )
+        {
+            CapitalShip attacker = CreateShip("attacker", hull: 1000, weaponStrength: 10);
+            CapitalShip stranded = CreateShip("stranded", hull: 1000, weaponStrength: 0);
+            stranded.Hyperdrive = 0;
+            stranded.SublightSpeed = 10;
+            stranded.StarfighterCapacity = 1;
+            CapitalShip mobile = CreateShip("mobile", hull: 1000, weaponStrength: 0);
+            mobile.SublightSpeed = 10;
+            mobile.StarfighterCapacity = 1;
+            CapitalShip[] defenders = mobileFirst
+                ? new[] { mobile, stranded }
+                : new[] { stranded, mobile };
+            Starfighter fighter = CreateFighter("fighter", squadronSize: 12, weaponStrength: 0);
+            fighter.Hyperdrive = 0;
+            fighter.SublightSpeed = 10;
+            fighter.ShieldStrength = 100;
+            Fleet fleet = new();
+            foreach (CapitalShip ship in defenders)
+            {
+                fleet.AddChild(ship);
+                ship.SetParent(fleet);
+            }
+            stranded.AddChild(fighter);
+            fighter.SetParent(stranded);
+            GameConfig.SpaceCombatConfig config = CreateConfig();
+            config.AutoResolveRetreatStrengthRatio = 1.01;
+
+            SpaceCombatResult result = CreateResolver(config, new FixedCombatRNG(0))
+                .Resolve(
+                    new[] { attacker },
+                    new List<Starfighter>(),
+                    defenders,
+                    new[] { fighter },
+                    attackerCanWithdraw: false,
+                    defenderCanWithdraw: true
+                );
+
+            Assert.That(GetShipOutcome(result, stranded).HullAfter, Is.Zero);
+            Assert.That(GetShipOutcome(result, mobile).Withdrew, Is.True);
+            Assert.That(GetFighterOutcome(result, fighter).SquadronSizeAfter, Is.EqualTo(12));
+            Assert.That(GetFighterOutcome(result, fighter).Withdrew, Is.True);
+        }
+
         [Test]
         public void Resolve_HyperdriveFighterOccupiesRecoveryCarrier_WithdrawsBothFighters()
         {
@@ -2627,6 +2675,35 @@ namespace Rebellion.Tests.Gameplay
                 result.IterationsCompleted,
                 "The planet destroyer withdrawal countdown must remain tactical progress."
             );
+        }
+
+        [Test]
+        public void Resolve_OnlyMobilePlanetDestroyerHasSpace_WithdrawsDependentSquadron()
+        {
+            GameConfig.SpaceCombatConfig config = CreateConfig();
+            config.AutoResolveRetreatStrengthRatio = 0.33;
+            config.AutoResolveStagnationIterations = 2;
+            config.PlanetDestroyerWithdrawalIterations = 3;
+            CapitalShip planetDestroyer = CreatePlanetDestroyer("planet-destroyer");
+            planetDestroyer.StarfighterCapacity = 24;
+            Starfighter fighter = CreateFighter("dependent", 12, 1);
+            fighter.Hyperdrive = 0;
+            fighter.BackupHyperdrive = 0;
+            CapitalShip raider = CreateShip("raider", hull: 100000, weaponStrength: 500);
+
+            SpaceCombatResult result = Resolve(
+                config,
+                new[] { raider },
+                new List<Starfighter>(),
+                new[] { planetDestroyer },
+                new[] { fighter },
+                defenderCanWithdraw: true
+            );
+
+            Assert.AreEqual(SpaceCombatResult.SideOutcome.Withdrawn, result.DefenderOutcome);
+            Assert.IsTrue(GetShipOutcome(result, planetDestroyer).Withdrew);
+            Assert.IsTrue(GetFighterOutcome(result, fighter).Withdrew);
+            Assert.AreEqual(12, GetFighterOutcome(result, fighter).SquadronSizeAfter);
         }
 
         [Test]

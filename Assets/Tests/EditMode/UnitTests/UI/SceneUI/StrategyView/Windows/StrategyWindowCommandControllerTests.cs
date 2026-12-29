@@ -14,6 +14,7 @@ using Rebellion.Gameplay;
 using Rebellion.PlayerRequests;
 using Rebellion.SceneGraph;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using GalaxyPlanetSector = Rebellion.Game.Galaxy.PlanetSector;
 
@@ -472,6 +473,163 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Windows
             AssertEnemyFleetUnitDropOpensMission(target);
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ExecuteItemDrop_CapturedFriendlyOfficer_OpensRescueMission(bool aboardShip)
+        {
+            Officer captive = EntityFactory.CreateOfficer("captive", _playerFactionId);
+            captive.DisplayName = "Captured Officer";
+            captive.IsCaptured = true;
+            captive.CaptorInstanceID = _opponentFactionId;
+            ISceneNode destination = _missionTarget.Planet;
+            if (aboardShip)
+            {
+                var fleet = new Rebellion.Game.Units.Fleet(_opponentFactionId, "captor-fleet")
+                {
+                    InstanceID = "captor-fleet",
+                };
+                var ship = new CapitalShip
+                {
+                    InstanceID = "captor-ship",
+                    OwnerInstanceID = _opponentFactionId,
+                    ManufacturingStatus = ManufacturingStatus.Complete,
+                };
+                _game.AttachNode(fleet, _missionTarget.Planet);
+                _game.AttachNode(ship, fleet);
+                destination = ship;
+            }
+            _game.AttachNode(captive, destination);
+            var target = new StrategyMissionTarget(_missionTarget, captive);
+            var selection = new ISceneNode[] { _officer };
+            Assert.IsTrue(_missionCreateController.CanOpen(target, selection, _playerFactionId));
+
+            _controller.ExecuteItemDrop(_sourceWindow, target, selection);
+
+            UIWindow window = _windowManager.Windows.Single();
+            Assert.IsTrue(window.Modal);
+            Assert.IsTrue(
+                _windowManager.TryGetWindowView(window, out MissionCreateWindowView missionView)
+            );
+            Assert.AreEqual("MissionCreateWindow-Captured Officer", missionView.name);
+            Assert.IsNull(_officer.Movement);
+            Assert.AreSame(destination, captive.GetParent());
+            Assert.IsTrue(_missionCreateController.TrySubmitActiveWindow());
+            RescueMission mission = _game.GetSceneNodesByType<RescueMission>().Single();
+            Assert.AreEqual(captive.InstanceID, mission.TargetOfficerInstanceID);
+            CollectionAssert.Contains(mission.GetMainParticipants(), _officer);
+        }
+
+        [Test]
+        public void ExecuteItemDrop_FreeFriendlyOfficer_ExecutesMove()
+        {
+            Officer target = EntityFactory.CreateOfficer("friendly", _playerFactionId);
+            _game.AttachNode(target, _destination.Planet);
+
+            _controller.ExecuteItemDrop(
+                _sourceWindow,
+                new StrategyMissionTarget(_destination, target),
+                new ISceneNode[] { _officer }
+            );
+
+            Assert.IsEmpty(_windowManager.Windows);
+            Assert.AreSame(_destination.Planet, _officer.GetParent());
+            Assert.IsNotNull(_officer.Movement);
+        }
+
+        [Test]
+        public void TryHandleSourceDragPointerUp_EnemyOfficerOnActiveMission_OpensMissionCreateWindow()
+        {
+            DiplomacyMission mission = new DiplomacyMission
+            {
+                InstanceID = "enemy-mission",
+                OwnerInstanceID = _opponentFactionId,
+            };
+            Officer target = new Officer
+            {
+                InstanceID = "target-officer",
+                OwnerInstanceID = _opponentFactionId,
+                DisplayName = "Target Officer",
+            };
+            _game.AttachNode(mission, _destination.Planet);
+            _game.AttachNode(target, mission);
+
+            FactionThemes themes = new FactionThemes();
+            foreach (FactionTheme theme in TestContent.Data.FactionThemes)
+                themes.Add(theme);
+            themes.Add(new FactionTheme { FactionInstanceID = _opponentFactionId });
+            _uiContext = TestContent.CreateUIContext(
+                _game,
+                new FactionThemeLibrary(themes),
+                new EncyclopediaCatalog(Array.Empty<EncyclopediaEntry>())
+            );
+            TargetingController targeting = new TargetingController();
+            MissionsWindowController missions = new MissionsWindowController(
+                () => _uiContext,
+                _ => null,
+                targeting,
+                _windowLayer,
+                _windowManager,
+                (x, y) => new Vector2Int(x, y),
+                () => { }
+            );
+            missions.Initialize(new MissionCreateActions());
+            UIWindow missionsWindow = missions.Open(_destination, 0, 0, out _);
+            Assert.IsTrue(
+                _windowManager.TryGetWindowView(missionsWindow, out MissionsWindowView view)
+            );
+            missions.RenderWindow(view, missionsWindow, true);
+            MissionParticipantRowView row = view.GetComponentsInChildren<MissionParticipantRowView>(
+                    true
+                )
+                .Single(item => item.gameObject.activeSelf);
+            UIComponentTestHelper.InvokeLifecycle(row, "Awake");
+
+            Texture2D texture = new Texture2D(1, 1);
+            try
+            {
+                StrategyWindowItemDragController drag = new StrategyWindowItemDragController(
+                    targeting,
+                    new DragController(5),
+                    _ => Array.Empty<ISceneNode>(),
+                    ResolveNoPreview,
+                    _ => null,
+                    _controller
+                );
+                drag.StartCandidate(
+                    _officer,
+                    DragPreviewTestFactory.Create(texture, 20, 20, 0, 0),
+                    0,
+                    0
+                );
+                Assert.AreEqual(
+                    StrategyWindowItemDragStartResult.SourceDragStarted,
+                    drag.TryStartMoveDragFromCandidate(5, 0)
+                );
+
+                row.GetComponent<UIPointerGestureRelay>()
+                    .OnDrop(
+                        new PointerEventData(null) { button = PointerEventData.InputButton.Left }
+                    );
+                Assert.IsTrue(drag.TryHandleSourceDragPointerUp(null, 10, 10));
+
+                UIWindow window = _windowManager.Windows.Single(item => item.Modal);
+                Assert.IsTrue(
+                    _windowManager.TryGetWindowView(window, out MissionCreateWindowView missionView)
+                );
+                Assert.AreEqual("MissionCreateWindow-Target Officer", missionView.name);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(texture);
+            }
+
+            static bool ResolveNoPreview(UIWindow _, int __, int ___, out DragPreview preview)
+            {
+                preview = null;
+                return false;
+            }
+        }
+
         [Test]
         public void ExecuteItemDrop_MissionTargetOnFriendlyPlanet_OpensMissionCreateWindow()
         {
@@ -607,6 +765,54 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Windows
             Assert.AreEqual(0, _invalidOrderRejectionCount);
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void ExecuteTargetedCommand_ClickPersonnel_OnlyTeamMembersResolveToPlanet(
+            bool teamMember
+        )
+        {
+            Planet origin = _officer.GetParentOfType<Planet>();
+            origin.VisitingFactionIDs.Add(_playerFactionId);
+            _officer.SetBaseRating(SkillRating.Diplomacy, 70);
+            var planet = new GalaxyMapPlanet(
+                origin.GetParentOfType<GalaxyPlanetSector>(),
+                origin,
+                _playerFactionId
+            );
+            var source = new StrategyWindowTargetingSource(
+                _sourceWindow,
+                StrategyMenuAction.CreateMission,
+                0,
+                0,
+                new ISceneNode[] { _officer }
+            );
+            Assert.IsTrue(
+                _missionCreateController.CanOpen(
+                    new StrategyMissionTarget(planet, origin),
+                    source.Items,
+                    _playerFactionId
+                )
+            );
+
+            _controller.ExecuteTargetedCommand(
+                source,
+                new StrategyMissionTarget(
+                    planet,
+                    teamMember ? (ISceneNode)_officer : _specialForces
+                )
+            );
+
+            Assert.AreEqual(teamMember ? 1 : 0, _windowManager.Windows.Count);
+            Assert.AreEqual(teamMember ? 0 : 1, _invalidOrderRejectionCount);
+            if (teamMember)
+                Assert.IsTrue(
+                    _windowManager.TryGetWindowView(
+                        _windowManager.Windows.Single(),
+                        out MissionCreateWindowView _
+                    )
+                );
+        }
+
         [Test]
         public void ExecuteTargetedCommand_CreateMissionWithoutItem_PlaysAdvisorRejection()
         {
@@ -695,6 +901,23 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Windows
                 _game.GetSceneNodeByInstanceID<SpecialForces>(_specialForces.InstanceID),
                 Is.SameAs(_specialForces)
             );
+        }
+
+        [Test]
+        public void OpenScrapConfirmWindow_ConfirmedFleet_ScrapsShipsAndClosesDialog()
+        {
+            Rebellion.Game.Units.Fleet fleet = CreateOperationalFleet();
+            CapitalShip ship = fleet.GetChildren<CapitalShip>().Single();
+            _windowSelection = new ISceneNode[] { fleet };
+            _controller.OpenScrapConfirmWindow(_sourceWindow, _windowSelection);
+
+            ConfirmOpenDialog();
+
+            Assert.IsNull(_game.GetSceneNodeByInstanceID<CapitalShip>(ship.InstanceID));
+            Assert.IsNull(
+                _game.GetSceneNodeByInstanceID<Rebellion.Game.Units.Fleet>(fleet.InstanceID)
+            );
+            Assert.IsEmpty(_windowManager.Windows);
         }
 
         [Test]
@@ -1337,12 +1560,36 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Windows
                 .onClick.Invoke();
         }
 
-        private sealed class MissionCreateActions : IMissionCreateWindowActions
+        private sealed class MissionCreateActions
+            : IMissionCreateWindowActions,
+                IMissionsWindowActions
         {
             /// <summary>
             /// Opens mission create info.
             /// </summary>
             public void OpenMissionCreateInfo() { }
+
+            /// <summary>
+            /// Opens mission-abort confirmation.
+            /// </summary>
+            /// <param name="sourceWindow">The source Missions window.</param>
+            /// <param name="missionInstanceId">The mission to abort.</param>
+            public void OpenAbortMissionConfirmWindow(
+                UIWindow sourceWindow,
+                string missionInstanceId
+            ) { }
+
+            /// <summary>
+            /// Opens status for a Missions-window target.
+            /// </summary>
+            /// <param name="target">The target to inspect.</param>
+            public void OpenMissionsStatus(StrategyStatusTarget target) { }
+
+            /// <summary>
+            /// Opens encyclopedia information for a Missions-window target.
+            /// </summary>
+            /// <param name="target">The target to inspect.</param>
+            public void OpenMissionsInfo(StrategyStatusTarget target) { }
         }
     }
 }

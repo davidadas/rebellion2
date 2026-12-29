@@ -437,6 +437,31 @@ namespace Rebellion.Tests.PlayerRequests
         }
 
         [Test]
+        public void Execute_ScrapFleet_RemovesFleetAndCapitalShips()
+        {
+            Fleet fleet = CreateFleet("scrap-fleet", _ownerID, _origin, out CapitalShip first);
+            CapitalShip second = new CapitalShip
+            {
+                InstanceID = "scrap-fleet second",
+                OwnerInstanceID = _ownerID,
+                ManufacturingStatus = ManufacturingStatus.Complete,
+                MaxHullStrength = 100,
+                CurrentHullStrength = 100,
+            };
+            _game.AttachNode(second, fleet);
+
+            PlayerRequestOutcome result = _executor.Execute(
+                _ownerID,
+                new ScrapRequest { ItemIDs = new[] { fleet.InstanceID } }
+            );
+
+            Assert.IsTrue(result.Accepted);
+            Assert.IsNull(_game.GetSceneNodeByInstanceID<Fleet>(fleet.InstanceID));
+            Assert.IsNull(_game.GetSceneNodeByInstanceID<CapitalShip>(first.InstanceID));
+            Assert.IsNull(_game.GetSceneNodeByInstanceID<CapitalShip>(second.InstanceID));
+        }
+
+        [Test]
         public void Execute_CancelPartiallyAvailableSelection_CancelsEligibleItems()
         {
             Regiment owned = CreateQueuedRegiment("owned", _ownerID, _origin);

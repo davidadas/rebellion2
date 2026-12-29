@@ -189,21 +189,26 @@ public sealed class EncyclopediaTabRenderData
 
     public Vector2Int Offset { get; }
 
+    public Vector2Int Size { get; }
+
     /// <summary>
     /// Creates immutable render data for an Encyclopedia database tab.
     /// </summary>
     /// <param name="tab">The semantic database tab.</param>
     /// <param name="texture">The texture for the tab's current state.</param>
     /// <param name="offset">The displacement from the authored tab slot.</param>
+    /// <param name="size">The source size, with zero retaining the authored dimension.</param>
     public EncyclopediaTabRenderData(
         EncyclopediaWindowTab tab,
         Texture texture,
-        Vector2Int offset = default
+        Vector2Int offset = default,
+        Vector2Int size = default
     )
     {
         Tab = tab;
         Texture = texture;
         Offset = offset;
+        Size = size;
     }
 
     /// <summary>
@@ -236,7 +241,8 @@ public sealed class EncyclopediaTabRenderData
         return new EncyclopediaTabRenderData(
             tab,
             getTexture(button?.GetImagePath(active)),
-            layout == null ? Vector2Int.zero : new Vector2Int(layout.X, layout.Y)
+            layout == null ? Vector2Int.zero : new Vector2Int(layout.X, layout.Y),
+            layout == null ? Vector2Int.zero : new Vector2Int(layout.Width, layout.Height)
         );
     }
 }

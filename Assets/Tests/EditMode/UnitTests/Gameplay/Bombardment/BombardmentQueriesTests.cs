@@ -5,6 +5,7 @@ using Rebellion.Game;
 using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Results;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 
@@ -13,6 +14,35 @@ namespace Rebellion.Tests.Gameplay
     [TestFixture]
     public class BombardmentQueriesTests
     {
+        [Test]
+        public void GetProjectedBombardmentStrength_InboundAdmiral_OnlyBoostsProjectionsUntilArrival()
+        {
+            GameRoot game = CreateGame();
+            (Planet planet, _) = CreatePlanet(game, "p1", "empire", energy: 10);
+            Fleet fleet = AddBombardmentFleet(game, planet, "alliance", bombardment: 10);
+            CapitalShip ship = fleet.GetChildren<CapitalShip>()[0];
+            var config = game.Config.Combat.Bombardment;
+            Officer admiral = new Officer
+            {
+                InstanceID = "admiral",
+                OwnerInstanceID = "alliance",
+                CurrentRank = OfficerRank.Admiral,
+                Movement = TestMovement.Create(transitTicks: 10, ticksElapsed: 2),
+            };
+            admiral.SetBaseRating(SkillRating.Leadership, config.AttackerLeadershipDivisor);
+            game.AttachNode(admiral, ship);
+
+            Assert.AreEqual(10, BombardmentQueries.GetBombardmentStrength(new[] { fleet }, config));
+            Assert.AreEqual(20, BombardmentQueries.GetProjectedBombardmentStrength(fleet, config));
+            Assert.AreEqual(
+                20,
+                BombardmentQueries.GetProjectedCapitalShipBombardmentStrength(fleet, ship, config)
+            );
+
+            admiral.Movement = null;
+            Assert.AreEqual(20, BombardmentQueries.GetBombardmentStrength(new[] { fleet }, config));
+        }
+
         [Test]
         public void CanExecute_NeutralPlanetWithActiveCapitalShip_ReturnsTrue()
         {
@@ -169,6 +199,30 @@ namespace Rebellion.Tests.Gameplay
             CollectionAssert.AreEqual(new[] { "next-planet" }, fleet.Waypoints);
             Assert.IsFalse(fleet.IsInCombat);
             Assert.AreEqual(1, planet.EnergyCapacity);
+        }
+
+        [Test]
+        public void GetEffectiveShieldStrength_ComponentAndHullDamage_AppliesBothReductions()
+        {
+            CapitalShip ship = new()
+            {
+                MaxHullStrength = 100,
+                CurrentHullStrength = 50,
+                ShieldGenerator = new ShieldGenerator { Capacity = 101, CurrentHealth = 50 },
+            };
+
+            Assert.AreEqual(25, BombardmentQueries.GetEffectiveShieldStrength(ship));
+        }
+
+        [Test]
+        public void GetEffectiveShieldStrength_MissingHullCapacity_PreservesInstalledCapacity()
+        {
+            CapitalShip ship = new()
+            {
+                ShieldGenerator = new ShieldGenerator { Capacity = 101, CurrentHealth = 50 },
+            };
+
+            Assert.AreEqual(101, BombardmentQueries.GetEffectiveShieldStrength(ship));
         }
 
         /// <summary>

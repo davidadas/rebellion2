@@ -222,7 +222,67 @@ namespace Rebellion.Gameplay
                 if (result != null)
                     results.Add(result);
             }
+
+            // A patrol can change sides without the rest of its fleet.
+            foreach (
+                var transfer in units
+                    .OfType<CapitalShip>()
+                    .Where(ship => ship.GetParent() is Fleet fleet && !fleet.CanAcceptChild(ship))
+                    .GroupBy(ship => (Fleet)ship.GetParent())
+            )
+            {
+                List<CapitalShip> ships = transfer.Distinct().ToList();
+                new FleetCommands(_game).CreateFleet(
+                    ships,
+                    newOwner.InstanceID,
+                    results,
+                    transferFrom: transfer.Key
+                );
+                foreach (CapitalShip ship in ships)
+                    TransferEmbarkedTroops(ship, newOwner, results);
+            }
+
             return results;
+        }
+
+        /// <summary>
+        /// Transfers embarked troops the new owner can field. Orders still en route are separate.
+        /// </summary>
+        /// <param name="ship">The ship that changed allegiance.</param>
+        /// <param name="newOwner">The receiving faction.</param>
+        /// <param name="results">Ownership changes and losses aboard the ship.</param>
+        private void TransferEmbarkedTroops(
+            CapitalShip ship,
+            Faction newOwner,
+            ICollection<GameResult> results
+        )
+        {
+            foreach (
+                IManufacturable unit in ship.GetEmbarkedUnits<IManufacturable>(
+                        includeDisabled: true
+                    )
+                    .Where(unit =>
+                        unit is Regiment or SpecialForces
+                        && unit.OwnerInstanceID != newOwner.InstanceID
+                    )
+                    .ToList()
+            )
+            {
+                if (IManufacturable.CanBeManufacturedBy(unit, newOwner.InstanceID))
+                    results.Add(ChangeUnitOwnership(unit, newOwner));
+                else
+                {
+                    _game.DeleteNode(unit);
+                    results.Add(
+                        new GameObjectDestroyedResult
+                        {
+                            DestroyedObject = unit,
+                            Context = ship.GetParentOfType<Planet>(),
+                            Tick = _game.CurrentTick,
+                        }
+                    );
+                }
+            }
         }
 
         /// <summary>
@@ -241,6 +301,7 @@ namespace Rebellion.Gameplay
             return new UnitOwnershipChangedResult
             {
                 Unit = unit,
+                Location = unit.GetParentOfType<Planet>(),
                 PreviousOwner = previousOwner,
                 NewOwner = newOwner,
                 Tick = _game.CurrentTick,
@@ -540,6 +601,7 @@ namespace Rebellion.Gameplay
                     .Distinct()
                     .ToList(),
                 BlockadedFactionInstanceIDs = blockadedFactionInstanceIDs,
+                HeadquartersAtChange = HeadquartersQueries.GetHeadquartersAtChange(planet),
             };
         }
 
@@ -578,10 +640,7 @@ namespace Rebellion.Gameplay
         {
             foreach (Building building in planet.GetChildren<Building>(includeDisabled: true))
             {
-                if (
-                    building.ManufacturingStatus != ManufacturingStatus.Complete
-                    || building.Movement != null
-                )
+                if (!building.IsAtAssignedContainer())
                     continue;
 
                 _game.ChangeOwnership(building, newOwner?.InstanceID);

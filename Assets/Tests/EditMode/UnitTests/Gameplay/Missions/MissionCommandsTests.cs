@@ -4012,6 +4012,95 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(1, mission.CurrentProgress);
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ProcessTick_FailedDecoyEscapesAndMissionIsFoiled_ReturnsTogetherWithSharedSpeed(
+            bool preObjective
+        )
+        {
+            (
+                GameRoot game,
+                Planet planet,
+                Officer spy,
+                Starfighter detector,
+                MovementCommands movement
+            ) = BuildOrbitalDetectionScene(planetOwnerId: "rebels");
+            if (preObjective)
+                game.MoveNode(detector, planet);
+            game.Config.Movement.DistanceDivisor = 1;
+            game.Config.Movement.DefaultPersonnelHyperdrive = 100;
+            Planet home = game.GetSceneNodeByInstanceID<Planet>("empire-home");
+            Officer decoy = EntityFactory.CreateOfficer("decoy", "empire");
+            decoy.MissionReturnParentInstanceID = home.InstanceID;
+            decoy.MissionReturnLocationInstanceID = home.InstanceID;
+            BindTravelTrait(decoy);
+            int sharedTicks = new MovementQueries(game).CalculateTransitTicks(decoy, planet, home);
+            int soloTicks = new MovementQueries(game).CalculateTransitTicks(spy, planet, home);
+            StubMission mission = new StubMission("empire", planet.InstanceID);
+            mission.MaxProgress = preObjective ? 1 : 5;
+            mission.DetectionResolved = preObjective;
+            SetFoilTable(game, new Dictionary<int, int> { { -1000, 100 } });
+            SetDecoyTable(game, new Dictionary<int, int> { { -1000, 0 } });
+            SetEvasionTable(game, new Dictionary<int, int> { { -1000, 100 } });
+            DisableCaptureEvasionInjury(game);
+            game.AttachNode(mission, planet);
+            game.MoveNode(spy, mission);
+            mission.AddDecoyParticipant(decoy);
+            game.AttachNode(decoy, mission);
+            MissionCommands system = TestSystems.CreateMissionCommands(
+                game,
+                new FixedRNG(0.01),
+                movement
+            );
+
+            List<GameResult> results = system.ProcessMissionTick(game);
+
+            Assert.AreEqual(
+                MissionOutcome.Foiled,
+                results.OfType<MissionCompletedResult>().Single().Outcome
+            );
+            Assert.AreSame(home, spy.GetParent());
+            Assert.AreSame(home, decoy.GetParent());
+            Assert.Less(sharedTicks, soloTicks);
+            Assert.AreEqual(sharedTicks, spy.Movement.TransitTicks);
+            Assert.AreEqual(sharedTicks, decoy.Movement.TransitTicks);
+            Assert.AreEqual(spy.Movement.MovementGroupID, decoy.Movement.MovementGroupID);
+        }
+
+        [Test]
+        public void ProcessTick_FoiledAtFriendlyPlanet_EscapedDecoyReturnsWhilePrimaryStays()
+        {
+            (GameRoot game, Planet planet, Officer spy, Starfighter _, MovementCommands movement) =
+                BuildOrbitalDetectionScene();
+            Planet home = game.GetSceneNodeByInstanceID<Planet>("empire-home");
+            Officer decoy = EntityFactory.CreateOfficer("decoy", "empire");
+            decoy.MissionReturnParentInstanceID = home.InstanceID;
+            decoy.MissionReturnLocationInstanceID = home.InstanceID;
+            StubMission mission = new StubMission("empire", planet.InstanceID);
+            mission.MaxProgress = 5;
+            SetFoilTable(game, new Dictionary<int, int> { { -1000, 100 } });
+            SetDecoyTable(game, new Dictionary<int, int> { { -1000, 0 } });
+            SetEvasionTable(game, new Dictionary<int, int> { { -1000, 100 } });
+            DisableCaptureEvasionInjury(game);
+            game.AttachNode(mission, planet);
+            game.MoveNode(spy, mission);
+            mission.AddDecoyParticipant(decoy);
+            game.AttachNode(decoy, mission);
+
+            List<GameResult> results = TestSystems
+                .CreateMissionCommands(game, new FixedRNG(0.01), movement)
+                .ProcessMissionTick(game);
+
+            Assert.AreEqual(
+                MissionOutcome.Foiled,
+                results.OfType<MissionCompletedResult>().Single().Outcome
+            );
+            Assert.AreSame(planet, spy.GetParent());
+            Assert.IsNull(spy.Movement);
+            Assert.AreSame(home, decoy.GetParent());
+            Assert.IsNotNull(decoy.Movement);
+        }
+
         [Test]
         public void ProcessTick_DetectorFoilsAfterSuccessfulDecoy_SparesSuccessfulDecoy()
         {

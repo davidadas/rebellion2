@@ -610,7 +610,7 @@ public sealed class GalaxyMapProjector
     /// <param name="texture">The resolved background texture.</param>
     /// <param name="position">The configured source-space position.</param>
     /// <returns>The source-space bounds, or null when no texture is available.</returns>
-    private static RectInt? GetBackgroundBounds(Texture2D texture, SourcePointLayout position)
+    public static RectInt? GetBackgroundBounds(Texture2D texture, SourcePointLayout position)
     {
         if (texture == null)
             return null;
@@ -618,8 +618,8 @@ public sealed class GalaxyMapProjector
         return new RectInt(
             position?.X ?? 0,
             position?.Y ?? 0,
-            UILayout.ToSourceUnits(texture.width),
-            UILayout.ToSourceUnits(texture.height)
+            Mathf.Max(1, position?.Width ?? UILayout.ToSourceUnits(texture.width)),
+            Mathf.Max(1, position?.Height ?? UILayout.ToSourceUnits(texture.height))
         );
     }
 

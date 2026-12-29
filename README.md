@@ -3,7 +3,7 @@
 An open-source remake of the 1998 strategy game *Star Wars: Rebellion*, built with Unity and the
 improvements we have always wanted.
 
-<img width="3770" height="2110" alt="Rebellion 2 strategy view" src="https://github.com/user-attachments/assets/f3b454e3-aa88-4363-b8ba-19d2447acb2e" />
+<img width="3840" height="2160" alt="readme-main-menu" src="https://github.com/user-attachments/assets/3c55d6a7-cf64-4d92-bbf7-317739c0ad4b" />
 
 ## Download
 
@@ -55,23 +55,23 @@ The installer verifies ownership automatically. You must own either *Star Wars: 
 
 ## Project status
 
-The single-player and multiplayer campaigns are fully playable. Modding tools and 3D tactical
-combat, including multiplayer combat, remain in development.
+The first phase of the project (parity with the original game + QoL upgrades) is complete and the game is fully playable. This includes multiplayer, a server browser for finding games, and 3D combat. The current focus is now on additional UI enhancements, additional mod support, and improvements to space combat.
 
 | Capability | Status |
 | --- | ---: |
 | Single-player campaign | 100% |
 | Campaign UI | 100% |
-| UI upscaling | 70% |
 | Campaign AI | 100% |
 | Customizable campaigns | 100% |
 | Saved games and settings | 100% |
-| 3D tactical combat | 0% |
-| 3D tactical combat UI | 0% |
-| 3D tactical combat AI | 0% |
-| Multiplayer campaign | 100% |
-| 3D tactical combat multiplayer | 0% |
-| Modding tools | 70% |
+| * 3D tactical combat | 100% |
+| * 3D tactical combat UI | 100% |
+| * 3D tactical combat AI | 100% |
+| Multiplayer | 100% |
+| Modding tools | 90% |
+| UI upscaling | 70% |
+
+\* This refers only to the original game's 3D combat. Note that the long term plan is to overhaul this and replace it with a more modernized RTS experience.
 
 ## Documentation
 

@@ -148,16 +148,8 @@ namespace Rebellion.Tactical
             if (side is not (CombatSide.Attacker or CombatSide.Defender))
                 return false;
             TacticalCombatSide state = GetSide(side);
-            if (!state.HasWithdrawalDestination || state.IsWithdrawing)
+            if (!HasWithdrawalRoute(state))
                 return false;
-            foreach (CombatUnit unit in _registeredMobileUnits)
-                if (
-                    unit.Side != side
-                    && !unit.IsFighter
-                    && IsDisplayedMember(unit)
-                    && unit.HasGravityWell
-                )
-                    return false;
             for (int pass = 0; pass < 2; pass++)
                 foreach (CombatUnit unit in _registeredMobileUnits)
                     if (
@@ -170,6 +162,26 @@ namespace Rebellion.Tactical
             return state.FactionIndex == 1
                 && BattleStation != null
                 && (BattleStation.IsOperational || !BattleStation.IsConstructionComplete);
+        }
+
+        /// <summary>
+        /// Checks the side's route independently of temporary movement delays on individual ships.
+        /// </summary>
+        /// <param name="side">The force attempting to leave.</param>
+        /// <returns>Whether a destination is available without an opposing gravity well.</returns>
+        private bool HasWithdrawalRoute(TacticalCombatSide side)
+        {
+            if (!side.HasWithdrawalDestination || side.IsWithdrawing)
+                return false;
+            foreach (CombatUnit unit in _registeredMobileUnits)
+                if (
+                    unit.Side != side.Side
+                    && !unit.IsFighter
+                    && IsDisplayedMember(unit)
+                    && unit.HasGravityWell
+                )
+                    return false;
+            return true;
         }
 
         /// <summary>

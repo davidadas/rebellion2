@@ -40,6 +40,7 @@ namespace Rebellion.Game.Units
         // Construction Info.
         public int ConstructionCost { get; set; }
         public int MaintenanceCost { get; set; }
+        public bool IsAutoscrapRequested { get; set; }
         public int BaseBuildSpeed { get; set; }
         public List<string> ManufacturingFactionInstanceIDs { get; set; }
         public int ResearchOrder { get; set; }
@@ -153,7 +154,7 @@ namespace Rebellion.Game.Units
             get =>
                 Components
                     .Items.OfType<ShieldGenerator>()
-                    .Where(generator => generator.IsOperational)
+                    .Where(generator => generator.Health > 0)
                     .Sum(generator => generator.Capacity.GetValueOrDefault());
             set
             {
@@ -170,7 +171,7 @@ namespace Rebellion.Game.Units
             get => GetHyperdrive(0)?.Rating ?? 0;
             set
             {
-                if (value != 0 || HyperdriveSlotCount > 0)
+                if (value != 0 || GetHyperdrive(0) != null)
                     SetHyperdriveRating(0, value);
             }
         }
@@ -181,10 +182,8 @@ namespace Rebellion.Game.Units
             set => SetHyperdriveRating(1, value);
         }
 
-        internal int HyperdriveSlotCount => Components.Items.Count(part => part is Hyperdrive);
-
         internal float EffectiveSublightSpeed =>
-            Components.GetSublightSpeed(MaximumVelocity?.Z ?? 0);
+            Components.GetSublightSpeed(MaximumVelocity?.Z ?? 0, useCurrentHealth: false);
 
         [PersistableIgnore(OnRead = true)]
         public int SublightSpeed
@@ -360,8 +359,8 @@ namespace Rebellion.Game.Units
         private int GetWeaponStrength(HardpointWeaponType type)
         {
             double strength = 0;
-            foreach (var (_, weapon) in Components.EnumerateWeaponBanks())
-                if (weapon.WeaponType == type)
+            foreach (var (mount, weapon) in Components.EnumerateWeaponBanks(operationalOnly: false))
+                if (mount.Health > 0 && weapon.WeaponType == type)
                     strength += weapon.VolleyDamage;
             return (int)strength;
         }
@@ -374,8 +373,8 @@ namespace Rebellion.Game.Units
         private int GetWeaponRange(HardpointWeaponType type)
         {
             int range = 0;
-            foreach (var (_, weapon) in Components.EnumerateWeaponBanks())
-                if (weapon.WeaponType == type)
+            foreach (var (mount, weapon) in Components.EnumerateWeaponBanks(operationalOnly: false))
+                if (mount.Health > 0 && weapon.WeaponType == type)
                     range = Math.Max(range, (int)weapon.Range);
             return range;
         }
@@ -498,7 +497,7 @@ namespace Rebellion.Game.Units
         /// <returns>The squadron's combat value, or zero when it is unavailable.</returns>
         public int GetCombatValue()
         {
-            if (ManufacturingStatus != ManufacturingStatus.Complete || Movement != null)
+            if (!this.IsAtAssignedContainer())
                 return 0;
 
             return CalculateCombatValue(CurrentSquadronSize);

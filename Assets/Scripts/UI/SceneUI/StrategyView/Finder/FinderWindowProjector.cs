@@ -427,10 +427,12 @@ public static class FinderWindowProjector
                 ?? playerTheme?.SystemsButton,
             _ => playerTheme?.AllSystemsButton,
         };
+        RectInt? area = GetSourceRect(button?.SourceLayout);
         return new FinderWindowTabRenderData(
             getTexture(button?.GetImagePath(active)),
             getTexture(button?.DownImagePath),
-            GetSourceRect(button?.SourceLayout)?.position ?? Vector2Int.zero
+            area?.position ?? Vector2Int.zero,
+            area?.size ?? Vector2Int.zero
         );
     }
 

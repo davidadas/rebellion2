@@ -215,6 +215,27 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsTrue(results.OfType<StrandedStarfighterLostResult>().Any());
         }
 
+        [Test]
+        public void TryRequestOffMapMove_FreeOfficer_SkipsPrisonForStoryLocation()
+        {
+            var (game, origin, _, movement) = BuildBlockadeScene(new FixedRNG(0));
+            var officer = EntityFactory.CreateOfficer("traveler", "empire");
+            game.AttachNode(officer, origin);
+            var prison = game.GetOrCreatePrison(game.GetFactionByOwnerInstanceID("rebels"));
+            var destination = game.CreateOffMapLocation("story", "Story location");
+
+            bool accepted = movement.TryRequestOffMapMove(
+                new[] { officer },
+                new[] { prison, destination },
+                "story-event",
+                new List<GameResult>()
+            );
+
+            Assert.IsTrue(accepted);
+            Assert.AreSame(destination, officer.GetParent());
+            Assert.IsEmpty(prison.GetChildren<Officer>());
+        }
+
         [TestCase(0, false)]
         [TestCase(1, false)]
         [TestCase(2, true)]
@@ -278,6 +299,85 @@ namespace Rebellion.Tests.Gameplay
                 ship.Components.GetDrive(1).CurrentHealth = 0;
 
             Assert.AreEqual(expected, MovementQueries.CanTravelBetweenPlanets(ship));
+        }
+
+        [TestCase(null)]
+        [TestCase("officer")]
+        [TestCase("special forces")]
+        public void DetachWithPassengerTransfers_CapturedOfficer_RequiresEscortOnTransfer(
+            string escortType
+        )
+        {
+            (GameRoot game, Planet planet, _, _, MovementCommands movement) = BuildScene();
+            Fleet fleet = EntityFactory.CreateFleet("split-escort-fleet", "empire");
+            game.AttachNode(fleet, planet);
+            CapitalShip stranded = new()
+            {
+                InstanceID = "stranded",
+                OwnerInstanceID = "empire",
+                ManufacturingStatus = ManufacturingStatus.Complete,
+            };
+            CapitalShip departing = new()
+            {
+                InstanceID = "departing",
+                OwnerInstanceID = "empire",
+                ManufacturingStatus = ManufacturingStatus.Complete,
+            };
+            game.AttachNode(stranded, fleet);
+            game.AttachNode(departing, fleet);
+            Officer prisoner = EntityFactory.CreateOfficer("prisoner", "rebels");
+            prisoner.IsCaptured = true;
+            prisoner.CaptorInstanceID = "empire";
+            game.AttachNode(prisoner, stranded);
+
+            if (escortType == "officer")
+                game.AttachNode(EntityFactory.CreateOfficer("escort", "empire"), stranded);
+            else if (escortType == "special forces")
+                game.AttachNode(
+                    new SpecialForces
+                    {
+                        InstanceID = "escort",
+                        OwnerInstanceID = "empire",
+                        ManufacturingStatus = ManufacturingStatus.Complete,
+                    },
+                    stranded
+                );
+
+            movement.DetachWithPassengerTransfers(
+                new[] { stranded },
+                new[] { departing },
+                planet,
+                "empire"
+            );
+
+            Assert.AreSame(escortType == null ? stranded : departing, prisoner.GetParent());
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void DetachWithPassengerTransfers_OneBerth_TakesStrongestSquadron(bool weakFirst)
+        {
+            (GameRoot game, Planet planet, _, _, MovementCommands movement) = BuildScene();
+            Fleet fleet = EntityFactory.CreateFleet("fleet", "empire");
+            game.AttachNode(fleet, planet);
+            CapitalShip stranded = CreateRecoveryCarrier(game, fleet, "stranded", 2);
+            CapitalShip departing = CreateRecoveryCarrier(game, fleet, "departing", 1);
+            Starfighter first = CreateRecoverySquadron(game, stranded, "first");
+            Starfighter second = CreateRecoverySquadron(game, stranded, "second");
+            Starfighter weak = weakFirst ? first : second;
+            Starfighter strong = weakFirst ? second : first;
+            weak.LaserCannon = 5;
+            strong.LaserCannon = 20;
+
+            movement.DetachWithPassengerTransfers(
+                new[] { stranded },
+                new[] { departing },
+                planet,
+                "empire"
+            );
+
+            Assert.AreSame(departing, strong.GetParent());
+            Assert.AreSame(stranded, weak.GetParent());
         }
 
         [Test]
@@ -563,7 +663,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TryRequestMove_DamagedFighterHyperdrive_UsesOperationalBackup()
+        public void TryRequestMove_StarfighterWithStoredDriveDamage_UsesAuthoredPrimary()
         {
             (GameRoot game, Planet origin, Planet destination, _, _, MovementCommands movement) =
                 BuildWaypointScene();
@@ -578,19 +678,8 @@ namespace Rebellion.Tests.Gameplay
 
             fighter.GetHyperdrive(0).CurrentHealth = 0;
             fighter.GetHyperdrive(1).CurrentHealth = 0;
-            Assert.IsFalse(MovementQueries.CanTravelBetweenPlanets(fighter));
-            Assert.IsFalse(queries.TryGetTransitTicks(selection, destination, out _));
-            CaptureWarnings(() =>
-                Assert.IsFalse(movement.TryRequestMove(selection, destination, "empire"))
-            );
-            Assert.IsNull(fighter.Movement);
-
-            fighter.GetHyperdrive(1).CurrentHealth = null;
-            Assert.IsTrue(MovementQueries.CanTravelBetweenPlanets(fighter));
-            Assert.IsTrue(queries.TryGetTransitTicks(selection, destination, out int backupTicks));
-            Assert.Greater(backupTicks, primaryTicks);
             Assert.IsTrue(movement.TryRequestMove(selection, destination, "empire"));
-            Assert.AreEqual(backupTicks, fighter.Movement.TransitTicks);
+            Assert.AreEqual(primaryTicks, fighter.Movement.TransitTicks);
         }
 
         [TestCase(false)]
@@ -1578,6 +1667,39 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(ManufacturingStatus.Complete, unit.ManufacturingStatus);
             Assert.IsFalse(destination.IsColonized);
             Assert.IsFalse(destination.IsHeadquarters);
+        }
+
+        [Test]
+        public void ProcessTick_DestroyedOfficerDestination_DivertsBeforeArrival()
+        {
+            var (game, origin, destination, officer, movement) = BuildScene();
+            game.MoveNode(officer, destination);
+            officer.Movement = TestMovement.Create(
+                transitTicks: 1,
+                originPosition: origin.GetPosition(),
+                movementGroupID: "party",
+                sourceEventInstanceID: "evacuation",
+                previousLocationInstanceID: origin.InstanceID,
+                destinationPlanetInstanceID: destination.InstanceID
+            );
+            destination.IsDestroyed = true;
+            game.NeutralizeDestroyedPlanet(destination);
+
+            var processor = new MovementTickProcessor(movement);
+            var diverted = processor.ProcessTick(game);
+
+            Assert.IsEmpty(diverted.OfType<UnitArrivedResult>());
+            Assert.AreSame(origin, officer.GetParent());
+            Assert.IsNotNull(officer.Movement);
+            Assert.AreEqual("party", officer.Movement.MovementGroupID);
+            Assert.AreEqual("evacuation", officer.Movement.SourceEventInstanceID);
+            TestMovement.AdvanceTo(officer.Movement, officer.Movement.TransitTicks - 1);
+            UnitArrivedResult arrival = processor
+                .ProcessTick(game)
+                .OfType<UnitArrivedResult>()
+                .Single();
+            Assert.AreSame(origin, arrival.Destination);
+            Assert.AreEqual("evacuation", arrival.SourceEventInstanceID);
         }
 
         [Test]
@@ -6817,6 +6939,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreSame(regiment, destroyed.DestroyedObject);
             Assert.AreSame(blockadingFleet, destroyed.DestroyedBy);
             Assert.AreSame(scene.blockadedDestination, destroyed.Context);
+            Assert.IsNull(destroyed.SourceEventInstanceID);
             Assert.IsFalse(
                 results
                     .OfType<UnitArrivedResult>()
@@ -6875,8 +6998,11 @@ namespace Rebellion.Tests.Gameplay
             );
         }
 
-        [Test]
-        public void ProcessTick_DeliveringBuildingExceedsDestinationCapacity_DestroysOnArrival()
+        [TestCase(null)]
+        [TestCase("DELIVER_BUILDING")]
+        public void ProcessTick_DeliveringBuildingExceedsDestinationCapacity_DestroysOnArrival(
+            string sourceEventInstanceID
+        )
         {
             (GameRoot game, Planet origin, Planet destination, _, MovementCommands movement) =
                 BuildScene();
@@ -6896,7 +7022,8 @@ namespace Rebellion.Tests.Gameplay
                 ManufacturingStatus = ManufacturingStatus.Delivering,
                 Movement = TestMovement.Create(
                     originPosition: origin.GetPosition(),
-                    transitTicks: 1
+                    transitTicks: 1,
+                    sourceEventInstanceID: sourceEventInstanceID
                 ),
             };
             game.AttachNode(stationedBuilding, destination);
@@ -6917,6 +7044,7 @@ namespace Rebellion.Tests.Gameplay
                 .Single();
             Assert.AreSame(inboundBuilding, destroyed.DestroyedObject);
             Assert.AreSame(destination, destroyed.Context);
+            Assert.AreEqual(sourceEventInstanceID, destroyed.SourceEventInstanceID);
             Assert.IsFalse(
                 results
                     .OfType<UnitArrivedResult>()

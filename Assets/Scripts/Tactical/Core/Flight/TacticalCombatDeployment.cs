@@ -105,6 +105,9 @@ namespace Rebellion.Tactical
             Starfighter fighter = battleUnit as Starfighter;
 
             bool isFighter = fighter != null;
+            if (isFighter)
+                foreach (ShipComponent part in fighter.Components.EnumerateComponents())
+                    part.CurrentHealth = null;
             bool isBattleStation = ship?.CanDestroyPlanets == true;
             bool isUnderConstruction =
                 isBattleStation && ship.ManufacturingStatus != ManufacturingStatus.Complete;
@@ -112,11 +115,19 @@ namespace Rebellion.Tactical
             float initialHull = isFighter
                 ? fighter.CurrentSquadronSize * 8
                 : ship.CurrentHullStrength;
-            float maximumShields = isFighter
-                ? fighter.ShieldStrength * fighter.MaxSquadronSize
-                : ship.MaxShieldStrength;
+            float maximumShields = isFighter ? fighter.ShieldStrength * fighter.MaxSquadronSize : 0;
             float weaponRecharge = isFighter ? 0.25f : (float)((double)ship.WeaponRecharge * 3.75f);
-            float shieldRecharge = isFighter ? 1 : ship.ShieldRechargeRate;
+            float shieldRecharge = isFighter ? 1 : 0;
+            if (!isFighter)
+            {
+                foreach (ShipComponent part in ship.Components.Items)
+                {
+                    if (part is not ShieldGenerator generator)
+                        continue;
+                    maximumShields += generator.Capacity.GetValueOrDefault();
+                    shieldRecharge += generator.RechargeRate.GetValueOrDefault();
+                }
+            }
             float movementBudget = isFighter
                 ? (float)((double)(fighter.MaximumVelocity?.Z ?? 0) * 0.4f)
                 : (float)((double)(ship.MaximumVelocity?.Z ?? 0) * 0.4f * 0.6f);

@@ -360,6 +360,27 @@ namespace Rebellion.Tests.Gameplay.Scripting
             Assert.IsTrue(result);
         }
 
+        [TestCase("empire", true)]
+        [TestCase("rebels", false)]
+        public void IsMet_FactionComparedWithBoundID_MatchesByInstanceID(
+            string factionID,
+            bool matches
+        )
+        {
+            GameRoot game = BuildConditionGame(out _, out _);
+            GameEvaluationContext context = new(null, sourceKind: "Event");
+            context.Bind("recipient", game.GetFactionByOwnerInstanceID("empire"));
+            context.Bind("id", factionID);
+            EvaluateBindingConditional condition = new()
+            {
+                Binding = "id",
+                Comparison = ComparisonOperator.Equal,
+                CompareToBinding = "recipient",
+            };
+
+            Assert.AreEqual(matches, GameConditionEvaluator.IsMet(condition, game, context));
+        }
+
         [Test]
         public void IsMet_EvaluateBindingIncompatibleBindingComparison_ThrowsInvalidOperationException()
         {
@@ -763,6 +784,66 @@ namespace Rebellion.Tests.Gameplay.Scripting
             bool isMet = GameConditionEvaluator.IsMet(condition, game);
 
             Assert.IsTrue(isMet);
+        }
+
+        [TestCase(false, true)]
+        [TestCase(true, false)]
+        public void IsMet_SquadronsOnCarrier_RequiresStationaryFleet(bool moving, bool expected)
+        {
+            GameRoot game = BuildHierarchy(
+                out Planet planet,
+                out Fleet fleet,
+                out CapitalShip ship
+            );
+            ship.StarfighterCapacity = 1;
+            if (moving)
+                fleet.Movement = TestMovement.Create();
+            game.AttachNode(
+                new Starfighter
+                {
+                    InstanceID = "squadron",
+                    OwnerInstanceID = "faction",
+                    TypeID = "fighter",
+                    ManufacturingStatus = ManufacturingStatus.Complete,
+                },
+                ship
+            );
+            HasStarfighterTypesConditional condition = new()
+            {
+                PlanetInstanceID = planet.InstanceID,
+                OwnerFactionInstanceID = "faction",
+                TypeIDs = { "fighter" },
+            };
+
+            Assert.That(GameConditionEvaluator.IsMet(condition, game), Is.EqualTo(expected));
+        }
+
+        [TestCase(ManufacturingStatus.Complete, true)]
+        [TestCase(ManufacturingStatus.Building, false)]
+        public void IsMet_HasStarfighterTypes_RequiresCompletedSquadrons(
+            ManufacturingStatus status,
+            bool expected
+        )
+        {
+            GameRoot game = BuildHierarchy(out Planet planet, out _, out _);
+            game.AttachNode(
+                new Starfighter
+                {
+                    InstanceID = "squadron",
+                    OwnerInstanceID = "faction",
+                    TypeID = "fighter",
+                    ManufacturingStatus = status,
+                },
+                planet
+            );
+            HasStarfighterTypesConditional condition = new()
+            {
+                PlanetInstanceID = planet.InstanceID,
+                OwnerFactionInstanceID = "faction",
+                TypeIDs = { "fighter" },
+            };
+
+            Assert.That(GameConditionEvaluator.IsMet(condition, game), Is.EqualTo(expected));
         }
 
         [Test]

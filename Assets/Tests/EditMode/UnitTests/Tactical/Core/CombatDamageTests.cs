@@ -97,6 +97,27 @@ namespace Rebellion.Tests.Tactical
         }
 
         [Test]
+        public void CreateUnit_DamagedGenerator_PreservesInstalledShieldRatings()
+        {
+            CapitalShip ship = new() { MaxHullStrength = 100, CurrentHullStrength = 100 };
+            ship.Components.Items.Add(
+                new ShieldGenerator
+                {
+                    Capacity = 120,
+                    RechargeRate = 6,
+                    CurrentHealth = 0,
+                }
+            );
+            ship.Components.Items.Add(new ShieldGenerator { Capacity = 80, RechargeRate = 4 });
+
+            CombatUnit unit = TacticalCombatDeployment.CreateUnit(ship, CombatSide.Defender, 1);
+
+            Assert.AreEqual(200, unit.Shields);
+            Assert.AreEqual(10, unit.ShieldRechargeSample);
+            Assert.AreEqual(5, TacticalCombatDamage.GetShieldRecharge(unit));
+        }
+
+        [Test]
         public void Destroy_ChargedUnit_ClearsHullAndRetainsShieldPool()
         {
             CombatUnit systems = CreateSystems();
@@ -427,18 +448,18 @@ namespace Rebellion.Tests.Tactical
             CombatUnit systems = CreateUnitWithPools(true, 96, 96, 0, 0, 0, 20, 0, 0, 1, 0);
             TacticalCombatDamage.ApplyComponentEvent(systems, TacticalShipSystem.Engines, false);
 
-            Assert.AreEqual(1d, TacticalCombatMotion.GetMovementRatio(systems, 8, 4));
+            Assert.AreEqual(1.5d, TacticalCombatMotion.GetMovementRatio(systems, 8, 4));
             systems.ApplyDisruption(0, 1);
             Assert.AreEqual(0d, TacticalCombatMotion.GetMovementRatio(systems, 8, 4));
         }
 
         [Test]
-        public void GetMovementRatio_ZeroStoredEngines_DoesNotDivideLiveCommandSupport()
+        public void GetMovementRatio_ZeroSpeedCapital_IgnoresLiveCommandSupport()
         {
             CombatUnit systems = CreateUnitWithPools(false, 100, 100, 0, 0, 0, 0, 0, 0, 1, 0);
 
             Assert.AreEqual(0d, TacticalCombatMotion.GetMovementRatio(systems, 9, 0));
-            Assert.AreEqual(9d, TacticalCombatMotion.GetMovementBudget(systems, 9, 0));
+            Assert.AreEqual(0d, TacticalCombatMotion.GetMovementBudget(systems, 9, 0));
         }
 
         [TestCase(false, 5f)]
@@ -448,7 +469,19 @@ namespace Rebellion.Tests.Tactical
             float expected
         )
         {
-            CombatUnit systems = CreateUnitWithPools(isFighter, 100, 100, 0, 0, 0, 0, 5, 0, 1, 0);
+            CombatUnit systems = CreateUnitWithPools(
+                isFighter,
+                100,
+                100,
+                0,
+                0,
+                0,
+                isFighter ? 0 : float.Epsilon * 3,
+                5,
+                0,
+                1,
+                0
+            );
             for (int index = 0; index < 3; index++)
                 TacticalCombatDamage.ApplyComponentEvent(
                     systems,
@@ -458,8 +491,26 @@ namespace Rebellion.Tests.Tactical
 
             float turnBudget = TacticalCombatMotion.GetTurnBudget(systems, float.Epsilon, 0);
 
-            Assert.AreEqual(0, TacticalCombatMotion.GetMovementBudget(systems, float.Epsilon, 0));
+            Assert.AreEqual(
+                isFighter ? float.Epsilon : 0,
+                TacticalCombatMotion.GetMovementBudget(systems, float.Epsilon, 0)
+            );
             Assert.AreEqual(expected, turnBudget);
+        }
+
+        [TestCase(TacticalShipSystem.Hyperdrive)]
+        [TestCase(TacticalShipSystem.Engines)]
+        [TestCase(TacticalShipSystem.Weapons)]
+        public void ApplyComponentEvent_Starfighter_IgnoresDamage(TacticalShipSystem system)
+        {
+            CombatUnit unit = CreateUnitWithPools(true, 96, 96, 0, 0, 0, 20, 0, 0, 1, 0);
+            Starfighter fighter = (Starfighter)unit.Unit;
+            fighter.LaserCannon = 24;
+
+            TacticalCombatDamage.ApplyComponentEvent(unit, system, false);
+
+            Assert.AreEqual(0, TacticalCombatDamage.GetDamage(unit, system));
+            Assert.AreEqual(0, unit.DamageEventCount);
         }
 
         [Test]

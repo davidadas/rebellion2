@@ -170,8 +170,9 @@ namespace Rebellion.Multiplayer
                 }
                 _hostSummary = state.Summary;
                 ContentPack active = _getActiveContent();
+                UserContentSettings preferences = _getContentSettings?.Invoke();
                 _lobbyContent = await Task.Run(() =>
-                    SaveContentResolver.Open(active, _hostSummary)
+                    SaveContentResolver.Open(active, _hostSummary, preferences)
                 );
                 cancellationToken.ThrowIfCancellationRequested();
                 _recoveryPausePending = true;
@@ -662,8 +663,9 @@ namespace Rebellion.Multiplayer
             try
             {
                 ContentPack active = _getActiveContent();
+                UserContentSettings preferences = _getContentSettings?.Invoke();
                 ContentPack content = await Task.Run(() =>
-                    SaveContentResolver.Open(active, state.Summary)
+                    SaveContentResolver.Open(active, state.Summary, preferences)
                 );
                 cancellationToken.ThrowIfCancellationRequested();
                 if (!ReferenceEquals(receivingPeer, _peer))

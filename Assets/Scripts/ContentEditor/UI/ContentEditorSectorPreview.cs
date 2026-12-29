@@ -223,9 +223,8 @@ public sealed class ContentEditorSectorPreview
     /// <param name="camera">The event camera for the canvas.</param>
     /// <returns>The corresponding movable edit target, when present.</returns>
     private ContentEditorArtworkEditTarget GetWindowControlAt(Vector2 position, Camera camera) =>
-        GetWindowControls()
-            .Where(control => control.isActiveAndEnabled)
-            .Select(control => control.GetComponent<ContentEditorArtworkEditTarget>())
+        window
+            .GetComponentsInChildren<ContentEditorArtworkEditTarget>()
             .Where(target =>
                 target?.CanMove == true && target.ContainsScreenPoint(position, camera)
             )
@@ -233,7 +232,11 @@ public sealed class ContentEditorSectorPreview
                 target.IsSelectedForPlacement
                 && target.GetResizeEdges(position, camera) != Vector2Int.zero
             )
-            .ThenByDescending(target => target.transform.GetSiblingIndex())
+            .ThenBy(target =>
+                ((RectTransform)target.transform).rect.width
+                * ((RectTransform)target.transform).rect.height
+            )
+            .ThenByDescending(target => target.GetComponent<Graphic>()?.depth ?? -1)
             .FirstOrDefault();
 
     /// <summary>

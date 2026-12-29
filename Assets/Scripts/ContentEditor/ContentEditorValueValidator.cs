@@ -24,7 +24,7 @@ internal static class ContentEditorValueValidator
 
         string member = field.MemberName;
         if (
-            owner == typeof(SourceRectLayout)
+            (owner == typeof(SourceRectLayout) || owner == typeof(InterfaceLayer))
             && member is nameof(SourceRectLayout.Width) or nameof(SourceRectLayout.Height)
         )
             RequireRange(field, number, 1, int.MaxValue);

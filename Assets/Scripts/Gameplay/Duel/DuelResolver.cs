@@ -179,6 +179,7 @@ namespace Rebellion.Gameplay
                     SkillRating.Combat,
                     _game.Config.DuelResolution.CombatReward
                 );
+
             reactions.Add(
                 Stamp(
                     new DuelResult
@@ -273,6 +274,7 @@ namespace Rebellion.Gameplay
                     {
                         TargetOfficer = encounteredOfficer,
                         IsCaptured = true,
+                        CaptorInstanceID = encounteredOfficer.CaptorInstanceID,
                         ParentAtCapture = encountered.GetParent(),
                         MissionInstanceID = (encounteredOfficer.GetParent() as Mission)?.InstanceID,
                         CapturingUnit = opposing,
@@ -351,13 +353,22 @@ namespace Rebellion.Gameplay
             if (injured is not Officer injuredOfficer)
                 return;
 
+            int previousInjury = injuredOfficer.InjuryPoints;
             injuredOfficer.ApplyInjury(injury, _game.Config.Recovery.MaxInjuryPoints);
+            if (injuredOfficer.InjuryPoints > 0)
+                PersonnelCommands.RelieveCommand(
+                    injuredOfficer,
+                    _game.CurrentTick,
+                    reactions,
+                    sourceEventInstanceID: sourceEventInstanceID
+                );
             reactions.Add(
                 Stamp(
                     new OfficerInjuredResult
                     {
                         Officer = injuredOfficer,
                         ParentAtInjury = injuredOfficer.GetParent(),
+                        PreviousInjuryPoints = previousInjury,
                         MissionInstanceID = (injuredOfficer.GetParent() as Mission)?.InstanceID,
                         Severity = injury,
                         Tick = _game.CurrentTick,

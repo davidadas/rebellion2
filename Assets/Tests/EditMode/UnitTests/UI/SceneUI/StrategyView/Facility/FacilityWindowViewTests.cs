@@ -374,6 +374,57 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Facility
         }
 
         [Test]
+        public void ApplyLayout_NarrowerInventory_WrapsFixedSizeCardsInsideBothMargins()
+        {
+            var data = CreateRenderData(
+                FacilityWindowTab.Mines,
+                Array.Empty<ManufacturingLaneCardRenderData>(),
+                Enumerable.Repeat(new FacilityInventoryItemRenderData(_texture, false), 3).ToArray()
+            );
+            _view.Render(data);
+            RectInt original = UILayout.GetSourceRect(
+                (RectTransform)FindInventoryItems()[0].transform
+            );
+            int width = original.x * 2 + original.width * 2 - 1;
+            _view.ApplyLayout(
+                new FacilityWindowLayout
+                {
+                    InventoryArea = new SourceRectLayout
+                    {
+                        X = 23,
+                        Y = 11,
+                        Width = width,
+                        Height = 230,
+                    },
+                }
+            );
+            _view.Render(data);
+            var cards = FindInventoryItems();
+            Assert.That(_view.InventoryColumnCount, Is.EqualTo(1));
+            for (int i = 0; i < cards.Length; i++)
+            {
+                var rect = (RectTransform)cards[i].transform;
+                Assert.That(
+                    UILayout.GetSourceRect(rect),
+                    Is.EqualTo(
+                        new RectInt(
+                            original.x,
+                            original.y + i * original.height,
+                            original.width,
+                            original.height
+                        )
+                    )
+                );
+                Assert.That(
+                    rect.parent,
+                    Is.SameAs(
+                        _view.LayoutRegions[nameof(FacilityWindowLayout.InventoryArea)].Control
+                    )
+                );
+            }
+        }
+
+        [Test]
         public void Render_ShorterInventory_HidesUnusedCachedItems()
         {
             _view.Render(
