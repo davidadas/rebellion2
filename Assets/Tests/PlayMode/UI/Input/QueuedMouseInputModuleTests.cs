@@ -334,7 +334,7 @@ namespace Rebellion.Tests.UI.Input
             ProcessFrame();
 
             Assert.AreEqual(initial, source.DragOrigin);
-            Assert.AreEqual(2, source.Drags);
+            Assert.AreEqual(3, source.Drags);
             Assert.AreEqual(1, source.DragEnds);
             Assert.AreEqual(1, target.Drops);
         }
@@ -374,7 +374,26 @@ namespace Rebellion.Tests.UI.Input
 
             Assert.AreEqual(1, ends);
             Assert.AreEqual(1, target.Drops);
-            CollectionAssert.AreEqual(new[] { initial, release }, moves);
+            var surface = (RectTransform)new GameObject("Surface", typeof(RectTransform)).transform;
+            surface.SetParent(_root.transform, false);
+            surface.sizeDelta = new Vector2(400, 400);
+            surface.position = origin;
+            surface.localScale = Vector3.one * 3f;
+
+            Vector2Int Project(Vector2 point)
+            {
+                Assert.IsTrue(
+                    UILayout.TryGetSourcePosition(surface, point, null, out Vector2Int result)
+                );
+                return result;
+            }
+
+            Vector2Int press = Project(origin);
+            Assert.AreEqual(press, Project(initial));
+            Vector2Int firstMove = moves.Select(Project).First(point => point != press);
+            Assert.AreEqual(Project(origin + Vector2.right * 10), firstMove);
+            Assert.Greater(Math.Abs(Project(release).x - firstMove.x), 3);
+            Assert.AreEqual(release, moves.Last());
         }
 
         [UnityTest]

@@ -465,6 +465,34 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Screen
         }
 
         [Test]
+        public void TryCancel_ReplacedManufacturingDrag_PreservesNewRequest()
+        {
+            _hasDragPreview = true;
+            PointerEventData pointer = CreatePointerEvent(_window.gameObject);
+            var source = new FacilityWindowController.FacilityDestinationTargetingSource(
+                _window,
+                null,
+                "producer",
+                new[] { FacilityWindowTab.Shipyards }
+            );
+            _controller.StartItemDrag(
+                _window,
+                pointer,
+                new TargetingRequest("Drag", source, _receiver)
+            );
+            _sourceX += 4;
+            _controller.OnDrag(pointer);
+            Assert.IsTrue(_dragController.TryGetOverlay(out _, out _));
+            var next = new TargetingRequest("New", _otherWindow, _receiver);
+            _targetingController.Begin(next);
+
+            Assert.IsTrue(_controller.TryCancel());
+
+            Assert.AreSame(next, _targetingController.ActiveRequest);
+            Assert.IsFalse(_dragController.TryGetOverlay(out _, out _));
+        }
+
+        [Test]
         public void OnPointerMove_ActiveTargeting_MovesCursor()
         {
             BeginTargeting();

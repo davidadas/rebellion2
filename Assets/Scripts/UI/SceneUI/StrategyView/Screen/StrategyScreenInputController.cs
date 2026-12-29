@@ -236,7 +236,7 @@ public sealed class StrategyScreenInputController : ICancelable
     {
         if (strategyDragController.TryCancelItemDrag())
         {
-            targetingController.TryCancel();
+            // The drag controller cancels only the request owned by this drag.
             suppressNextClick = true;
             renderOverlay();
             markDirty();

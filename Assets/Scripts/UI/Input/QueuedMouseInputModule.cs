@@ -100,18 +100,14 @@ public sealed class QueuedMouseInputModule : StandaloneInputModule
                 for (int i = 0; i < _pending.Count; i++)
                 {
                     _sample = _pending[i];
-                    // Only gestures that start immediately need the first movement as
-                    // their origin. Other drags still receive one update per frame.
+                    // Immediate drags need every sample because several screen pixels
+                    // can map to the same source coordinate at higher UI scales.
                     if (
                         !_sample.IsTransition
                         && i + 1 < _pending.Count
                         && !_pending[i + 1].IsTransition
                         && GetLastPointerEventData(kMouseLeftId)
-                            is not {
-                                useDragThreshold: false,
-                                dragging: false,
-                                pointerDrag: not null
-                            }
+                            is not { useDragThreshold: false, pointerDrag: not null }
                     )
                         continue;
                     ProcessMouseEvent();
@@ -226,15 +222,7 @@ public sealed class QueuedMouseInputModule : StandaloneInputModule
                 eventPtr.time,
                 buttonTransition
             );
-            if (
-                !buttonTransition
-                && _pending.Count >= 2
-                && !_pending[_pending.Count - 2].IsTransition
-                && !_pending[_pending.Count - 1].IsTransition
-            )
-                _pending[_pending.Count - 1] = sample;
-            else
-                _pending.Add(sample);
+            _pending.Add(sample);
         }
         _capturedButtons = buttons;
         _capturedPosition = position;
