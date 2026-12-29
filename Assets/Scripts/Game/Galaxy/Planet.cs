@@ -141,7 +141,7 @@ namespace Rebellion.Game.Galaxy
         private List<ManufacturingType> _reservedManufacturingTypes = new List<ManufacturingType>();
 
         [PersistableMember(Name = "ManufacturingDestinations")]
-        private Dictionary<string, string> _manufacturingDestinations = new();
+        private Dictionary<ManufacturingType, string> _manufacturingDestinations = new();
 
         [PersistableIgnore]
         public Dictionary<ManufacturingType, List<IManufacturable>> ManufacturingQueue
@@ -236,7 +236,7 @@ namespace Rebellion.Game.Galaxy
             copy.NextUprisingTimerOrder = NextUprisingTimerOrder;
             copy.NextBlockadeSupportShiftTick = NextBlockadeSupportShiftTick;
             copy.BlockadeSupportShiftIntervalTicks = BlockadeSupportShiftIntervalTicks;
-            copy._manufacturingDestinations = new Dictionary<string, string>(
+            copy._manufacturingDestinations = new Dictionary<ManufacturingType, string>(
                 _manufacturingDestinations
             );
             copy._reservedManufacturingTypes.Clear();
@@ -839,7 +839,7 @@ namespace Rebellion.Game.Galaxy
         /// <param name="type">The production lane.</param>
         /// <returns>The destination ID, or null for local delivery.</returns>
         public string GetManufacturingDestinationID(ManufacturingType type) =>
-            _manufacturingDestinations.TryGetValue(type.ToString(), out string id) ? id : null;
+            _manufacturingDestinations.TryGetValue(type, out string id) ? id : null;
 
         /// <summary>
         /// Stores a delivery target or restores the producing system as the default.
@@ -849,9 +849,9 @@ namespace Rebellion.Game.Galaxy
         public void SetManufacturingDestinationID(ManufacturingType type, string id)
         {
             if (string.IsNullOrEmpty(id) || id == InstanceID)
-                _manufacturingDestinations.Remove(type.ToString());
+                _manufacturingDestinations.Remove(type);
             else
-                _manufacturingDestinations[type.ToString()] = id;
+                _manufacturingDestinations[type] = id;
         }
 
         /// <summary>

@@ -26,13 +26,15 @@ internal sealed class FacilityWindowSession
 
     public FacilityWindowTab? ContextManufacturingTab { get; private set; }
 
+    public SelectionClick<FacilityWindowTab?> ManufacturingClick { get; } = new();
+
     public GalaxyMapPlanet Planet { get; private set; }
 
     public IReadOnlyCollection<string> SelectedBuildingIds => selectedBuildingIds;
 
     public IReadOnlyCollection<int> SelectedCards => selectedCards;
 
-    public SelectionClick SelectionClick { get; } = new();
+    public SelectionClick<string> SelectionClick { get; } = new();
 
     public UIWindow Window { get; }
 
@@ -468,6 +470,7 @@ internal sealed class FacilityWindowSession
     /// </summary>
     public void ClearSelection()
     {
+        ManufacturingClick.Cancel();
         SelectionClick.Cancel();
         selectedCards.Clear();
         selectedBuildingIds.Clear();

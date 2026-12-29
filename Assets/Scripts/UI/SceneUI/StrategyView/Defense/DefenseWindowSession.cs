@@ -30,7 +30,7 @@ internal sealed class DefenseWindowSession
 
     public Vector2? SelectionAnchor { get; set; }
 
-    public SelectionClick SelectionClick { get; } = new();
+    public SelectionClick<string> SelectionClick { get; } = new();
 
     public UIWindow Window { get; }
 

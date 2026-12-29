@@ -1216,13 +1216,13 @@ public sealed class FacilityWindowController
             // A Ctrl press on an existing selection removes the lane only on click.
             // A drag must still capture that lane and the rest of the selection.
             if (session.SelectedCards.Contains(cardIndex))
-                session.SelectionClick.Capture(
-                    manufacturingTab.Value.ToString(),
+                session.ManufacturingClick.Capture(
+                    manufacturingTab,
                     eventData.pointerId,
                     modifiers
                 );
             else
-                session.SelectionClick.Cancel();
+                session.ManufacturingClick.Cancel();
             session.SelectManufacturingCardForDrag(cardIndex, modifiers);
 
             string factionId = GetPlayerFactionID();
@@ -1263,8 +1263,8 @@ public sealed class FacilityWindowController
             return;
 
         endItemDrag(eventData);
-        SelectionModifierState? modifiers = session.SelectionClick.Complete(
-            FacilityManufacturingLaneCatalog.GetTab(cardIndex).ToString(),
+        SelectionModifierState? modifiers = session.ManufacturingClick.Complete(
+            FacilityManufacturingLaneCatalog.GetTab(cardIndex),
             eventData.pointerId
         );
         if (
