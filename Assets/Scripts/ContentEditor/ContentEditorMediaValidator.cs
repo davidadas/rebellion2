@@ -67,7 +67,9 @@ internal static class ContentEditorMediaValidator
                     await ValidateModelAsync(assets, address, cancellationToken, validateScenes);
                     break;
                 case ContentPackEditorMediaType.Video:
-                    await ValidateVideoAsync(assets.GetVideoUrl(address), cancellationToken);
+                    string url = assets.GetVideoUrl(address);
+                    if (!VideoPlaybackOptions.Disabled)
+                        await ValidateVideoAsync(url, cancellationToken);
                     break;
                 default:
                     throw new ArgumentOutOfRangeException(nameof(type));

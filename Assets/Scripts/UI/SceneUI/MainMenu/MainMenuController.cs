@@ -434,6 +434,14 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
     {
         if (IsMenuBlocked)
             return;
+        if (VideoPlaybackOptions.Disabled)
+        {
+            RequestConfirmation(
+                "Video playback is disabled. To watch the credits, enable videos in the launcher and restart the game.",
+                null
+            );
+            return;
+        }
         AudioManager.EnsureExists().FadeOutMusic(creditsMusicFadeDuration);
         AppBootstrap.EnsureExists().GetCutsceneManager().Play(_creditsVideoPath, OnCreditsFinished);
     }

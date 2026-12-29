@@ -17,6 +17,9 @@ public sealed class CutsceneManager : MonoBehaviour
     private const float _pausedTimeScale = 0f;
     private const float _runningTimeScale = 1f;
 
+    private static readonly IDisposable _skippedPlayback = new PlaybackOwnership(null, null);
+
+    private bool videosDisabled;
     private GameObject cutscenePrefab;
     private ContentAssets contentAssets;
     private AudioManager audioManager;
@@ -43,12 +46,14 @@ public sealed class CutsceneManager : MonoBehaviour
     /// <summary>
     /// Binds the authored player prefab used for cutscene instances.
     /// </summary>
-    /// <param name="prefab">The authored cutscene player prefab.</param>
-    internal void Initialize(GameObject prefab)
+    /// <param name="prefab">The player prefab, omitted when playback is disabled.</param>
+    /// <param name="disableVideos">Complete requests without loading or playing video.</param>
+    internal void Initialize(GameObject prefab, bool disableVideos = false)
     {
-        cutscenePrefab =
-            prefab
-            ?? throw new ArgumentNullException(nameof(prefab), "Cutscene prefab is missing.");
+        if (!disableVideos && prefab == null)
+            throw new ArgumentNullException(nameof(prefab), "Cutscene prefab is missing.");
+        videosDisabled = disableVideos;
+        cutscenePrefab = prefab;
     }
 
     /// <summary>
@@ -90,7 +95,7 @@ public sealed class CutsceneManager : MonoBehaviour
     public void Play(string clipAddress, Action onFinished)
     {
         CancelPlayback();
-        if (string.IsNullOrWhiteSpace(clipAddress))
+        if (videosDisabled || string.IsNullOrWhiteSpace(clipAddress))
         {
             onFinished?.Invoke();
             return;
@@ -118,6 +123,11 @@ public sealed class CutsceneManager : MonoBehaviour
     )
     {
         CancelPlayback();
+        if (videosDisabled)
+        {
+            onFinished?.Invoke();
+            return _skippedPlayback;
+        }
         if (string.IsNullOrWhiteSpace(clipAddress))
             throw new ArgumentException(
                 "A video content address is required.",
@@ -146,7 +156,7 @@ public sealed class CutsceneManager : MonoBehaviour
     /// Plays the specified <see cref="VideoClip"/> and invokes a callback
     /// when playback completes.
     ///
-    /// If the provided clip is null, the callback is invoked immediately.
+    /// A missing clip or disabled playback completes immediately.
     /// </summary>
     /// <param name="clip">The video clip to play.</param>
     /// <param name="onFinished">
@@ -155,7 +165,7 @@ public sealed class CutsceneManager : MonoBehaviour
     public void Play(VideoClip clip, Action onFinished)
     {
         CancelPlayback();
-        if (clip == null)
+        if (videosDisabled || clip == null)
         {
             onFinished?.Invoke();
             return;

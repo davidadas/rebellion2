@@ -207,12 +207,14 @@ public sealed class AppBootstrap : MonoBehaviour
         _cutsceneManager.InitializeContent(_contentAssets);
         _cutsceneManager.InitializeAudio(audioManager);
 
-        GameObject cutscenePrefab = Resources.Load<GameObject>(_cutscenePlayerResourcePath);
-        if (cutscenePrefab == null)
+        GameObject cutscenePrefab = VideoPlaybackOptions.Disabled
+            ? null
+            : Resources.Load<GameObject>(_cutscenePlayerResourcePath);
+        if (!VideoPlaybackOptions.Disabled && cutscenePrefab == null)
             throw new MissingReferenceException(
                 $"Cutscene-player prefab is missing: {_cutscenePlayerResourcePath}"
             );
-        _cutsceneManager.Initialize(cutscenePrefab);
+        _cutsceneManager.Initialize(cutscenePrefab, VideoPlaybackOptions.Disabled);
 
         if (inputManager == null)
             inputManager = CreateInputManager();
