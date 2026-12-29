@@ -127,6 +127,15 @@ namespace Rebellion.Tests.Game.Units
         }
 
         [Test]
+        public void IsDamaged_FullHullWithComponentDamage_ReturnsTrue()
+        {
+            _capitalShip.CurrentHullStrength = _capitalShip.MaxHullStrength;
+            _capitalShip.SublightEngine = new SublightEngine { CurrentHealth = 50 };
+
+            Assert.IsTrue(_capitalShip.IsDamaged());
+        }
+
+        [Test]
         public void GetOperationalHyperdrive_DamagedPrimary_UsesInstalledBackup()
         {
             UnitFactory factory = TacticalTestData.CreateUnitFactory(TestConfig.Create());
@@ -1105,6 +1114,47 @@ namespace Rebellion.Tests.Game.Units
                     saved.Element("PitchPivot")
                 )
             );
+        }
+
+        [Test]
+        public void GetWeaponStrength_FractionalVolleys_TruncatesEachTypeInEachArc()
+        {
+            var ship = new CapitalShip();
+            ship.SetPrimaryWeaponStrength(
+                HardpointWeaponType.Turbolaser,
+                TacticalWeaponArc.Forward,
+                1
+            );
+            ship.SetPrimaryWeaponStrength(HardpointWeaponType.Turbolaser, TacticalWeaponArc.Aft, 1);
+            foreach (Hardpoint mount in ship.Components.Hardpoints)
+            {
+                mount.CurrentHealth = 0;
+                mount.Banks.Clear();
+                mount.Banks.Add(
+                    new WeaponBank
+                    {
+                        WeaponType = HardpointWeaponType.Turbolaser,
+                        Projectile = new() { Damage = 0.875 },
+                        ShotsPerVolley = 2,
+                    }
+                );
+                mount.Banks.Add(
+                    new WeaponBank
+                    {
+                        WeaponType = HardpointWeaponType.IonCannon,
+                        Projectile = new() { Damage = 0.75 },
+                    }
+                );
+                mount.Banks.Add(
+                    new WeaponBank
+                    {
+                        WeaponType = HardpointWeaponType.MissileLauncher,
+                        Projectile = new() { Damage = 100 },
+                    }
+                );
+            }
+
+            Assert.AreEqual(2, ship.GetWeaponStrength());
         }
 
         [Test]

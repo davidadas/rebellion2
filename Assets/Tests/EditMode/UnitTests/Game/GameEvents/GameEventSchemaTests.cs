@@ -92,6 +92,34 @@ namespace Rebellion.Tests.Game.GameEvents
         }
 
         [Test]
+        public void Validate_HeadquartersLostTrigger_AcceptsOutcomeAndBindings()
+        {
+            const string xml =
+                @"
+<GameEvents>
+  <GameEvent>
+    <InstanceID>HEADQUARTERS_DESTROYED</InstanceID>
+    <Triggers>
+      <HeadquartersLost DefenderFactionInstanceID=""FNEMP1"" Outcome=""Destroyed"">
+        <Bindings>
+          <Bind Argument=""Planet"" As=""$location""/>
+          <Bind Argument=""Headquarters"" As=""$headquarters""/>
+          <Bind Argument=""Defender"" As=""$defender""/>
+        </Bindings>
+      </HeadquartersLost>
+    </Triggers>
+    <Actions>
+      <SendMessage RecipientFactionBinding=""$defender"" LocationBinding=""$location"">
+        <Subject>Headquarters lost</Subject>
+      </SendMessage>
+    </Actions>
+  </GameEvent>
+</GameEvents>";
+
+            Assert.DoesNotThrow(() => Validate(xml));
+        }
+
+        [Test]
         public void Validate_DeprecatedMissionParticipantFields_RejectsDocument()
         {
             const string xml =

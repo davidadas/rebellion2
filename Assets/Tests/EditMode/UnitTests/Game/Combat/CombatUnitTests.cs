@@ -428,7 +428,7 @@ namespace Rebellion.Tests.Game.Combat
             Assert.AreEqual(80, unit.InitialHull);
             Assert.AreEqual(100, unit.MaximumHull);
             Assert.AreEqual(1, TacticalCombatDamage.GetDamage(unit, TacticalShipSystem.Engines));
-            Assert.IsTrue(unit.HasHyperdriveAt(0));
+            Assert.IsTrue(unit.HasHyperdrive);
             Assert.AreEqual(
                 10,
                 unit.GetWeaponStrength(TacticalWeaponArc.Forward, HardpointWeaponType.LaserCannon)

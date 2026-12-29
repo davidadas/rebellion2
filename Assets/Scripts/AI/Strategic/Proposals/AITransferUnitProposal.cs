@@ -75,7 +75,13 @@ namespace Rebellion.AI.Proposals
         /// <returns>True if this proposal may execute.</returns>
         public override bool CanExecute(AITurnContext context)
         {
-            return IsStillValid(context) && context.Movement != null;
+            return IsStillValid(context)
+                && context.Movement != null
+                && context.SelectionState?.CanTransferAfterOrbitalRetirement(
+                    context,
+                    this,
+                    live: true
+                ) != false;
         }
 
         /// <summary>
@@ -110,7 +116,17 @@ namespace Rebellion.AI.Proposals
         /// <param name="context">The current AI turn context.</param>
         public override void Execute(AITurnContext context)
         {
-            if (!CanExecute(context) || Unit is not ISceneNode sceneNode)
+            if (CanExecute(context))
+                ExecuteValidated(context);
+        }
+
+        /// <summary>
+        /// Submits the validated transfer to the movement command.
+        /// </summary>
+        /// <param name="context">The unchanged context in which transfer eligibility was checked.</param>
+        internal override void ExecuteValidated(AITurnContext context)
+        {
+            if (Unit is not ISceneNode sceneNode)
                 return;
 
             context.Movement.TryRequestMove(
@@ -152,7 +168,7 @@ namespace Rebellion.AI.Proposals
             if (Unit.GetParent() != SourceContainer)
                 return false;
 
-            if (Unit.Movement != null || Unit.ManufacturingStatus != ManufacturingStatus.Complete)
+            if (!Unit.IsAtAssignedContainer())
                 return false;
 
             if (SourceContainer is Fleet sourceFleet)

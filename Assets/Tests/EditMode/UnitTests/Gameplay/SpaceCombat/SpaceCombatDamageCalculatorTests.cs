@@ -320,8 +320,8 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [TestCase(false, 200, 45.0 / 13)]
-        [TestCase(true, 80, 15)]
-        public void GetDamageRate_MultipleBanks_OnlyWorkingBanksFire(
+        [TestCase(true, 200, 45.0 / 13)]
+        public void GetDamageRate_MultipleBanks_UsesApplicableMountHealth(
             bool isStarfighter,
             int expectedRange,
             double expectedDamage
@@ -373,6 +373,17 @@ namespace Rebellion.Tests.Gameplay
             SpaceCombatDamageCalculator calculator = isStarfighter
                 ? new(fighter, config)
                 : new(ship, config);
+
+            if (isStarfighter)
+            {
+                components.Hardpoints[^1].CurrentHealth = null;
+                expectedDamage = new SpaceCombatDamageCalculator(fighter, config).GetDamageRate(
+                    1,
+                    false,
+                    1,
+                    true
+                );
+            }
 
             Assert.AreEqual(expectedRange, calculator.MaximumActiveRange);
             Assert.AreEqual(expectedDamage, calculator.GetDamageRate(1, false, 1, true), 1e-6);

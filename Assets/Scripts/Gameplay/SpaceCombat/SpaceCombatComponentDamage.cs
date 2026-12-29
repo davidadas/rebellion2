@@ -86,7 +86,114 @@ namespace Rebellion.Gameplay
         internal int GetLevel(TacticalShipSystem system) => _levels[(int)system];
 
         /// <summary>
-        /// Applies one of the original damage steps to a shield, weapon, or engine system.
+        /// Reads installed shield capacity and recharge, applying generator damage to recharge only.
+        /// </summary>
+        /// <param name="components">The ship's installed equipment.</param>
+        /// <returns>The current recharge rating, undamaged rating and installed capacity.</returns>
+        internal static (int Recharge, int NominalRecharge, int Capacity) GetShieldRatings(
+            ShipComponentCollection components
+        )
+        {
+            (int recharge, int capacity, int damageLevel) = ReadShieldState(components);
+            int penalty = (int)((long)recharge * damageLevel / _maximumSystemDamageLevel);
+            return (recharge - penalty, recharge, capacity);
+        }
+
+        /// <summary>
+        /// Calculates shield capacity after component and hull damage are applied in that order.
+        /// </summary>
+        /// <param name="components">The ship's installed equipment.</param>
+        /// <param name="currentHull">The ship's remaining hull strength.</param>
+        /// <param name="maximumHull">The ship's undamaged hull strength.</param>
+        /// <returns>The shield capacity available at the current condition.</returns>
+        internal static int GetEffectiveShieldCapacity(
+            ShipComponentCollection components,
+            int currentHull,
+            int maximumHull
+        )
+        {
+            (int _, int capacity, int damageLevel) = ReadShieldState(components);
+            if (maximumHull <= 0)
+                return capacity;
+
+            long effective =
+                (long)capacity
+                * (_maximumSystemDamageLevel - damageLevel)
+                / _maximumSystemDamageLevel;
+            effective = effective * Math.Min(maximumHull, Math.Max(0, currentHull)) / maximumHull;
+            return (int)effective;
+        }
+
+        /// <summary>
+        /// Calculates a system rating after its component damage and optional hull damage.
+        /// </summary>
+        /// <param name="components">The ship's installed equipment.</param>
+        /// <param name="system">The component system supplying the rating.</param>
+        /// <param name="nominalRating">The undamaged rating.</param>
+        /// <param name="currentHull">The ship's remaining hull strength.</param>
+        /// <param name="maximumHull">The ship's undamaged hull strength.</param>
+        /// <param name="scaleByHull">Whether remaining hull further limits the rating.</param>
+        /// <returns>The rating available at the current condition.</returns>
+        internal static int GetEffectiveSystemRating(
+            ShipComponentCollection components,
+            TacticalShipSystem system,
+            int nominalRating,
+            int currentHull,
+            int maximumHull,
+            bool scaleByHull
+        )
+        {
+            if (
+                system
+                is not TacticalShipSystem.Weapons
+                    and not TacticalShipSystem.TractorBeam
+                    and not TacticalShipSystem.Engines
+            )
+                throw new ArgumentOutOfRangeException(nameof(system));
+
+            var damage = new SpaceCombatComponentDamage(components, detached: false);
+            long effective =
+                (long)Math.Max(0, nominalRating)
+                * (_maximumSystemDamageLevel - damage.GetLevel(system))
+                / _maximumSystemDamageLevel;
+            if (scaleByHull && maximumHull > 0)
+                effective =
+                    effective * Math.Min(maximumHull, Math.Max(0, currentHull)) / maximumHull;
+            return (int)effective;
+        }
+
+        /// <summary>
+        /// Reads nominal shield ratings and their shared four-step damage level.
+        /// </summary>
+        /// <param name="components">The ship's installed equipment.</param>
+        /// <returns>The nominal recharge, nominal capacity, and current damage level.</returns>
+        private static (int Recharge, int Capacity, int DamageLevel) ReadShieldState(
+            ShipComponentCollection components
+        )
+        {
+            int capacity = 0;
+            int recharge = 0;
+            double loss = 0;
+            int count = 0;
+            foreach (ShipComponent part in components.Items)
+            {
+                if (part is not ShieldGenerator generator)
+                    continue;
+
+                capacity += generator.Capacity.GetValueOrDefault();
+                recharge += generator.RechargeRate.GetValueOrDefault();
+                if (generator.Health <= 0)
+                    continue;
+
+                loss += 1 - (generator.CurrentHealth ?? generator.Health) / generator.Health;
+                count++;
+            }
+
+            return (recharge, capacity, GetLevel(loss, count));
+        }
+
+        /// <summary>
+        /// Applies one damage step to a shield, weapon, or engine system.
         /// </summary>
         /// <param name="system">The system selected by combat.</param>
         /// <param name="multiplier">The projectile's strength against ship systems.</param>
@@ -154,6 +261,21 @@ namespace Rebellion.Gameplay
                     ChangeHealth(part, -damagePerPart);
 
             _levels[index] = GetLevel(parts);
+        }
+
+        /// <summary>
+        /// Disables the first working drive in installed order.
+        /// </summary>
+        internal void DisableNextDrive()
+        {
+            if (_parts[_driveSystem] is not { } drives)
+                return;
+            foreach (ShipComponent drive in drives)
+                if ((GetHealth(drive) ?? drive.Health) > 0)
+                {
+                    ChangeHealth(drive, -drive.Health);
+                    return;
+                }
         }
 
         /// <summary>
@@ -248,7 +370,7 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Projects a collection's lost health onto the original four damage levels.
+        /// Reads system damage using the current encounter's component health.
         /// </summary>
         /// <param name="parts">The parts supplying that system.</param>
         /// <returns>The number of damage levels represented by their condition.</returns>
@@ -259,8 +381,21 @@ namespace Rebellion.Gameplay
             double loss = 0;
             foreach (ShipComponent part in parts)
                 loss += 1 - (GetHealth(part) ?? part.Health) / part.Health;
+            return GetLevel(loss, parts.Count);
+        }
+
+        /// <summary>
+        /// Converts the mean fraction of lost health into a system damage level.
+        /// </summary>
+        /// <param name="loss">The sum of the health fractions lost by contributing parts.</param>
+        /// <param name="count">The number of contributing parts with positive maximum health.</param>
+        /// <returns>The number of quarter-strength reductions.</returns>
+        private static int GetLevel(double loss, int count)
+        {
+            if (count == 0)
+                return 0;
             return Math.Clamp(
-                (int)Math.Round(loss * _maximumSystemDamageLevel / parts.Count),
+                (int)Math.Round(loss * _maximumSystemDamageLevel / count),
                 0,
                 _maximumSystemDamageLevel
             );
@@ -317,7 +452,7 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Maps installed components to the categories targeted by the original combat rolls.
+        /// Maps installed components to the categories targeted by combat damage rolls.
         /// </summary>
         /// <param name="part">The installed component.</param>
         /// <returns>The category, when the part participates in those rolls.</returns>

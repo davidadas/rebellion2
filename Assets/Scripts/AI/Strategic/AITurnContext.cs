@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Rebellion.AI.Demands;
 using Rebellion.AI.Proposals;
+using Rebellion.AI.Scorers;
 using Rebellion.AI.Selectors;
 using Rebellion.Game;
 using Rebellion.Game.Factions;
@@ -100,6 +101,7 @@ namespace Rebellion.AI
             (string Fleet, string Planet),
             AIAttackDemand
         > _fleetAttackDemands = new();
+        private Dictionary<Fleet, AIFleetDeparture> _fleetDepartures;
         private readonly Dictionary<string, int> _readyAttackActionTicks = new(
             StringComparer.Ordinal
         );
@@ -120,6 +122,57 @@ namespace Rebellion.AI
         private readonly HashSet<string> _unlockedSpecialForcesMissionTypes;
         private bool _hasManufacturingBudget;
         private int _availableManufacturingHeadroom;
+        private AIProductionProposalScorer.InfrastructureAssessment _infrastructureScoring;
+
+        /// <summary>
+        /// Gets the infrastructure input shared by the current synchronous scoring pass.
+        /// </summary>
+        internal AIProductionProposalScorer.InfrastructureAssessment InfrastructureScoring =>
+            _infrastructureScoring ?? new AIProductionProposalScorer.InfrastructureAssessment(this);
+
+        /// <summary>
+        /// Reuses physical infrastructure measurements while a synchronous pass leaves the map unchanged.
+        /// </summary>
+        /// <returns>A scope to dispose before yielding control or executing commands.</returns>
+        internal InfrastructureScoringScope BeginInfrastructureScoring()
+        {
+            InfrastructureScoringScope scope = new(this, _infrastructureScoring);
+            _infrastructureScoring ??= new AIProductionProposalScorer.InfrastructureAssessment(
+                this
+            );
+            return scope;
+        }
+
+        /// <summary>
+        /// Restores the previous scoring scope when a synchronous pass completes.
+        /// </summary>
+        internal readonly struct InfrastructureScoringScope : IDisposable
+        {
+            private readonly AITurnContext _context;
+            private readonly AIProductionProposalScorer.InfrastructureAssessment _previous;
+
+            /// <summary>
+            /// Captures the assessment previously assigned to the context.
+            /// </summary>
+            /// <param name="context">The turn context holding the assessment.</param>
+            /// <param name="previous">The enclosing assessment, if any.</param>
+            public InfrastructureScoringScope(
+                AITurnContext context,
+                AIProductionProposalScorer.InfrastructureAssessment previous
+            )
+            {
+                _context = context;
+                _previous = previous;
+            }
+
+            /// <summary>
+            /// Ends reuse of the assessment when the scoring pass finishes.
+            /// </summary>
+            public void Dispose()
+            {
+                _context._infrastructureScoring = _previous;
+            }
+        }
 
         /// <summary>
         /// Creates a turn context.
@@ -309,17 +362,32 @@ namespace Rebellion.AI
             AIAttackDemand demand = GetAttackDemand(planet, fleet);
             if (demand == null)
                 return (0, 0);
+            AIFleetDeparture departure = GetFleetDeparture(fleet, planet);
+            var departingRegiments = departure?.GetRegiments();
+            int defendingRegiments =
+                departure == null ? 0 : Assessment.GetDefendingRegimentCount(planet);
+            bool canBombard =
+                departure == null
+                    ? Assessment.CanBombardDefenders(
+                        fleet,
+                        planet,
+                        projected,
+                        additionalBombardmentStrength,
+                        demand.ShieldStrength
+                    )
+                    : defendingRegiments > 0
+                        && (long)departure.GetBombardmentStrength()
+                            + Math.Max(0, additionalBombardmentStrength)
+                            - demand.ShieldStrength
+                            >= defendingRegiments;
             var required = demand.GetRegimentRequirements(
-                Assessment.CanBombardDefenders(
-                    fleet,
-                    planet,
-                    projected,
-                    additionalBombardmentStrength,
-                    demand.ShieldStrength
-                ),
-                projected
-                    ? Assessment.GetFleetRegimentCapacity(fleet)
-                    : Assessment.GetReadyFleetRegimentCapacity(fleet)
+                canBombard,
+                departingRegiments?.Capacity
+                    ?? (
+                        projected
+                            ? Assessment.GetFleetRegimentCapacity(fleet)
+                            : Assessment.GetReadyFleetRegimentCapacity(fleet)
+                    )
             );
             if (
                 required.Strength > 0
@@ -329,15 +397,22 @@ namespace Rebellion.AI
                 && Assessment.IsEnemyPlanet(planet)
             )
             {
-                int committedCount = projected
-                    ? fleet.GetCurrentRegimentCount()
-                    : Assessment.GetReadyFleetRegimentCount(fleet);
+                int committedCount =
+                    departingRegiments?.Count
+                    ?? (
+                        projected
+                            ? fleet.GetCurrentRegimentCount()
+                            : Assessment.GetReadyFleetRegimentCount(fleet)
+                    );
                 if (
                     committedCount >= required.Count
-                    && Assessment.GetPlanetaryAssaultSuccessPercent(
-                        fleet,
-                        planet,
-                        projected: projected
+                    && (
+                        departure?.GetAssaultSuccessPercent(planet)
+                        ?? Assessment.GetPlanetaryAssaultSuccessPercent(
+                            fleet,
+                            planet,
+                            projected: projected
+                        )
                     ) < Game.Config.AI.FleetDeployment.MinimumPlanetaryAssaultSuccessPercent
                 )
                     required.Count = committedCount + 1;
@@ -360,7 +435,10 @@ namespace Rebellion.AI
             );
             return fleet != null
                 && planet != null
-                && Assessment.GetFleetBombardmentStrength(fleet) > shieldStrength
+                && (
+                    GetFleetDeparture(fleet, planet)?.GetBombardmentStrength()
+                    ?? Assessment.GetFleetBombardmentStrength(fleet)
+                ) > shieldStrength
                 && (Assessment.HasBombardmentTargets(planet) || shieldStrength > 0);
         }
 
@@ -379,18 +457,26 @@ namespace Rebellion.AI
             if (demand == null)
                 return false;
 
+            AIFleetDeparture departure = GetFleetDeparture(fleet, planet);
+            var departingRegiments = departure?.GetRegiments();
             var required = demand.GetRegimentRequirements(
                 canBombardDefenders: true,
-                Assessment.GetReadyFleetRegimentCapacity(fleet)
+                departingRegiments?.Capacity ?? Assessment.GetReadyFleetRegimentCapacity(fleet)
             );
-            if (Assessment.GetReadyFleetRegimentCount(fleet) < required.Count)
+            if (
+                (departingRegiments?.Count ?? Assessment.GetReadyFleetRegimentCount(fleet))
+                < required.Count
+            )
                 return false;
 
             int shields = Math.Max(
                 demand.ShieldStrength,
                 Assessment.GetBombardmentShieldStrength(planet)
             );
-            return Assessment.GetBombardmentStrengthAfterDefenseFire(fleet, planet) > shields;
+            return (
+                    departure?.GetBombardmentStrengthAfterDefense(planet)
+                    ?? Assessment.GetBombardmentStrengthAfterDefenseFire(fleet, planet)
+                ) > shields;
         }
 
         /// <summary>
@@ -419,16 +505,38 @@ namespace Rebellion.AI
                 fleet == null
                 || demand == null
                 || !HasCurrentHeadquartersAttackIntel(fleet, planet)
-                || !StrategicPlan.CanFleetDepart(fleet)
-                || !fleet.HasOperationalCapitalShips()
+                || !StrategicPlan.CanPrepareFleetDeparture(fleet, this)
             )
                 return false;
 
-            int combat = Assessment.GetReadyFleetCombatValueAgainstCapitalShips(fleet);
+            AIFleetDeparture departure = GetFleetDeparture(fleet, planet);
+            if (departure == null && !fleet.HasOperationalCapitalShips())
+                return false;
+            int combat =
+                departure?.CombatStrength
+                ?? Assessment.GetReadyFleetCombatValueAgainstCapitalShips(fleet);
             return combat > 0
                 && combat >= demand.CombatStrength
-                && Assessment.GetFleetBombardmentStrength(fleet) >= demand.BombardmentStrength;
+                && (
+                    departure?.GetBombardmentStrength()
+                    ?? Assessment.GetFleetBombardmentStrength(fleet)
+                ) >= demand.BombardmentStrength;
         }
+
+        /// <summary>
+        /// Checks whether a fleet can plan a local move or an interplanetary route that supports detachment.
+        /// </summary>
+        /// <param name="fleet">The owned fleet indexed for this turn.</param>
+        /// <param name="destination">The prospective destination.</param>
+        /// <returns>True when the route can proceed or be prepared with the assessed fleet composition.</returns>
+        internal bool CanPlanFleetTravel(Fleet fleet, Planet destination) =>
+            fleet != null
+            && destination != null
+            && (
+                Assessment.GetFleetPlanet(fleet)?.InstanceID == destination.InstanceID
+                || fleet.Movement != null
+                || Assessment.CanPlanFleetDeparture(fleet)
+            );
 
         /// <summary>
         /// Estimates the remaining journey to one fleet's prospective attack target.
@@ -444,7 +552,15 @@ namespace Rebellion.AI
 
             long arrivalTicks = fleet.Movement?.TicksRemaining() ?? 0;
             if (origin.InstanceID != planet.InstanceID)
-                arrivalTicks += MovementQueries.CalculateTransitTicks(fleet, origin, planet);
+            {
+                int splitRating =
+                    fleet.Movement == null ? Assessment.GetSplitFleetTravelRating(fleet) : 0;
+                int rating =
+                    splitRating > 0
+                        ? splitRating
+                        : Assessment.GetFleetTravelRating(fleet, MovementQueries);
+                arrivalTicks += MovementQueries.CalculateShipTransitTicks(origin, planet, rating);
+            }
             return (int)Math.Min(int.MaxValue, arrivalTicks);
         }
 
@@ -499,9 +615,12 @@ namespace Rebellion.AI
                 return default;
 
             readyRequirements = GetAttackRegimentRequirements(planet, fleet);
+            AIFleetDeparture departure = GetFleetDeparture(fleet, planet);
+            var departingRegiments = departure?.GetRegiments();
             if (
-                (long)Assessment.GetReadyFleetRegimentCapacity(fleet)
-                    + Math.Max(0, additionalRegimentCapacity)
+                (long)(
+                    departingRegiments?.Capacity ?? Assessment.GetReadyFleetRegimentCapacity(fleet)
+                ) + Math.Max(0, additionalRegimentCapacity)
                 < readyRequirements.Count
             )
                 return default;
@@ -511,13 +630,18 @@ namespace Rebellion.AI
                 return default;
 
             bool regimentsReady =
-                Assessment.GetReadyFleetRegimentCount(fleet) >= readyRequirements.Count
-                && Assessment.GetReadyFleetRegimentAttackStrength(fleet)
-                    >= readyRequirements.Strength
+                (departingRegiments?.Count ?? Assessment.GetReadyFleetRegimentCount(fleet))
+                    >= readyRequirements.Count
+                && (
+                    departingRegiments?.Strength
+                    ?? Assessment.GetReadyFleetRegimentAttackStrength(fleet)
+                ) >= readyRequirements.Strength
                 && (
                     canBombard
-                    || Assessment.GetPlanetaryAssaultSuccessPercent(fleet, planet)
-                        >= Game.Config.AI.FleetDeployment.MinimumPlanetaryAssaultSuccessPercent
+                    || (
+                        departure?.GetAssaultSuccessPercent(planet)
+                        ?? Assessment.GetPlanetaryAssaultSuccessPercent(fleet, planet)
+                    ) >= Game.Config.AI.FleetDeployment.MinimumPlanetaryAssaultSuccessPercent
                 );
             return (true, regimentsReady);
         }
@@ -530,26 +654,79 @@ namespace Rebellion.AI
         /// <returns>The number of satisfied attack capabilities.</returns>
         internal int CountCurrentAttackCapabilities(Fleet fleet, Planet targetPlanet)
         {
-            AIAttackDemand demand = GetAttackDemand(targetPlanet, fleet);
-            if (demand == null)
-                return 0;
+            var ready = GetAttackCapabilities(fleet, targetPlanet);
+            return (ready.Operational ? 1 : 0)
+                + (ready.Combat ? 1 : 0)
+                + (ready.Regiments ? 1 : 0)
+                + (ready.Capacity ? 1 : 0)
+                + (ready.Strength ? 1 : 0)
+                + (ready.Bombardment ? 1 : 0);
+        }
 
-            var required = GetAttackRegimentRequirements(targetPlanet, fleet);
-            int count = 0;
-            if (fleet?.HasOperationalCapitalShips() == true)
-                count++;
-            int combat = Assessment.GetReadyFleetCombatValueAgainstCapitalShips(fleet);
-            if (combat > 0 && combat >= demand.CombatStrength)
-                count++;
-            if (Assessment.GetReadyFleetRegimentCount(fleet) >= required.Count)
-                count++;
-            if (Assessment.GetReadyFleetRegimentCapacity(fleet) >= required.Count)
-                count++;
-            if (Assessment.GetReadyFleetRegimentAttackStrength(fleet) >= required.Strength)
-                count++;
-            if (Assessment.GetFleetBombardmentStrength(fleet) >= demand.BombardmentStrength)
-                count++;
-            return count;
+        /// <summary>
+        /// Checks each attack requirement against the ships and passengers that can depart.
+        /// </summary>
+        /// <param name="fleet">The fleet preparing to attack.</param>
+        /// <param name="target">The known attack target.</param>
+        /// <returns>The capability checks shared by allocation and readiness reporting.</returns>
+        public (
+            bool Operational,
+            bool Combat,
+            bool Regiments,
+            bool Capacity,
+            bool Strength,
+            bool Bombardment
+        ) GetAttackCapabilities(Fleet fleet, Planet target)
+        {
+            AIAttackDemand demand = GetAttackDemand(target, fleet);
+            if (demand == null)
+                return default;
+            var required = GetAttackRegimentRequirements(target, fleet);
+            AIFleetDeparture departure = GetFleetDeparture(fleet, target);
+            var troops = departure?.GetRegiments();
+            int combat =
+                departure?.CombatStrength
+                ?? Assessment.GetReadyFleetCombatValueAgainstCapitalShips(fleet);
+            return (
+                fleet?.HasOperationalCapitalShips() == true,
+                combat > 0 && combat >= demand.CombatStrength,
+                (troops?.Count ?? Assessment.GetReadyFleetRegimentCount(fleet)) >= required.Count,
+                (troops?.Capacity ?? Assessment.GetReadyFleetRegimentCapacity(fleet))
+                    >= required.Count,
+                (troops?.Strength ?? Assessment.GetReadyFleetRegimentAttackStrength(fleet))
+                    >= required.Strength,
+                (
+                    departure?.GetBombardmentStrength()
+                    ?? Assessment.GetFleetBombardmentStrength(fleet)
+                ) >= demand.BombardmentStrength
+            );
+        }
+
+        /// <summary>
+        /// Measures the force available for an attack when considering ship transfers.
+        /// </summary>
+        /// <param name="fleet">The fleet requesting reinforcements.</param>
+        /// <param name="target">The attack destination.</param>
+        /// <returns>Combat, troop and bombardment values after any necessary split.</returns>
+        internal (
+            int Combat,
+            int Count,
+            int Capacity,
+            int Strength,
+            int Bombardment
+        ) GetProjectedAttackForce(Fleet fleet, Planet target)
+        {
+            AIFleetDeparture departure = GetFleetDeparture(fleet, target);
+            var troops = departure?.GetRegiments();
+            return (
+                departure?.CombatStrength
+                    ?? Assessment.GetProjectedFleetCombatValueAgainstCapitalShips(fleet),
+                troops?.Count ?? Assessment.GetFleetLoadedRegimentCount(fleet),
+                troops?.Capacity ?? Assessment.GetFleetRegimentCapacity(fleet),
+                troops?.Strength ?? Assessment.GetProjectedFleetRegimentAttackStrength(fleet),
+                departure?.GetBombardmentStrength()
+                    ?? Assessment.GetProjectedFleetBombardmentStrength(fleet)
+            );
         }
 
         /// <summary>
@@ -557,13 +734,158 @@ namespace Rebellion.AI
         /// </summary>
         /// <param name="fleet">The fleet to inspect.</param>
         /// <param name="targetPlanet">The target planet.</param>
+        /// <param name="projected">Whether an existing order may count committed reinforcements.</param>
+        /// <param name="refreshDeparture">Whether to recheck the live ships before departure.</param>
         /// <returns>True when ready combat strength satisfies the orbital demand.</returns>
-        internal bool CanWinOrbitalCombat(Fleet fleet, Planet targetPlanet)
+        internal bool CanWinOrbitalCombat(
+            Fleet fleet,
+            Planet targetPlanet,
+            bool projected = false,
+            bool refreshDeparture = false
+        )
         {
             int required = GetAttackDemand(targetPlanet, fleet)?.OrbitalStrength ?? 0;
             return required > 0
-                && fleet?.HasOperationalCapitalShips() == true
-                && Assessment.GetReadyFleetCombatValueAgainstCapitalShips(fleet) >= required;
+                && fleet != null
+                && GetOrbitalEngagementStrength(fleet, targetPlanet, projected, refreshDeparture)
+                    >= required;
+        }
+
+        /// <summary>
+        /// Checks whether this engagement needs a projected departure after separating damaged ships.
+        /// </summary>
+        /// <param name="fleet">The fleet being evaluated.</param>
+        /// <param name="target">The orbital engagement target.</param>
+        /// <returns>True when the target is remote and only part of the fleet can travel.</returns>
+        internal bool RequiresSplitDeparture(Fleet fleet, Planet target) =>
+            fleet != null
+            && target != null
+            && fleet.Movement == null
+            && Assessment.GetFleetPlanet(fleet)?.InstanceID != target.InstanceID
+            && Assessment.GetSplitFleetTravelRating(fleet) > 0;
+
+        /// <summary>
+        /// Returns the force available for a remote attack that requires splitting the fleet.
+        /// </summary>
+        /// <param name="fleet">The fleet being evaluated.</param>
+        /// <param name="target">The prospective destination.</param>
+        /// <param name="refresh">Whether to recheck the live departure before committing orders.</param>
+        /// <returns>The departing force, or null when the full fleet can be used.</returns>
+        internal AIFleetDeparture GetFleetDeparture(
+            Fleet fleet,
+            Planet target,
+            bool refresh = false
+        ) => RequiresSplitDeparture(fleet, target) ? GetSplitDeparture(fleet, refresh) : null;
+
+        /// <summary>
+        /// Shares the projected ships and transfers for a split across the turn's decisions.
+        /// </summary>
+        /// <param name="fleet">The stationary fleet under consideration.</param>
+        /// <param name="refresh">Whether to recheck the live composition.</param>
+        /// <returns>The projected split, or null when separate departure is unavailable.</returns>
+        internal AIFleetDeparture GetSplitDeparture(Fleet fleet, bool refresh = false)
+        {
+            if (
+                fleet == null
+                || fleet.Movement != null
+                || Assessment.GetSplitFleetTravelRating(fleet) <= 0
+            )
+                return null;
+
+            _fleetDepartures ??= new();
+            if (refresh || !_fleetDepartures.TryGetValue(fleet, out AIFleetDeparture departure))
+            {
+                departure = AIFleetMovement.ProjectDeparture(this, fleet);
+                _fleetDepartures[fleet] = departure;
+            }
+            return departure;
+        }
+
+        /// <summary>
+        /// Checks whether the current force can launch an assault or a bombardment.
+        /// </summary>
+        /// <param name="fleet">The fleet preparing to depart.</param>
+        /// <param name="target">The destination known to the faction.</param>
+        /// <returns>Whether an attack can begin with the available ships and troops.</returns>
+        internal bool CanLaunchAttack(Fleet fleet, Planet target)
+        {
+            if (Assessment.GetPlanetOrbitalIntelAge(target) == int.MaxValue)
+                return false;
+
+            var readiness = GetAttackReadiness(fleet, target);
+            return (readiness.FleetReady && readiness.RegimentsReady)
+                || CanLaunchBombardment(fleet, target);
+        }
+
+        /// <summary>
+        /// Checks whether the departing ships can support assigning the fleet an attack target.
+        /// </summary>
+        /// <param name="fleet">The fleet requesting the target.</param>
+        /// <param name="target">The prospective target.</param>
+        /// <returns>True when an intact fleet or a sufficient departing force can claim the target.</returns>
+        internal bool CanClaimAttackTarget(Fleet fleet, Planet target) =>
+            CanPlanFleetTravel(fleet, target)
+            && (!RequiresSplitDeparture(fleet, target) || CanLaunchAttack(fleet, target));
+
+        /// <summary>
+        /// Checks whether a fleet can take enough ready troops to a remote colony.
+        /// </summary>
+        /// <param name="fleet">The colonization fleet.</param>
+        /// <param name="target">The proposed colony or campaign entry.</param>
+        /// <param name="refresh">Whether to reassess passage immediately before leaving.</param>
+        /// <returns>True when the troops can reach the colony or the fleet is already committed in transit.</returns>
+        internal bool CanCarryColonists(Fleet fleet, Planet target, bool refresh = false)
+        {
+            if (
+                fleet.Movement != null
+                || Assessment.GetFleetPlanet(fleet)?.InstanceID == target.InstanceID
+            )
+                return true;
+
+            int regiments =
+                GetFleetDeparture(fleet, target, refresh)?.GetRegiments().Count
+                ?? Assessment.GetReadyFleetRegimentCount(fleet);
+            return regiments
+                >= Math.Max(
+                    1,
+                    Game.Config.AI.FleetDeployment.ColonizationFleetMinimumRegimentCount
+                );
+        }
+
+        /// <summary>
+        /// Returns the strength a fleet can actually bring to a defense target.
+        /// </summary>
+        /// <param name="fleet">The prospective defender.</param>
+        /// <param name="target">The threatened planet.</param>
+        /// <returns>The strength of the ships and passengers that can reach the target.</returns>
+        internal int GetDefenseCombatValue(Fleet fleet, Planet target) =>
+            GetFleetDeparture(fleet, target)?.GetCombatValue()
+            ?? Assessment.GetFleetCombatValue(fleet);
+
+        /// <summary>
+        /// Reads the force that can reach the target using one split projection per turn.
+        /// </summary>
+        /// <param name="fleet">The fleet being evaluated.</param>
+        /// <param name="target">The orbital engagement target.</param>
+        /// <param name="projected">Whether an existing order may count committed reinforcements.</param>
+        /// <param name="refreshDeparture">Whether execution must check the current split composition.</param>
+        /// <returns>The capital-target combat value available for the engagement.</returns>
+        private int GetOrbitalEngagementStrength(
+            Fleet fleet,
+            Planet target,
+            bool projected = false,
+            bool refreshDeparture = false
+        )
+        {
+            AIFleetDeparture departure = GetFleetDeparture(fleet, target, refreshDeparture);
+            if (departure != null)
+                return departure.CombatStrength;
+
+            if (projected)
+                return Assessment.GetProjectedFleetCombatValueAgainstCapitalShips(fleet);
+            return fleet.HasOperationalCapitalShips()
+                ? Assessment.GetReadyFleetCombatValueAgainstCapitalShips(fleet)
+                : 0;
         }
 
         /// <summary>

@@ -739,15 +739,17 @@ namespace Rebellion.Gameplay
             if (requiredProgress <= 0)
                 return 0;
 
-            List<Building> facilities = producer
+            var facilities = producer
                 .GetProductionFacilities(type)
-                .Where(facility => facility.GetProcessRate() > 0)
-                .ToList();
-            if (facilities.Count == 0)
+                .Select(facility =>
+                    (FirstTick: GetNextProductionTick(facility), Rate: facility.GetProcessRate())
+                )
+                .ToArray();
+            if (facilities.Length == 0)
                 return null;
 
-            long fastestUpperBound = GetNextProductionTick(facilities[0]);
-            long fastestRate = facilities.Min(facility => facility.GetProcessRate());
+            long fastestUpperBound = facilities[0].FirstTick;
+            long fastestRate = facilities[0].Rate;
             if (requiredProgress > 1)
             {
                 long remainingPoints = requiredProgress - 1;
@@ -786,19 +788,18 @@ namespace Rebellion.Gameplay
         /// <param name="requiredProgress">The point count at which counting may stop.</param>
         /// <returns>The available production points, capped at the required amount.</returns>
         private static long GetProductionProgressAtTick(
-            IReadOnlyList<Building> facilities,
+            (long FirstTick, int Rate)[] facilities,
             long tick,
             long requiredProgress
         )
         {
             long points = 0;
-            foreach (Building facility in facilities)
+            foreach (var (firstTick, rate) in facilities)
             {
-                long firstTick = GetNextProductionTick(facility);
                 if (tick < firstTick)
                     continue;
 
-                points += 1 + (tick - firstTick) / facility.GetProcessRate();
+                points += 1 + (tick - firstTick) / rate;
                 if (points >= requiredProgress)
                     return requiredProgress;
             }

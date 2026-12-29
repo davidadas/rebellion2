@@ -107,6 +107,21 @@ public sealed class InstalledModContent
     public string BasePackID;
     public string BasePackVersion;
     public bool IsPack;
+
+    /// <summary>
+    /// Validated add-ons without a pack requirement are installed once for all packs.
+    /// </summary>
+    public bool SupportsAllPacks =>
+        !IsPack && string.IsNullOrEmpty(BasePackID) && string.IsNullOrEmpty(BasePackVersion);
+
+    /// <summary>
+    /// Checks whether the add-on can participate in this pack release.
+    /// </summary>
+    /// <param name="id">The selected game pack ID.</param>
+    /// <param name="version">The selected game pack release.</param>
+    /// <returns>Whether this mod supports the selected release.</returns>
+    public bool SupportsPack(string id, string version) =>
+        !IsPack && (SupportsAllPacks || BasePackID == id && BasePackVersion == version);
 }
 
 /// <summary>

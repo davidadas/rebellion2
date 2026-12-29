@@ -52,7 +52,7 @@ namespace Rebellion.AI.Phases
                 bool canExecute = proposal?.CanExecute(context) == true;
                 if (canExecute)
                 {
-                    proposal.Execute(context);
+                    proposal.ExecuteValidated(context);
                     if (proposal is not AIManufactureProposal)
                         context.InvalidateManufacturingBudget();
                 }

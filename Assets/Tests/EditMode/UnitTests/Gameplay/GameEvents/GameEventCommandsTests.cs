@@ -45,6 +45,171 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             );
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ProcessScheduledEvents_RecurringDuplicateArrival_WaitsForNextInterval(
+            bool randomInterval
+        )
+        {
+            GameRoot game = BuildGame(out Planet planet, out _);
+            game.AttachNode(EntityFactory.CreateOfficer("pilot", "empire"), planet);
+            GameEventCommands commands = new(
+                game,
+                game.Random,
+                new GameActionCommands(game, game.Random)
+            );
+            RandomOutcome Outcome() =>
+                new()
+                {
+                    Actions =
+                    {
+                        new AddOfficerAction
+                        {
+                            PlanetInstanceID = planet.InstanceID,
+                            Officer = new Officer
+                            {
+                                InstanceID = "pilot",
+                                TypeID = "T",
+                                OwnerInstanceID = "empire",
+                            },
+                        },
+                    },
+                };
+            GameEvent arrival = new()
+            {
+                InstanceID = "arrival",
+                MaximumActivations = 1,
+                Schedule = randomInterval
+                    ? new GameEventSchedule
+                    {
+                        RandomInterval = new RandomInterval
+                        {
+                            MinimumTicks = 100,
+                            MaximumTicks = 100,
+                        },
+                    }
+                    : new GameEventSchedule
+                    {
+                        Every = new EveryTicks { Ticks = 100, InitialDelayTicks = 100 },
+                    },
+                Actions =
+                {
+                    new RollOutcomeAction { Outcomes = { Outcome(), Outcome() } },
+                    new SetEventVariableAction { Key = "reward", Operand = 1 },
+                },
+            };
+            commands.InstallDefinitions(new[] { arrival });
+            long before = game.RandomIndex;
+            for (int tick = 100; tick < 200; tick++)
+            {
+                game.CurrentTick = tick;
+                commands.ProcessScheduledEvents(game.GetEventPool());
+            }
+            GameEventState state = game.EventRuntime.GetState("arrival");
+            Assert.That(game.RandomIndex - before, Is.EqualTo(1));
+            Assert.That(state.NextEligibleTick, Is.EqualTo(200));
+            Assert.That(state.ActivationCount, Is.Zero);
+            Assert.That(game.EventRuntime.GetVariable("reward"), Is.Zero);
+            game.CurrentTick = 200;
+            commands.ProcessScheduledEvents(game.GetEventPool());
+            Assert.That(game.RandomIndex - before, Is.EqualTo(2));
+            Assert.That(state.NextEligibleTick, Is.EqualTo(300));
+        }
+
+        [Test]
+        public void ProcessScheduledEvents_DuplicateArrival_StopsBeforeRewardAndPreservesActivation()
+        {
+            _game.GetFactions().Add(new Faction { InstanceID = "owner" });
+            PlanetSector sector = new() { InstanceID = "sector" };
+            _game.AttachNode(sector, _game.Galaxy);
+            _game.AttachNode(new Planet { InstanceID = "p", OwnerInstanceID = "owner" }, sector);
+            GameEvent Arrival(string id) =>
+                new()
+                {
+                    InstanceID = id,
+                    MaximumActivations = 1,
+                    Schedule = new GameEventSchedule { At = new AtTick { Tick = 1 } },
+                    Actions =
+                    {
+                        new AddOfficerAction
+                        {
+                            PlanetInstanceID = "p",
+                            Officer = new Officer
+                            {
+                                InstanceID = "pilot",
+                                TypeID = "T",
+                                OwnerInstanceID = "owner",
+                            },
+                        },
+                    },
+                };
+            GameEvent second = Arrival("second");
+            second.Actions.Add(new SetEventVariableAction { Key = "reward", Operand = 1 });
+            _system.InstallDefinitions(new[] { Arrival("first"), second });
+            _game.CurrentTick = 1;
+            _system.ProcessScheduledEvents(_game.GetEventPool());
+            Assert.That(_game.RegisteredOfficers.Single().InstanceID, Is.EqualTo("pilot"));
+            Assert.That(_game.EventRuntime.GetState("first").ActivationCount, Is.EqualTo(1));
+            Assert.That(_game.EventRuntime.GetState("second").ActivationCount, Is.Zero);
+            Assert.That(_game.EventRuntime.GetVariable("reward"), Is.Zero);
+        }
+
+        [Test]
+        public void ValidateEvents_InvalidArrivalOwner_RejectsEventWithoutActivationOrReward()
+        {
+            GameEvent arrival = new()
+            {
+                InstanceID = "arrival",
+                MaximumActivations = 1,
+                Schedule = new GameEventSchedule { At = new AtTick { Tick = 1 } },
+                Actions =
+                {
+                    new AddOfficerAction
+                    {
+                        Officer = new Officer
+                        {
+                            InstanceID = "pilot",
+                            TypeID = "T",
+                            OwnerInstanceID = "missing",
+                        },
+                    },
+                    new SetEventVariableAction { Key = "reward", Operand = 1 },
+                },
+            };
+            Assert.That(
+                () => _system.ValidateEvents(new[] { arrival }),
+                Throws.InvalidOperationException.With.Message.Contains("missing")
+            );
+            _game.CurrentTick = 1;
+            _game.GetEventPool().Add(arrival);
+            _system.ProcessScheduledEvents(_game.GetEventPool());
+            Assert.That(_game.EventRuntime.GetVariable("reward"), Is.Zero);
+            Assert.That(_game.EventRuntime.GetState("arrival").ActivationCount, Is.Zero);
+            Assert.That(_game.RegisteredOfficers, Is.Empty);
+        }
+
+        [Test]
+        public void ValidateDefinition_ArrivalWithoutTypeID_IdentifiesOfficer()
+        {
+            GameEvent arrival = new()
+            {
+                InstanceID = "arrival",
+                Schedule = new GameEventSchedule { At = new AtTick { Tick = 1 } },
+                Actions =
+                {
+                    new AddOfficerAction
+                    {
+                        Officer = new Officer { InstanceID = "pilot", OwnerInstanceID = "FNALL1" },
+                    },
+                },
+            };
+
+            InvalidOperationException error = Assert.Throws<InvalidOperationException>(() =>
+                GameEventCommands.ValidateDefinition(arrival)
+            );
+            Assert.That(error.Message, Does.Contain("pilot").And.Contain("TypeID"));
+        }
+
         [Test]
         public void ProcessScheduledEvents_ReserveOfficers_ReleasesWhenConditionMatches()
         {
@@ -3291,6 +3456,162 @@ namespace Rebellion.Tests.Gameplay.GameEvents
 
             Assert.AreEqual(1, _game.EventRuntime.GetVariable("luke.heritage.revealed"));
             Assert.IsFalse(_game.GetEventPool().Contains(gameEvent));
+            Assert.AreEqual(1, _game.EventRuntime.GetState(gameEvent.InstanceID).ActivationCount);
+        }
+
+        [Test]
+        public void InstallDefinitions_HeadquartersFactionAsMessageAudio_RejectsBinding()
+        {
+            GameEvent report = new()
+            {
+                InstanceID = "report",
+                Triggers =
+                {
+                    new HeadquartersLostTrigger
+                    {
+                        Bindings =
+                        {
+                            new GameBinding { Argument = "Defender", As = "$defender" },
+                        },
+                    },
+                },
+                Actions =
+                {
+                    new SendMessageAction
+                    {
+                        RecipientFactionBinding = "$defender",
+                        BackgroundAudio = new MessageAudio { Binding = "$defender" },
+                    },
+                },
+            };
+
+            InvalidOperationException error = Assert.Throws<InvalidOperationException>(() =>
+                _system.InstallDefinitions(new[] { report })
+            );
+
+            StringAssert.Contains("background audio binding '$defender'", error.Message);
+        }
+
+        [TestCase("Attacker", "empire")]
+        [TestCase("Defender", "rebels")]
+        public void ProcessTriggeredEvents_HeadquartersFactionBinding_ComparesAndAddressesFaction(
+            string argument,
+            string expected
+        )
+        {
+            GameRoot game = BuildGame(out _, out Planet capital);
+            using GameSession session = TestGameData.CreateSession(game);
+            GameEvent report = SerializationHelper.Deserialize<GameEvent>(
+                $@"<GameEvent>
+                  <InstanceID>report</InstanceID>
+                  <Triggers><HeadquartersLost>
+                    <Bindings>
+                      <Bind Argument='{argument}' As='$recipient'/>
+                      <Bind Argument='Planet' As='$planet'/>
+                    </Bindings>
+                  </HeadquartersLost></Triggers>
+                  <Conditionals><EvaluateBinding Binding='$recipient' Comparison='Equal' CompareTo='{expected}'/></Conditionals>
+                  <Actions><SendMessage RecipientFactionBinding='$recipient' LocationBinding='$planet'>
+                    <Subject>Headquarters lost</Subject>
+                  </SendMessage></Actions>
+                </GameEvent>"
+            );
+            session.GameEventCommands.InstallDefinitions(new[] { report });
+            HeadquartersCapturedResult capture = new()
+            {
+                Planet = capital,
+                Attacker = game.GetFactionByOwnerInstanceID("empire"),
+                Defender = game.GetFactionByOwnerInstanceID("rebels"),
+            };
+
+            MessageDeliveredResult delivery = session
+                .GameEventCommands.ProcessTriggeredEvents(new[] { capture })
+                .OfType<MessageDeliveredResult>()
+                .Single();
+
+            Assert.AreEqual(expected, delivery.Recipient.InstanceID);
+            Assert.AreEqual(capital.InstanceID, delivery.Message.EventLocationInstanceID);
+        }
+
+        [Test]
+        public void ProcessTriggeredEvents_NeutralCapitalWithoutAttacker_OnlyMessagesDefender()
+        {
+            GameRoot game = BuildGame(out _, out Planet capital);
+            using GameSession session = TestGameData.CreateSession(game);
+            GameEvent report = new()
+            {
+                InstanceID = "report",
+                Triggers =
+                {
+                    new HeadquartersLostTrigger
+                    {
+                        Bindings =
+                        {
+                            new GameBinding { Argument = "Attacker", As = "$attacker" },
+                            new GameBinding { Argument = "Defender", As = "$defender" },
+                        },
+                    },
+                },
+                Actions =
+                {
+                    new SendMessageAction
+                    {
+                        RecipientFactionBinding = "$attacker",
+                        Subject = "Attack",
+                    },
+                    new SendMessageAction
+                    {
+                        RecipientFactionBinding = "$defender",
+                        Subject = "Loss",
+                    },
+                },
+            };
+            session.GameEventCommands.InstallDefinitions(new[] { report });
+            HeadquartersNeutralizedResult loss = new()
+            {
+                Planet = capital,
+                Defender = game.GetFactionByOwnerInstanceID("rebels"),
+            };
+
+            MessageDeliveredResult delivery = session
+                .GameEventCommands.ProcessTriggeredEvents(new[] { loss })
+                .OfType<MessageDeliveredResult>()
+                .Single();
+
+            Assert.AreSame(loss.Defender, delivery.Recipient);
+            Assert.AreEqual("Loss", delivery.Message.Title);
+        }
+
+        [Test]
+        public void ProcessTriggeredEvents_HeadquartersLostResult_ActivatesMatchingEvent()
+        {
+            GameEvent gameEvent = new GameEvent
+            {
+                InstanceID = "HEADQUARTERS_DESTROYED",
+                MaximumActivations = 1,
+                Triggers = new List<GameTrigger>
+                {
+                    new HeadquartersLostTrigger
+                    {
+                        Outcome = HeadquartersLossOutcome.Destroyed,
+                        SourceEventInstanceID = "SABOTAGE_EVENT",
+                    },
+                },
+                Actions = new List<GameAction>
+                {
+                    new SetEventVariableAction { Key = "headquarters.destroyed", Operand = 1 },
+                },
+            };
+            _game.GetEventPool().Add(gameEvent);
+
+            _system.ProcessTriggeredEvents(
+                new[]
+                {
+                    new HeadquartersDestroyedResult { SourceEventInstanceID = "SABOTAGE_EVENT" },
+                }
+            );
+
+            Assert.AreEqual(1, _game.EventRuntime.GetVariable("headquarters.destroyed"));
             Assert.AreEqual(1, _game.EventRuntime.GetState(gameEvent.InstanceID).ActivationCount);
         }
 

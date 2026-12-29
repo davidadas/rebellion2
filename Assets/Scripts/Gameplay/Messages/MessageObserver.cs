@@ -115,8 +115,16 @@ namespace Rebellion.Gameplay
             _messageFactory.CreateMessages(
                 (results ?? Array.Empty<GameResult>()).Where(result =>
                     result != null
-                    && result.ReportContext == null
                     && string.IsNullOrWhiteSpace(result.SourceEventInstanceID)
+                    // The encounter story is separate from custody and health reports.
+                    && (
+                        result.ReportContext == null
+                        || result.ReportContext is DuelResult
+                            && result
+                                is OfficerCaptureStateResult
+                                    or OfficerInjuredResult
+                                    or OfficerKilledResult
+                    )
                 ),
                 _game
             );

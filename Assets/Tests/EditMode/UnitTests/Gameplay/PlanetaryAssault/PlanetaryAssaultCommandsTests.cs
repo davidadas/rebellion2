@@ -144,6 +144,7 @@ namespace Rebellion.Tests.Gameplay
             inbound.ManufacturingStatus = ManufacturingStatus.Complete;
             game.AttachNode(present, transport);
             game.AttachNode(inbound, carrier);
+            CollectionAssert.AreEqual(new[] { inbound }, carrier.GetEmbarkedUnits<Starfighter>());
 
             PlanetaryAssaultResult result = MakePlanetaryAssault(game, new SequenceRNG())
                 .TryExecute(new[] { fleet }, planet);
@@ -159,6 +160,24 @@ namespace Rebellion.Tests.Gameplay
                     )
                     .Select(unit => unit.InstanceID)
             );
+        }
+
+        [Test]
+        public void CaptureFleetUnits_MovingFleet_KeepsPassengersAboardButOmitsFleetAtDestination()
+        {
+            GameRoot game = CreateGame();
+            (Planet planet, _) = CreatePlanet(game, "p1", "alliance");
+            Fleet fleet = AddAssaultFleet(game, planet, "empire", regimentCount: 1);
+            CapitalShip ship = fleet.GetChildren<CapitalShip>().Single();
+            Officer incoming = EntityFactory.CreateOfficer("incoming", "empire");
+            incoming.Movement = TestMovement.Create();
+            game.AttachNode(incoming, ship);
+            fleet.Movement = TestMovement.Create();
+
+            Assert.AreEqual(1, ship.GetEmbarkedPersonnelCount());
+            Assert.AreEqual(1, fleet.GetOperationalCapitalShipCount());
+            Assert.IsEmpty(planet.GetStationedUnits<Fleet>());
+            Assert.IsEmpty(CombatUnitSnapshot.CaptureFleetUnits(new[] { fleet }));
         }
 
         [Test]
