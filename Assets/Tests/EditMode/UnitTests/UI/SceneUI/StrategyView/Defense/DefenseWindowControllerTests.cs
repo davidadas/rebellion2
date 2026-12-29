@@ -442,12 +442,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Defense
                     EventSystem.current = previous;
             }
 
-            static bool OutsideSurface(
-                PointerEventData data,
-                Vector2 position,
-                out int x,
-                out int y
-            )
+            static bool OutsideSurface(PointerEventData _, Vector2 __, out int x, out int y)
             {
                 x = y = 0;
                 return false;
