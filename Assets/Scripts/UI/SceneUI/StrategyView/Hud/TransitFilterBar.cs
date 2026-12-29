@@ -5,7 +5,7 @@ using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 /// <summary>
-/// Compact legacy-style switches for the seven transit categories.
+/// Compact legacy-style switches for the six transit categories.
 /// </summary>
 internal sealed class TransitFilterBar
 {
@@ -18,7 +18,6 @@ internal sealed class TransitFilterBar
         new(0, 0),
         new(31, 0),
         new(62, 0),
-        new(31, 20),
         new(195, 0),
         new(226, 0),
         new(257, 0),
@@ -32,7 +31,6 @@ internal sealed class TransitFilterBar
     )[] Items =
     {
         (MapTransitType.Fleet, "FLEET", "Fleets", PlanetIcon.Fleet),
-        (MapTransitType.CapitalShip, "SHIP", "Capital ships", PlanetIcon.Fleet),
         (MapTransitType.Starfighter, "FTR", "Starfighters", PlanetIcon.Fleet),
         (MapTransitType.Officer, "OFF", "Officers", PlanetIcon.Mission),
         (MapTransitType.SpecialForces, "SPEC", "Special forces", PlanetIcon.Mission),

@@ -12,13 +12,12 @@ public enum MapTransitType
 {
     None = 0,
     Fleet = 1 << 0,
-    CapitalShip = 1 << 1,
     Starfighter = 1 << 2,
     Officer = 1 << 3,
     SpecialForces = 1 << 4,
     Regiment = 1 << 5,
     Building = 1 << 6,
-    All = Fleet | CapitalShip | Starfighter | Officer | SpecialForces | Regiment | Building,
+    All = Fleet | Starfighter | Officer | SpecialForces | Regiment | Building,
 }
 
 /// <summary>
@@ -133,15 +132,17 @@ internal sealed class MapTransitOverlay
                 continue;
 
             MapTransitRenderData[] icons = group
-                .GroupBy(transit => (
-                    transit.Type,
-                    transit.OwnerInstanceID,
-                    transit.Destination,
-                    transit.Via,
-                    transit.Color,
-                    transit.Icon,
-                    transit.IconBounds
-                ))
+                .GroupBy(transit =>
+                    (
+                        transit.Type,
+                        transit.OwnerInstanceID,
+                        transit.Destination,
+                        transit.Via,
+                        transit.Color,
+                        transit.Icon,
+                        transit.IconBounds
+                    )
+                )
                 .Select(journeys => journeys.First())
                 .ToArray();
             int count = icons.Length;

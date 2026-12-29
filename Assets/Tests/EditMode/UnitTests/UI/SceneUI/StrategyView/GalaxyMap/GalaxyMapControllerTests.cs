@@ -80,7 +80,6 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.GalaxyMap
                 MapTransitType type in new[]
                 {
                     MapTransitType.Fleet,
-                    MapTransitType.CapitalShip,
                     MapTransitType.Starfighter,
                     MapTransitType.Officer,
                     MapTransitType.SpecialForces,
@@ -97,6 +96,11 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.GalaxyMap
                 button.onClick.Invoke();
                 Assert.AreEqual(MapTransitType.All, _controller.VisibleTransitTypes);
             }
+            Assert.IsNull(hud.transform.Find("TransitFilters/TransitFilter-CapitalShip"));
+            Assert.AreEqual(
+                6,
+                hud.transform.Find("TransitFilters").GetComponentsInChildren<Button>().Length
+            );
             Assert.Throws<ArgumentOutOfRangeException>(() =>
                 _controller.ToggleTransitType(MapTransitType.All)
             );

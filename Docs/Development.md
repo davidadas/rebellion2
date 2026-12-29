@@ -45,8 +45,10 @@ overlay artwork. Change this mapping to specialize unit icons without changing
 either map. The renderer crops transparent padding and applies the faction color.
 Units of the same type and faction sharing a position, route, and artwork use one
 icon; other co-located journeys are arranged together over thin light-gray lines.
-The HUD's seven transit switches independently filter fleets, capital ships,
-starfighters, officers, special forces, troops, and buildings in both views without
-refreshing intelligence.
+The HUD's six transit switches filter fleets, independently traveling starfighters,
+officers, special forces, troops, and buildings in both views without refreshing
+intelligence. Capital ships use the fleet filter, including ships traveling separately
+to a fleet. Starfighters carried by a moving fleet or capital ship use the carrier's
+fleet marker and filter; independently traveling starfighters remain separate.
 Galaxy lines are hidden behind open sector windows. Sector windows clip each
 remaining leg to the map interior, including routes crossing between two offscreen points.

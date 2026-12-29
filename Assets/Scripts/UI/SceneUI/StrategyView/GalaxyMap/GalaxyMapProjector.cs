@@ -176,7 +176,12 @@ public sealed class GalaxyMapProjector
         unit switch
         {
             Fleet => MapTransitType.Fleet,
-            CapitalShip => MapTransitType.CapitalShip,
+            CapitalShip => MapTransitType.Fleet,
+            Starfighter fighter
+                when fighter.Movement == null
+                    && fighter.GetParent() is IMovable carrier
+                    && carrier is Fleet or CapitalShip
+                    && carrier.OwnerInstanceID == fighter.OwnerInstanceID => MapTransitType.Fleet,
             Starfighter => MapTransitType.Starfighter,
             Officer => MapTransitType.Officer,
             SpecialForces => MapTransitType.SpecialForces,
