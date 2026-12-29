@@ -48,7 +48,9 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .Single(dropdown => dropdown.name == "OfficerArtworkSetSelector");
             Assert.IsTrue(selector.gameObject.activeInHierarchy);
             CollectionAssert.AreEqual(
-                includesJediSet ? new[] { "Default", "Jedi/Sith" } : new[] { "Default" },
+                includesJediSet
+                    ? new[] { "Default", "Trainee", "Jedi Student", "Jedi Knight", "Jedi Master" }
+                    : new[] { "Default" },
                 selector.options.Select(option => option.text).ToArray()
             );
             if (includesJediSet)

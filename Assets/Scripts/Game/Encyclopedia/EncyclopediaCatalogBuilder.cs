@@ -128,7 +128,7 @@ namespace Rebellion.Game.Encyclopedia
                     continue;
                 if (!known.Add(officer.TypeID))
                 {
-                    if (!officer.UsesJediImageSet || !updatedTypes.Add(officer.TypeID))
+                    if (!officer.UsesForceRankImageSet || !updatedTypes.Add(officer.TypeID))
                         continue;
                     int index = entries.FindIndex(entry =>
                         entry.TypeID == officer.TypeID
@@ -149,7 +149,7 @@ namespace Rebellion.Game.Encyclopedia
                     : CreateEntry(officer, EncyclopediaEntryCategory.Personnel, defaultBackground);
                 if (entry == null)
                     continue;
-                if (authored != null && officer.UsesJediImageSet)
+                if (authored != null && officer.UsesForceRankImageSet)
                     ApplyOfficerArtwork(entry, officer);
                 updatedTypes.Add(officer.TypeID);
                 entry.VisibleFactionInstanceID =
@@ -161,16 +161,16 @@ namespace Rebellion.Game.Encyclopedia
         }
 
         /// <summary>
-        /// Updates an existing personnel entry with the officer's trained artwork.
+        /// Updates an existing personnel entry with the officer's Force-rank artwork.
         /// </summary>
         /// <param name="entry">The independent entry to update.</param>
-        /// <param name="officer">The trained officer.</param>
-        /// <returns>Whether a trained image was applied.</returns>
+        /// <param name="officer">The Force-ranked officer.</param>
+        /// <returns>Whether a Force-rank image was applied.</returns>
         private static bool ApplyOfficerArtwork(EncyclopediaEntry entry, Officer officer)
         {
             bool changed = false;
             OfficerImageSet images = officer.GetImageSet();
-            if (officer.HasJediImagePath(OfficerArtworkSlot.Encyclopedia))
+            if (officer.HasForceRankImagePath(OfficerArtworkSlot.Encyclopedia))
             {
                 entry.ImageFallbackPath =
                     officer.GetFallbackImagePath(OfficerArtworkSlot.Encyclopedia)
@@ -178,7 +178,7 @@ namespace Rebellion.Game.Encyclopedia
                 entry.ImagePath = images.EncyclopediaImagePath;
                 changed = true;
             }
-            if (officer.HasJediImagePath(OfficerArtworkSlot.Background))
+            if (officer.HasForceRankImagePath(OfficerArtworkSlot.Background))
             {
                 entry.BackgroundFallbackPath =
                     officer.GetFallbackImagePath(OfficerArtworkSlot.Background)
@@ -302,17 +302,16 @@ namespace Rebellion.Game.Encyclopedia
                 DisplayName = entity.DisplayName,
                 Category = category,
                 OwnerInstanceID = owner,
-                ImagePath =
-                    entity is Officer imageOfficer
-                        ? imageOfficer.GetImagePath(OfficerArtworkSlot.Encyclopedia)
-                        : entity.EncyclopediaImagePath,
+                ImagePath = entity is Officer imageOfficer
+                    ? imageOfficer.GetImagePath(OfficerArtworkSlot.Encyclopedia)
+                    : entity.EncyclopediaImagePath,
                 BackgroundImagePath = GetArtworkBackground(entity, owner, defaultBackground),
                 ImageFallbackPath = (entity as Officer)?.GetFallbackImagePath(
                     OfficerArtworkSlot.Encyclopedia
                 ),
                 BackgroundFallbackPath =
                     entity is Officer officer
-                    && officer.HasJediImagePath(OfficerArtworkSlot.Background)
+                    && officer.HasForceRankImagePath(OfficerArtworkSlot.Background)
                         ? officer.GetFallbackImagePath(OfficerArtworkSlot.Background)
                             ?? defaultBackground?.Invoke(entity, owner)
                         : null,

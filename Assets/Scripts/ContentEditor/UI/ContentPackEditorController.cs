@@ -1371,9 +1371,11 @@ public sealed class ContentPackEditorController : MonoBehaviour
         {
             ContentPackEditorRecord record = selectedField.Record;
             string recordKey = record.Key;
-            bool jediArtwork =
+            string rankImageSetElement = ContentEditorInspectorLayout.IsForceRankImageSetElement(
                 selectedField.Container?.Name.LocalName
-                == ContentEditorInspectorLayout.JediImageSetElementName;
+            )
+                ? selectedField.Container.Name.LocalName
+                : null;
             project.RequireOwnedRecord(record);
             if (!ContentEditorArtworkEffectGenerator.TryGetStyle(record, effect, out var style))
                 throw new ArgumentException(
@@ -1596,7 +1598,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
                             record,
                             member,
                             output.SubjectMember,
-                            jediArtwork ? fields : null
+                            rankImageSetElement != null ? fields : null
                         );
                         if (exact.Image == null)
                             exact = ContentEditorTravelReference.ResolveUnitPattern(
@@ -2447,9 +2449,12 @@ public sealed class ContentPackEditorController : MonoBehaviour
                                 .FirstOrDefault(candidate => candidate.Key == recordKey);
                             if (refreshed != null)
                                 PreviewArtworkEffect(
-                                    jediArtwork
+                                    rankImageSetElement != null
                                         ? ContentEditorInspectorLayout
-                                            .GetJediArtworkFields(refreshed)
+                                            .GetForceRankArtworkFields(
+                                                refreshed,
+                                                rankImageSetElement
+                                            )
                                             .Single(field =>
                                                 field.MemberName == outputs[output].Field.MemberName
                                             )

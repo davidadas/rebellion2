@@ -262,13 +262,23 @@ public sealed class UIContext
     }
 
     /// <summary>
-    /// Resolves an officer image, retaining its original artwork if the trained image is missing.
+    /// Resolves an officer image, cascading through active Force-rank tiers down to default artwork if a texture is missing.
     /// </summary>
     /// <param name="officer">The represented officer.</param>
     /// <param name="slot">The artwork slot being displayed.</param>
-    /// <returns>The active or original image, when available.</returns>
-    public Texture2D GetOfficerArtworkTexture(Officer officer, OfficerArtworkSlot slot) =>
-        GetTexture(officer?.GetImagePath(slot)) ?? GetTexture(officer?.GetFallbackImagePath(slot));
+    /// <returns>The first available image texture, or <see langword="null"/>.</returns>
+    public Texture2D GetOfficerArtworkTexture(Officer officer, OfficerArtworkSlot slot)
+    {
+        if (officer == null)
+            return null;
+        foreach (string candidate in officer.GetImagePathCandidates(slot))
+        {
+            Texture2D texture = GetTexture(candidate);
+            if (texture != null)
+                return texture;
+        }
+        return null;
+    }
 
     /// <summary>
     /// Resolves artwork through the loader intended for substantial on-screen reduction.
@@ -344,17 +354,22 @@ public sealed class UIContext
             if (configuredSmallTexture != null)
                 return configuredSmallTexture;
 
-            Texture2D smallTexture = GetTexture(GetSmallTexturePath(path));
-            if (smallTexture != null)
-                return smallTexture;
-            if (
-                officer?.GetFallbackImagePath(OfficerArtworkSlot.Display) is string original
-                && !string.IsNullOrEmpty(original)
-            )
+            if (officer != null)
             {
-                Texture2D originalSmallTexture = GetTexture(GetSmallTexturePath(original));
-                if (originalSmallTexture != null)
-                    return originalSmallTexture;
+                foreach (
+                    string candidate in officer.GetImagePathCandidates(OfficerArtworkSlot.Display)
+                )
+                {
+                    Texture2D smallCandidate = GetTexture(GetSmallTexturePath(candidate));
+                    if (smallCandidate != null)
+                        return smallCandidate;
+                }
+            }
+            else
+            {
+                Texture2D smallTexture = GetTexture(GetSmallTexturePath(path));
+                if (smallTexture != null)
+                    return smallTexture;
             }
         }
 

@@ -7,14 +7,52 @@ using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 
 /// <summary>
+/// Describes an officer Force-rank artwork set shown in the inspector dropdown.
+/// </summary>
+internal readonly struct OfficerArtworkSetDescriptor
+{
+    internal string Label { get; }
+
+    internal string ElementName { get; }
+
+    internal string FilePrefix { get; }
+
+    /// <summary>
+    /// Creates an artwork-set descriptor for one Force rank tier.
+    /// </summary>
+    /// <param name="label">The dropdown label shown to authors.</param>
+    /// <param name="elementName">The XML container element stored on the officer record.</param>
+    /// <param name="filePrefix">The filename prefix assigned to generated assets.</param>
+    internal OfficerArtworkSetDescriptor(string label, string elementName, string filePrefix)
+    {
+        Label = label;
+        ElementName = elementName;
+        FilePrefix = filePrefix;
+    }
+}
+
+/// <summary>
 /// Arranges authored fields around identity, skills, production, and media tasks.
 /// </summary>
 internal static class ContentEditorInspectorLayout
 {
     internal const string DefaultArtworkSet = "Default";
-    internal const string JediArtworkSet = "Jedi/Sith";
+    internal const string TraineeArtworkSet = "Trainee";
+    internal const string StudentArtworkSet = "Jedi Student";
+    internal const string KnightArtworkSet = "Jedi Knight";
+    internal const string MasterArtworkSet = "Jedi Master";
     internal const string DefaultImageSetElementName = "ImageSet";
-    internal const string JediImageSetElementName = "JediImageSet";
+    internal const string TraineeImageSetElementName = "TraineeImageSet";
+    internal const string StudentImageSetElementName = "StudentImageSet";
+    internal const string KnightImageSetElementName = "KnightImageSet";
+    internal const string MasterImageSetElementName = "MasterImageSet";
+    internal static readonly IReadOnlyList<OfficerArtworkSetDescriptor> ForceRankArtworkSets = new[]
+    {
+        new OfficerArtworkSetDescriptor(TraineeArtworkSet, TraineeImageSetElementName, "trainee-"),
+        new OfficerArtworkSetDescriptor(StudentArtworkSet, StudentImageSetElementName, "student-"),
+        new OfficerArtworkSetDescriptor(KnightArtworkSet, KnightImageSetElementName, "knight-"),
+        new OfficerArtworkSetDescriptor(MasterArtworkSet, MasterImageSetElementName, "master-"),
+    };
     internal const int ColumnGap = 24;
     internal const int SectionGap = 12;
     internal const int MaxColumnWidth = 540;
@@ -128,7 +166,7 @@ internal static class ContentEditorInspectorLayout
                     is nameof(Officer.VoiceSet)
                         or nameof(Officer.CurrentRank)
                         or DefaultImageSetElementName
-                        or JediImageSetElementName
+                || IsForceRankImageSetElement(field.Group)
             );
             fields.AddRange(ContentEditorUnitAudio.GetFields(record));
         }
@@ -233,11 +271,11 @@ internal static class ContentEditorInspectorLayout
     }
 
     /// <summary>
-    /// Determines whether an officer is eligible for trained artwork authoring.
+    /// Determines whether an officer is eligible for Force-rank artwork authoring.
     /// </summary>
     /// <param name="record">The selected content record.</param>
     /// <returns>Whether its Jedi probability is positive.</returns>
-    internal static bool HasJediArtwork(ContentPackEditorRecord record) =>
+    internal static bool HasForceRankArtwork(ContentPackEditorRecord record) =>
         record?.Kind == nameof(Officer)
         && int.TryParse(record.GetField(nameof(Officer.JediProbability)).Value, out int probability)
         && probability > 0;
@@ -246,28 +284,113 @@ internal static class ContentEditorInspectorLayout
     /// Returns the selectable artwork sets for an officer record.
     /// </summary>
     /// <param name="record">The officer being edited.</param>
-    /// <returns>Default, plus Jedi/Sith when the officer has positive Jedi probability.</returns>
+    /// <returns>Default, plus Force-rank tiers when the officer has positive Jedi probability.</returns>
     internal static IReadOnlyList<string> GetOfficerArtworkSetOptions(
         ContentPackEditorRecord record
     ) =>
-        HasJediArtwork(record)
-            ? new[] { DefaultArtworkSet, JediArtworkSet }
+        HasForceRankArtwork(record)
+            ? new[]
+            {
+                DefaultArtworkSet,
+                TraineeArtworkSet,
+                StudentArtworkSet,
+                KnightArtworkSet,
+                MasterArtworkSet,
+            }
             : new[] { DefaultArtworkSet };
 
     /// <summary>
-    /// Creates optional artwork fields for a trained officer.
+    /// Looks up a Force-rank artwork descriptor by dropdown label.
+    /// </summary>
+    /// <param name="label">The dropdown label selected in the editor.</param>
+    /// <param name="descriptor">The matching descriptor when found.</param>
+    /// <returns>True when the label identifies a Force-rank tier.</returns>
+    internal static bool TryGetForceRankArtworkSet(
+        string label,
+        out OfficerArtworkSetDescriptor descriptor
+    )
+    {
+        foreach (OfficerArtworkSetDescriptor candidate in ForceRankArtworkSets)
+            if (string.Equals(candidate.Label, label, StringComparison.Ordinal))
+            {
+                descriptor = candidate;
+                return true;
+            }
+        descriptor = default;
+        return false;
+    }
+
+    /// <summary>
+    /// Looks up a Force-rank artwork descriptor by XML container element name.
+    /// </summary>
+    /// <param name="elementName">The XML element name.</param>
+    /// <param name="descriptor">The matching descriptor when found.</param>
+    /// <returns>True when the element identifies a Force-rank tier.</returns>
+    internal static bool TryGetForceRankArtworkSetByElement(
+        string elementName,
+        out OfficerArtworkSetDescriptor descriptor
+    )
+    {
+        foreach (OfficerArtworkSetDescriptor candidate in ForceRankArtworkSets)
+            if (string.Equals(candidate.ElementName, elementName, StringComparison.Ordinal))
+            {
+                descriptor = candidate;
+                return true;
+            }
+        descriptor = default;
+        return false;
+    }
+
+    /// <summary>
+    /// Reports whether an XML element name belongs to a Force-rank officer image set.
+    /// </summary>
+    /// <param name="elementName">The XML element name to test.</param>
+    /// <returns>True when the element stores one of the four Force-rank tiers.</returns>
+    internal static bool IsForceRankImageSetElement(string elementName) =>
+        TryGetForceRankArtworkSetByElement(elementName, out _);
+
+    /// <summary>
+    /// Returns lower Force-rank container element names in descending fallback order.
+    /// </summary>
+    /// <param name="elementName">The XML element name of the active tier.</param>
+    /// <returns>Preceding tier element names from closest lower tier down to Trainee.</returns>
+    internal static IReadOnlyList<string> GetPrecedingForceRankElementNames(string elementName)
+    {
+        int index = -1;
+        for (int candidate = 0; candidate < ForceRankArtworkSets.Count; candidate++)
+            if (
+                string.Equals(
+                    ForceRankArtworkSets[candidate].ElementName,
+                    elementName,
+                    StringComparison.Ordinal
+                )
+            )
+            {
+                index = candidate;
+                break;
+            }
+        if (index <= 0)
+            return Array.Empty<string>();
+        List<string> result = new(index);
+        for (int lower = index - 1; lower >= 0; lower--)
+            result.Add(ForceRankArtworkSets[lower].ElementName);
+        return result;
+    }
+
+    /// <summary>
+    /// Creates optional artwork fields for one Force-rank tier on an officer record.
     /// </summary>
     /// <param name="record">The officer being edited.</param>
+    /// <param name="elementName">The XML container element name for the tier.</param>
     /// <param name="artwork">An existing or detached artwork container to reuse.</param>
-    /// <returns>The trained artwork fields in workflow order.</returns>
-    internal static IReadOnlyList<ContentPackEditorField> GetJediArtworkFields(
+    /// <returns>The tier's artwork fields in workflow order.</returns>
+    internal static IReadOnlyList<ContentPackEditorField> GetForceRankArtworkFields(
         ContentPackEditorRecord record,
+        string elementName,
         XElement artwork = null
     )
     {
-        artwork ??=
-            record.Element.Element(JediImageSetElementName)
-            ?? new XElement(JediImageSetElementName);
+        artwork ??= record.Element.Element(elementName) ?? new XElement(elementName);
         return ContentEditorUnitArtworkLayout
             .GetMembers(nameof(Officer))
             .Select(member =>
@@ -285,13 +408,17 @@ internal static class ContentEditorInspectorLayout
     /// <summary>
     /// Finds the artwork fields belonging to the same artwork set as a selected field.
     /// </summary>
-    /// <param name="field">A field in the ordinary or trained artwork set.</param>
+    /// <param name="field">A field in the ordinary or Force-rank artwork set.</param>
     /// <returns>The corresponding artwork fields.</returns>
     internal static IReadOnlyList<ContentPackEditorField> GetRelatedArtworkFields(
         ContentPackEditorField field
     ) =>
-        field.Container?.Name.LocalName == JediImageSetElementName
-            ? GetJediArtworkFields(field.Record, field.Container)
+        IsForceRankImageSetElement(field.Container?.Name.LocalName)
+            ? GetForceRankArtworkFields(
+                field.Record,
+                field.Container.Name.LocalName,
+                field.Container
+            )
             : ContentEditorUnitArtworkLayout
                 .GetMembers(field.Record)
                 .Select(field.Record.GetField)

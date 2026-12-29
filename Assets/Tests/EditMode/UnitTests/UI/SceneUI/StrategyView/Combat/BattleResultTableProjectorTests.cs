@@ -520,7 +520,12 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
             officer.InTransitImagePath = original;
             officer.CapturedOverlayImagePath = original;
             officer.IsCaptured = true;
-            officer.SetJediImageSet(
+            officer.IsForceSensitive = true;
+            officer.IsForceEligible = true;
+            officer.ForceValue = 80;
+            officer.BindForceRules(TestConfig.Create().Jedi);
+            officer.SetForceRankImageSet(
+                ForceRankLabel.ForceStudent,
                 new OfficerImageSet
                 {
                     SmallDisplayImagePath = "Pack/missing-jedi-small",
@@ -528,7 +533,6 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
                     CapturedOverlayImagePath = "Pack/missing-jedi-captured",
                 }
             );
-            officer.EnableJediImageSet();
             SpaceCombatResult result = new()
             {
                 AttackerOwnerInstanceID = _playerFactionId,

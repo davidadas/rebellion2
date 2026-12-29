@@ -1445,9 +1445,15 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                     selectedOfficerArtworkRecordKey = selectedRecord.Key;
                     selectedOfficerArtworkSet = ContentEditorInspectorLayout.DefaultArtworkSet;
                 }
-                if (selectedOfficerArtworkSet == ContentEditorInspectorLayout.JediArtworkSet)
-                    artworkSource = ContentEditorInspectorLayout.GetJediArtworkFields(
-                        selectedRecord
+                if (
+                    ContentEditorInspectorLayout.TryGetForceRankArtworkSet(
+                        selectedOfficerArtworkSet,
+                        out OfficerArtworkSetDescriptor rankSet
+                    )
+                )
+                    artworkSource = ContentEditorInspectorLayout.GetForceRankArtworkFields(
+                        selectedRecord,
+                        rankSet.ElementName
                     );
             }
             RenderArtworkFields(
@@ -4527,26 +4533,42 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     }
 
     /// <summary>
-    /// Resolves an artwork field for preview, falling back to the officer's default slot when a
-    /// trained artwork override is unset.
+    /// Resolves an artwork field for preview, falling back through lower Force-rank tiers down
+    /// to the officer's default slot when a Force-rank artwork override is unset.
     /// </summary>
     /// <param name="field">The optional image field.</param>
     /// <param name="readable">Whether a CPU-readable copy is required for software compositing.</param>
-    /// <returns>The authored texture, the officer's default preview texture, or null.</returns>
+    /// <returns>The authored texture, the nearest lower-tier or default preview texture, or null.</returns>
     private Texture2D ResolveArtworkPreviewTexture(
         ContentPackEditorField field,
         bool readable = false
     )
     {
         Texture2D authored = ResolveArtworkTexture(field, readable);
+        string containerName = field?.Container?.Name.LocalName;
         if (
             authored != null
             || field?.Record?.Kind != nameof(Officer)
-            || field.Container?.Name.LocalName
-                != ContentEditorInspectorLayout.JediImageSetElementName
+            || !ContentEditorInspectorLayout.IsForceRankImageSetElement(containerName)
             || !string.IsNullOrWhiteSpace(field.Value)
         )
             return authored;
+        foreach (
+            string lowerElement in ContentEditorInspectorLayout.GetPrecedingForceRankElementNames(
+                containerName
+            )
+        )
+        {
+            XElement lowerContainer = field.Record.Element.Element(lowerElement);
+            if (lowerContainer == null)
+                continue;
+            ContentPackEditorField lowerField = ContentEditorInspectorLayout
+                .GetForceRankArtworkFields(field.Record, lowerElement, lowerContainer)
+                .Single(candidate => candidate.MemberName == field.MemberName);
+            Texture2D lowerTexture = ResolveArtworkTexture(lowerField, readable);
+            if (lowerTexture != null)
+                return lowerTexture;
+        }
         return ResolveArtworkTexture(field.Record.GetField(field.MemberName), readable);
     }
 
@@ -4563,12 +4585,27 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     {
         if (!string.IsNullOrWhiteSpace(overrideField?.Value))
             return ResolveArtworkTexture(overrideField, readable);
+        string containerName = overrideField?.Container?.Name.LocalName;
         if (
             overrideField?.Record?.Kind == nameof(Officer)
-            && overrideField.Container?.Name.LocalName
-                == ContentEditorInspectorLayout.JediImageSetElementName
+            && ContentEditorInspectorLayout.IsForceRankImageSetElement(containerName)
         )
         {
+            foreach (
+                string lowerElement in ContentEditorInspectorLayout.GetPrecedingForceRankElementNames(
+                    containerName
+                )
+            )
+            {
+                XElement lowerContainer = overrideField.Record.Element.Element(lowerElement);
+                if (lowerContainer == null)
+                    continue;
+                ContentPackEditorField lowerOverride = ContentEditorInspectorLayout
+                    .GetForceRankArtworkFields(overrideField.Record, lowerElement, lowerContainer)
+                    .Single(candidate => candidate.MemberName == overrideField.MemberName);
+                if (!string.IsNullOrWhiteSpace(lowerOverride.Value))
+                    return ResolveArtworkTexture(lowerOverride, readable);
+            }
             ContentPackEditorField defaultOverride = overrideField.Record.GetField(
                 overrideField.MemberName
             );
@@ -6154,11 +6191,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// <param name="y">The vertical start position inside the form scroll view.</param>
     /// <param name="width">The available form width.</param>
     /// <returns>The first vertical position below the selector.</returns>
-    private int PlaceOfficerArtworkSetSelector(
-        IReadOnlyList<string> options,
-        int y,
-        float width
-    )
+    private int PlaceOfficerArtworkSetSelector(IReadOnlyList<string> options, int y, float width)
     {
         const int height = 38;
         GetInspectorContentBounds(width, out float left, out float available);

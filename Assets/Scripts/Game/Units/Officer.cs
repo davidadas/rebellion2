@@ -103,6 +103,21 @@ namespace Rebellion.Game.Units
                 OfficerArtworkSlot.CapturedOverlay => CapturedOverlayImagePath,
                 _ => throw new ArgumentOutOfRangeException(nameof(slot)),
             };
+
+        /// <summary>
+        /// Reports whether any artwork slot in this image set defines a non-empty path.
+        /// </summary>
+        /// <returns>True when at least one slot contains a path.</returns>
+        public bool HasAnyPath() =>
+            !string.IsNullOrWhiteSpace(BackgroundImagePath)
+            || !string.IsNullOrWhiteSpace(DisplayImagePath)
+            || !string.IsNullOrWhiteSpace(SmallDisplayImagePath)
+            || !string.IsNullOrWhiteSpace(MessageImagePath)
+            || !string.IsNullOrWhiteSpace(EncyclopediaImagePath)
+            || !string.IsNullOrWhiteSpace(InTransitSmallImagePath)
+            || !string.IsNullOrWhiteSpace(InTransitImagePath)
+            || !string.IsNullOrWhiteSpace(InjuredImagePath)
+            || !string.IsNullOrWhiteSpace(CapturedOverlayImagePath);
     }
 
     /// <summary>
@@ -336,6 +351,14 @@ namespace Rebellion.Game.Units
     {
         private const int _percentageScale = 100;
 
+        private static readonly ForceRankLabel[] _forceRankArtworkTiers =
+        {
+            ForceRankLabel.Trainee,
+            ForceRankLabel.ForceStudent,
+            ForceRankLabel.ForceKnight,
+            ForceRankLabel.ForceMaster,
+        };
+
         [PersistableIgnore]
         private IReadOnlyDictionary<string, OfficerTraitDefinition> _traitDefinitions;
 
@@ -357,11 +380,17 @@ namespace Rebellion.Game.Units
         [PersistableMember(Name = "ImageSet")]
         private OfficerImageSet _defaultImageSet;
 
-        [PersistableMember(Name = "JediImageSet")]
-        private OfficerImageSet _jediImageSet;
+        [PersistableMember(Name = "TraineeImageSet")]
+        private OfficerImageSet _traineeImageSet;
 
-        [PersistableMember(Name = "UseJediImageSet")]
-        private bool _useJediImageSet;
+        [PersistableMember(Name = "StudentImageSet")]
+        private OfficerImageSet _studentImageSet;
+
+        [PersistableMember(Name = "KnightImageSet")]
+        private OfficerImageSet _knightImageSet;
+
+        [PersistableMember(Name = "MasterImageSet")]
+        private OfficerImageSet _masterImageSet;
 
         [PersistableIgnore]
         private GameConfig.JediConfig _forceRules;
@@ -541,7 +570,23 @@ namespace Rebellion.Game.Units
         public OfficerVoiceSet VoiceSet { get; set; }
 
         [PersistableIgnore]
-        public bool UsesJediImageSet => _useJediImageSet && _jediImageSet != null;
+        public bool UsesForceRankImageSet
+        {
+            get
+            {
+                ForceRankLabel activeRank = GetActiveForceRankLabel();
+                if (activeRank < ForceRankLabel.Trainee)
+                    return false;
+                foreach (ForceRankLabel tier in _forceRankArtworkTiers)
+                {
+                    if (tier > activeRank)
+                        break;
+                    if (GetStoredForceRankImageSet(tier)?.HasAnyPath() == true)
+                        return true;
+                }
+                return false;
+            }
+        }
 
         /// <summary>
         /// Gets or sets content-only AI configuration; saved officers use the active catalog instead.
@@ -607,9 +652,18 @@ namespace Rebellion.Game.Units
         }
 
         /// <summary>
+        /// Returns the officer's active Force rank label when Force potential is revealed and rules are bound.
+        /// </summary>
+        /// <returns>The active Force rank label, or <see cref="ForceRankLabel.None"/> when inactive.</returns>
+        public ForceRankLabel GetActiveForceRankLabel() =>
+            !IsForceSensitive || !IsForceEligible || _forceRules == null
+                ? ForceRankLabel.None
+                : _forceRules.GetRankLabel(ForceRank);
+
+        /// <summary>
         /// Returns the officer's default image set, merging base properties with any scripted overrides.
         /// </summary>
-        /// <returns>An independent image set representing the officer's non-trained artwork.</returns>
+        /// <returns>An independent image set representing the officer's non-Force-rank artwork.</returns>
         public OfficerImageSet GetDefaultImageSet()
         {
             OfficerImageSet images = new OfficerImageSet
@@ -629,14 +683,19 @@ namespace Rebellion.Game.Units
         }
 
         /// <summary>
-        /// Returns the officer's active image set, selecting trained artwork when enabled.
+        /// Returns the officer's active image set, cascading Force-rank overrides up to the current rank.
         /// </summary>
         /// <returns>An independent image set for the officer's current state.</returns>
         public OfficerImageSet GetImageSet()
         {
             OfficerImageSet images = GetDefaultImageSet();
-            if (_useJediImageSet && _jediImageSet != null)
-                images.MergeNonEmptyFrom(_jediImageSet);
+            ForceRankLabel activeRank = GetActiveForceRankLabel();
+            foreach (ForceRankLabel tier in _forceRankArtworkTiers)
+            {
+                if (tier > activeRank)
+                    break;
+                images.MergeNonEmptyFrom(GetStoredForceRankImageSet(tier));
+            }
             return images;
         }
 
@@ -648,46 +707,94 @@ namespace Rebellion.Game.Units
         public string GetImagePath(OfficerArtworkSlot slot) => GetImageSet().GetPath(slot);
 
         /// <summary>
-        /// Returns whether the officer has an active trained override for the specified artwork slot.
+        /// Returns whether the officer has an active Force-rank override for the specified artwork slot.
         /// </summary>
         /// <param name="slot">The artwork slot being queried.</param>
-        /// <returns>True when trained artwork is enabled and defines a non-empty path for the slot.</returns>
-        public bool HasJediImagePath(OfficerArtworkSlot slot) =>
-            _useJediImageSet
-            && _jediImageSet != null
-            && !string.IsNullOrWhiteSpace(_jediImageSet.GetPath(slot));
+        /// <returns>True when an eligible tier at or below the active rank defines a non-empty path.</returns>
+        public bool HasForceRankImagePath(OfficerArtworkSlot slot)
+        {
+            ForceRankLabel activeRank = GetActiveForceRankLabel();
+            foreach (ForceRankLabel tier in _forceRankArtworkTiers)
+            {
+                if (tier > activeRank)
+                    break;
+                if (!string.IsNullOrWhiteSpace(GetStoredForceRankImageSet(tier)?.GetPath(slot)))
+                    return true;
+            }
+            return false;
+        }
 
         /// <summary>
-        /// Gets the original image when a trained artwork reference cannot be loaded.
+        /// Returns distinct non-empty candidate paths for an artwork slot from highest active tier down to default.
+        /// </summary>
+        /// <param name="slot">The artwork slot being resolved.</param>
+        /// <returns>Ordered candidate image addresses for fallback loading.</returns>
+        public IReadOnlyList<string> GetImagePathCandidates(OfficerArtworkSlot slot)
+        {
+            List<string> candidates = new List<string>();
+            HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
+            ForceRankLabel activeRank = GetActiveForceRankLabel();
+            for (int index = _forceRankArtworkTiers.Length - 1; index >= 0; index--)
+            {
+                ForceRankLabel tier = _forceRankArtworkTiers[index];
+                if (tier > activeRank)
+                    continue;
+                string path = GetStoredForceRankImageSet(tier)?.GetPath(slot);
+                if (!string.IsNullOrWhiteSpace(path) && seen.Add(path))
+                    candidates.Add(path);
+            }
+            string defaultPath = GetDefaultImageSet().GetPath(slot);
+            if (!string.IsNullOrWhiteSpace(defaultPath) && seen.Add(defaultPath))
+                candidates.Add(defaultPath);
+            return candidates;
+        }
+
+        /// <summary>
+        /// Gets the next fallback image when an active Force-rank artwork reference cannot be loaded.
         /// </summary>
         /// <param name="slot">The artwork slot being displayed.</param>
-        /// <returns>The original image address, or null when the active image is not trained artwork.</returns>
+        /// <returns>The next fallback image address, or null when no Force-rank override or fallback exists.</returns>
         public string GetFallbackImagePath(OfficerArtworkSlot slot)
         {
-            if (!_useJediImageSet || _jediImageSet == null)
+            if (!HasForceRankImagePath(slot))
                 return null;
-            string trained = _jediImageSet.GetPath(slot);
-            if (string.IsNullOrWhiteSpace(trained))
-                return null;
-            string original = GetDefaultImageSet().GetPath(slot);
-            return original != trained ? original : null;
+            IReadOnlyList<string> candidates = GetImagePathCandidates(slot);
+            return candidates.Count > 1 ? candidates[1] : null;
         }
 
         /// <summary>
-        /// Stores an independent copy of the officer's trained artwork set.
+        /// Returns an independent copy of the stored artwork set for a Force rank tier.
         /// </summary>
-        /// <param name="imageSet">The trained image set, or null to clear it.</param>
-        public void SetJediImageSet(OfficerImageSet imageSet)
-        {
-            _jediImageSet = imageSet?.CreateCopy();
-        }
+        /// <param name="rank">The Force rank tier being queried.</param>
+        /// <returns>A copy of the stored image set, or null when unset or unsupported.</returns>
+        public OfficerImageSet GetForceRankImageSet(ForceRankLabel rank) =>
+            GetStoredForceRankImageSet(rank)?.CreateCopy();
 
         /// <summary>
-        /// Switches the officer to use configured trained artwork without overwriting default paths.
+        /// Stores an independent copy of the artwork set for one supported Force rank tier.
         /// </summary>
-        public void EnableJediImageSet()
+        /// <param name="rank">The Force rank tier to update.</param>
+        /// <param name="imageSet">The rank image set, or null to clear it.</param>
+        public void SetForceRankImageSet(ForceRankLabel rank, OfficerImageSet imageSet)
         {
-            _useJediImageSet = true;
+            OfficerImageSet copy = imageSet?.CreateCopy();
+            switch (rank)
+            {
+                case ForceRankLabel.Trainee:
+                    _traineeImageSet = copy;
+                    break;
+                case ForceRankLabel.ForceStudent:
+                    _studentImageSet = copy;
+                    break;
+                case ForceRankLabel.ForceKnight:
+                    _knightImageSet = copy;
+                    break;
+                case ForceRankLabel.ForceMaster:
+                    _masterImageSet = copy;
+                    break;
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(rank));
+            }
         }
 
         /// <summary>
@@ -710,9 +817,29 @@ namespace Rebellion.Game.Units
             InjuredImagePath = authored.InjuredImagePath ?? InjuredImagePath;
             CapturedOverlayImagePath =
                 authored.CapturedOverlayImagePath ?? CapturedOverlayImagePath;
-            if (_useJediImageSet && _jediImageSet != null)
-                _jediImageSet.MergeFrom(authored);
+            ForceRankLabel activeRank = GetActiveForceRankLabel();
+            foreach (ForceRankLabel tier in _forceRankArtworkTiers)
+            {
+                if (tier > activeRank)
+                    break;
+                GetStoredForceRankImageSet(tier)?.MergeFrom(authored);
+            }
         }
+
+        /// <summary>
+        /// Returns the stored Force-rank artwork set for one tier without copying.
+        /// </summary>
+        /// <param name="rank">The Force rank tier being queried.</param>
+        /// <returns>The stored image set, or null for unsupported or unset tiers.</returns>
+        private OfficerImageSet GetStoredForceRankImageSet(ForceRankLabel rank) =>
+            rank switch
+            {
+                ForceRankLabel.Trainee => _traineeImageSet,
+                ForceRankLabel.ForceStudent => _studentImageSet,
+                ForceRankLabel.ForceKnight => _knightImageSet,
+                ForceRankLabel.ForceMaster => _masterImageSet,
+                _ => null,
+            };
 
         /// <summary>
         /// Returns whether this officer can perform a mission type.
@@ -851,8 +978,10 @@ namespace Rebellion.Game.Units
             copy.BackgroundImagePath = BackgroundImagePath;
             copy.VoiceSet = VoiceSet?.CreateCopy();
             copy._defaultImageSet = _defaultImageSet?.CreateCopy();
-            copy._jediImageSet = _jediImageSet?.CreateCopy();
-            copy._useJediImageSet = _useJediImageSet;
+            copy._traineeImageSet = _traineeImageSet?.CreateCopy();
+            copy._studentImageSet = _studentImageSet?.CreateCopy();
+            copy._knightImageSet = _knightImageSet?.CreateCopy();
+            copy._masterImageSet = _masterImageSet?.CreateCopy();
             copy.Traits = new List<string>(Traits);
             copy.TraitGrants = TraitGrants.ConvertAll(grant => new OfficerTraitGrant
             {

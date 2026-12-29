@@ -4291,10 +4291,15 @@ namespace Rebellion.Tests.Gameplay
                     DisplayName = original,
                     OwnerInstanceID = alliance.InstanceID,
                     MessageImagePath = original,
+                    IsForceSensitive = true,
+                    IsForceEligible = true,
+                    ForceValue = 80,
                 };
-                officer.SetJediImageSet(new OfficerImageSet { MessageImagePath = "missing-jedi" });
+                officer.SetForceRankImageSet(
+                    ForceRankLabel.ForceStudent,
+                    new OfficerImageSet { MessageImagePath = "missing-jedi" }
+                );
                 game.AttachNode(officer, origin);
-                officer.EnableJediImageSet();
                 Message message = FirstMessageFor(
                     CreateMessages(
                         game,

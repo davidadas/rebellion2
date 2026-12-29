@@ -68,8 +68,17 @@ namespace Rebellion.Tests.Game.Messages
                 DisplayImagePath = "original-display",
                 InTransitImagePath = "original-transit",
                 CapturedOverlayImagePath = "original-captured",
+                IsForceSensitive = true,
+                IsForceEligible = true,
+                ForceValue = 100,
             };
-            officer.SetJediImageSet(
+            officer.BindForceRules(TestConfig.Create().Jedi);
+            officer.SetForceRankImageSet(
+                ForceRankLabel.Trainee,
+                new OfficerImageSet { DisplayImagePath = "trainee-display" }
+            );
+            officer.SetForceRankImageSet(
+                ForceRankLabel.ForceKnight,
                 new OfficerImageSet
                 {
                     DisplayImagePath = "missing-display",
@@ -77,7 +86,6 @@ namespace Rebellion.Tests.Game.Messages
                     CapturedOverlayImagePath = "missing-captured",
                 }
             );
-            officer.EnableJediImageSet();
             SpaceCombatResult result = new()
             {
                 AttackingUnits = { new CombatUnitSnapshot(officer) },
@@ -87,7 +95,7 @@ namespace Rebellion.Tests.Game.Messages
                 SerializationHelper.Serialize((CombatReport)report.CreateCopy())
             );
             OfficerImageSet fallback = restored.AttackingUnits.Single().ArtworkFallback;
-            Assert.That(fallback.DisplayImagePath, Is.EqualTo("original-display"));
+            Assert.That(fallback.DisplayImagePath, Is.EqualTo("trainee-display"));
             Assert.That(fallback.InTransitImagePath, Is.EqualTo("original-transit"));
             Assert.That(fallback.CapturedOverlayImagePath, Is.EqualTo("original-captured"));
         }

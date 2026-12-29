@@ -585,12 +585,10 @@ namespace Rebellion.Game.Messages
                 InTransitSmallImagePath = inTransitSmallImagePath,
                 ResultInTransitImagePath = resultInTransitImagePath,
                 CapturedOverlayImagePath = capturedOverlayImagePath,
-                ArtworkFallback = unit is Officer { UsesJediImageSet: true } officer
+                ArtworkFallback = unit is Officer { UsesForceRankImageSet: true } officer
                     ? new OfficerImageSet
                     {
-                        DisplayImagePath = officer.GetFallbackImagePath(
-                            OfficerArtworkSlot.Display
-                        ),
+                        DisplayImagePath = officer.GetFallbackImagePath(OfficerArtworkSlot.Display),
                         SmallDisplayImagePath = officer.GetFallbackImagePath(
                             OfficerArtworkSlot.SmallDisplay
                         ),

@@ -243,9 +243,11 @@ namespace Rebellion.Tests.Game.Missions
         public void ResolveObjective_ClosestRankedStudentAttemptsFirst_TrainsOnlySuccessfulParticipant()
         {
             Officer secondStudent = CreateJedi("student2", 100);
+            _student.ForceValue = 60;
             _student.DisplayImagePath = "student-default";
             _student.MessageImagePath = "student-message";
-            _student.SetJediImageSet(
+            _student.SetForceRankImageSet(
+                ForceRankLabel.ForceStudent,
                 new OfficerImageSet
                 {
                     DisplayImagePath = "student-jedi",
@@ -254,7 +256,11 @@ namespace Rebellion.Tests.Game.Missions
                 }
             );
             secondStudent.DisplayImagePath = "other-default";
-            secondStudent.SetJediImageSet(new OfficerImageSet { DisplayImagePath = "other-jedi" });
+            secondStudent.SetForceRankImageSet(
+                ForceRankLabel.ForceMaster,
+                new OfficerImageSet { DisplayImagePath = "other-master" }
+            );
+            Assert.AreEqual("student-default", _student.GetImagePath(OfficerArtworkSlot.Display));
             JediTrainingMission mission = CreateMission(
                 new List<IMissionParticipant> { _trainer, _student, secondStudent }
             );

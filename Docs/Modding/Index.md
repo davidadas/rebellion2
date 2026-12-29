@@ -428,16 +428,19 @@ Cleanup skips read-only and locked files and leaves installed content and `Mods/
 Canceling stops further work. Files already removed stay removed.
 If you reinstall a mod later, you may need to download or import its ZIP again.
 
-## Trained officer artwork
+## Force-rank officer artwork
 
 In an officer's **Artwork** tab, the artwork-set dropdown defaults to **Default**. Officers
-with a Jedi probability above zero also include **Jedi/Sith**, stored in `<JediImageSet>`.
-Its optional images use the officer's normal artwork folder and a `jedi-` filename prefix,
-for example `jedi-display` and `jedi-message`. After a successful training mission, each
-student who made progress switches to their trained image set without overwriting their
-default artwork; unset slots fall back to the default image set. If a configured trained
-image is missing, the game displays the original image instead. Existing scripted image
-changes, such as Luke's Dagobah event, remain independent and update active image overrides.
+with a Jedi probability above zero also include four optional Force-rank tiers: **Trainee**
+(`<TraineeImageSet>`, prefix `trainee-`), **Jedi Student** (`<StudentImageSet>`, prefix
+`student-`), **Jedi Knight** (`<KnightImageSet>`, prefix `knight-`), and **Jedi Master**
+(`<MasterImageSet>`, prefix `master-`). Images use the officer's normal artwork folder. Once
+an officer's Force potential is revealed and their Force rank reaches a tier, each artwork slot
+automatically resolves from the highest configured tier at or below the current rank, falling
+back through lower configured tiers and then to **Default**. If a configured tier image is
+missing at runtime, the game falls back to the next lower tier's image or **Default**.
+Existing scripted image changes, such as Luke's Dagobah event, remain independent and update
+active image overrides.
 
 ## Officer trait modifiers
 

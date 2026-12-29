@@ -1772,7 +1772,6 @@ namespace Rebellion.Game.Missions
 
             int previousForceRank = officer.ForceRank;
             officer.ForceTrainingAdjustment += bonus;
-            officer.EnableJediImageSet();
             GameLogger.Log(
                 $"{officer.GetDisplayName()} gained {bonus} training adjustment from {trainer.GetDisplayName()} (rank {officer.ForceRank})"
             );

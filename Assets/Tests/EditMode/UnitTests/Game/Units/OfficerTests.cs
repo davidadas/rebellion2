@@ -1098,32 +1098,69 @@ namespace Rebellion.Tests.Game.Units
             originalOfficer.MissionReturnParentInstanceID = "return-parent";
             originalOfficer.MissionReturnLocationInstanceID = "return-location";
             originalOfficer.DisplayImagePath = "default-display";
-            originalOfficer.SetJediImageSet(new OfficerImageSet { DisplayImagePath = "jedi" });
-            originalOfficer.EnableJediImageSet();
+            originalOfficer.BindForceRules(TestConfig.Create().Jedi);
+            originalOfficer.SetForceRankImageSet(
+                ForceRankLabel.Trainee,
+                new OfficerImageSet { DisplayImagePath = "trainee-display" }
+            );
+            originalOfficer.SetForceRankImageSet(
+                ForceRankLabel.ForceStudent,
+                new OfficerImageSet { DisplayImagePath = "student-display" }
+            );
+            originalOfficer.SetForceRankImageSet(
+                ForceRankLabel.ForceKnight,
+                new OfficerImageSet { DisplayImagePath = "knight-display" }
+            );
+            originalOfficer.SetForceRankImageSet(
+                ForceRankLabel.ForceMaster,
+                new OfficerImageSet { DisplayImagePath = "master-display" }
+            );
             originalOfficer.Traits.Add("smuggler");
             originalOfficer.TraitGrants.Add(
                 new OfficerTraitGrant { TraitID = "leadership", SourceID = "event" }
             );
             string xml = SerializationHelper.Serialize(originalOfficer);
             Officer deserializedOfficer = SerializationHelper.Deserialize<Officer>(xml);
+            deserializedOfficer.BindForceRules(TestConfig.Create().Jedi);
             Officer copiedOfficer = (Officer)originalOfficer.CreateCopy();
 
             StringAssert.Contains("<CanBetray>False</CanBetray>", xml);
-            StringAssert.Contains("<JediImageSet>", xml);
             StringAssert.Contains("<ImageSet", xml);
-            StringAssert.Contains("<UseJediImageSet>True</UseJediImageSet>", xml);
-            Assert.AreEqual("jedi", deserializedOfficer.GetImagePath(OfficerArtworkSlot.Display));
+            StringAssert.Contains("<TraineeImageSet>", xml);
+            StringAssert.Contains("<StudentImageSet>", xml);
+            StringAssert.Contains("<KnightImageSet>", xml);
+            StringAssert.Contains("<MasterImageSet>", xml);
             Assert.AreEqual(
-                "default-display",
+                "student-display",
+                deserializedOfficer.GetImagePath(OfficerArtworkSlot.Display)
+            );
+            Assert.AreEqual(
+                "trainee-display",
                 deserializedOfficer.GetFallbackImagePath(OfficerArtworkSlot.Display)
             );
-            Assert.AreEqual("jedi", copiedOfficer.GetImagePath(OfficerArtworkSlot.Display));
+            Assert.AreEqual(
+                "student-display",
+                copiedOfficer.GetImagePath(OfficerArtworkSlot.Display)
+            );
             Assert.AreNotSame(originalOfficer.GetImageSet(), copiedOfficer.GetImageSet());
-            copiedOfficer.ApplyImageSet(new OfficerImageSet { DisplayImagePath = "copied-override" });
-            Assert.AreEqual("jedi", originalOfficer.GetImagePath(OfficerArtworkSlot.Display));
+            copiedOfficer.ApplyImageSet(
+                new OfficerImageSet { DisplayImagePath = "copied-override" }
+            );
+            Assert.AreEqual(
+                "student-display",
+                originalOfficer.GetImagePath(OfficerArtworkSlot.Display)
+            );
             Assert.AreEqual(
                 "copied-override",
                 copiedOfficer.GetImagePath(OfficerArtworkSlot.Display)
+            );
+            Assert.AreEqual(
+                "knight-display",
+                copiedOfficer.GetForceRankImageSet(ForceRankLabel.ForceKnight).DisplayImagePath
+            );
+            Assert.AreEqual(
+                "master-display",
+                copiedOfficer.GetForceRankImageSet(ForceRankLabel.ForceMaster).DisplayImagePath
             );
             StringAssert.Contains("<Loyalty>75</Loyalty>", xml);
             Assert.AreEqual(713, deserializedOfficer.NextForceDiscoveryTick);
@@ -1392,6 +1429,167 @@ namespace Rebellion.Tests.Game.Units
             officer.BindTraitDefinitions(
                 new Dictionary<string, OfficerTraitDefinition> { [definition.ID] = definition }
             );
+            return officer;
+        }
+
+        [TestCase(0, "default-display")]
+        [TestCase(10, "default-display")]
+        [TestCase(20, "trainee-display")]
+        [TestCase(80, "trainee-display")]
+        [TestCase(100, "trainee-display")]
+        [TestCase(120, "trainee-display")]
+        public void GetImagePath_OnlyTraineeArtwork_SwitchesAtTraineeAndPersistsThroughMaster(
+            int forceValue,
+            string expected
+        )
+        {
+            Officer officer = CreateForceArtworkOfficer(forceValue);
+            officer.SetForceRankImageSet(
+                ForceRankLabel.Trainee,
+                new OfficerImageSet { DisplayImagePath = "trainee-display" }
+            );
+
+            Assert.AreEqual(expected, officer.GetImagePath(OfficerArtworkSlot.Display));
+            Assert.AreEqual(forceValue >= 20, officer.UsesForceRankImageSet);
+        }
+
+        [TestCase(0, "default-display")]
+        [TestCase(10, "default-display")]
+        [TestCase(20, "default-display")]
+        [TestCase(80, "student-display")]
+        [TestCase(100, "knight-display")]
+        [TestCase(120, "knight-display")]
+        public void GetImagePath_StudentAndKnightArtwork_FollowsRankAndFallsBackFromMaster(
+            int forceValue,
+            string expected
+        )
+        {
+            Officer officer = CreateForceArtworkOfficer(forceValue);
+            officer.SetForceRankImageSet(
+                ForceRankLabel.ForceStudent,
+                new OfficerImageSet { DisplayImagePath = "student-display" }
+            );
+            officer.SetForceRankImageSet(
+                ForceRankLabel.ForceKnight,
+                new OfficerImageSet { DisplayImagePath = "knight-display" }
+            );
+
+            Assert.AreEqual(expected, officer.GetImagePath(OfficerArtworkSlot.Display));
+            Assert.AreEqual(forceValue >= 80, officer.UsesForceRankImageSet);
+        }
+
+        [Test]
+        public void GetImageSet_PartialTierOverrides_CascadesPerSlotAndCandidates()
+        {
+            Officer officer = CreateForceArtworkOfficer(120);
+            officer.MessageImagePath = "default-message";
+            officer.InjuredImagePath = "default-injured";
+            officer.SetForceRankImageSet(
+                ForceRankLabel.Trainee,
+                new OfficerImageSet
+                {
+                    DisplayImagePath = "trainee-display",
+                    MessageImagePath = "trainee-message",
+                }
+            );
+            officer.SetForceRankImageSet(
+                ForceRankLabel.ForceKnight,
+                new OfficerImageSet { DisplayImagePath = "knight-display" }
+            );
+            officer.SetForceRankImageSet(
+                ForceRankLabel.ForceMaster,
+                new OfficerImageSet { InjuredImagePath = "master-injured" }
+            );
+
+            OfficerImageSet active = officer.GetImageSet();
+            Assert.AreEqual("knight-display", active.DisplayImagePath);
+            Assert.AreEqual("trainee-message", active.MessageImagePath);
+            Assert.AreEqual("master-injured", active.InjuredImagePath);
+            Assert.AreEqual(
+                "trainee-display",
+                officer.GetFallbackImagePath(OfficerArtworkSlot.Display)
+            );
+            Assert.AreEqual(
+                "default-message",
+                officer.GetFallbackImagePath(OfficerArtworkSlot.Message)
+            );
+            Assert.AreEqual(
+                "default-injured",
+                officer.GetFallbackImagePath(OfficerArtworkSlot.Injured)
+            );
+            CollectionAssert.AreEqual(
+                new[] { "knight-display", "trainee-display", "default-display" },
+                officer.GetImagePathCandidates(OfficerArtworkSlot.Display)
+            );
+        }
+
+        [Test]
+        public void GetImagePath_UndiscoveredForceUser_RemainsOnDefaultArtwork()
+        {
+            Officer officer = CreateForceArtworkOfficer(120);
+            officer.IsForceEligible = false;
+            officer.SetForceRankImageSet(
+                ForceRankLabel.Trainee,
+                new OfficerImageSet { DisplayImagePath = "trainee-display" }
+            );
+
+            Assert.AreEqual(ForceRankLabel.None, officer.GetActiveForceRankLabel());
+            Assert.IsFalse(officer.UsesForceRankImageSet);
+            Assert.AreEqual("default-display", officer.GetImagePath(OfficerArtworkSlot.Display));
+        }
+
+        [Test]
+        public void ApplyImageSet_ScriptedOverride_UpdatesActiveTiersWithoutChangingHigherTiers()
+        {
+            Officer officer = CreateForceArtworkOfficer(80);
+            officer.SetForceRankImageSet(
+                ForceRankLabel.Trainee,
+                new OfficerImageSet { DisplayImagePath = "trainee-display" }
+            );
+            officer.SetForceRankImageSet(
+                ForceRankLabel.ForceStudent,
+                new OfficerImageSet { DisplayImagePath = "student-display" }
+            );
+            officer.SetForceRankImageSet(
+                ForceRankLabel.ForceKnight,
+                new OfficerImageSet { DisplayImagePath = "knight-display" }
+            );
+
+            officer.ApplyImageSet(new OfficerImageSet { DisplayImagePath = "scripted-display" });
+
+            Assert.AreEqual(
+                "scripted-display",
+                officer.GetDefaultImageSet().GetPath(OfficerArtworkSlot.Display)
+            );
+            Assert.AreEqual(
+                "scripted-display",
+                officer.GetForceRankImageSet(ForceRankLabel.Trainee).DisplayImagePath
+            );
+            Assert.AreEqual(
+                "scripted-display",
+                officer.GetForceRankImageSet(ForceRankLabel.ForceStudent).DisplayImagePath
+            );
+            Assert.AreEqual(
+                "knight-display",
+                officer.GetForceRankImageSet(ForceRankLabel.ForceKnight).DisplayImagePath
+            );
+        }
+
+        /// <summary>
+        /// Creates a revealed Force-sensitive officer bound to the checked-in rank thresholds.
+        /// </summary>
+        /// <param name="forceValue">The officer's numeric Force value.</param>
+        /// <returns>The configured officer.</returns>
+        private static Officer CreateForceArtworkOfficer(int forceValue)
+        {
+            Officer officer = new()
+            {
+                DisplayImagePath = "default-display",
+                IsForceSensitive = true,
+                IsForceEligible = true,
+                ForceValue = forceValue,
+            };
+            officer.BindForceRules(TestConfig.Create().Jedi);
             return officer;
         }
     }

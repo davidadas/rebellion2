@@ -355,15 +355,19 @@ namespace Rebellion.Tests.Game.Encyclopedia
                 DisplayName = "Padawan",
                 OwnerInstanceID = "FNALL1",
                 EncyclopediaDescription = "Trained officer.",
+                IsForceSensitive = true,
+                IsForceEligible = true,
+                ForceValue = 100,
             };
-            officer.SetJediImageSet(
+            officer.BindForceRules(TestConfig.Create().Jedi);
+            officer.SetForceRankImageSet(
+                ForceRankLabel.ForceKnight,
                 new OfficerImageSet
                 {
                     EncyclopediaImagePath = "Pack/jedi-encyclopedia",
                     BackgroundImagePath = "Pack/jedi-background",
                 }
             );
-            officer.EnableJediImageSet();
 
             EncyclopediaCatalogBuilder builder = new EncyclopediaCatalogBuilder();
             EncyclopediaCatalog generated = builder.Build(

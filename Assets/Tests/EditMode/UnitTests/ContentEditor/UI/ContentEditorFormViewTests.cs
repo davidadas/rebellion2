@@ -9530,14 +9530,17 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
-        public void Render_JediArtwork_GeneratesCutsOnlyForAlternateSlots()
+        public void Render_ForceRankArtwork_GeneratesCutsOnlyForSelectedTierSlots()
         {
             ContentPackEditorRecord officer = project
                 .GetCatalogs()
                 .SelectMany(catalog => catalog.Records)
                 .First(record => record.Kind == "Officer" && record.Catalog.Faction == "Alliance");
             string defaultMessage = officer.GetField("MessageImagePath").Value;
-            var alternate = ContentEditorInspectorLayout.GetJediArtworkFields(officer);
+            var alternate = ContentEditorInspectorLayout.GetForceRankArtworkFields(
+                officer,
+                ContentEditorInspectorLayout.KnightImageSetElementName
+            );
             project.SetField(
                 alternate.Single(field => field.MemberName == "MessageImagePath"),
                 defaultMessage
@@ -9555,21 +9558,21 @@ namespace Rebellion.Tests.ContentEditor.UI
             TMP_Dropdown selector = view.GetComponentsInChildren<TMP_Dropdown>(true)
                 .Single(dropdown => dropdown.name == "OfficerArtworkSetSelector");
             CollectionAssert.AreEqual(
-                new[] { "Default", "Jedi/Sith" },
+                new[] { "Default", "Trainee", "Jedi Student", "Jedi Knight", "Jedi Master" },
                 selector.options.Select(option => option.text).ToArray()
             );
-            selector.value = 1;
+            selector.value = 3;
 
             view.GetComponentsInChildren<Button>()
                 .Single(button => button.name == "GenerateArtworkCuts")
                 .onClick.Invoke();
 
-            Assert.AreEqual("JediImageSet", requestedSource.Container.Name.LocalName);
+            Assert.AreEqual("KnightImageSet", requestedSource.Container.Name.LocalName);
             Assert.That(requestedTargets, Is.Not.Empty);
             Assert.That(
                 requestedTargets,
                 Has.All.Matches<ContentPackEditorField>(field =>
-                    field.Container.Name.LocalName == "JediImageSet"
+                    field.Container.Name.LocalName == "KnightImageSet"
                 )
             );
             Assert.AreEqual(defaultMessage, officer.GetField("MessageImagePath").Value);
@@ -9597,12 +9600,12 @@ namespace Rebellion.Tests.ContentEditor.UI
             project.SetField(officer.GetField("JediProbability"), "25");
             RenderSection("Artwork");
             CollectionAssert.AreEqual(
-                new[] { "Default", "Jedi/Sith" },
+                new[] { "Default", "Trainee", "Jedi Student", "Jedi Knight", "Jedi Master" },
                 selector.options.Select(option => option.text).ToArray()
             );
 
-            selector.value = 1;
-            Assert.AreEqual("Jedi/Sith", selector.options[selector.value].text);
+            selector.value = 4;
+            Assert.AreEqual("Jedi Master", selector.options[selector.value].text);
 
             project.SetField(officer.GetField("JediProbability"), "0");
             RenderSection("Artwork");
@@ -9614,14 +9617,25 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
-        public void Render_UnsetJediArtworkSlots_ShowsDefaultOfficerPreviewWithoutMutatingXml()
+        public void Render_UnsetForceRankArtworkSlots_CascadesPreviewWithoutMutatingXml()
         {
             ContentPackEditorRecord officer = project
                 .GetCatalogs()
                 .SelectMany(catalog => catalog.Records)
                 .First(record => record.Kind == "Officer" && record.Catalog.Faction == "Alliance");
             project.SetField(officer.GetField("JediProbability"), "50");
-            officer.Element.Element("JediImageSet")?.Remove();
+            string studentDisplayPath = officer.GetField("MessageImagePath").Value;
+            var studentFields = ContentEditorInspectorLayout.GetForceRankArtworkFields(
+                officer,
+                ContentEditorInspectorLayout.StudentImageSetElementName
+            );
+            project.SetField(
+                studentFields.Single(field => field.MemberName == "DisplayImagePath"),
+                studentDisplayPath
+            );
+            officer.Element.Element("TraineeImageSet")?.Remove();
+            officer.Element.Element("KnightImageSet")?.Remove();
+            officer.Element.Element("MasterImageSet")?.Remove();
 
             SelectRecord(officer);
             RenderSection("Artwork");
@@ -9632,21 +9646,58 @@ namespace Rebellion.Tests.ContentEditor.UI
 
             TMP_Dropdown selector = view.GetComponentsInChildren<TMP_Dropdown>(true)
                 .Single(dropdown => dropdown.name == "OfficerArtworkSetSelector");
-            selector.value = 1;
 
-            Texture jediDisplay = view.GetComponentsInChildren<RawImage>(true)
-                .Single(image => image.name == "Output-DisplayImagePath")
-                .texture;
-            Assert.AreSame(defaultDisplay, jediDisplay);
-            Assert.IsNull(officer.Element.Element("JediImageSet"));
+            selector.value = 1; // Trainee -> Default
+            Assert.AreSame(
+                defaultDisplay,
+                view.GetComponentsInChildren<RawImage>(true)
+                    .Single(image => image.name == "Output-DisplayImagePath")
+                    .texture
+            );
             Assert.IsEmpty(
                 view.GetComponentsInChildren<Button>()
                     .Where(button => button.name == "GenerateArtworkCuts")
             );
             Assert.IsEmpty(
                 view.GetComponentsInChildren<Button>()
-                    .Where(button => button.name.StartsWith("ReuseIllustration-", StringComparison.Ordinal))
+                    .Where(button =>
+                        button.name.StartsWith("ReuseIllustration-", StringComparison.Ordinal)
+                    )
             );
+
+            selector.value = 2; // Jedi Student -> Student
+            Texture studentDisplay = view.GetComponentsInChildren<RawImage>(true)
+                .Single(image => image.name == "Output-DisplayImagePath")
+                .texture;
+            Assert.IsNotNull(studentDisplay);
+            Assert.AreNotSame(defaultDisplay, studentDisplay);
+
+            selector.value = 3; // Jedi Knight -> Student
+            Assert.AreSame(
+                studentDisplay,
+                view.GetComponentsInChildren<RawImage>(true)
+                    .Single(image => image.name == "Output-DisplayImagePath")
+                    .texture
+            );
+            Assert.IsEmpty(
+                view.GetComponentsInChildren<Button>()
+                    .Where(button => button.name == "GenerateArtworkCuts")
+            );
+
+            selector.value = 4; // Jedi Master -> Student
+            Assert.AreSame(
+                studentDisplay,
+                view.GetComponentsInChildren<RawImage>(true)
+                    .Single(image => image.name == "Output-DisplayImagePath")
+                    .texture
+            );
+            Assert.IsEmpty(
+                view.GetComponentsInChildren<Button>()
+                    .Where(button => button.name == "GenerateArtworkCuts")
+            );
+            Assert.IsNull(officer.Element.Element("TraineeImageSet"));
+            Assert.IsNull(officer.Element.Element("KnightImageSet"));
+            Assert.IsNull(officer.Element.Element("MasterImageSet"));
         }
 
         [Test]

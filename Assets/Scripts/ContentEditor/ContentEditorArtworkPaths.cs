@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
+using System.Xml.Linq;
 
 /// <summary>
 /// Assigns unit artwork to the same faction, unit, and image-slot layout as pack definitions.
@@ -16,16 +17,19 @@ internal static class ContentEditorArtworkPaths
     /// <returns>The extensionless slot address, or null for other editor fields.</returns>
     internal static string GetAddress(ContentPackEditorField field, bool preserveCurrent = true)
     {
-        bool jediArtwork =
+        OfficerArtworkSetDescriptor rankSet = default;
+        bool rankArtwork =
             field.Record.Kind == "Officer"
-            && field.Container?.Name.LocalName
-                == ContentEditorInspectorLayout.JediImageSetElementName;
+            && ContentEditorInspectorLayout.TryGetForceRankArtworkSetByElement(
+                field.Container?.Name.LocalName,
+                out rankSet
+            );
         if (
             field.MediaType != ContentPackEditorMediaType.Image
             || field.IsList
             || field.IsMediaDirectory
             || field.XmlAttributeName != null
-            || field.Container != null && field.Container != field.Record.Element && !jediArtwork
+            || field.Container != null && field.Container != field.Record.Element && !rankArtwork
         )
             return null;
         string category = field.Record.Kind switch
@@ -46,7 +50,7 @@ internal static class ContentEditorArtworkPaths
         ValidateSegment(faction);
         string scope = faction == "Shared" ? "Shared" : "Factions/" + faction;
         string folder = "Pack/" + scope + "/Units/" + category + "/" + id + "/";
-        if (jediArtwork)
+        if (rankArtwork)
         {
             string display =
                 field.Record.Element.Element("DisplayImagePath")?.Value
@@ -57,7 +61,7 @@ internal static class ContentEditorArtworkPaths
             if (display?.StartsWith("Pack/", StringComparison.Ordinal) == true)
                 folder = display[..(display.LastIndexOf('/') + 1)];
         }
-        string inherited = jediArtwork
+        string inherited = rankArtwork
             ? null
             : field.Document.GetInheritedRecordMember(field.Record.Element, field.MemberName);
         string current = field.Value;
@@ -73,8 +77,8 @@ internal static class ContentEditorArtworkPaths
         if (member.EndsWith("ImagePath", StringComparison.Ordinal))
             member = member[..^"ImagePath".Length];
         string role = Regex.Replace(member, "([a-z0-9])([A-Z])", "$1-$2").ToLowerInvariant();
-        if (jediArtwork)
-            role = "jedi-" + role;
+        if (rankArtwork)
+            role = rankSet.FilePrefix + role;
         foreach (
             string value in preserveCurrent ? new[] { current, inherited } : new[] { inherited }
         )
@@ -91,15 +95,23 @@ internal static class ContentEditorArtworkPaths
                         && field
                             .Record.Element.Elements()
                             .Count(element => !element.HasElements && element.Value == value)
-                            + (
-                                jediArtwork
-                                    ? field
-                                        .Container.Elements()
+                            + ContentEditorInspectorLayout
+                                .ForceRankArtworkSets.Select(set =>
+                                    field.Record.Element.Element(set.ElementName)
+                                )
+                                .Where(container => container != null)
+                                .Concat(
+                                    rankArtwork && field.Container.Parent == null
+                                        ? new[] { field.Container }
+                                        : Array.Empty<XElement>()
+                                )
+                                .Sum(container =>
+                                    container
+                                        .Elements()
                                         .Count(element =>
                                             !element.HasElements && element.Value == value
                                         )
-                                    : 0
-                            )
+                                )
                             == 1
                 )
             )

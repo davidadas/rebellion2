@@ -276,8 +276,12 @@ namespace Rebellion.Tests.UI.Runtime
                 OwnerInstanceID = _playerFactionId,
                 EncyclopediaImagePath = "Pack/original",
                 BackgroundImagePath = "Pack/original-background",
+                IsForceSensitive = true,
+                IsForceEligible = true,
+                ForceValue = 0,
             };
-            officer.SetJediImageSet(
+            officer.SetForceRankImageSet(
+                ForceRankLabel.ForceStudent,
                 new OfficerImageSet
                 {
                     EncyclopediaImagePath = "Pack/missing-jedi",
@@ -318,7 +322,7 @@ namespace Rebellion.Tests.UI.Runtime
                 Is.Not.Null
             );
 
-            officer.EnableJediImageSet();
+            officer.ForceValue = 80;
             EncyclopediaEntry entry = ui.EncyclopediaCatalog.FindEntry(
                 officer.TypeID,
                 _playerFactionId
@@ -615,27 +619,51 @@ namespace Rebellion.Tests.UI.Runtime
                 SmallDisplayImagePath = original,
                 InjuredImagePath = original,
                 CapturedOverlayImagePath = original,
+                IsForceSensitive = true,
+                IsForceEligible = true,
+                ForceValue = 120,
             };
-            officer.SetJediImageSet(
+            officer.SetForceRankImageSet(
+                ForceRankLabel.ForceStudent,
                 new OfficerImageSet
                 {
-                    DisplayImagePath = "Pack/missing-jedi-display",
-                    SmallDisplayImagePath = "Pack/missing-jedi-small",
-                    InjuredImagePath = "Pack/missing-jedi-injured",
-                    CapturedOverlayImagePath = "Pack/missing-jedi-captured",
+                    DisplayImagePath = "Pack/neutral-research",
+                    SmallDisplayImagePath = "Pack/neutral-research-small",
+                    InjuredImagePath = "Pack/neutral-research",
+                    CapturedOverlayImagePath = "Pack/neutral-research",
                 }
             );
-            officer.EnableJediImageSet();
-            officer.EnableJediImageSet();
+            officer.SetForceRankImageSet(
+                ForceRankLabel.ForceKnight,
+                new OfficerImageSet
+                {
+                    DisplayImagePath = "Pack/missing-knight-display",
+                    SmallDisplayImagePath = "Pack/missing-knight-small",
+                    InjuredImagePath = "Pack/missing-knight-injured",
+                    CapturedOverlayImagePath = "Pack/missing-knight-captured",
+                }
+            );
+            officer.SetForceRankImageSet(
+                ForceRankLabel.ForceMaster,
+                new OfficerImageSet
+                {
+                    DisplayImagePath = "Pack/missing-master-display",
+                    SmallDisplayImagePath = "Pack/missing-master-small",
+                    InjuredImagePath = "Pack/missing-master-injured",
+                    CapturedOverlayImagePath = "Pack/missing-master-captured",
+                }
+            );
             officer = SerializationHelper.Deserialize<Officer>(
                 SerializationHelper.Serialize(officer)
             );
+            officer.BindForceRules(_game.Config.Jedi);
             officer.InjuryPoints = 1;
             officer.IsCaptured = true;
-            Texture2D expected = _context.GetTexture(original);
+            Texture2D expected = _context.GetTexture("Pack/neutral-research");
+            Texture2D expectedSmall = _context.GetTexture("Pack/neutral-research-small");
 
             Assert.AreSame(expected, _context.GetEntityTexture(officer, false));
-            Assert.AreSame(expected, _context.GetEntityTexture(officer, true));
+            Assert.AreSame(expectedSmall, _context.GetEntityTexture(officer, true));
             Assert.AreSame(expected, _context.GetEntityStatusTexture(officer, false));
             Assert.AreSame(expected, _context.GetEntityCapturedOverlayTexture(officer));
         }
@@ -643,11 +671,18 @@ namespace Rebellion.Tests.UI.Runtime
         [Test]
         public void GetEntityTexture_MissingTrainedDisplay_UsesDerivedOriginalSmallImage()
         {
-            Officer officer = new() { DisplayImagePath = "Pack/neutral-research" };
-            officer.SetJediImageSet(
+            Officer officer = new()
+            {
+                DisplayImagePath = "Pack/neutral-research",
+                IsForceSensitive = true,
+                IsForceEligible = true,
+                ForceValue = 100,
+            };
+            officer.BindForceRules(_game.Config.Jedi);
+            officer.SetForceRankImageSet(
+                ForceRankLabel.ForceKnight,
                 new OfficerImageSet { DisplayImagePath = "Pack/missing-jedi" }
             );
-            officer.EnableJediImageSet();
             Assert.AreSame(
                 _context.GetTexture("Pack/neutral-research_small"),
                 _context.GetEntityTexture(officer, true)
