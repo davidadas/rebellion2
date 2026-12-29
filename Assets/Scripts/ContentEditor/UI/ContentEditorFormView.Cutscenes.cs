@@ -65,11 +65,11 @@ public sealed partial class ContentEditorFormView
                 "VideoStill-" + field.MemberName
             );
             image.uvRect = new Rect(0, 0, 1, 1);
-            var source = VideoPlaybackOptions.Disabled ? default : ResolveVideoStill(address);
+            var source = LaunchArguments.DisableVideos ? default : ResolveVideoStill(address);
             string status =
                 source.Url != null ? "Loading still..."
                 : address.Length == 0 ? "No video selected"
-                : VideoPlaybackOptions.Disabled ? "Video previews disabled"
+                : LaunchArguments.DisableVideos ? "Video previews disabled"
                 : "Video file unavailable";
             image.texture = null;
             image.color = placeholderColor;
@@ -93,7 +93,7 @@ public sealed partial class ContentEditorFormView
                     videoPreviewAddress: address
                 );
         }
-        if (Application.isPlaying && !VideoPlaybackOptions.Disabled)
+        if (Application.isPlaying && !LaunchArguments.DisableVideos)
         {
             videoStills ??= gameObject.AddComponent<ContentEditorVideoStills>();
             videoStills.Present(tiles);

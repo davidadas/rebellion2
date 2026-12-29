@@ -68,7 +68,7 @@ internal static class ContentEditorMediaValidator
                     break;
                 case ContentPackEditorMediaType.Video:
                     string url = assets.GetVideoUrl(address);
-                    if (!VideoPlaybackOptions.Disabled)
+                    if (!LaunchArguments.DisableVideos)
                         await ValidateVideoAsync(url, cancellationToken);
                     break;
                 default:

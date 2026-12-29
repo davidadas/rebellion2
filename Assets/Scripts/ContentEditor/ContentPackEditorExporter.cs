@@ -513,7 +513,7 @@ internal static class ContentPackEditorExporter
                 && !removed.Contains(source)
             )
             .ToArray();
-        if (forExport && VideoPlaybackOptions.Disabled)
+        if (forExport && LaunchArguments.DisableVideos)
         {
             string video = sources.FirstOrDefault(path =>
                 path.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase)

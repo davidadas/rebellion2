@@ -850,7 +850,7 @@ public sealed class ContentEditorFieldView : MonoBehaviour
         );
         importButton.gameObject.SetActive(true);
         previewButton.gameObject.SetActive(false);
-        choiceDropdown.interactable = hasVideo && !VideoPlaybackOptions.Disabled;
+        choiceDropdown.interactable = hasVideo && !LaunchArguments.DisableVideos;
         return height;
     }
 

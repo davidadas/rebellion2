@@ -201,18 +201,18 @@ public sealed class ContentEditorPlaySession : IDisposable
                 WorkingDirectory = playerDirectory,
             };
         }
-        if (VideoPlaybackOptions.Disabled)
+        if (LaunchArguments.DisableVideos)
         {
             string options = Path.Combine(gameData, "StreamingAssets", "player-options.txt");
             if (
                 !File.Exists(options)
                 || !File.ReadLines(options)
-                    .Any(line => line.Trim() == VideoPlaybackOptions.DisableArgument)
+                    .Any(line => line.Trim() == LaunchArguments.DisableVideosFlag)
             )
                 throw new IOException(
                     "The companion game cannot confirm support for disabling videos. Update or repair the game before starting a test game."
                 );
-            info.ArgumentList.Add(VideoPlaybackOptions.DisableArgument);
+            info.ArgumentList.Add(LaunchArguments.DisableVideosFlag);
         }
         info.ArgumentList.Add("-contentPath");
         info.ArgumentList.Add(contentRoot);

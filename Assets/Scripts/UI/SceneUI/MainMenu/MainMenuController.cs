@@ -434,7 +434,7 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
     {
         if (IsMenuBlocked)
             return;
-        if (VideoPlaybackOptions.Disabled)
+        if (LaunchArguments.DisableVideos)
         {
             RequestConfirmation(
                 "Video playback is disabled. To watch the credits, enable videos in the launcher and restart the game.",

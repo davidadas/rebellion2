@@ -191,7 +191,7 @@ internal static class ContentEditorPackValidator
                         continue;
                     if (
                         field.MediaType == ContentPackEditorMediaType.Video
-                        && VideoPlaybackOptions.Disabled
+                        && LaunchArguments.DisableVideos
                     )
                         warnings.Add(
                             "Video playback is disabled. Video files were checked for availability only."

@@ -30,7 +30,7 @@ public sealed partial class ImagePreviewView
     /// <param name="reportStatus">Reports a resolution substitution or playback error to the workspace.</param>
     public void ShowVideo(string url, Vector2Int resolution, Action<string, bool> reportStatus)
     {
-        if (VideoPlaybackOptions.Disabled)
+        if (LaunchArguments.DisableVideos)
         {
             reportStatus?.Invoke("Video previews are disabled in launcher options.", false);
             return;

@@ -148,9 +148,9 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                     ReportMovieError,
                     PostMovieCompletion,
                     _driver == null ? null : _driver.AcknowledgeMovie,
-                    disableVideos: VideoPlaybackOptions.Disabled
+                    disableVideos: LaunchArguments.DisableVideos
                 );
-                if (!VideoPlaybackOptions.Disabled)
+                if (!LaunchArguments.DisableVideos)
                 {
                     _ = assets.GetVideoUrl(attackRunTheme.AttackRunSuccessMoviePath);
                     _ = assets.GetVideoUrl(attackRunTheme.AttackRunFailureMoviePath);
