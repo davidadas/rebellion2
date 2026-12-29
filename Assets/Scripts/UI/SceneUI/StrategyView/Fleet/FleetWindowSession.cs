@@ -865,12 +865,13 @@ internal sealed class FleetWindowSession
     /// </summary>
     private void RefreshFleetListItems()
     {
-        if (fleetListItems.SequenceEqual(GetFleetRows(fleets)))
+        List<ISceneNode> rows = GetFleetRows(fleets).ToList();
+        if (fleetListItems.SequenceEqual(rows))
             return;
 
         AwaitingRender = true;
         fleetListItems.Clear();
-        fleetListItems.AddRange(GetFleetRows(fleets));
+        fleetListItems.AddRange(rows);
     }
 
     /// <summary>
@@ -884,10 +885,39 @@ internal sealed class FleetWindowSession
         {
             yield return fleet;
             if (IsFleetExpanded(fleet))
-                foreach (CapitalShip ship in fleet.GetChildren<CapitalShip>())
+                foreach (CapitalShip ship in GetOrderedCapitalShips(fleet))
                     yield return ship;
         }
     }
+
+    /// <summary>
+    /// Orders ships for display without changing their order in the fleet.
+    /// </summary>
+    /// <param name="fleet">The fleet whose ships are displayed.</param>
+    /// <returns>Ships ordered by role and undamaged combat value.</returns>
+    internal static IEnumerable<CapitalShip> GetOrderedCapitalShips(Fleet fleet) =>
+        fleet
+            .GetChildren<CapitalShip>()
+            .OrderBy(ship => ship.GetRoles()?.Select(GetRoleOrder).DefaultIfEmpty(7).Min() ?? 7)
+            .ThenByDescending(ship => ship.GetUndamagedCombatValue());
+
+    /// <summary>
+    /// Maps a ship role to its fleet-display priority.
+    /// </summary>
+    /// <param name="role">The authored role.</param>
+    /// <returns>The role priority, or the fallback priority for an unknown role.</returns>
+    private static int GetRoleOrder(CapitalShipRole role) =>
+        role switch
+        {
+            CapitalShipRole.Flagship => 0,
+            CapitalShipRole.PrimaryLine => 1,
+            CapitalShipRole.SecondaryLine => 2,
+            CapitalShipRole.Escort => 3,
+            CapitalShipRole.Interdictor => 4,
+            CapitalShipRole.Carrier => 5,
+            CapitalShipRole.Transport => 6,
+            _ => 7,
+        };
 
     /// <summary>
     /// Resolves the current fleet-list selection in visual order.
@@ -957,7 +987,7 @@ internal sealed class FleetWindowSession
     {
         return (source, tab) switch
         {
-            (Fleet fleet, FleetWindowTab.CapitalShips) => fleet.GetChildren<CapitalShip>(),
+            (Fleet fleet, FleetWindowTab.CapitalShips) => GetOrderedCapitalShips(fleet),
             (Fleet fleet, FleetWindowTab.Starfighters) => fleet.GetStarfighters(),
             (Fleet fleet, FleetWindowTab.Regiments) => fleet.GetRegiments(),
             (Fleet fleet, FleetWindowTab.Personnel) => fleet

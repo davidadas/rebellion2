@@ -1203,6 +1203,21 @@ namespace Rebellion.Tests.Game.Units
         }
 
         [Test]
+        public void GetUndamagedCombatValue_DisabledComponentsAndHullDamage_UsesFullEquipment()
+        {
+            CapitalShip ship = CreateCombatShip(100, 100, 100);
+            ship.CurrentHullStrength = 1;
+            ship.ShieldGenerator.CurrentHealth = 0;
+            foreach (Hardpoint mount in ship.GetHardpoints())
+                mount.CurrentHealth = 0;
+
+            Assert.AreEqual(141, ship.GetUndamagedCombatValue());
+            Assert.AreEqual(1, ship.CurrentHullStrength);
+            Assert.AreEqual(0, ship.ShieldGenerator.CurrentHealth);
+            Assert.Zero(ship.GetCombatValue());
+        }
+
+        [Test]
         public void GetCombatValue_WithShieldStrength_IncreasesValue()
         {
             CapitalShip unshielded = CreateCombatShip(100, 100, 0);

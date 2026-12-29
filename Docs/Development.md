@@ -55,3 +55,11 @@ The Create Mission planet preview displays the full-resolution `PlanetIconPath`
 artwork inside a centered 37 × 37 layout area. A 37 × 37 icon fills the area
 at its native size. Higher-resolution replacements fit the same area, preserving
 their aspect ratio and point sampling.
+
+## Fleet ship order
+
+The fleet window displays ships by their highest-priority assigned role: flagship,
+primary line, secondary line, escort, interdictor, carrier, then transport. Ships
+without a recognized role follow those categories. Within each category, ships
+are ordered by undamaged combat value; ties retain the fleet's existing order.
+The display order does not change the fleet's stored ship order.

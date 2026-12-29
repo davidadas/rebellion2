@@ -1,7 +1,11 @@
 using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
+using Rebellion.Game;
+using Rebellion.Game.Encyclopedia;
+using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.SceneGraph;
 using UnityEngine;
@@ -94,6 +98,149 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Fleet
             Assert.AreSame(_fleet, _session.SelectedFleet);
             CollectionAssert.AreEqual(new[] { 0 }, _session.SelectedFleetItems.ToArray());
             CollectionAssert.AreEqual(new[] { 0 }, _session.SelectedDetailItems.ToArray());
+        }
+
+        [Test]
+        public void FleetShips_MixedRoles_OrderByHighestPriorityRoleThenUndamagedValue()
+        {
+            CapitalShip transport = CreateRoleShip("transport", 1000, CapitalShipRole.Transport);
+            CapitalShip carrier = CreateRoleShip("carrier", 1000, CapitalShipRole.Carrier);
+            CapitalShip interdictor = CreateRoleShip(
+                "interdictor",
+                1000,
+                CapitalShipRole.Interdictor
+            );
+            CapitalShip escort = CreateRoleShip("escort", 1000, CapitalShipRole.Escort);
+            CapitalShip secondary = CreateRoleShip(
+                "secondary",
+                1000,
+                CapitalShipRole.SecondaryLine
+            );
+            CapitalShip weakPrimary = CreateRoleShip("weak", 25, CapitalShipRole.PrimaryLine);
+            CapitalShip strongPrimary = CreateRoleShip("strong", 100, CapitalShipRole.PrimaryLine);
+            CapitalShip equalPrimary = CreateRoleShip("equal", 100, CapitalShipRole.PrimaryLine);
+            CapitalShip flagship = CreateRoleShip(
+                "flagship",
+                1,
+                CapitalShipRole.Transport,
+                CapitalShipRole.Flagship
+            );
+            CapitalShip unassigned = CreateRoleShip("unassigned", 2000);
+            CapitalShip unknown = CreateRoleShip("unknown", 2000, (CapitalShipRole)99);
+            CapitalShip[] original =
+            {
+                transport,
+                carrier,
+                interdictor,
+                escort,
+                secondary,
+                weakPrimary,
+                strongPrimary,
+                equalPrimary,
+                flagship,
+                unassigned,
+                unknown,
+            };
+            foreach (CapitalShip ship in original)
+                _fleet.AddTestChild(ship);
+            _fleet.RemoveChild(_capitalShip);
+
+            _session.Reconcile();
+            Assert.IsTrue(_session.ToggleFleetExpanded(0));
+
+            CapitalShip[] expected =
+            {
+                flagship,
+                strongPrimary,
+                equalPrimary,
+                weakPrimary,
+                secondary,
+                escort,
+                interdictor,
+                carrier,
+                transport,
+                unassigned,
+                unknown,
+            };
+            CollectionAssert.AreEqual(expected, _session.DetailItems);
+            CollectionAssert.AreEqual(expected, _session.FleetListItems.OfType<CapitalShip>());
+            CollectionAssert.AreEqual(original, _fleet.GetChildren<CapitalShip>());
+        }
+
+        [Test]
+        public void Reconcile_RoleChanges_PreservesDetailSelectionByIdentity()
+        {
+            CapitalShip other = CreateRoleShip("other", 100, CapitalShipRole.PrimaryLine);
+            _capitalShip.Roles.Add(CapitalShipRole.Escort);
+            _fleet.AddTestChild(other);
+            other.SetParent(_fleet);
+            _session.Reconcile();
+            Assert.IsTrue(_session.SelectItem(_capitalShip));
+
+            _capitalShip.Roles.Add(CapitalShipRole.Flagship);
+            _session.Reconcile();
+
+            Assert.AreSame(_capitalShip, _session.DetailItems[0]);
+            CollectionAssert.AreEqual(new[] { 0 }, _session.SelectedDetailItems);
+            CollectionAssert.AreEqual(new[] { _capitalShip }, _session.GetSelectedItems());
+        }
+
+        [Test]
+        public void Reconcile_RoleChanges_PreservesExpandedShipSelectionByIdentity()
+        {
+            CapitalShip other = CreateRoleShip("other", 100, CapitalShipRole.PrimaryLine);
+            _capitalShip.Roles.Add(CapitalShipRole.Escort);
+            _fleet.AddTestChild(other);
+            other.SetParent(_fleet);
+            _session.Reconcile();
+            Assert.IsTrue(_session.ToggleFleetExpanded(0));
+            Assert.IsTrue(_session.SelectFleetListItem(_capitalShip));
+
+            _capitalShip.Roles.Add(CapitalShipRole.Flagship);
+            _session.Reconcile();
+
+            Assert.AreSame(_capitalShip, _session.FleetListItems[1]);
+            CollectionAssert.AreEqual(new[] { 1 }, _session.SelectedFleetListItems);
+            CollectionAssert.AreEqual(new[] { _capitalShip }, _session.SelectedFleetListSources);
+        }
+
+        [Test]
+        public void Projector_ExpandedFleet_UsesSessionShipOrderForRowsAndDetails()
+        {
+            CapitalShip flagship = CreateRoleShip("flagship", 10, CapitalShipRole.Flagship);
+            _capitalShip.Roles.Add(CapitalShipRole.Transport);
+            _fleet.AddTestChild(flagship);
+            flagship.SetParent(_fleet);
+            _session.Reconcile();
+            Assert.IsTrue(_session.ToggleFleetExpanded(0));
+            GameRoot game = TestGame.Create(TestConfig.Create());
+            game.GetFactions().Add(new Faction { InstanceID = "owner" });
+            game.Summary.PlayerFactionID = "owner";
+            FactionThemes themes = new FactionThemes
+            {
+                new FactionTheme { FactionInstanceID = "DEFAULT" },
+                new FactionTheme { FactionInstanceID = "owner" },
+            };
+            UIContext context = new UIContext(
+                game,
+                new FactionThemeLibrary(themes),
+                new EncyclopediaCatalog(System.Array.Empty<EncyclopediaEntry>()),
+                _ => null
+            );
+            FleetWindowProjector projector = new FleetWindowProjector(() => context);
+
+            FleetWindowRenderData data = projector.Build(_session, _window, true);
+
+            CollectionAssert.AreEqual(
+                new[] { "flagship", "Capital Ship" },
+                data.FleetRows.Where(row => row.IsCapitalShip).Select(row => row.Name)
+            );
+            CollectionAssert.AreEqual(
+                new[] { "flagship", "Capital Ship" },
+                data.DetailItems.Select(item => item.Name)
+            );
+            Assert.AreSame(flagship, _session.FleetListItems[1]);
+            Assert.AreSame(_capitalShip, _session.FleetListItems[2]);
         }
 
         [Test]
@@ -784,6 +931,31 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Fleet
                 DisplayName = displayName,
                 OwnerInstanceID = "owner",
             };
+        }
+
+        /// <summary>
+        /// Creates a ship with roles and a predictable combat value.
+        /// </summary>
+        /// <param name="instanceId">The ship's identity and name.</param>
+        /// <param name="hull">The ship's maximum hull strength.</param>
+        /// <param name="roles">The ship's assigned roles.</param>
+        /// <returns>The configured ship.</returns>
+        private static CapitalShip CreateRoleShip(
+            string instanceId,
+            int hull,
+            params CapitalShipRole[] roles
+        )
+        {
+            CapitalShip ship = CreateCapitalShip(instanceId, instanceId);
+            ship.Roles = roles.ToList();
+            ship.MaxHullStrength = hull;
+            ship.CurrentHullStrength = hull;
+            ship.SetPrimaryWeaponStrength(
+                HardpointWeaponType.Turbolaser,
+                TacticalWeaponArc.Forward,
+                100
+            );
+            return ship;
         }
 
         /// <summary>

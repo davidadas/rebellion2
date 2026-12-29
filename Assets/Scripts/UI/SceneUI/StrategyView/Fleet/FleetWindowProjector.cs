@@ -196,8 +196,8 @@ internal sealed class FleetWindowProjector
         {
             Fleet fleet = fleets[i];
             bool selected = session.IsFleetListItemSelected(fleet);
-            List<CapitalShip> capitalShips = fleet.GetChildren<CapitalShip>().ToList();
-            bool expanded = session.IsFleetExpanded(fleet) && capitalShips.Count > 0;
+            bool expanded =
+                session.IsFleetExpanded(fleet) && fleet.GetChildren<CapitalShip>().Count > 0;
             FactionTheme theme = uiContext.GetTheme(fleet.OwnerInstanceID);
             UnitTileIcons icons = theme?.PlanetOverlayTheme?.UnitTileIcons;
             rows.Add(
@@ -250,6 +250,9 @@ internal sealed class FleetWindowProjector
             if (!expanded)
                 continue;
 
+            List<CapitalShip> capitalShips = FleetWindowSession
+                .GetOrderedCapitalShips(fleet)
+                .ToList();
             for (int shipIndex = 0; shipIndex < capitalShips.Count; shipIndex++)
             {
                 CapitalShip capitalShip = capitalShips[shipIndex];

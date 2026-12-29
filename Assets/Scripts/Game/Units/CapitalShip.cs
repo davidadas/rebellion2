@@ -905,18 +905,39 @@ namespace Rebellion.Game.Units
             CalculateCombatValue(hullStrength, operationalOnly: false);
 
         /// <summary>
+        /// Returns the combat value of the installed equipment at full hull and component health.
+        /// </summary>
+        /// <returns>The undamaged combat value.</returns>
+        public int GetUndamagedCombatValue() =>
+            CalculateCombatValue(
+                MaxHullStrength,
+                operationalOnly: false,
+                includeDisabledShields: true
+            );
+
+        /// <summary>
         /// Calculates ship value from durability and the weapon ratings for the requested readiness.
         /// </summary>
         /// <param name="hullStrength">The remaining hull strength used for the estimate.</param>
         /// <param name="operationalOnly">Whether to exclude disabled mounts.</param>
+        /// <param name="includeDisabledShields">Whether to count disabled shield generators.</param>
         /// <returns>The calculated value.</returns>
-        private int CalculateCombatValue(int hullStrength, bool operationalOnly)
+        private int CalculateCombatValue(
+            int hullStrength,
+            bool operationalOnly,
+            bool includeDisabledShields = false
+        )
         {
             if (MaxHullStrength > 0 && hullStrength <= 0)
                 return 0;
 
             int attackStrength = GetWeaponStrength(operationalOnly);
-            long durability = Math.Max(0L, hullStrength) + Math.Max(0L, MaxShieldStrength);
+            long shields = includeDisabledShields
+                ? Components
+                    .Items.OfType<ShieldGenerator>()
+                    .Sum(generator => (long)generator.Capacity.GetValueOrDefault())
+                : MaxShieldStrength;
+            long durability = Math.Max(0L, hullStrength) + Math.Max(0L, shields);
             if (attackStrength <= 0 || durability <= 0)
                 return attackStrength;
 
