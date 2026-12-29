@@ -146,6 +146,12 @@ def collect_files(root, platform, game_name="rebellion2", architecture="x64"):
         )
         data = player_data(root, name, platform, game_name)
         require(data.is_dir(), f"Missing player data: {data}")
+        options = data / "StreamingAssets" / "player-options.txt"
+        require(
+            options.is_file()
+            and "--disable-videos" in options.read_text(encoding="utf-8").splitlines(),
+            f"Missing video playback option for {name}",
+        )
         # Both players share UnityPlayer; Linux keeps a Mono runtime in each player's data.
         # IL2CPP companions cannot share a single native GameAssembly library.
         require(

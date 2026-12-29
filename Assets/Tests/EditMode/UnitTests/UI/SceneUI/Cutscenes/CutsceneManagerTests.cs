@@ -94,6 +94,55 @@ namespace Rebellion.Tests.UI.SceneUI.Cutscenes
         }
 
         [Test]
+        public void Play_DisabledVideos_CompletesBothStartupMoviesWithoutResolvingFiles()
+        {
+            _manager.Initialize(null, disableVideos: true);
+            _manager.PlaybackStarting += () => Assert.Fail("Playback should never start.");
+            _manager.PlaybackFinished += () => Assert.Fail("No presentation should be released.");
+            Time.timeScale = 0.75f;
+            int menuLoads = 0;
+
+            _manager.Play(
+                ContentPackDefinition.DefaultStartupIntroVideoPath,
+                () =>
+                    _manager.Play(
+                        ContentPackDefinition.DefaultOpeningCrawlVideoPath,
+                        () => menuLoads++
+                    )
+            );
+
+            Assert.AreEqual(1, menuLoads);
+            Assert.AreEqual(0.75f, Time.timeScale);
+            Assert.IsFalse(AudioListener.pause);
+        }
+
+        [Test]
+        public void Play_DisabledVideos_CompletesAnAssignedClipWithoutPausing()
+        {
+            _manager.Initialize(null, disableVideos: true);
+            Assert.IsNotNull(_clip);
+            int completions = 0;
+            _manager.Play(_clip, () => completions++);
+
+            Assert.AreEqual(1, completions);
+            Assert.IsFalse(AudioListener.pause);
+        }
+
+        [Test]
+        public void PlayOwned_DisabledVideos_CompletesOnceAndReturnsSafeOwnership()
+        {
+            _manager.Initialize(null, disableVideos: true);
+            int completions = 0;
+            IDisposable ownership = _manager.PlayOwned("Pack/Videos/outcome", () => completions++);
+
+            Assert.AreEqual(1, completions);
+            ownership.Dispose();
+            ownership.Dispose();
+            Assert.AreEqual(1, completions);
+            Assert.IsFalse(AudioListener.pause);
+        }
+
+        [Test]
         public void Play_ValidClip_PausesApplicationAndCreatesPlayer()
         {
             _manager.Play(_clip, null);
