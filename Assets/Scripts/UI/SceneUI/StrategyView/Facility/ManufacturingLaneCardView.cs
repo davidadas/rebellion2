@@ -8,7 +8,12 @@ using UnityEngine.UI;
 /// Renders one authored manufacturing lane and reports pointer interaction.
 /// </summary>
 [RequireComponent(typeof(UIPointerGestureRelay))]
-public sealed class ManufacturingLaneCardView : MonoBehaviour, IContentInitializable
+public sealed class ManufacturingLaneCardView
+    : MonoBehaviour,
+        IContentInitializable,
+        IInitializePotentialDragHandler,
+        IDragHandler,
+        IEndDragHandler
 {
     [SerializeField]
     private RawImage hitAreaImage;
@@ -83,6 +88,16 @@ public sealed class ManufacturingLaneCardView : MonoBehaviour, IContentInitializ
     /// </summary>
     public event Action<ManufacturingLaneCardView> CurrentItemRequested;
 
+    /// <summary>
+    /// Occurs while the left button drags the lane.
+    /// </summary>
+    public event Action<ManufacturingLaneCardView, PointerEventData> Dragged;
+
+    /// <summary>
+    /// Occurs after the drop target has had a chance to accept the lane.
+    /// </summary>
+    public event Action<ManufacturingLaneCardView, PointerEventData> DragEnded;
+
     public int Index { get; private set; }
 
     /// <summary>
@@ -114,7 +129,7 @@ public sealed class ManufacturingLaneCardView : MonoBehaviour, IContentInitializ
     /// <summary>
     /// Assigns this card's manufacturing lane index.
     /// </summary>
-    /// <param name="index">The one-based manufacturing lane index.</param>
+    /// <param name="index">The zero-based manufacturing lane index.</param>
     public void SetIndex(int index)
     {
         Index = index;
@@ -157,6 +172,38 @@ public sealed class ManufacturingLaneCardView : MonoBehaviour, IContentInitializ
         SetText(facilityCountTextField, data.FacilityCount, Color.white);
         SetProgress(data.ManufacturingProgress, data.ManufacturingCost);
         gameObject.SetActive(true);
+    }
+
+    /// <summary>
+    /// Starts the preview on movement. The overview checks distance at release.
+    /// </summary>
+    /// <param name="eventData">The potential card drag.</param>
+    public void OnInitializePotentialDrag(PointerEventData eventData)
+    {
+        if (eventData?.button == PointerEventData.InputButton.Left)
+            eventData.useDragThreshold = false;
+    }
+
+    /// <summary>
+    /// Forwards pointer movement without treating a drag as a click on the card.
+    /// </summary>
+    /// <param name="eventData">The drag event.</param>
+    public void OnDrag(PointerEventData eventData)
+    {
+        if (eventData?.button != PointerEventData.InputButton.Left)
+            return;
+        eventData.eligibleForClick = false;
+        Dragged?.Invoke(this, eventData);
+    }
+
+    /// <summary>
+    /// Finishes the active lane drag even when released outside a window.
+    /// </summary>
+    /// <param name="eventData">The drag release.</param>
+    public void OnEndDrag(PointerEventData eventData)
+    {
+        if (eventData?.button == PointerEventData.InputButton.Left)
+            DragEnded?.Invoke(this, eventData);
     }
 
     /// <summary>

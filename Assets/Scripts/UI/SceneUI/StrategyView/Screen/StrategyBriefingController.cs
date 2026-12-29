@@ -14,8 +14,7 @@ using UnityEngine;
 /// </summary>
 public sealed class StrategyBriefingController : IDisposable
 {
-    private readonly Func<string, float> getAudioDuration;
-    private readonly Func<string, Texture2D> getTexture;
+    private readonly StrategyAdvisorProjector advisorProjector;
     private readonly Func<UIContext> getUIContext;
     private readonly GalaxyMapController galaxyMapController;
     private readonly Action playPresentationSfx;
@@ -55,9 +54,7 @@ public sealed class StrategyBriefingController : IDisposable
     )
     {
         this.getUIContext = getUIContext ?? throw new ArgumentNullException(nameof(getUIContext));
-        this.getTexture = getTexture ?? throw new ArgumentNullException(nameof(getTexture));
-        this.getAudioDuration =
-            getAudioDuration ?? throw new ArgumentNullException(nameof(getAudioDuration));
+        advisorProjector = new StrategyAdvisorProjector(getTexture, getAudioDuration);
         this.preloadContent =
             preloadContent ?? throw new ArgumentNullException(nameof(preloadContent));
         this.preloadSfx = preloadSfx ?? throw new ArgumentNullException(nameof(preloadSfx));
@@ -142,7 +139,13 @@ public sealed class StrategyBriefingController : IDisposable
             return;
 
         StrategyAdvisorAnimationViewData skipPlayback =
-            activeBriefing.Skip == null ? null : CreatePlayback(activeBriefing.Skip, false);
+            activeBriefing.Skip == null
+                ? null
+                : advisorProjector.ProjectBriefing(
+                    activeBriefing,
+                    activeBriefing.Skip,
+                    holdFinalFrame: false
+                );
         Complete(true);
         if (skipPlayback != null)
             strategyHudController.ReplaceAdvisorAnimation(skipPlayback, null, null);
@@ -162,42 +165,6 @@ public sealed class StrategyBriefingController : IDisposable
     public void Resume()
     {
         strategyHudController.ResumeAdvisorAnimation();
-    }
-
-    /// <summary>
-    /// Resolves one segment into resident advisor playback data.
-    /// </summary>
-    /// <param name="segment">The configured briefing segment.</param>
-    /// <param name="holdFinalFrame">Whether the final frame remains visible between segments.</param>
-    /// <returns>The resolved animation presentation.</returns>
-    private StrategyAdvisorAnimationViewData CreatePlayback(
-        StrategyBriefingSegmentTheme segment,
-        bool holdFinalFrame = true
-    )
-    {
-        if (segment == null || segment.FrameCount <= 0)
-            throw new InvalidOperationException("Briefing contains an empty animation segment.");
-
-        Texture2D[] frames = new Texture2D[segment.FrameCount];
-        for (int frameIndex = 0; frameIndex < segment.FrameCount; frameIndex++)
-        {
-            string path = activeBriefing.GetFramePath(segment.Animation, frameIndex);
-            frames[frameIndex] = getTexture(path);
-            if (frames[frameIndex] == null)
-                throw new InvalidOperationException($"Briefing frame is missing: {path}");
-        }
-
-        string audioPath = string.IsNullOrWhiteSpace(segment.Audio)
-            ? null
-            : activeBriefing.GetAudioPath(segment.Audio);
-        return new StrategyAdvisorAnimationViewData(
-            frames,
-            false,
-            audioPath,
-            segment.DelayBeforeSeconds,
-            string.IsNullOrEmpty(audioPath) ? 0f : getAudioDuration(audioPath),
-            holdFinalFrame
-        );
     }
 
     /// <summary>
@@ -276,7 +243,7 @@ public sealed class StrategyBriefingController : IDisposable
     private void BeginSegmentPlayback(StrategyBriefingSegmentTheme segment)
     {
         strategyHudController.ReplaceAdvisorAnimation(
-            CreatePlayback(segment),
+            advisorProjector.ProjectBriefing(activeBriefing, segment),
             () => PresentSegment(segment),
             HandleSegmentCompleted
         );

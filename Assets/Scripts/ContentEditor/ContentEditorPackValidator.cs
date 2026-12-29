@@ -68,7 +68,8 @@ internal static class ContentEditorPackValidator
                 progress,
                 cancellationToken,
                 mediaResolver,
-                shipModels
+                shipModels,
+                warnings
             );
         cancellationToken.ThrowIfCancellationRequested();
         return warnings.Distinct(StringComparer.Ordinal).ToArray();
@@ -142,13 +143,15 @@ internal static class ContentEditorPackValidator
     /// <param name="cancellationToken">The requested cancellation.</param>
     /// <param name="mediaResolver">The working media layer for a document-only snapshot.</param>
     /// <param name="shipModels">The scenes selected by each authored ship.</param>
+    /// <param name="warnings">Notices for checks that could only verify file availability.</param>
     /// <returns>The completion of referenced-media validation.</returns>
     private static async Task ValidateMediaAsync(
         ContentPackEditorProject project,
         Action<string> progress,
         CancellationToken cancellationToken,
         ContentFileResolver mediaResolver,
-        ShipModelChecks shipModels
+        ShipModelChecks shipModels,
+        List<string> warnings
     )
     {
         ContentFileResolver resolver = mediaResolver ?? project.CreateResolver();
@@ -186,6 +189,13 @@ internal static class ContentEditorPackValidator
                         ?? throw new FileNotFoundException("Media not found: " + candidate);
                     if (!checkedFiles.Add(file))
                         continue;
+                    if (
+                        field.MediaType == ContentPackEditorMediaType.Video
+                        && LaunchArguments.DisableVideos
+                    )
+                        warnings.Add(
+                            "Video playback is disabled. Video files were checked for availability only."
+                        );
                     progress?.Invoke("Checking media: " + candidate);
                     await ContentEditorMediaValidator.ValidateAsync(
                         resolver,

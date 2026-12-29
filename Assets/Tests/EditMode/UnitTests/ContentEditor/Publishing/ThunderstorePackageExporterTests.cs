@@ -82,6 +82,42 @@ namespace Rebellion.Tests.ContentEditor.Publishing
             );
         }
 
+        [Test]
+        public async Task WriteArchiveAsync_PackageWithVideo_NeverPublishesUncheckedVideoAsync()
+        {
+            using ContentPackEditorProject project = CreateLoadableProject();
+            var settings = CreateSettings(project);
+            string destination = Path.Combine(contentRoot, "package.zip");
+            string video = Path.Combine(project.PackRootPath, "intro.WebM");
+            File.Copy(
+                Path.Combine(
+                    Application.dataPath,
+                    "Tests/EditMode/UnitTests/ContentEditor/MediaFixtures/black-frame.webm"
+                ),
+                video
+            );
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "--disable-videos") >= 0)
+            {
+                var error = await ExpectFailureAsync<InvalidDataException>(() =>
+                    ThunderstorePackageExporter.WriteArchiveAsync(project, settings, destination)
+                );
+                StringAssert.Contains("intro.WebM", error.Message);
+                Assert.IsFalse(File.Exists(destination));
+                string history = Directory
+                    .CreateDirectory(
+                        Path.Combine(project.PackRootPath, ContentEditorAssetChange.EditorDirectory)
+                    )
+                    .FullName;
+                File.Move(video, Path.Combine(history, "intro.WebM"));
+            }
+            await ThunderstorePackageExporter.WriteArchiveAsync(project, settings, destination);
+            using var archive = ZipFile.OpenRead(destination);
+            Assert.AreEqual(
+                Array.IndexOf(Environment.GetCommandLineArgs(), "--disable-videos") < 0,
+                archive.Entries.Any(entry => entry.Name == "intro.WebM")
+            );
+        }
+
         [TestCase("Team-Dependency-1.2.3")]
         [TestCase("team-name-pack-name-1.2.3")]
         public async Task WriteArchiveAsync_PinnedDependencies_ExportsMetadataAndExcludesPrivateDraftsAsync(

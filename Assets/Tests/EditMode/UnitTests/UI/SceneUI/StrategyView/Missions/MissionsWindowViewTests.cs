@@ -382,6 +382,21 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Missions
         }
 
         [Test]
+        public void OnDrop_BackgroundAndEmptyLists_OfferPlanetOncePerDrop()
+        {
+            int count = 0;
+            _view.SurfaceClicked += (_, _) => count++;
+            PointerEventData pointer = new(null) { button = PointerEventData.InputButton.Left };
+            _view.OnDrop(pointer);
+            FindComponent<ScrollAreaView>("MissionListScrollArea").RelayDrop(pointer);
+            FindComponent<ScrollAreaView>("ParticipantsScrollArea").RelayDrop(pointer);
+            pointer.button = PointerEventData.InputButton.Right;
+            _view.OnDrop(pointer);
+
+            Assert.AreEqual(3, count);
+        }
+
+        [Test]
         public void TabButton_Click_RaisesAuthoredParticipantRole()
         {
             MissionParticipantRole? requested = null;

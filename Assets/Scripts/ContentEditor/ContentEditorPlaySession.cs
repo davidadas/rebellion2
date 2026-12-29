@@ -166,6 +166,7 @@ public sealed class ContentEditorPlaySession : IDisposable
             Directory.GetParent(Path.GetFullPath(dataPath))?.FullName
             ?? throw new IOException("The editor's installation directory could not be found.");
         ProcessStartInfo info;
+        string gameData;
         if (platform == RuntimePlatform.OSXPlayer)
         {
             string gameBundle =
@@ -176,6 +177,7 @@ public sealed class ContentEditorPlaySession : IDisposable
                 || !Directory.Exists(gameBundle)
             )
                 throw new IOException("The companion game application could not be found.");
+            gameData = Path.Combine(gameBundle, "Contents", "Resources", "Data");
             info = new ProcessStartInfo("/usr/bin/open") { UseShellExecute = false };
             info.ArgumentList.Add("-n");
             info.ArgumentList.Add("-W");
@@ -193,11 +195,28 @@ public sealed class ContentEditorPlaySession : IDisposable
                 ),
             };
             string executable = FindGameExecutable(playerDirectory, dataPath, extension);
+            gameData = Path.Combine(
+                playerDirectory,
+                Path.GetFileNameWithoutExtension(executable) + "_Data"
+            );
             info = new ProcessStartInfo(executable)
             {
                 UseShellExecute = false,
                 WorkingDirectory = playerDirectory,
             };
+        }
+        if (LaunchArguments.DisableVideos)
+        {
+            string options = Path.Combine(gameData, "StreamingAssets", "player-options.txt");
+            if (
+                !File.Exists(options)
+                || !File.ReadLines(options)
+                    .Any(line => line.Trim() == LaunchArguments.DisableVideosFlag)
+            )
+                throw new IOException(
+                    "The companion game cannot confirm support for disabling videos. Update or repair the game before starting a test game."
+                );
+            info.ArgumentList.Add(LaunchArguments.DisableVideosFlag);
         }
         info.ArgumentList.Add("-contentPath");
         info.ArgumentList.Add(contentRoot);

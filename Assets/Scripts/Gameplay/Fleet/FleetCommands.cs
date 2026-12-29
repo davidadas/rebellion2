@@ -196,6 +196,7 @@ namespace Rebellion.Gameplay
             )
                 return false;
 
+            ManufacturingObserver.ResetIdleTargets(_game, liveFleet);
             _game.DetachNode(liveFleet);
             return true;
         }

@@ -307,7 +307,7 @@ internal static class ContentPackEditorExporter
         CancellationToken cancellationToken
     )
     {
-        await WriteSnapshotAsync(project, staging, cancellationToken);
+        await WriteSnapshotAsync(project, staging, cancellationToken, forExport: true);
         using ContentPackEditorProject snapshot = ContentPackEditorStorage.OpenFolder(
             project.ContentRootPath,
             staging,
@@ -466,13 +466,15 @@ internal static class ContentPackEditorExporter
     /// <param name="cancellationToken">The requested cancellation.</param>
     /// <param name="localFiles">An optional prefiltered set of authored files.</param>
     /// <param name="requireBuild">Whether this snapshot must be ready to run.</param>
+    /// <param name="forExport">Require full validation of media shipped in a release archive.</param>
     /// <returns>The completion of the snapshot copy.</returns>
     internal static async Task WriteSnapshotAsync(
         ContentPackEditorProject project,
         string staging,
         CancellationToken cancellationToken,
         IEnumerable<string> localFiles = null,
-        bool requireBuild = true
+        bool requireBuild = true,
+        bool forExport = false
     )
     {
         foreach (ContentPackEditorDocument document in project.AllDocuments)
@@ -556,6 +558,18 @@ internal static class ContentPackEditorExporter
                     && !removed.Contains(source);
             })
             .ToArray();
+        if (forExport && LaunchArguments.DisableVideos)
+        {
+            string video = sources.FirstOrDefault(path =>
+                path.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase)
+                || path.EndsWith(".webm", StringComparison.OrdinalIgnoreCase)
+            );
+            if (video != null)
+                throw new InvalidDataException(
+                    $"Cannot verify the video '{Path.GetRelativePath(root, video)}'. "
+                        + "Enable video playback in the launcher and restart the editor before exporting or publishing this package."
+                );
+        }
         foreach (string source in sources)
         {
             cancellationToken.ThrowIfCancellationRequested();

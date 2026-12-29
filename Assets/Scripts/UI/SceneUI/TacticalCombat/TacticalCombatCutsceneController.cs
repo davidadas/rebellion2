@@ -19,9 +19,14 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         private readonly Action<Action> postCompletion;
         private readonly Action<TacticalCombatMovieRequest> completeMovie;
         private TacticalCombatMovieRequest activeRequest;
+        private TacticalCombatMovieRequest acknowledgedRequest;
         private IDisposable activePlayback;
+        private readonly bool disableVideos;
         private bool disposed;
         public bool IsPlaying => activeRequest != null;
+        public bool IsWaitingForPeer =>
+            acknowledgedRequest != null
+            && ReferenceEquals(acknowledgedRequest, session.PendingAttackRunMovie);
 
         /// <summary>
         /// Binds required movie addresses and the playback ownership supplied by the active scene.
@@ -33,6 +38,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         /// <param name="reportPlaybackError">Reports a playback failure before its deferred acknowledgement.</param>
         /// <param name="postCompletion">Posts failure acknowledgement after the current command finishes.</param>
         /// <param name="completeMovie">Acknowledges shared playback, or null to release a local movie directly.</param>
+        /// <param name="disableVideos">Acknowledge movies without taking focus or opening a player.</param>
         public TacticalCombatCutsceneController(
             TacticalCombatSession session,
             SpaceCombatTheme theme,
@@ -40,7 +46,8 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             Action<bool> setPresentationActive,
             Action<Exception> reportPlaybackError,
             Action<Action> postCompletion,
-            Action<TacticalCombatMovieRequest> completeMovie = null
+            Action<TacticalCombatMovieRequest> completeMovie = null,
+            bool disableVideos = false
         )
         {
             this.session = session ?? throw new ArgumentNullException(nameof(session));
@@ -54,8 +61,10 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             this.postCompletion =
                 postCompletion ?? throw new ArgumentNullException(nameof(postCompletion));
             this.completeMovie = completeMovie ?? CompleteLocalMovie;
+            this.disableVideos = disableVideos;
             if (
-                session.BattleStation != null
+                !disableVideos
+                && session.BattleStation != null
                 && (
                     string.IsNullOrWhiteSpace(theme?.AttackRunSuccessMoviePath)
                     || string.IsNullOrWhiteSpace(theme?.AttackRunFailureMoviePath)
@@ -86,6 +95,12 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         /// <param name="request">The simulation pause and terminal attack state being presented.</param>
         private void HandleMovie(TacticalCombatMovieRequest request)
         {
+            if (disableVideos)
+            {
+                AcknowledgeMovie(request);
+                return;
+            }
+
             if (activeRequest != null)
                 FinishMovie(activeRequest);
             activeRequest = request;
@@ -121,8 +136,20 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             IDisposable playback = activePlayback;
             activePlayback = null;
             playback?.Dispose();
-            completeMovie(request);
+            AcknowledgeMovie(request);
             setPresentationActive(false);
+        }
+
+        /// <summary>
+        /// Distinguishes a locally finished movie from one the guest has yet to present.
+        /// </summary>
+        /// <param name="request">The exact movie completed or skipped on this machine.</param>
+        private void AcknowledgeMovie(TacticalCombatMovieRequest request)
+        {
+            completeMovie(request);
+            acknowledgedRequest = ReferenceEquals(session.PendingAttackRunMovie, request)
+                ? request
+                : null;
         }
 
         /// <summary>

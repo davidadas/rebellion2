@@ -997,6 +997,7 @@ namespace Rebellion.Tests.Gameplay
         [Test]
         public void BuildFactionView_OwnPlanet_ManufacturingQueueVisible()
         {
+            _hoth.SetManufacturingDestinationID(ManufacturingType.Troop, "target");
             Building queuedBuilding = AddQueuedBuilding(_hoth, _alliance, "OWN_BUILDING", 25);
 
             GalaxyMap view = _queries.BuildFactionView(_alliance);
@@ -1005,6 +1006,10 @@ namespace Rebellion.Tests.Gameplay
                 .GetChildren<Planet>()
                 .First(planet => planet.InstanceID == _hoth.InstanceID);
 
+            Assert.AreEqual(
+                "target",
+                viewHoth.GetManufacturingDestinationID(ManufacturingType.Troop)
+            );
             Assert.AreSame(
                 queuedBuilding,
                 viewHoth.ManufacturingQueue[ManufacturingType.Building].Single()
@@ -1014,6 +1019,7 @@ namespace Rebellion.Tests.Gameplay
         [Test]
         public void BuildFactionView_FleetAtEnemyPlanet_ManufacturingRemainsHidden()
         {
+            _coruscant.SetManufacturingDestinationID(ManufacturingType.Ship, "hidden");
             AddQueuedBuilding(_coruscant, _empire, "HIDDEN_BUILDING", 25);
             Fleet fleet = CreateFleet("OBSERVING_FLEET", _alliance);
             _game.AttachNode(fleet, _coruscant);
@@ -1031,6 +1037,11 @@ namespace Rebellion.Tests.Gameplay
                     .Any(building => building.InstanceID == "HIDDEN_BUILDING")
             );
             Assert.IsEmpty(viewCoruscant.ManufacturingQueue);
+            Assert.IsNull(viewCoruscant.GetManufacturingDestinationID(ManufacturingType.Ship));
+            Assert.AreEqual(
+                "hidden",
+                _coruscant.GetManufacturingDestinationID(ManufacturingType.Ship)
+            );
         }
 
         [Test]

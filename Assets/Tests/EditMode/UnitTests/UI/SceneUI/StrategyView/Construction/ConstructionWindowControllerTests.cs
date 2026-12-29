@@ -175,8 +175,9 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Construction
             Assert.AreEqual("3", input.text);
         }
 
-        [Test]
-        public void OpenFromAdvisor_StarfighterDestinationShip_QueuesOnShip()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void OpenFromAdvisor_StarfighterDestinationShip_RequiresOriginalShip(bool removeShip)
         {
             Starfighter template = new Starfighter
             {
@@ -215,7 +216,15 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Construction
             UIWindow window = _windowManager.Windows.Single();
             _windowManager.TryGetWindowView(window, out ConstructionWindowView view);
             UIComponentTestHelper.InvokeLifecycle(view, "Awake");
+            if (removeShip)
+                _session.Game.DetachNode(ship);
             view.RequestStart();
+            if (removeShip)
+            {
+                Assert.IsEmpty(_planet.Planet.GetManufacturingQueue());
+                Assert.Contains(window, _windowManager.Windows.ToList());
+                return;
+            }
 
             Starfighter queued =
                 _planet.Planet.GetManufacturingQueue()[ManufacturingType.Ship].Single()

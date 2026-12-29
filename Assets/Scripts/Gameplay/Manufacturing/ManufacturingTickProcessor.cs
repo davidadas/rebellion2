@@ -109,10 +109,13 @@ namespace Rebellion.Gameplay
                 if (!hasQueuedItems)
                 {
                     if (queue.Remove(type) && hadQueuedItems)
+                    {
+                        planet.SetManufacturingDestinationID(type, null);
                         yield return new GameResult[]
                         {
                             _commands.CreateQueueIdleResult(planet, type),
                         };
+                    }
 
                     DiscardReadyProductionPoints(readyFacilities);
                     continue;
@@ -475,6 +478,9 @@ namespace Rebellion.Gameplay
             if (completed.Count == 0 || GetQueuedItems(planet, type).Count > 0)
                 return;
 
+            // Only a transition to zero resets the lane. A destination chosen while
+            // already idle remains in effect until a production run ends.
+            planet.SetManufacturingDestinationID(type, null);
             results.Add(_commands.CreateQueueIdleResult(planet, type));
         }
 
