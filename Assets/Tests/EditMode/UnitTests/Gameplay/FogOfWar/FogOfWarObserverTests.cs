@@ -393,6 +393,25 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
+        public void ProcessResults_DivertedAbductionTarget_ClearsPendingReportAtMissionPlanet()
+        {
+            MakeTatooineImperial();
+            Officer target = CreateOfficer("TARGET", _empire);
+            _game.AttachNode(target, _coruscant);
+            AbductionMission mission = AbductionMission.TryCreate(
+                CreateTargetingMissionContext(target)
+            );
+            target.Movement = TestMovement.Create(transitTicks: 5);
+            new FogOfWarRecorder().RecordEspionageSnapshot(_alliance, _coruscant, _coreSector, 10);
+            _game.MoveNode(target, _tatooine);
+            _game.CurrentTick = 14;
+
+            ProcessUnavailableTarget(mission);
+
+            AssertTargetForgotten(target.InstanceID);
+        }
+
+        [Test]
         public void ProcessResults_AbductionTargetUnavailableAtLocation_PreservesOwnersSighting()
         {
             Officer participant = CreateOfficer("PARTICIPANT", _alliance);

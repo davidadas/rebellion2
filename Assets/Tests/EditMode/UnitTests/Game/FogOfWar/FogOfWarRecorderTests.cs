@@ -237,13 +237,10 @@ namespace Rebellion.Tests.Game.FogOfWar
             Assert.IsFalse(_alliance.Fog.EntityLastSeenAt.ContainsKey("UNSEEN"));
         }
 
-        [TestCase(14, true)]
-        [TestCase(15, false)]
-        [TestCase(16, false)]
-        public void RecordMissionSnapshot_EmptyOrbit_KeepsFleetOnlyUntilReportedArrival(
-            int tick,
-            bool pending
-        )
+        [TestCase(14)]
+        [TestCase(15)]
+        [TestCase(16)]
+        public void RecordMissionSnapshot_DivertedFleet_ClearsOldSighting(int tick)
         {
             Fleet fleet = CreateFleet("INBOUND", _empire);
             _game.AttachNode(fleet, _coruscant);
@@ -261,9 +258,9 @@ namespace Rebellion.Tests.Game.FogOfWar
 
             recorder.RecordMissionSnapshot(_alliance, _coruscant, _coreSector, tick);
 
-            Assert.AreEqual(pending, GetSnapshot(_coreSector, _coruscant).Fleets.Any());
-            Assert.AreEqual(pending, _alliance.Fog.EntityLastSeenAt.ContainsKey(fleet.InstanceID));
-            Assert.AreEqual(pending, _alliance.Fog.EntityLastSeenAt.ContainsKey(ship.InstanceID));
+            Assert.IsEmpty(GetSnapshot(_coreSector, _coruscant).Fleets);
+            Assert.IsFalse(_alliance.Fog.EntityLastSeenAt.ContainsKey(fleet.InstanceID));
+            Assert.IsFalse(_alliance.Fog.EntityLastSeenAt.ContainsKey(ship.InstanceID));
         }
 
         [Test]
@@ -313,6 +310,33 @@ namespace Rebellion.Tests.Game.FogOfWar
         }
 
         [Test]
+        public void RecordMissionSnapshot_ShipLeftInboundFleet_KeepsOnlyReportedEscort()
+        {
+            Fleet inbound = CreateFleet("INBOUND", _empire);
+            _game.AttachNode(inbound, _coruscant);
+            CapitalShip ship = AddCapitalShip(inbound, _empire, "SHIP");
+            AddCapitalShip(inbound, _empire, "ESCORT");
+            inbound.Movement = TestMovement.Create(transitTicks: 5);
+            FogOfWarRecorder recorder = new();
+            recorder.RecordEspionageSnapshot(_alliance, _coruscant, _coreSector, 10);
+            Fleet other = CreateFleet("OTHER", _empire);
+            _game.AttachNode(other, _tatooine);
+            _game.MoveNode(ship, other);
+            AddCapitalShip(inbound, _empire, "UNSEEN");
+
+            recorder.RecordMissionSnapshot(_alliance, _coruscant, _coreSector, 14);
+
+            Fleet report = GetSnapshot(_coreSector, _coruscant).Fleets.Single();
+            CollectionAssert.AreEqual(
+                new[] { "ESCORT" },
+                report.GetChildren<CapitalShip>().Select(reportedShip => reportedShip.InstanceID)
+            );
+            Assert.IsFalse(_alliance.Fog.EntityLastSeenAt.ContainsKey("SHIP"));
+            Assert.IsFalse(_alliance.Fog.EntityLastSeenAt.ContainsKey("OTHER"));
+            Assert.IsFalse(_alliance.Fog.EntityLastSeenAt.ContainsKey("UNSEEN"));
+        }
+
+        [Test]
         public void RecordMissionSnapshot_CommanderSeenAshore_RemovesStalePassengerOnly()
         {
             Fleet inbound = CreateFleet("INBOUND", _empire);
@@ -333,6 +357,38 @@ namespace Rebellion.Tests.Game.FogOfWar
             Assert.That(FindSnapshotEntities(snapshot, "OFFICER"), Has.Length.EqualTo(1));
             Assert.That(FindSnapshotEntities(snapshot, "SHIP"), Has.Length.EqualTo(1));
             Assert.AreEqual(10, snapshot.Fleets.Single().Movement.ObservedAtTick);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void RecordMissionSnapshot_DivertedCommander_ClearsOldSighting(bool aboard)
+        {
+            MakeTatooineImperial();
+            Officer officer = CreateOfficer("OFFICER", _empire);
+            if (aboard)
+            {
+                officer.CurrentRank = OfficerRank.Admiral;
+                Fleet fleet = CreateFleet("INBOUND", _empire);
+                _game.AttachNode(fleet, _coruscant);
+                _game.AttachNode(officer, AddCapitalShip(fleet, _empire, "SHIP"));
+                fleet.Movement = TestMovement.Create(transitTicks: 5);
+            }
+            else
+            {
+                officer.CurrentRank = OfficerRank.General;
+                officer.Movement = TestMovement.Create(transitTicks: 5);
+                _game.AttachNode(officer, _coruscant);
+            }
+            FogOfWarRecorder recorder = new();
+            recorder.RecordEspionageSnapshot(_alliance, _coruscant, _coreSector, 10);
+            _game.MoveNode(officer, _tatooine);
+
+            recorder.RecordMissionSnapshot(_alliance, _coruscant, _coreSector, 14);
+
+            PlanetSnapshot snapshot = GetSnapshot(_coreSector, _coruscant);
+            Assert.IsEmpty(FindSnapshotEntities(snapshot, officer.InstanceID));
+            Assert.AreEqual(aboard, snapshot.Fleets.Any());
+            Assert.IsFalse(_alliance.Fog.EntityLastSeenAt.ContainsKey(officer.InstanceID));
         }
 
         [Test]

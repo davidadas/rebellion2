@@ -624,7 +624,7 @@ namespace Rebellion.Gameplay
             else
                 ApplyManufacturingIntelligence(viewPlanet, planetSnapshot);
 
-            ApplyIncomingFleetIntelligence(viewPlanet, planetSnapshot, faction);
+            ApplyIncomingFleetIntelligence(viewPlanet, masterPlanet, planetSnapshot, faction);
         }
 
         /// <summary>
@@ -683,16 +683,19 @@ namespace Rebellion.Gameplay
         /// Adds incoming enemy fleets revealed by espionage to an otherwise live planet view.
         /// </summary>
         /// <param name="viewPlanet">The faction-view planet receiving known incoming fleets.</param>
+        /// <param name="masterPlanet">The currently visible planet.</param>
         /// <param name="snapshot">The latest intelligence snapshot, if any.</param>
         /// <param name="faction">The faction whose view is being built.</param>
         private void ApplyIncomingFleetIntelligence(
             Planet viewPlanet,
+            Planet masterPlanet,
             PlanetSnapshot snapshot,
             Faction faction
         )
         {
             if (
                 snapshot == null
+                || snapshot.Fleets.Count == 0
                 || (
                     !snapshot.HasIntelligence(PlanetIntelligenceCategory.CapitalShips)
                     && !snapshot.HasIntelligence(PlanetIntelligenceCategory.Fleets)
@@ -700,23 +703,27 @@ namespace Rebellion.Gameplay
             )
                 return;
 
+            HashSet<string> visible = null;
+            bool AlreadyVisible(ISceneNode unit)
+            {
+                visible ??= viewPlanet
+                    .GetChildren<ISceneNode>(recursive: true, includeDisabled: true)
+                    .Select(child => child.InstanceID)
+                    .ToHashSet(StringComparer.Ordinal);
+                return visible.Contains(unit.InstanceID);
+            }
+
             foreach (
-                Fleet fleet in snapshot.Fleets.Where(fleet =>
-                    fleet.Movement?.HasObservedArrival(_game.CurrentTick) == false
-                    && viewPlanet
-                        .GetChildren<Fleet>(includeDisabled: true)
-                        .All(current => current.InstanceID != fleet.InstanceID)
+                Fleet fleet in FogOfWarRecorder.CopyIncomingFleetReports(
+                    masterPlanet,
+                    snapshot.Fleets,
+                    _game.CurrentTick,
+                    AlreadyVisible
                 )
             )
             {
-                Fleet fleetCopy = FogOfWarRecorder.CopyObservedFleetForSnapshot(
-                    fleet,
-                    faction.InstanceID,
-                    includeManufacturing: true,
-                    includeInTransit: true
-                );
-                if (fleetCopy != null)
-                    viewPlanet.AddChild(fleetCopy);
+                if (!IsOwnedBy(fleet, faction))
+                    viewPlanet.AddChild(fleet);
             }
         }
 

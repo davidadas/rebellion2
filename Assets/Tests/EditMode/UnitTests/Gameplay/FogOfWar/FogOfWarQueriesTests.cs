@@ -206,6 +206,80 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
+        public void BuildFactionView_DivertedFleet_OnlyHiddenPlanetUsesLastReport()
+        {
+            Fleet enemy = CreateFleet("ENEMY", _empire);
+            enemy.Movement = TestMovement.Create(transitTicks: 5);
+            _game.AttachNode(enemy, _coruscant);
+            AddCapitalShip(enemy, _empire, "ENEMY_SHIP");
+            new FogOfWarRecorder().RecordEspionageSnapshot(_alliance, _coruscant, _coreSector, 10);
+            _game.MoveNode(enemy, _tatooine);
+            _game.CurrentTick = 14;
+
+            Fleet known = _queries
+                .BuildFactionView(_alliance)
+                .GetChildren<Fleet>(recursive: true)
+                .Single(f => f.InstanceID == enemy.InstanceID);
+            Assert.AreEqual(_coruscant.InstanceID, known.GetParentOfType<Planet>().InstanceID);
+            Fleet scout = CreateFleet("SCOUT", _alliance);
+            _game.AttachNode(scout, _coruscant);
+            AddCapitalShip(scout, _alliance, "SCOUT_SHIP");
+
+            GalaxyMap visible = _queries.BuildFactionView(_alliance);
+
+            Assert.IsFalse(
+                visible
+                    .GetChildren<Fleet>(recursive: true)
+                    .Any(f => f.InstanceID == enemy.InstanceID)
+            );
+            Assert.AreEqual(
+                _coruscant.InstanceID,
+                _alliance.Fog.EntityLastSeenAt[enemy.InstanceID]
+            );
+        }
+
+        [Test]
+        public void BuildFactionView_PassengerSeenAshore_ShowsOnlyCurrentLocation()
+        {
+            Fleet enemy = CreateFleet("ENEMY", _empire);
+            _game.AttachNode(enemy, _coruscant);
+            CapitalShip ship = AddCapitalShip(enemy, _empire, "SHIP");
+            Officer passenger = CreateOfficer("PASSENGER", _empire);
+            _game.AttachNode(passenger, ship);
+            enemy.Movement = TestMovement.Create(transitTicks: 5);
+            new FogOfWarRecorder().RecordEspionageSnapshot(_alliance, _coruscant, _coreSector, 10);
+            _game.MoveNode(passenger, _coruscant);
+            Fleet scout = CreateFleet("SCOUT", _alliance);
+            _game.AttachNode(scout, _coruscant);
+            AddCapitalShip(scout, _alliance, "SCOUT_SHIP");
+            _game.CurrentTick = 14;
+
+            GalaxyMap visible = _queries.BuildFactionView(_alliance);
+
+            CollectionAssert.AreEqual(
+                new[] { _coruscant.InstanceID },
+                visible
+                    .GetChildren<Officer>(recursive: true)
+                    .Where(officer => officer.InstanceID == passenger.InstanceID)
+                    .Select(officer => officer.ParentInstanceID)
+            );
+            Fleet inbound = visible
+                .GetChildren<Fleet>(recursive: true)
+                .Single(fleet => fleet.InstanceID == enemy.InstanceID);
+            Assert.AreEqual(10, inbound.Movement.ObservedAtTick);
+            Assert.AreEqual(
+                ship.InstanceID,
+                _alliance
+                    .Fog.Snapshots[_coreSector.InstanceID]
+                    .Planets[_coruscant.InstanceID]
+                    .Fleets.Single()
+                    .GetChildren<Officer>(recursive: true)
+                    .Single()
+                    .ParentInstanceID
+            );
+        }
+
+        [Test]
         public void BuildFactionView_CurrentVisibility_DoesNotInventArrivedEnemyFleet()
         {
             Fleet enemy = CreateFleet("ENEMY", _empire);

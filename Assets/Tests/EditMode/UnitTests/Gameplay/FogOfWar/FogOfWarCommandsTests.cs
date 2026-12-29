@@ -514,11 +514,13 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(_tatooine.InstanceID, _alliance.Fog.EntityLastSeenAt[vader.InstanceID]);
         }
 
-        [TestCase(14, true)]
-        [TestCase(15, false)]
-        [TestCase(20, false)]
-        public void RefreshVisibleKnowledge_EmptyPlanetAfterEspionage_KeepsOnlyPendingFleetReports(
+        [TestCase(14, false, true)]
+        [TestCase(14, true, false)]
+        [TestCase(15, true, false)]
+        [TestCase(20, true, false)]
+        public void RefreshVisibleKnowledge_ScoutLeaves_KeepsOnlyConfirmedInboundReports(
             int tick,
+            bool diverted,
             bool stillExpected
         )
         {
@@ -529,7 +531,8 @@ namespace Rebellion.Tests.Gameplay
             FogOfWarRecorder recorder = new FogOfWarRecorder();
             recorder.RecordEspionageSnapshot(_alliance, _coruscant, _coreSector, 10);
 
-            _game.MoveNode(empireFleet, _tatooine);
+            if (diverted)
+                _game.MoveNode(empireFleet, _tatooine);
             Fleet scout = CreateFleet("SCOUT", _alliance);
             _game.AttachNode(scout, _coruscant);
             AddCapitalShip(scout, _alliance, "SCOUT_SHIP");

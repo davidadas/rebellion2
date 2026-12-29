@@ -419,22 +419,21 @@ namespace Rebellion.Gameplay
                 targetedMission.TargetEntityInstanceID,
                 true
             );
-            if (
-                target?.GetParentOfType<Planet>()?.InstanceID == result.Location.InstanceID
-                && (target is not IMovable movable || movable.GetTransitMovement() == null)
-            )
-                return;
-
             Faction owner = FindFaction(result.Mission.OwnerInstanceID);
-            // Finding no target today is consistent with a report that predicts a later arrival.
-            if (
-                _queries.HasPendingArrival(
-                    owner,
-                    result.Location,
-                    targetedMission.TargetEntityInstanceID
+            if (target?.GetParentOfType<Planet>()?.InstanceID == result.Location.InstanceID)
+            {
+                // A later arrival is still possible only while the target is bound for this planet.
+                if (
+                    target is not IMovable movable
+                    || movable.GetTransitMovement() == null
+                    || _queries.HasPendingArrival(
+                        owner,
+                        result.Location,
+                        targetedMission.TargetEntityInstanceID
+                    )
                 )
-            )
-                return;
+                    return;
+            }
 
             _commands.ForgetEntityAt(
                 owner,
