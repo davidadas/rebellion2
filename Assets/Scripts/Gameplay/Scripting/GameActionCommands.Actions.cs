@@ -435,7 +435,11 @@ namespace Rebellion.Gameplay.Scripting
             };
             string overlayImagePath =
                 action.OverlayImage?.Path
-                ?? (action.ShowSubjectImage ? (subject as Officer)?.MessageImagePath : null);
+                ?? (
+                    action.ShowSubjectImage
+                        ? (subject as Officer)?.GetImagePath(OfficerArtworkSlot.Message)
+                        : null
+                );
             definition.OfficerVoicePath = action.OfficerVoice?.ResolvePath(
                 subject as Officer,
                 provider
@@ -1222,7 +1226,7 @@ namespace Rebellion.Gameplay.Scripting
                 throw new InvalidOperationException(
                     $"SetOfficerImages could not resolve officer '{action.OfficerInstanceID}'."
                 );
-            officer.ImageSet.MergeFrom(
+            officer.ApplyImageSet(
                 new OfficerImageSet
                 {
                     DisplayImagePath = action.DisplayImagePath,
@@ -1231,7 +1235,6 @@ namespace Rebellion.Gameplay.Scripting
                     EncyclopediaImagePath = action.EncyclopediaImagePath,
                 }
             );
-            officer.ApplyImageSet();
             return;
         }
 

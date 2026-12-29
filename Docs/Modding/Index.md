@@ -430,13 +430,14 @@ If you reinstall a mod later, you may need to download or import its ZIP again.
 
 ## Trained officer artwork
 
-Officers with a Jedi probability above zero have a **Jedi/Sith** artwork tab. Its optional
-images use the officer's normal artwork folder and a `jedi-` filename prefix, for example
-`jedi-display` and `jedi-message`. After a successful training mission, each student who
-made progress switches to the supplied images; unset slots retain their current artwork.
-If a configured trained image is missing, the game displays the original image instead.
-Existing scripted image changes, such as Luke's Dagobah event, remain independent and may
-replace those images later; update the event too if it should use different artwork.
+In an officer's **Artwork** tab, the artwork-set dropdown defaults to **Default**. Officers
+with a Jedi probability above zero also include **Jedi/Sith**, stored in `<JediImageSet>`.
+Its optional images use the officer's normal artwork folder and a `jedi-` filename prefix,
+for example `jedi-display` and `jedi-message`. After a successful training mission, each
+student who made progress switches to their trained image set without overwriting their
+default artwork; unset slots fall back to the default image set. If a configured trained
+image is missing, the game displays the original image instead. Existing scripted image
+changes, such as Luke's Dagobah event, remain independent and update active image overrides.
 
 ## Officer trait modifiers
 

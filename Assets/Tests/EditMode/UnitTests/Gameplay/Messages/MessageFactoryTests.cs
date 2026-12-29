@@ -4291,10 +4291,10 @@ namespace Rebellion.Tests.Gameplay
                     DisplayName = original,
                     OwnerInstanceID = alliance.InstanceID,
                     MessageImagePath = original,
-                    JediArtwork = new OfficerJediArtwork { MessageImagePath = "missing-jedi" },
                 };
+                officer.SetJediImageSet(new OfficerImageSet { MessageImagePath = "missing-jedi" });
                 game.AttachNode(officer, origin);
-                officer.ApplyJediArtwork();
+                officer.EnableJediImageSet();
                 Message message = FirstMessageFor(
                     CreateMessages(
                         game,

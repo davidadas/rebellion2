@@ -17,7 +17,9 @@ internal static class ContentEditorArtworkPaths
     internal static string GetAddress(ContentPackEditorField field, bool preserveCurrent = true)
     {
         bool jediArtwork =
-            field.Record.Kind == "Officer" && field.Container?.Name.LocalName == "JediArtwork";
+            field.Record.Kind == "Officer"
+            && field.Container?.Name.LocalName
+                == ContentEditorInspectorLayout.JediImageSetElementName;
         if (
             field.MediaType != ContentPackEditorMediaType.Image
             || field.IsList

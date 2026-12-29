@@ -52,7 +52,7 @@ namespace Rebellion.Game.Messages
         public string InTransitSmallImagePath { get; set; }
         public string ResultInTransitImagePath { get; set; }
         public string CapturedOverlayImagePath { get; set; }
-        public OfficerJediArtwork ArtworkFallback { get; set; }
+        public OfficerImageSet ArtworkFallback { get; set; }
         public List<GameplayArtworkLayer> ArtworkLayerOrder { get; set; }
         public bool WasOperational { get; set; }
         public bool Damaged { get; set; }
@@ -557,6 +557,17 @@ namespace Rebellion.Game.Messages
                 resultInTransitImagePath = starfighter.BattleResultInTransitImagePath;
             }
 
+            OfficerImageSet officerImages = (unit as Officer)?.GetImageSet();
+            string displayImagePath = officerImages?.DisplayImagePath ?? unit.GetDisplayImagePath();
+            string smallDisplayImagePath =
+                officerImages?.SmallDisplayImagePath ?? unit.SmallDisplayImagePath;
+            string inTransitImagePath =
+                officerImages?.InTransitImagePath ?? unit.InTransitImagePath;
+            string inTransitSmallImagePath =
+                officerImages?.InTransitSmallImagePath ?? unit.InTransitSmallImagePath;
+            string capturedOverlayImagePath =
+                officerImages?.CapturedOverlayImagePath ?? unit.CapturedOverlayImagePath;
+
             return new CombatReportUnit
             {
                 InstanceID = unit.GetInstanceID(),
@@ -564,32 +575,32 @@ namespace Rebellion.Game.Messages
                 DisplayName = unit.GetDisplayName(),
                 OwnerInstanceID = unit.GetOwnerInstanceID(),
                 Category = category.Value,
-                DisplayImagePath = unit.GetDisplayImagePath(),
-                SmallDisplayImagePath = unit.SmallDisplayImagePath,
+                DisplayImagePath = displayImagePath,
+                SmallDisplayImagePath = smallDisplayImagePath,
                 ResultImagePath = resultImagePath,
                 DamagedImagePath = unit.DamagedImagePath,
                 DamagedSmallImagePath = unit.DamagedSmallImagePath,
                 ResultDamagedImagePath = resultDamagedImagePath,
-                InTransitImagePath = unit.InTransitImagePath,
-                InTransitSmallImagePath = unit.InTransitSmallImagePath,
+                InTransitImagePath = inTransitImagePath,
+                InTransitSmallImagePath = inTransitSmallImagePath,
                 ResultInTransitImagePath = resultInTransitImagePath,
-                CapturedOverlayImagePath = unit.CapturedOverlayImagePath,
-                ArtworkFallback = unit is Officer { HasAppliedJediArtwork: true } officer
-                    ? new OfficerJediArtwork
+                CapturedOverlayImagePath = capturedOverlayImagePath,
+                ArtworkFallback = unit is Officer { UsesJediImageSet: true } officer
+                    ? new OfficerImageSet
                     {
-                        DisplayImagePath = officer.GetJediArtworkFallback(
+                        DisplayImagePath = officer.GetFallbackImagePath(
                             OfficerArtworkSlot.Display
                         ),
-                        SmallDisplayImagePath = officer.GetJediArtworkFallback(
+                        SmallDisplayImagePath = officer.GetFallbackImagePath(
                             OfficerArtworkSlot.SmallDisplay
                         ),
-                        InTransitImagePath = officer.GetJediArtworkFallback(
+                        InTransitImagePath = officer.GetFallbackImagePath(
                             OfficerArtworkSlot.InTransit
                         ),
-                        InTransitSmallImagePath = officer.GetJediArtworkFallback(
+                        InTransitSmallImagePath = officer.GetFallbackImagePath(
                             OfficerArtworkSlot.InTransitSmall
                         ),
-                        CapturedOverlayImagePath = officer.GetJediArtworkFallback(
+                        CapturedOverlayImagePath = officer.GetFallbackImagePath(
                             OfficerArtworkSlot.CapturedOverlay
                         ),
                     }
@@ -597,8 +608,8 @@ namespace Rebellion.Game.Messages
                 ArtworkLayerOrder = unit switch
                 {
                     Officer
-                        when !string.IsNullOrWhiteSpace(unit.InTransitImagePath)
-                            || !string.IsNullOrWhiteSpace(unit.InTransitSmallImagePath) => new(
+                        when !string.IsNullOrWhiteSpace(inTransitImagePath)
+                            || !string.IsNullOrWhiteSpace(inTransitSmallImagePath) => new(
                         GameplayArtworkOrder.Resolve(
                             unit.ArtworkLayerOrder,
                             GameplayArtworkOrder.OfficerDefault

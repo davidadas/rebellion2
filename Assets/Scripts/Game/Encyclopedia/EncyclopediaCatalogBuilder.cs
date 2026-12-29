@@ -128,7 +128,7 @@ namespace Rebellion.Game.Encyclopedia
                     continue;
                 if (!known.Add(officer.TypeID))
                 {
-                    if (!officer.HasAppliedJediArtwork || !updatedTypes.Add(officer.TypeID))
+                    if (!officer.UsesJediImageSet || !updatedTypes.Add(officer.TypeID))
                         continue;
                     int index = entries.FindIndex(entry =>
                         entry.TypeID == officer.TypeID
@@ -149,7 +149,7 @@ namespace Rebellion.Game.Encyclopedia
                     : CreateEntry(officer, EncyclopediaEntryCategory.Personnel, defaultBackground);
                 if (entry == null)
                     continue;
-                if (authored != null && officer.HasAppliedJediArtwork)
+                if (authored != null && officer.UsesJediImageSet)
                     ApplyOfficerArtwork(entry, officer);
                 updatedTypes.Add(officer.TypeID);
                 entry.VisibleFactionInstanceID =
@@ -169,26 +169,23 @@ namespace Rebellion.Game.Encyclopedia
         private static bool ApplyOfficerArtwork(EncyclopediaEntry entry, Officer officer)
         {
             bool changed = false;
-            if (
-                !string.IsNullOrWhiteSpace(officer.JediArtwork?.EncyclopediaImagePath)
-                && officer.EncyclopediaImagePath == officer.JediArtwork.EncyclopediaImagePath
-            )
+            OfficerImageSet images = officer.GetImageSet();
+            string encyclopediaFallback = officer.GetFallbackImagePath(
+                OfficerArtworkSlot.Encyclopedia
+            );
+            if (encyclopediaFallback != null && !string.IsNullOrWhiteSpace(images.EncyclopediaImagePath))
             {
-                entry.ImageFallbackPath =
-                    officer.GetJediArtworkFallback(OfficerArtworkSlot.Encyclopedia)
-                    ?? entry.ImagePath;
-                entry.ImagePath = officer.EncyclopediaImagePath;
+                entry.ImageFallbackPath = encyclopediaFallback;
+                entry.ImagePath = images.EncyclopediaImagePath;
                 changed = true;
             }
-            if (
-                !string.IsNullOrWhiteSpace(officer.JediArtwork?.BackgroundImagePath)
-                && officer.BackgroundImagePath == officer.JediArtwork.BackgroundImagePath
-            )
+            string backgroundFallback = officer.GetFallbackImagePath(
+                OfficerArtworkSlot.Background
+            );
+            if (backgroundFallback != null && !string.IsNullOrWhiteSpace(images.BackgroundImagePath))
             {
-                entry.BackgroundFallbackPath =
-                    officer.GetJediArtworkFallback(OfficerArtworkSlot.Background)
-                    ?? entry.BackgroundImagePath;
-                entry.BackgroundImagePath = officer.BackgroundImagePath;
+                entry.BackgroundFallbackPath = backgroundFallback;
+                entry.BackgroundImagePath = images.BackgroundImagePath;
                 changed = true;
             }
             return changed;
@@ -307,17 +304,19 @@ namespace Rebellion.Game.Encyclopedia
                 DisplayName = entity.DisplayName,
                 Category = category,
                 OwnerInstanceID = owner,
-                ImagePath = entity.EncyclopediaImagePath,
+                ImagePath =
+                    entity is Officer imageOfficer
+                        ? imageOfficer.GetImagePath(OfficerArtworkSlot.Encyclopedia)
+                        : entity.EncyclopediaImagePath,
                 BackgroundImagePath = GetArtworkBackground(entity, owner, defaultBackground),
-                ImageFallbackPath = (entity as Officer)?.GetJediArtworkFallback(
+                ImageFallbackPath = (entity as Officer)?.GetFallbackImagePath(
                     OfficerArtworkSlot.Encyclopedia
                 ),
                 BackgroundFallbackPath =
                     entity is Officer officer
-                    && !string.IsNullOrWhiteSpace(officer.JediArtwork?.BackgroundImagePath)
-                    && officer.BackgroundImagePath == officer.JediArtwork.BackgroundImagePath
-                        ? officer.GetJediArtworkFallback(OfficerArtworkSlot.Background)
-                            ?? defaultBackground?.Invoke(entity, owner)
+                    && officer.GetFallbackImagePath(OfficerArtworkSlot.Background)
+                        is string fallbackBackground
+                        ? fallbackBackground
                         : null,
                 Stats = CloneStats(entity.EncyclopediaStats, entity),
                 Description = GetEncyclopediaDescription(entity),
@@ -339,7 +338,7 @@ namespace Rebellion.Game.Encyclopedia
         {
             string overridePath = entity switch
             {
-                Officer officer => officer.BackgroundImagePath,
+                Officer officer => officer.GetImagePath(OfficerArtworkSlot.Background),
                 CapitalShip ship => ship.BackgroundImagePath,
                 Starfighter fighter => fighter.BackgroundImagePath,
                 _ => null,

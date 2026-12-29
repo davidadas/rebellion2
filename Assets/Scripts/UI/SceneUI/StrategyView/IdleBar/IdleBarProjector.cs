@@ -231,6 +231,14 @@ internal sealed class IdleBarProjector
     /// <returns>The configured texture path, or null when no artwork is configured.</returns>
     private static string GetTexturePath(ISceneNode entity, FactionTheme playerFactionTheme)
     {
+        if (entity is Officer officer)
+        {
+            OfficerImageSet images = officer.GetImageSet();
+            return !string.IsNullOrEmpty(images.SmallDisplayImagePath)
+                ? images.SmallDisplayImagePath
+                : images.DisplayImagePath;
+        }
+
         return entity switch
         {
             Planet planet => planet.GetPlanetIconPath(),

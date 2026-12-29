@@ -1790,7 +1790,11 @@ namespace Rebellion.Gameplay
         /// <returns>The message image path, or null when none is configured.</returns>
         private static string GetMessageImagePath(IGameEntity entity)
         {
-            return string.IsNullOrEmpty(entity?.MessageImagePath) ? null : entity.MessageImagePath;
+            string path =
+                entity is Officer officer
+                    ? officer.GetImagePath(OfficerArtworkSlot.Message)
+                    : entity?.MessageImagePath;
+            return string.IsNullOrEmpty(path) ? null : path;
         }
 
         /// <summary>
@@ -1799,7 +1803,7 @@ namespace Rebellion.Gameplay
         /// <param name="entity">The message subject.</param>
         /// <returns>The original image address, when the subject uses trained artwork.</returns>
         private static string GetMessageImageFallbackPath(IGameEntity entity) =>
-            (entity as Officer)?.GetJediArtworkFallback(OfficerArtworkSlot.Message);
+            (entity as Officer)?.GetFallbackImagePath(OfficerArtworkSlot.Message);
 
         /// <summary>
         /// Gets the overlay image path for the first mission participant with a message image.
@@ -2247,17 +2251,18 @@ namespace Rebellion.Gameplay
                         string.Join("\n", listed.Select(unit => unit.GetDisplayName()))
                     },
                 },
-                overlayImagePath: (reporter ?? array[0]).MessageImagePath,
+                overlayImagePath: GetMessageImagePath(reporter ?? array[0]),
                 officerVoicePath: reporter?.GetVoicePath(
                     OfficerVoiceLineType.PersonnelArrived,
                     game.Random
                 )
             );
             IGameEntity subject = reporter ?? array[0];
+            string subjectImagePath = GetMessageImagePath(subject);
             if (
                 message?.Message != null
-                && !string.IsNullOrEmpty(subject.MessageImagePath)
-                && message.Message.OverlayImagePath == subject.MessageImagePath
+                && !string.IsNullOrEmpty(subjectImagePath)
+                && message.Message.OverlayImagePath == subjectImagePath
             )
                 message.Message.OverlayImageFallbackPath = GetMessageImageFallbackPath(subject);
             SetArrivalLocation(message, destination, reporter ?? array[0] as ISceneNode);
@@ -4477,7 +4482,8 @@ namespace Rebellion.Gameplay
 
             if (
                 subject is Officer officer
-                && message.Message.OverlayImagePath == officer.MessageImagePath
+                && message.Message.OverlayImagePath
+                    == officer.GetImagePath(OfficerArtworkSlot.Message)
             )
                 message.Message.OverlayImageFallbackPath = GetMessageImageFallbackPath(officer);
             message.Message.EventLocationInstanceID = location?.InstanceID;

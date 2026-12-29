@@ -245,14 +245,16 @@ namespace Rebellion.Tests.Game.Missions
             Officer secondStudent = CreateJedi("student2", 100);
             _student.DisplayImagePath = "student-default";
             _student.MessageImagePath = "student-message";
-            _student.JediArtwork = new OfficerJediArtwork
-            {
-                DisplayImagePath = "student-jedi",
-                MessageImagePath = "",
-                InjuredImagePath = "student-jedi-injured",
-            };
+            _student.SetJediImageSet(
+                new OfficerImageSet
+                {
+                    DisplayImagePath = "student-jedi",
+                    MessageImagePath = "",
+                    InjuredImagePath = "student-jedi-injured",
+                }
+            );
             secondStudent.DisplayImagePath = "other-default";
-            secondStudent.JediArtwork = new OfficerJediArtwork { DisplayImagePath = "other-jedi" };
+            secondStudent.SetJediImageSet(new OfficerImageSet { DisplayImagePath = "other-jedi" });
             JediTrainingMission mission = CreateMission(
                 new List<IMissionParticipant> { _trainer, _student, secondStudent }
             );
@@ -267,10 +269,20 @@ namespace Rebellion.Tests.Game.Missions
             Assert.AreEqual(20, training.Progress);
             Assert.AreEqual(20, _student.ForceTrainingAdjustment);
             Assert.AreEqual(0, secondStudent.ForceTrainingAdjustment);
-            Assert.AreEqual("student-jedi", _student.DisplayImagePath);
-            Assert.AreEqual("student-message", _student.MessageImagePath);
-            Assert.AreEqual("student-jedi-injured", _student.InjuredImagePath);
-            Assert.AreEqual("other-default", secondStudent.DisplayImagePath);
+            Assert.AreEqual("student-jedi", _student.GetImagePath(OfficerArtworkSlot.Display));
+            Assert.AreEqual("student-message", _student.GetImagePath(OfficerArtworkSlot.Message));
+            Assert.AreEqual(
+                "student-jedi-injured",
+                _student.GetImagePath(OfficerArtworkSlot.Injured)
+            );
+            Assert.AreEqual(
+                "student-default",
+                _student.GetDefaultImageSet().GetPath(OfficerArtworkSlot.Display)
+            );
+            Assert.AreEqual(
+                "other-default",
+                secondStudent.GetImagePath(OfficerArtworkSlot.Display)
+            );
             Assert.AreEqual(
                 MissionOutcome.Success,
                 results.OfType<MissionCompletedResult>().Single().Outcome

@@ -30,6 +30,10 @@ namespace Rebellion.Tests.ContentEditor
             ).Records.Single();
 
             Assert.AreEqual(expected, ContentEditorInspectorLayout.HasJediArtwork(record));
+            CollectionAssert.AreEqual(
+                expected ? new[] { "Default", "Jedi/Sith" } : new[] { "Default" },
+                ContentEditorInspectorLayout.GetOfficerArtworkSetOptions(record)
+            );
         }
 
         [Test]
@@ -51,16 +55,16 @@ namespace Rebellion.Tests.ContentEditor
                 "Pack/Factions/Alliance/Units/Officers/OF01/jedi-display",
                 ContentEditorArtworkPaths.GetAddress(display)
             );
-            Assert.IsNull(record.Element.Element("JediArtwork"));
+            Assert.IsNull(record.Element.Element("JediImageSet"));
             var generated = ContentEditorInspectorLayout.GetRelatedArtworkFields(display);
             generated
                 .Single(field => field.MemberName == "MessageImagePath")
                 .SetValue("Pack/Factions/Alliance/Units/Officers/OF01/jedi-message");
             display.SetValue("Pack/Factions/Alliance/Units/Officers/OF01/jedi-display");
-            Assert.AreEqual(1, record.Element.Elements("JediArtwork").Count());
+            Assert.AreEqual(1, record.Element.Elements("JediImageSet").Count());
             Assert.AreEqual(
                 "Pack/Factions/Alliance/Units/Officers/OF01/jedi-display",
-                record.Element.Element("JediArtwork").Element("DisplayImagePath").Value
+                record.Element.Element("JediImageSet").Element("DisplayImagePath").Value
             );
             Assert.AreEqual(
                 "Pack/Factions/Alliance/Units/Officers/OF01/display",
@@ -68,7 +72,9 @@ namespace Rebellion.Tests.ContentEditor
             );
             Assert.That(
                 ContentEditorInspectorLayout.GetFields(record),
-                Has.None.Matches<ContentPackEditorField>(field => field.Group == "JediArtwork")
+                Has.None.Matches<ContentPackEditorField>(field =>
+                    field.Group is "ImageSet" or "JediImageSet"
+                )
             );
             display.SetValue("Pack/Factions/Alliance/Units/Officers/OF01/custom-trained");
             Assert.AreEqual(

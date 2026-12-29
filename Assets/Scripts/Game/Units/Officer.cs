@@ -15,65 +15,10 @@ using Rebellion.Util.Serialization;
 namespace Rebellion.Game.Units
 {
     /// <summary>
-    /// Groups the image assets that define an officer's current visual identity.
+    /// Groups the image assets that define an officer's visual identity.
     /// </summary>
     [PersistableObject]
     public sealed class OfficerImageSet
-    {
-        public string DisplayImagePath { get; set; }
-        public string SmallDisplayImagePath { get; set; }
-        public string MessageImagePath { get; set; }
-        public string EncyclopediaImagePath { get; set; }
-
-        /// <summary>
-        /// Creates an independent copy of this image set.
-        /// </summary>
-        /// <returns>The created copy.</returns>
-        public OfficerImageSet CreateCopy() =>
-            new OfficerImageSet
-            {
-                DisplayImagePath = DisplayImagePath,
-                SmallDisplayImagePath = SmallDisplayImagePath,
-                MessageImagePath = MessageImagePath,
-                EncyclopediaImagePath = EncyclopediaImagePath,
-            };
-
-        /// <summary>
-        /// Applies authored image paths over the current image set.
-        /// </summary>
-        /// <param name="authored">The authored.</param>
-        public void MergeFrom(OfficerImageSet authored)
-        {
-            if (authored == null)
-                return;
-            DisplayImagePath = authored.DisplayImagePath ?? DisplayImagePath;
-            SmallDisplayImagePath = authored.SmallDisplayImagePath ?? SmallDisplayImagePath;
-            MessageImagePath = authored.MessageImagePath ?? MessageImagePath;
-            EncyclopediaImagePath = authored.EncyclopediaImagePath ?? EncyclopediaImagePath;
-        }
-    }
-
-    /// <summary>
-    /// Identifies an officer artwork slot when resolving a trained image.
-    /// </summary>
-    public enum OfficerArtworkSlot
-    {
-        Background,
-        Display,
-        SmallDisplay,
-        Message,
-        Encyclopedia,
-        InTransitSmall,
-        InTransit,
-        Injured,
-        CapturedOverlay,
-    }
-
-    /// <summary>
-    /// Optional officer artwork used after successful Force training.
-    /// </summary>
-    [PersistableObject]
-    public sealed class OfficerJediArtwork
     {
         public string BackgroundImagePath { get; set; }
         public string DisplayImagePath { get; set; }
@@ -86,10 +31,94 @@ namespace Rebellion.Game.Units
         public string CapturedOverlayImagePath { get; set; }
 
         /// <summary>
-        /// Copies the configured artwork paths.
+        /// Creates an independent copy of this image set.
         /// </summary>
-        /// <returns>An independent artwork set.</returns>
-        public OfficerJediArtwork CreateCopy() => (OfficerJediArtwork)MemberwiseClone();
+        /// <returns>The created copy.</returns>
+        public OfficerImageSet CreateCopy() => (OfficerImageSet)MemberwiseClone();
+
+        /// <summary>
+        /// Applies non-null authored image paths over the current image set.
+        /// </summary>
+        /// <param name="authored">The image paths to apply.</param>
+        public void MergeFrom(OfficerImageSet authored)
+        {
+            if (authored == null)
+                return;
+            BackgroundImagePath = authored.BackgroundImagePath ?? BackgroundImagePath;
+            DisplayImagePath = authored.DisplayImagePath ?? DisplayImagePath;
+            SmallDisplayImagePath = authored.SmallDisplayImagePath ?? SmallDisplayImagePath;
+            MessageImagePath = authored.MessageImagePath ?? MessageImagePath;
+            EncyclopediaImagePath = authored.EncyclopediaImagePath ?? EncyclopediaImagePath;
+            InTransitSmallImagePath = authored.InTransitSmallImagePath ?? InTransitSmallImagePath;
+            InTransitImagePath = authored.InTransitImagePath ?? InTransitImagePath;
+            InjuredImagePath = authored.InjuredImagePath ?? InjuredImagePath;
+            CapturedOverlayImagePath =
+                authored.CapturedOverlayImagePath ?? CapturedOverlayImagePath;
+        }
+
+        /// <summary>
+        /// Applies non-empty authored image paths over the current image set.
+        /// </summary>
+        /// <param name="authored">The image paths to apply.</param>
+        public void MergeNonEmptyFrom(OfficerImageSet authored)
+        {
+            if (authored == null)
+                return;
+            BackgroundImagePath = Select(authored.BackgroundImagePath, BackgroundImagePath);
+            DisplayImagePath = Select(authored.DisplayImagePath, DisplayImagePath);
+            SmallDisplayImagePath = Select(authored.SmallDisplayImagePath, SmallDisplayImagePath);
+            MessageImagePath = Select(authored.MessageImagePath, MessageImagePath);
+            EncyclopediaImagePath = Select(authored.EncyclopediaImagePath, EncyclopediaImagePath);
+            InTransitSmallImagePath = Select(
+                authored.InTransitSmallImagePath,
+                InTransitSmallImagePath
+            );
+            InTransitImagePath = Select(authored.InTransitImagePath, InTransitImagePath);
+            InjuredImagePath = Select(authored.InjuredImagePath, InjuredImagePath);
+            CapturedOverlayImagePath = Select(
+                authored.CapturedOverlayImagePath,
+                CapturedOverlayImagePath
+            );
+
+            static string Select(string alternate, string current) =>
+                string.IsNullOrWhiteSpace(alternate) ? current : alternate;
+        }
+
+        /// <summary>
+        /// Returns the configured image path for one artwork slot.
+        /// </summary>
+        /// <param name="slot">The artwork slot being queried.</param>
+        /// <returns>The configured image address, or null when unset.</returns>
+        public string GetPath(OfficerArtworkSlot slot) =>
+            slot switch
+            {
+                OfficerArtworkSlot.Background => BackgroundImagePath,
+                OfficerArtworkSlot.Display => DisplayImagePath,
+                OfficerArtworkSlot.SmallDisplay => SmallDisplayImagePath,
+                OfficerArtworkSlot.Message => MessageImagePath,
+                OfficerArtworkSlot.Encyclopedia => EncyclopediaImagePath,
+                OfficerArtworkSlot.InTransitSmall => InTransitSmallImagePath,
+                OfficerArtworkSlot.InTransit => InTransitImagePath,
+                OfficerArtworkSlot.Injured => InjuredImagePath,
+                OfficerArtworkSlot.CapturedOverlay => CapturedOverlayImagePath,
+                _ => throw new ArgumentOutOfRangeException(nameof(slot)),
+            };
+    }
+
+    /// <summary>
+    /// Identifies an officer artwork slot when resolving active or fallback images.
+    /// </summary>
+    public enum OfficerArtworkSlot
+    {
+        Background,
+        Display,
+        SmallDisplay,
+        Message,
+        Encyclopedia,
+        InTransitSmall,
+        InTransit,
+        Injured,
+        CapturedOverlay,
     }
 
     /// <summary>
@@ -325,6 +354,15 @@ namespace Rebellion.Game.Units
         [PersistableMember(Name = "HealingProgress")]
         private int? _healingProgress;
 
+        [PersistableMember(Name = "ImageSet")]
+        private OfficerImageSet _defaultImageSet;
+
+        [PersistableMember(Name = "JediImageSet")]
+        private OfficerImageSet _jediImageSet;
+
+        [PersistableMember(Name = "UseJediImageSet")]
+        private bool _useJediImageSet;
+
         [PersistableIgnore]
         private GameConfig.JediConfig _forceRules;
 
@@ -501,14 +539,9 @@ namespace Rebellion.Game.Units
         public string MissionReturnLocationInstanceID { get; set; }
         public string BackgroundImagePath { get; set; }
         public OfficerVoiceSet VoiceSet { get; set; }
-        public OfficerImageSet ImageSet { get; set; }
-        public OfficerJediArtwork JediArtwork { get; set; }
-
-        [PersistableMember(Name = "JediArtworkFallback")]
-        private OfficerJediArtwork _jediArtworkFallback;
 
         [PersistableIgnore]
-        public bool HasAppliedJediArtwork => _jediArtworkFallback != null;
+        public bool UsesJediImageSet => _useJediImageSet && _jediImageSet != null;
 
         /// <summary>
         /// Gets or sets content-only AI configuration; saved officers use the active catalog instead.
@@ -574,24 +607,12 @@ namespace Rebellion.Game.Units
         }
 
         /// <summary>
-        /// Applies authored image-set overrides to the officer's active image paths.
+        /// Returns the officer's default image set, merging base properties with any scripted overrides.
         /// </summary>
-        public void ApplyImageSet()
+        /// <returns>An independent image set representing the officer's non-trained artwork.</returns>
+        public OfficerImageSet GetDefaultImageSet()
         {
-            DisplayImagePath = ImageSet.DisplayImagePath ?? DisplayImagePath;
-            SmallDisplayImagePath = ImageSet.SmallDisplayImagePath ?? SmallDisplayImagePath;
-            MessageImagePath = ImageSet.MessageImagePath ?? MessageImagePath;
-            EncyclopediaImagePath = ImageSet.EncyclopediaImagePath ?? EncyclopediaImagePath;
-        }
-
-        /// <summary>
-        /// Applies configured trained artwork without replacing unspecified images.
-        /// </summary>
-        public void ApplyJediArtwork()
-        {
-            if (JediArtwork == null)
-                return;
-            _jediArtworkFallback ??= new OfficerJediArtwork
+            OfficerImageSet images = new OfficerImageSet
             {
                 BackgroundImagePath = BackgroundImagePath,
                 DisplayImagePath = DisplayImagePath,
@@ -603,91 +624,84 @@ namespace Rebellion.Game.Units
                 InjuredImagePath = InjuredImagePath,
                 CapturedOverlayImagePath = CapturedOverlayImagePath,
             };
-            BackgroundImagePath = Select(JediArtwork.BackgroundImagePath, BackgroundImagePath);
-            DisplayImagePath = Select(JediArtwork.DisplayImagePath, DisplayImagePath);
-            SmallDisplayImagePath = Select(
-                JediArtwork.SmallDisplayImagePath,
-                SmallDisplayImagePath
-            );
-            MessageImagePath = Select(JediArtwork.MessageImagePath, MessageImagePath);
-            EncyclopediaImagePath = Select(
-                JediArtwork.EncyclopediaImagePath,
-                EncyclopediaImagePath
-            );
-            InTransitSmallImagePath = Select(
-                JediArtwork.InTransitSmallImagePath,
-                InTransitSmallImagePath
-            );
-            InTransitImagePath = Select(JediArtwork.InTransitImagePath, InTransitImagePath);
-            InjuredImagePath = Select(JediArtwork.InjuredImagePath, InjuredImagePath);
-            CapturedOverlayImagePath = Select(
-                JediArtwork.CapturedOverlayImagePath,
-                CapturedOverlayImagePath
-            );
-
-            static string Select(string alternate, string current) =>
-                string.IsNullOrWhiteSpace(alternate) ? current : alternate;
+            images.MergeFrom(_defaultImageSet);
+            return images;
         }
+
+        /// <summary>
+        /// Returns the officer's active image set, selecting trained artwork when enabled.
+        /// </summary>
+        /// <returns>An independent image set for the officer's current state.</returns>
+        public OfficerImageSet GetImageSet()
+        {
+            OfficerImageSet images = GetDefaultImageSet();
+            if (_useJediImageSet && _jediImageSet != null)
+                images.MergeNonEmptyFrom(_jediImageSet);
+            return images;
+        }
+
+        /// <summary>
+        /// Returns the active image path for the specified artwork slot.
+        /// </summary>
+        /// <param name="slot">The artwork slot being resolved.</param>
+        /// <returns>The active image address, or null when unset.</returns>
+        public string GetImagePath(OfficerArtworkSlot slot) => GetImageSet().GetPath(slot);
 
         /// <summary>
         /// Gets the original image when a trained artwork reference cannot be loaded.
         /// </summary>
         /// <param name="slot">The artwork slot being displayed.</param>
         /// <returns>The original image address, or null when the active image is not trained artwork.</returns>
-        public string GetJediArtworkFallback(OfficerArtworkSlot slot)
+        public string GetFallbackImagePath(OfficerArtworkSlot slot)
         {
-            if (JediArtwork == null || _jediArtworkFallback == null)
+            if (!_useJediImageSet || _jediImageSet == null)
                 return null;
-            (string current, string trained, string original) = slot switch
-            {
-                OfficerArtworkSlot.Background => (
-                    BackgroundImagePath,
-                    JediArtwork.BackgroundImagePath,
-                    _jediArtworkFallback.BackgroundImagePath
-                ),
-                OfficerArtworkSlot.Display => (
-                    DisplayImagePath,
-                    JediArtwork.DisplayImagePath,
-                    _jediArtworkFallback.DisplayImagePath
-                ),
-                OfficerArtworkSlot.SmallDisplay => (
-                    SmallDisplayImagePath,
-                    JediArtwork.SmallDisplayImagePath,
-                    _jediArtworkFallback.SmallDisplayImagePath
-                ),
-                OfficerArtworkSlot.Message => (
-                    MessageImagePath,
-                    JediArtwork.MessageImagePath,
-                    _jediArtworkFallback.MessageImagePath
-                ),
-                OfficerArtworkSlot.Encyclopedia => (
-                    EncyclopediaImagePath,
-                    JediArtwork.EncyclopediaImagePath,
-                    _jediArtworkFallback.EncyclopediaImagePath
-                ),
-                OfficerArtworkSlot.InTransitSmall => (
-                    InTransitSmallImagePath,
-                    JediArtwork.InTransitSmallImagePath,
-                    _jediArtworkFallback.InTransitSmallImagePath
-                ),
-                OfficerArtworkSlot.InTransit => (
-                    InTransitImagePath,
-                    JediArtwork.InTransitImagePath,
-                    _jediArtworkFallback.InTransitImagePath
-                ),
-                OfficerArtworkSlot.Injured => (
-                    InjuredImagePath,
-                    JediArtwork.InjuredImagePath,
-                    _jediArtworkFallback.InjuredImagePath
-                ),
-                OfficerArtworkSlot.CapturedOverlay => (
-                    CapturedOverlayImagePath,
-                    JediArtwork.CapturedOverlayImagePath,
-                    _jediArtworkFallback.CapturedOverlayImagePath
-                ),
-                _ => throw new ArgumentOutOfRangeException(nameof(slot)),
-            };
-            return !string.IsNullOrWhiteSpace(trained) && current == trained ? original : null;
+            string trained = _jediImageSet.GetPath(slot);
+            if (string.IsNullOrWhiteSpace(trained))
+                return null;
+            string original = GetDefaultImageSet().GetPath(slot);
+            return original != trained ? original : null;
+        }
+
+        /// <summary>
+        /// Stores an independent copy of the officer's trained artwork set.
+        /// </summary>
+        /// <param name="imageSet">The trained image set, or null to clear it.</param>
+        public void SetJediImageSet(OfficerImageSet imageSet)
+        {
+            _jediImageSet = imageSet?.CreateCopy();
+        }
+
+        /// <summary>
+        /// Switches the officer to use configured trained artwork without overwriting default paths.
+        /// </summary>
+        public void EnableJediImageSet()
+        {
+            _useJediImageSet = true;
+        }
+
+        /// <summary>
+        /// Merges authored image-set overrides into the officer's active image paths.
+        /// </summary>
+        /// <param name="authored">The image paths to apply.</param>
+        public void ApplyImageSet(OfficerImageSet authored)
+        {
+            if (authored == null)
+                return;
+            _defaultImageSet ??= new OfficerImageSet();
+            _defaultImageSet.MergeFrom(authored);
+            BackgroundImagePath = authored.BackgroundImagePath ?? BackgroundImagePath;
+            DisplayImagePath = authored.DisplayImagePath ?? DisplayImagePath;
+            SmallDisplayImagePath = authored.SmallDisplayImagePath ?? SmallDisplayImagePath;
+            MessageImagePath = authored.MessageImagePath ?? MessageImagePath;
+            EncyclopediaImagePath = authored.EncyclopediaImagePath ?? EncyclopediaImagePath;
+            InTransitSmallImagePath = authored.InTransitSmallImagePath ?? InTransitSmallImagePath;
+            InTransitImagePath = authored.InTransitImagePath ?? InTransitImagePath;
+            InjuredImagePath = authored.InjuredImagePath ?? InjuredImagePath;
+            CapturedOverlayImagePath =
+                authored.CapturedOverlayImagePath ?? CapturedOverlayImagePath;
+            if (_useJediImageSet && _jediImageSet != null)
+                _jediImageSet.MergeFrom(authored);
         }
 
         /// <summary>
@@ -719,7 +733,7 @@ namespace Rebellion.Game.Units
             EncyclopediaStats = new List<EncyclopediaEntryStat>();
             RecruitingFactionInstanceIDs = new List<string>();
             VoiceSet = new OfficerVoiceSet();
-            ImageSet = new OfficerImageSet();
+            _defaultImageSet = new OfficerImageSet();
             Traits = new List<string>();
             TraitGrants = new List<OfficerTraitGrant>();
             Ratings = new Dictionary<SkillRating, int>
@@ -826,9 +840,9 @@ namespace Rebellion.Game.Units
             copy.MissionReturnLocationInstanceID = MissionReturnLocationInstanceID;
             copy.BackgroundImagePath = BackgroundImagePath;
             copy.VoiceSet = VoiceSet?.CreateCopy();
-            copy.ImageSet = ImageSet?.CreateCopy();
-            copy.JediArtwork = JediArtwork?.CreateCopy();
-            copy._jediArtworkFallback = _jediArtworkFallback?.CreateCopy();
+            copy._defaultImageSet = _defaultImageSet?.CreateCopy();
+            copy._jediImageSet = _jediImageSet?.CreateCopy();
+            copy._useJediImageSet = _useJediImageSet;
             copy.Traits = new List<string>(Traits);
             copy.TraitGrants = TraitGrants.ConvertAll(grant => new OfficerTraitGrant
             {

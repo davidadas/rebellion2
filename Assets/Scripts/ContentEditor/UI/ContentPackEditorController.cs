@@ -6,7 +6,6 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Xml;
-using Rebellion.Game.Units;
 using Rebellion.SceneGraph;
 using Rebellion.Util.Logging;
 using UnityEngine;
@@ -1373,7 +1372,8 @@ public sealed class ContentPackEditorController : MonoBehaviour
             ContentPackEditorRecord record = selectedField.Record;
             string recordKey = record.Key;
             bool jediArtwork =
-                selectedField.Container?.Name.LocalName == nameof(Officer.JediArtwork);
+                selectedField.Container?.Name.LocalName
+                == ContentEditorInspectorLayout.JediImageSetElementName;
             project.RequireOwnedRecord(record);
             if (!ContentEditorArtworkEffectGenerator.TryGetStyle(record, effect, out var style))
                 throw new ArgumentException(

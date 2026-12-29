@@ -9549,22 +9549,68 @@ namespace Rebellion.Tests.ContentEditor.UI
                 requestedSource = source;
                 requestedTargets = targets;
             };
+            project.SetField(officer.GetField("JediProbability"), "50");
             SelectRecord(officer);
-            RenderSection("Jedi/Sith");
+            RenderSection("Artwork");
+            TMP_Dropdown selector = view.GetComponentsInChildren<TMP_Dropdown>(true)
+                .Single(dropdown => dropdown.name == "OfficerArtworkSetSelector");
+            CollectionAssert.AreEqual(
+                new[] { "Default", "Jedi/Sith" },
+                selector.options.Select(option => option.text).ToArray()
+            );
+            selector.value = 1;
 
             view.GetComponentsInChildren<Button>()
                 .Single(button => button.name == "GenerateArtworkCuts")
                 .onClick.Invoke();
 
-            Assert.AreEqual("JediArtwork", requestedSource.Container.Name.LocalName);
+            Assert.AreEqual("JediImageSet", requestedSource.Container.Name.LocalName);
             Assert.That(requestedTargets, Is.Not.Empty);
             Assert.That(
                 requestedTargets,
                 Has.All.Matches<ContentPackEditorField>(field =>
-                    field.Container.Name.LocalName == "JediArtwork"
+                    field.Container.Name.LocalName == "JediImageSet"
                 )
             );
             Assert.AreEqual(defaultMessage, officer.GetField("MessageImagePath").Value);
+        }
+
+        [Test]
+        public void Render_OfficerArtworkSetSelector_PopulatesOptionsAndResetsWhenIneligible()
+        {
+            ContentPackEditorRecord officer = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .First(record => record.Kind == "Officer" && record.Catalog.Faction == "Alliance");
+            project.SetField(officer.GetField("JediProbability"), "0");
+            SelectRecord(officer);
+            RenderSection("Artwork");
+
+            TMP_Dropdown selector = view.GetComponentsInChildren<TMP_Dropdown>(true)
+                .Single(dropdown => dropdown.name == "OfficerArtworkSetSelector");
+            Assert.IsTrue(selector.gameObject.activeSelf);
+            CollectionAssert.AreEqual(
+                new[] { "Default" },
+                selector.options.Select(option => option.text).ToArray()
+            );
+
+            project.SetField(officer.GetField("JediProbability"), "25");
+            RenderSection("Artwork");
+            CollectionAssert.AreEqual(
+                new[] { "Default", "Jedi/Sith" },
+                selector.options.Select(option => option.text).ToArray()
+            );
+
+            selector.value = 1;
+            Assert.AreEqual("Jedi/Sith", selector.options[selector.value].text);
+
+            project.SetField(officer.GetField("JediProbability"), "0");
+            RenderSection("Artwork");
+            CollectionAssert.AreEqual(
+                new[] { "Default" },
+                selector.options.Select(option => option.text).ToArray()
+            );
+            Assert.AreEqual(0, selector.value);
         }
 
         [Test]

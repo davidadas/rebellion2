@@ -41,14 +41,24 @@ public sealed class UIContext
                 catalogOfficers?.SequenceEqual(officers) != true
                 || catalogOfficerArtwork == null
                 || officers
-                    .Select(officer => (officer.EncyclopediaImagePath, officer.BackgroundImagePath))
+                    .Select(officer =>
+                        (
+                            officer.GetImagePath(OfficerArtworkSlot.Encyclopedia),
+                            officer.GetImagePath(OfficerArtworkSlot.Background)
+                        )
+                    )
                     .Where((artwork, index) => artwork != catalogOfficerArtwork[index])
                     .Any()
             )
             {
                 catalogOfficers = officers.ToArray();
                 catalogOfficerArtwork = officers
-                    .Select(officer => (officer.EncyclopediaImagePath, officer.BackgroundImagePath))
+                    .Select(officer =>
+                        (
+                            officer.GetImagePath(OfficerArtworkSlot.Encyclopedia),
+                            officer.GetImagePath(OfficerArtworkSlot.Background)
+                        )
+                    )
                     .ToArray();
                 campaignCatalog = EncyclopediaCatalogBuilder.IncludeCampaignOfficers(
                     packCatalog,
@@ -256,13 +266,9 @@ public sealed class UIContext
     /// </summary>
     /// <param name="officer">The represented officer.</param>
     /// <param name="slot">The artwork slot being displayed.</param>
-    /// <param name="path">The active image address.</param>
     /// <returns>The active or original image, when available.</returns>
-    public Texture2D GetOfficerArtworkTexture(
-        Officer officer,
-        OfficerArtworkSlot slot,
-        string path
-    ) => GetTexture(path) ?? GetTexture(officer?.GetJediArtworkFallback(slot));
+    public Texture2D GetOfficerArtworkTexture(Officer officer, OfficerArtworkSlot slot) =>
+        GetTexture(officer?.GetImagePath(slot)) ?? GetTexture(officer?.GetFallbackImagePath(slot));
 
     /// <summary>
     /// Resolves artwork through the loader intended for substantial on-screen reduction.
@@ -323,19 +329,18 @@ public sealed class UIContext
         if (node == null)
             return null;
 
-        string path = node.GetDisplayImagePath();
+        Officer officer = node as Officer;
+        OfficerImageSet officerImages = officer?.GetImageSet();
+        string path = officerImages?.DisplayImagePath ?? node.GetDisplayImagePath();
         if (string.IsNullOrEmpty(path))
             return null;
 
         if (small)
         {
-            Texture2D configuredSmallTexture = node is Officer officer
-                ? GetOfficerArtworkTexture(
-                    officer,
-                    OfficerArtworkSlot.SmallDisplay,
-                    node.SmallDisplayImagePath
-                )
-                : GetTexture(node.SmallDisplayImagePath);
+            Texture2D configuredSmallTexture =
+                officer != null
+                    ? GetOfficerArtworkTexture(officer, OfficerArtworkSlot.SmallDisplay)
+                    : GetTexture(node.SmallDisplayImagePath);
             if (configuredSmallTexture != null)
                 return configuredSmallTexture;
 
@@ -343,8 +348,7 @@ public sealed class UIContext
             if (smallTexture != null)
                 return smallTexture;
             if (
-                node is Officer trained
-                && trained.GetJediArtworkFallback(OfficerArtworkSlot.Display) is string original
+                officer?.GetFallbackImagePath(OfficerArtworkSlot.Display) is string original
                 && !string.IsNullOrEmpty(original)
             )
             {
@@ -354,8 +358,8 @@ public sealed class UIContext
             }
         }
 
-        return node is Officer character
-            ? GetOfficerArtworkTexture(character, OfficerArtworkSlot.Display, path)
+        return officer != null
+            ? GetOfficerArtworkTexture(officer, OfficerArtworkSlot.Display)
             : GetTexture(path);
     }
 
@@ -370,13 +374,14 @@ public sealed class UIContext
         string path = GetEntityStatusImagePath(node, small);
         if (node is not Officer officer || string.IsNullOrEmpty(path))
             return GetTexture(path);
+        OfficerImageSet images = officer.GetImageSet();
         OfficerArtworkSlot slot =
-            officer.InjuryPoints > 0 && !string.IsNullOrEmpty(officer.InjuredImagePath)
+            officer.InjuryPoints > 0 && !string.IsNullOrEmpty(images.InjuredImagePath)
                 ? OfficerArtworkSlot.Injured
-            : small && !string.IsNullOrEmpty(officer.InTransitSmallImagePath)
+            : small && !string.IsNullOrEmpty(images.InTransitSmallImagePath)
                 ? OfficerArtworkSlot.InTransitSmall
             : OfficerArtworkSlot.InTransit;
-        return GetOfficerArtworkTexture(officer, slot, path);
+        return GetOfficerArtworkTexture(officer, slot);
     }
 
     /// <summary>
@@ -387,11 +392,7 @@ public sealed class UIContext
     public Texture2D GetEntityCapturedOverlayTexture(ISceneNode node)
     {
         return node is Officer { IsCaptured: true } officer
-            ? GetOfficerArtworkTexture(
-                officer,
-                OfficerArtworkSlot.CapturedOverlay,
-                node.CapturedOverlayImagePath
-            )
+            ? GetOfficerArtworkTexture(officer, OfficerArtworkSlot.CapturedOverlay)
             : null;
     }
 
@@ -443,17 +444,21 @@ public sealed class UIContext
         if (node == null)
             return null;
 
-        if (node is Officer { InjuryPoints: > 0 } && !string.IsNullOrEmpty(node.InjuredImagePath))
-            return node.InjuredImagePath;
+        OfficerImageSet officerImages = (node as Officer)?.GetImageSet();
+        string injuredPath = officerImages?.InjuredImagePath ?? node.InjuredImagePath;
+        string inTransitSmallPath =
+            officerImages?.InTransitSmallImagePath ?? node.InTransitSmallImagePath;
+        string inTransitPath = officerImages?.InTransitImagePath ?? node.InTransitImagePath;
+
+        if (node is Officer { InjuryPoints: > 0 } && !string.IsNullOrEmpty(injuredPath))
+            return injuredPath;
 
         if (
             node is IMovable movable
             && movable.GetTransitMovement() != null
-            && !string.IsNullOrEmpty(
-                SelectStatusPath(small, node.InTransitSmallImagePath, node.InTransitImagePath)
-            )
+            && !string.IsNullOrEmpty(SelectStatusPath(small, inTransitSmallPath, inTransitPath))
         )
-            return SelectStatusPath(small, node.InTransitSmallImagePath, node.InTransitImagePath);
+            return SelectStatusPath(small, inTransitSmallPath, inTransitPath);
 
         if (
             node is CapitalShip capitalShip

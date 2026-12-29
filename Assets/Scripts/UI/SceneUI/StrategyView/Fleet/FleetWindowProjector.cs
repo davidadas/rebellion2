@@ -546,16 +546,19 @@ internal sealed class FleetWindowProjector
         )
             return null;
 
-        string path = SelectStatusPath(item.InTransitSmallImagePath, item.InTransitImagePath);
-        return item is Officer officer
-            ? uiContext.GetOfficerArtworkTexture(
+        if (item is Officer officer)
+        {
+            OfficerImageSet images = officer.GetImageSet();
+            return uiContext.GetOfficerArtworkTexture(
                 officer,
-                string.IsNullOrEmpty(item.InTransitSmallImagePath)
+                string.IsNullOrEmpty(images.InTransitSmallImagePath)
                     ? OfficerArtworkSlot.InTransit
-                    : OfficerArtworkSlot.InTransitSmall,
-                path
-            )
-            : uiContext.GetTexture(path);
+                    : OfficerArtworkSlot.InTransitSmall
+            );
+        }
+
+        string path = SelectStatusPath(item.InTransitSmallImagePath, item.InTransitImagePath);
+        return uiContext.GetTexture(path);
     }
 
     /// <summary>
@@ -573,13 +576,9 @@ internal sealed class FleetWindowProjector
             return null;
         if (
             item is Officer { InjuryPoints: > 0 } officer
-            && !string.IsNullOrEmpty(item.InjuredImagePath)
+            && !string.IsNullOrEmpty(officer.GetImagePath(OfficerArtworkSlot.Injured))
         )
-            return uiContext.GetOfficerArtworkTexture(
-                officer,
-                OfficerArtworkSlot.Injured,
-                item.InjuredImagePath
-            );
+            return uiContext.GetOfficerArtworkTexture(officer, OfficerArtworkSlot.Injured);
 
         bool damaged =
             item is CapitalShip capitalShip && capitalShip.NeedsRepair

@@ -435,8 +435,7 @@ internal sealed class BattleResultTableProjector
                     ? node is Officer officer
                         ? uiContext?.GetOfficerArtworkTexture(
                             officer,
-                            OfficerArtworkSlot.CapturedOverlay,
-                            node.CapturedOverlayImagePath
+                            OfficerArtworkSlot.CapturedOverlay
                         )
                         : GetTexture(uiContext, node.CapturedOverlayImagePath)
                     : null,
@@ -466,6 +465,11 @@ internal sealed class BattleResultTableProjector
             if (resultTexture != null)
                 return resultTexture;
         }
+
+        if (node is Officer officer)
+            return uiContext?.GetEntityTexture(officer, true)
+                ?? uiContext?.GetOfficerArtworkTexture(officer, OfficerArtworkSlot.SmallDisplay)
+                ?? uiContext?.GetOfficerArtworkTexture(officer, OfficerArtworkSlot.Display);
 
         return uiContext?.GetEntityTexture(node, true)
             ?? GetTexture(uiContext, node?.SmallDisplayImagePath)
@@ -512,19 +516,22 @@ internal sealed class BattleResultTableProjector
             );
         }
 
+        if (node is Officer officer)
+        {
+            OfficerImageSet images = officer.GetImageSet();
+            return uiContext?.GetOfficerArtworkTexture(
+                officer,
+                string.IsNullOrEmpty(images.InTransitImagePath)
+                    ? OfficerArtworkSlot.InTransitSmall
+                    : OfficerArtworkSlot.InTransit
+            );
+        }
+
         string path = BattleResultPresentation.FirstNonBlank(
             node?.InTransitImagePath,
             node?.InTransitSmallImagePath
         );
-        return node is Officer officer
-            ? uiContext?.GetOfficerArtworkTexture(
-                officer,
-                string.IsNullOrEmpty(node.InTransitImagePath)
-                    ? OfficerArtworkSlot.InTransitSmall
-                    : OfficerArtworkSlot.InTransit,
-                path
-            )
-            : GetTexture(uiContext, path);
+        return GetTexture(uiContext, path);
     }
 
     /// <summary>

@@ -226,6 +226,11 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     [SerializeField]
     private TMP_Dropdown artworkViewSelector;
 
+    private TMP_Dropdown officerArtworkSetSelector;
+    private IReadOnlyList<string> officerArtworkSetOptions = Array.Empty<string>();
+    private string selectedOfficerArtworkSet = ContentEditorInspectorLayout.DefaultArtworkSet;
+    private string selectedOfficerArtworkRecordKey;
+
     internal IReadOnlyList<string> ArtworkViewOptions { get; private set; } = Array.Empty<string>();
 
     internal string ArtworkViewSelection => selectedFactionArtworkCategory;
@@ -336,6 +341,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     public bool HasOpenChoice =>
         generationTask.IsExpanded
         || artworkViewSelector.IsExpanded
+        || officerArtworkSetSelector?.IsExpanded == true
         || interfaceScopeSelector.IsExpanded
         || interfaceElementSelector.IsExpanded
         || interfaceWindowSelector.IsExpanded
@@ -462,6 +468,14 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         curveDropdown.onValueChanged.AddListener(SelectCurve);
         addScoreButton.onClick.AddListener(AddScore);
         artworkViewSelector.onValueChanged.AddListener(SelectFactionArtworkCategory);
+        officerArtworkSetSelector = Instantiate(
+            artworkViewSelector,
+            artworkViewSelector.transform.parent
+        );
+        officerArtworkSetSelector.name = "OfficerArtworkSetSelector";
+        officerArtworkSetSelector.onValueChanged.RemoveAllListeners();
+        officerArtworkSetSelector.onValueChanged.AddListener(SelectOfficerArtworkSet);
+        officerArtworkSetSelector.gameObject.SetActive(false);
         interfaceScopeSelector.onValueChanged.AddListener(SelectInterfaceScope);
         interfaceOpenButton.onClick.AddListener(OpenInterfaceWorkspace);
         interfaceSharedHeaderButton.onClick.AddListener(OpenSharedInterfaceHeader);
@@ -526,6 +540,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         curveDropdown.onValueChanged.RemoveListener(SelectCurve);
         addScoreButton.onClick.RemoveListener(AddScore);
         artworkViewSelector.onValueChanged.RemoveListener(SelectFactionArtworkCategory);
+        if (officerArtworkSetSelector != null)
+            officerArtworkSetSelector.onValueChanged.RemoveListener(SelectOfficerArtworkSet);
         interfaceScopeSelector.onValueChanged.RemoveListener(SelectInterfaceScope);
         interfaceOpenButton.onClick.RemoveListener(OpenInterfaceWorkspace);
         interfaceSharedHeaderButton.onClick.RemoveListener(OpenSharedInterfaceHeader);
@@ -1414,14 +1430,28 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             RenderUnitFields(fields);
             return;
         }
-        if (unit && section is "Artwork" or "Jedi/Sith")
+        if (unit && section == "Artwork")
         {
-            RenderArtworkFields(
-                (
-                    section == "Jedi/Sith"
-                        ? ContentEditorInspectorLayout.GetJediArtworkFields(selectedRecord)
-                        : pageFields
+            IReadOnlyList<ContentPackEditorField> artworkSource = pageFields;
+            if (selectedRecord.Kind == nameof(Officer))
+            {
+                IReadOnlyList<string> options =
+                    ContentEditorInspectorLayout.GetOfficerArtworkSetOptions(selectedRecord);
+                if (
+                    selectedOfficerArtworkRecordKey != selectedRecord.Key
+                    || !options.Contains(selectedOfficerArtworkSet)
                 )
+                {
+                    selectedOfficerArtworkRecordKey = selectedRecord.Key;
+                    selectedOfficerArtworkSet = ContentEditorInspectorLayout.DefaultArtworkSet;
+                }
+                if (selectedOfficerArtworkSet == ContentEditorInspectorLayout.JediArtworkSet)
+                    artworkSource = ContentEditorInspectorLayout.GetJediArtworkFields(
+                        selectedRecord
+                    );
+            }
+            RenderArtworkFields(
+                artworkSource
                     .Where(field =>
                         field.MediaType == ContentPackEditorMediaType.Image
                         && !field.IsMediaDirectory
@@ -2631,6 +2661,12 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         artworkTheme = ResolveUnitFactionTheme();
         float width = fieldScroll.ScrollArea.ViewportWidth;
         int y = 6;
+        if (selectedRecord.Kind == nameof(Officer))
+            y = PlaceOfficerArtworkSetSelector(
+                ContentEditorInspectorLayout.GetOfficerArtworkSetOptions(selectedRecord),
+                y,
+                width
+            );
         int fieldIndex = 0,
             labelIndex = 0,
             imageIndex = 0;
@@ -6068,6 +6104,63 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     }
 
     /// <summary>
+    /// Places the officer artwork-set selector at the top of the Artwork tab.
+    /// </summary>
+    /// <param name="options">The available artwork sets for the selected officer.</param>
+    /// <param name="y">The vertical start position inside the form scroll view.</param>
+    /// <param name="width">The available form width.</param>
+    /// <returns>The first vertical position below the selector.</returns>
+    private int PlaceOfficerArtworkSetSelector(
+        IReadOnlyList<string> options,
+        int y,
+        float width
+    )
+    {
+        const int height = 38;
+        GetInspectorContentBounds(width, out float left, out float available);
+        int selectorWidth = Mathf.Min(320, Mathf.Max(1, Mathf.FloorToInt(available)));
+        UILayout.SetSourceRect(
+            (RectTransform)officerArtworkSetSelector.transform,
+            Mathf.RoundToInt(left),
+            y,
+            selectorWidth,
+            height
+        );
+        officerArtworkSetOptions = options;
+        List<string> labels = options.ToList();
+        int selectedIndex = Math.Max(0, labels.IndexOf(selectedOfficerArtworkSet));
+        officerArtworkSetSelector.ClearOptions();
+        officerArtworkSetSelector.AddOptions(labels);
+        officerArtworkSetSelector.SetValueWithoutNotify(selectedIndex);
+        officerArtworkSetSelector.RefreshShownValue();
+        officerArtworkSetSelector.gameObject.SetActive(true);
+        return y + height + 8;
+    }
+
+    /// <summary>
+    /// Switches between an officer's artwork sets after accepting pending edits.
+    /// </summary>
+    /// <param name="index">The selected dropdown index.</param>
+    private void SelectOfficerArtworkSet(int index)
+    {
+        if (index < 0 || index >= officerArtworkSetOptions.Count)
+            return;
+        string option = officerArtworkSetOptions[index];
+        if (!Commit())
+        {
+            officerArtworkSetSelector.SetValueWithoutNotify(
+                officerArtworkSetSelector.options.FindIndex(item =>
+                    item.text == selectedOfficerArtworkSet
+                )
+            );
+            return;
+        }
+        selectedOfficerArtworkSet = option;
+        ContentEditorArtworkEditTarget.Select(null);
+        RenderFields(true);
+    }
+
+    /// <summary>
     /// Forwards one composed-preview placement gesture to the project-owning workspace.
     /// </summary>
     /// <param name="changes">The authored source coordinates produced by the drag.</param>
@@ -6424,6 +6517,9 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         if (screenPlaybackButton != null)
             screenPlaybackButton.gameObject.SetActive(false);
         artworkViewSelector.gameObject.SetActive(false);
+        if (officerArtworkSetSelector != null)
+            officerArtworkSetSelector.gameObject.SetActive(false);
+        officerArtworkSetOptions = Array.Empty<string>();
         interfaceScopeGroup.gameObject.SetActive(false);
         interfaceScopeSelector.gameObject.SetActive(false);
         interfaceWorkspace.gameObject.SetActive(false);

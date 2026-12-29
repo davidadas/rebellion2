@@ -164,7 +164,6 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
 
     [SerializeField]
     private Button artworkTab;
-    private Button jediArtworkTab;
 
     [SerializeField]
     private Button modelTab;
@@ -632,12 +631,6 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         )
             throw new MissingReferenceException(name + " has incomplete workspace references.");
         initialized = true;
-        jediArtworkTab = Instantiate(artworkTab, tabRoot);
-        jediArtworkTab.name = "JediArtworkTab";
-        jediArtworkTab.GetComponentInChildren<TMP_Text>().text = "Jedi/Sith";
-        jediArtworkTab.onClick.RemoveAllListeners();
-        jediArtworkTab.onClick.AddListener(() => ShowSection("Jedi/Sith"));
-        jediArtworkTab.gameObject.SetActive(false);
         form.LayoutChanged += HandleFieldAreaResize;
         workbenchLayout.Changed += HandleWorkbenchChanged;
         fileButton.onClick.AddListener(ShowFileMenu);
@@ -3221,10 +3214,6 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                     && !ContentEditorPlanetArtwork.IsImageField(field)
                 )
         );
-        jediArtworkTab.gameObject.SetActive(
-            selectedPage?.Fields == null
-                && ContentEditorInspectorLayout.HasJediArtwork(selectedRecord)
-        );
         audioTab.gameObject.SetActive(
             selectedRecord.Kind != "PlanetSectors"
                 && fields.Any(field => field.MediaType == ContentPackEditorMediaType.Audio)
@@ -3337,10 +3326,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             tabs.Add((missionsTab, "Missions"));
         }
         else
-        {
             tabs.Insert(2, (artworkTab, "Artwork"));
-            tabs.Insert(3, (jediArtworkTab, "Jedi/Sith"));
-        }
         tabs.Add((advancedTab, "Advanced"));
         foreach (var tab in tabs)
             if (
@@ -3407,7 +3393,6 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                 or ContentEditorContentSections.ComponentsSection
                 or "Encyclopedia"
                 or "Artwork"
-                or "Jedi/Sith"
                 or "Audio"
                 or "Colors"
                 or "Ship names"
@@ -3469,11 +3454,6 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     private void HandleFieldChanged()
     {
         RefreshProjectState();
-        if (selectedRecord?.Kind == nameof(Officer))
-        {
-            RenderTabSelection();
-            ((RectTransform)form.transform).offsetMax = new Vector2(0, -inspectorTop);
-        }
         UpdateResetSectionPresentation();
         fieldLayoutDirty = true;
         if (selectedRecord?.Catalog.IsMap == true)

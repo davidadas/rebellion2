@@ -276,12 +276,14 @@ namespace Rebellion.Tests.UI.Runtime
                 OwnerInstanceID = _playerFactionId,
                 EncyclopediaImagePath = "Pack/original",
                 BackgroundImagePath = "Pack/original-background",
-                JediArtwork = new OfficerJediArtwork
+            };
+            officer.SetJediImageSet(
+                new OfficerImageSet
                 {
                     EncyclopediaImagePath = "Pack/missing-jedi",
                     BackgroundImagePath = "Pack/missing-jedi-background",
-                },
-            };
+                }
+            );
             EncyclopediaEntries authored = new()
             {
                 new EncyclopediaEntry
@@ -316,7 +318,7 @@ namespace Rebellion.Tests.UI.Runtime
                 Is.Not.Null
             );
 
-            officer.ApplyJediArtwork();
+            officer.EnableJediImageSet();
             EncyclopediaEntry entry = ui.EncyclopediaCatalog.FindEntry(
                 officer.TypeID,
                 _playerFactionId
@@ -613,16 +615,18 @@ namespace Rebellion.Tests.UI.Runtime
                 SmallDisplayImagePath = original,
                 InjuredImagePath = original,
                 CapturedOverlayImagePath = original,
-                JediArtwork = new OfficerJediArtwork
+            };
+            officer.SetJediImageSet(
+                new OfficerImageSet
                 {
                     DisplayImagePath = "Pack/missing-jedi-display",
                     SmallDisplayImagePath = "Pack/missing-jedi-small",
                     InjuredImagePath = "Pack/missing-jedi-injured",
                     CapturedOverlayImagePath = "Pack/missing-jedi-captured",
-                },
-            };
-            officer.ApplyJediArtwork();
-            officer.ApplyJediArtwork();
+                }
+            );
+            officer.EnableJediImageSet();
+            officer.EnableJediImageSet();
             officer = SerializationHelper.Deserialize<Officer>(
                 SerializationHelper.Serialize(officer)
             );
@@ -639,12 +643,11 @@ namespace Rebellion.Tests.UI.Runtime
         [Test]
         public void GetEntityTexture_MissingTrainedDisplay_UsesDerivedOriginalSmallImage()
         {
-            Officer officer = new()
-            {
-                DisplayImagePath = "Pack/neutral-research",
-                JediArtwork = new OfficerJediArtwork { DisplayImagePath = "Pack/missing-jedi" },
-            };
-            officer.ApplyJediArtwork();
+            Officer officer = new() { DisplayImagePath = "Pack/neutral-research" };
+            officer.SetJediImageSet(
+                new OfficerImageSet { DisplayImagePath = "Pack/missing-jedi" }
+            );
+            officer.EnableJediImageSet();
             Assert.AreSame(
                 _context.GetTexture("Pack/neutral-research_small"),
                 _context.GetEntityTexture(officer, true)

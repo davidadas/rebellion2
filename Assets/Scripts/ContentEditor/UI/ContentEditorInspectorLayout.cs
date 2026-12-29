@@ -11,6 +11,10 @@ using Rebellion.Game.Units;
 /// </summary>
 internal static class ContentEditorInspectorLayout
 {
+    internal const string DefaultArtworkSet = "Default";
+    internal const string JediArtworkSet = "Jedi/Sith";
+    internal const string DefaultImageSetElementName = "ImageSet";
+    internal const string JediImageSetElementName = "JediImageSet";
     internal const int ColumnGap = 24;
     internal const int SectionGap = 12;
     internal const int MaxColumnWidth = 540;
@@ -123,7 +127,8 @@ internal static class ContentEditorInspectorLayout
                 field.Group
                     is nameof(Officer.VoiceSet)
                         or nameof(Officer.CurrentRank)
-                        or nameof(Officer.JediArtwork)
+                        or DefaultImageSetElementName
+                        or JediImageSetElementName
             );
             fields.AddRange(ContentEditorUnitAudio.GetFields(record));
         }
@@ -238,6 +243,18 @@ internal static class ContentEditorInspectorLayout
         && probability > 0;
 
     /// <summary>
+    /// Returns the selectable artwork sets for an officer record.
+    /// </summary>
+    /// <param name="record">The officer being edited.</param>
+    /// <returns>Default, plus Jedi/Sith when the officer has positive Jedi probability.</returns>
+    internal static IReadOnlyList<string> GetOfficerArtworkSetOptions(
+        ContentPackEditorRecord record
+    ) =>
+        HasJediArtwork(record)
+            ? new[] { DefaultArtworkSet, JediArtworkSet }
+            : new[] { DefaultArtworkSet };
+
+    /// <summary>
     /// Creates optional artwork fields for a trained officer.
     /// </summary>
     /// <param name="record">The officer being edited.</param>
@@ -249,8 +266,8 @@ internal static class ContentEditorInspectorLayout
     )
     {
         artwork ??=
-            record.Element.Element(nameof(Officer.JediArtwork))
-            ?? new XElement(nameof(Officer.JediArtwork));
+            record.Element.Element(JediImageSetElementName)
+            ?? new XElement(JediImageSetElementName);
         return ContentEditorUnitArtworkLayout
             .GetMembers(nameof(Officer))
             .Select(member =>
@@ -259,7 +276,7 @@ internal static class ContentEditorInspectorLayout
                     artwork,
                     member,
                     typeof(string),
-                    containerTypeOverride: typeof(OfficerJediArtwork)
+                    containerTypeOverride: typeof(OfficerImageSet)
                 )
             )
             .ToArray();
@@ -273,7 +290,7 @@ internal static class ContentEditorInspectorLayout
     internal static IReadOnlyList<ContentPackEditorField> GetRelatedArtworkFields(
         ContentPackEditorField field
     ) =>
-        field.Container?.Name.LocalName == nameof(Officer.JediArtwork)
+        field.Container?.Name.LocalName == JediImageSetElementName
             ? GetJediArtworkFields(field.Record, field.Container)
             : ContentEditorUnitArtworkLayout
                 .GetMembers(field.Record)

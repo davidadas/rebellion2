@@ -22,9 +22,9 @@ namespace Rebellion.Tests.ContentEditor.UI
     {
         [TestCase(0, false)]
         [TestCase(1, true)]
-        public void RenderProject_OfficerJediProbability_ControlsTrainedArtworkTab(
+        public void RenderProject_OfficerJediProbability_PopulatesArtworkSetDropdownWithoutExtraTab(
             int probability,
-            bool visible
+            bool includesJediSet
         )
         {
             ContentPackEditorRecord officer = project
@@ -34,37 +34,31 @@ namespace Rebellion.Tests.ContentEditor.UI
             officer.GetField("JediProbability").SetValue(probability.ToString());
             view.RenderProject(project, assets);
 
-            Button tab = view.GetComponentsInChildren<Button>(true)
-                .Single(button => button.name == "JediArtworkTab");
-            Assert.AreEqual(visible, tab.gameObject.activeInHierarchy);
-            if (visible)
+            Assert.IsEmpty(
+                view.GetComponentsInChildren<Button>(true)
+                    .Where(button => button.name == "JediArtworkTab")
+            );
+            view.GetComponentsInChildren<Button>(true)
+                .Single(button =>
+                    button.gameObject.activeInHierarchy
+                    && button.GetComponentInChildren<TMP_Text>()?.text == "Artwork"
+                )
+                .onClick.Invoke();
+            TMP_Dropdown selector = view.GetComponentsInChildren<TMP_Dropdown>(true)
+                .Single(dropdown => dropdown.name == "OfficerArtworkSetSelector");
+            Assert.IsTrue(selector.gameObject.activeInHierarchy);
+            CollectionAssert.AreEqual(
+                includesJediSet ? new[] { "Default", "Jedi/Sith" } : new[] { "Default" },
+                selector.options.Select(option => option.text).ToArray()
+            );
+            if (includesJediSet)
             {
-                tab.onClick.Invoke();
+                selector.value = 1;
                 Assert.That(
                     view.GetComponentsInChildren<TMP_Text>().Select(label => label.text),
                     Does.Contain("Gameplay images")
                 );
             }
-        }
-
-        [Test]
-        public void OfficerJediProbability_Edit_RefreshesTrainedArtworkTab()
-        {
-            ContentPackEditorRecord officer = project
-                .GetCatalogs()
-                .First(catalog => catalog.Name == "Officers")
-                .Records.First();
-            officer.GetField("JediProbability").SetValue("0");
-            view.RenderProject(project, assets);
-            Button tab = view.GetComponentsInChildren<Button>(true)
-                .Single(button => button.name == "JediArtworkTab");
-            Assert.IsFalse(tab.gameObject.activeSelf);
-
-            officer.GetField("JediProbability").SetValue("1");
-            typeof(ContentPackEditorView)
-                .GetMethod("HandleFieldChanged", BindingFlags.Instance | BindingFlags.NonPublic)
-                .Invoke(view, null);
-            Assert.IsTrue(tab.gameObject.activeSelf);
         }
 
         [Test]

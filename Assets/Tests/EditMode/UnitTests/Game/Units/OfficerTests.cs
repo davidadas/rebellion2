@@ -1097,7 +1097,9 @@ namespace Rebellion.Tests.Game.Units
             originalOfficer.NextEscapeAttemptTick = 725;
             originalOfficer.MissionReturnParentInstanceID = "return-parent";
             originalOfficer.MissionReturnLocationInstanceID = "return-location";
-            originalOfficer.JediArtwork = new OfficerJediArtwork { DisplayImagePath = "jedi" };
+            originalOfficer.DisplayImagePath = "default-display";
+            originalOfficer.SetJediImageSet(new OfficerImageSet { DisplayImagePath = "jedi" });
+            originalOfficer.EnableJediImageSet();
             originalOfficer.Traits.Add("smuggler");
             originalOfficer.TraitGrants.Add(
                 new OfficerTraitGrant { TraitID = "leadership", SourceID = "event" }
@@ -1107,9 +1109,22 @@ namespace Rebellion.Tests.Game.Units
             Officer copiedOfficer = (Officer)originalOfficer.CreateCopy();
 
             StringAssert.Contains("<CanBetray>False</CanBetray>", xml);
-            Assert.AreEqual("jedi", deserializedOfficer.JediArtwork.DisplayImagePath);
-            Assert.AreEqual("jedi", copiedOfficer.JediArtwork.DisplayImagePath);
-            Assert.AreNotSame(originalOfficer.JediArtwork, copiedOfficer.JediArtwork);
+            StringAssert.Contains("<JediImageSet>", xml);
+            StringAssert.Contains("<ImageSet", xml);
+            StringAssert.Contains("<UseJediImageSet>True</UseJediImageSet>", xml);
+            Assert.AreEqual("jedi", deserializedOfficer.GetImagePath(OfficerArtworkSlot.Display));
+            Assert.AreEqual(
+                "default-display",
+                deserializedOfficer.GetFallbackImagePath(OfficerArtworkSlot.Display)
+            );
+            Assert.AreEqual("jedi", copiedOfficer.GetImagePath(OfficerArtworkSlot.Display));
+            Assert.AreNotSame(originalOfficer.GetImageSet(), copiedOfficer.GetImageSet());
+            copiedOfficer.ApplyImageSet(new OfficerImageSet { DisplayImagePath = "copied-override" });
+            Assert.AreEqual("jedi", originalOfficer.GetImagePath(OfficerArtworkSlot.Display));
+            Assert.AreEqual(
+                "copied-override",
+                copiedOfficer.GetImagePath(OfficerArtworkSlot.Display)
+            );
             StringAssert.Contains("<Loyalty>75</Loyalty>", xml);
             Assert.AreEqual(713, deserializedOfficer.NextForceDiscoveryTick);
             Assert.AreEqual(4294967300L, deserializedOfficer.ForceDiscoveryOrder);
