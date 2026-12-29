@@ -198,14 +198,7 @@ namespace Rebellion.Gameplay
                     )
                     .ToList();
 
-                List<string> ownerInstanceIds = fleets
-                    .Select(fleet => fleet.GetOwnerInstanceID())
-                    .Concat(
-                        GetActivePlanetStarfighters(planet, null)
-                            .Select(fighter => fighter.GetOwnerInstanceID())
-                    )
-                    .Where(ownerInstanceId => !string.IsNullOrEmpty(ownerInstanceId))
-                    .Distinct()
+                List<string> ownerInstanceIds = GetSpaceForceOwners(planet, fleets)
                     .OrderBy(ownerInstanceId => ownerInstanceId)
                     .ToList();
 
@@ -253,6 +246,42 @@ namespace Rebellion.Gameplay
 
             return false;
         }
+
+        /// <summary>
+        /// Reports whether a battle is underway or opposing forces still need to fight at this planet.
+        /// </summary>
+        /// <param name="planet">The system whose orbit must settle before personnel depart.</param>
+        /// <returns>True while the battle is active or at least two sides have combat units present.</returns>
+        internal static bool HasContestedOrbit(Planet planet)
+        {
+            IReadOnlyList<Fleet> fleets = planet.GetChildren<Fleet>();
+            return fleets.Any(fleet => fleet.IsInCombat)
+                || GetSpaceForceOwners(
+                        planet,
+                        fleets.Where(fleet => fleet.Movement == null && HasActiveSpaceUnits(fleet))
+                    )
+                    .Skip(1)
+                    .Any();
+        }
+
+        /// <summary>
+        /// Finds the distinct sides represented by eligible fleets and stationed squadrons.
+        /// </summary>
+        /// <param name="planet">The system supplying surface-based fighters.</param>
+        /// <param name="fleets">The fleets eligible for this check.</param>
+        /// <returns>Nonempty faction identifiers in encounter order.</returns>
+        private static IEnumerable<string> GetSpaceForceOwners(
+            Planet planet,
+            IEnumerable<Fleet> fleets
+        ) =>
+            fleets
+                .Select(fleet => fleet.GetOwnerInstanceID())
+                .Concat(
+                    GetActivePlanetStarfighters(planet, null)
+                        .Select(fighter => fighter.GetOwnerInstanceID())
+                )
+                .Where(owner => !string.IsNullOrEmpty(owner))
+                .Distinct();
 
         /// <summary>
         /// Reports whether at least one force on one side can withdraw from its opponent.

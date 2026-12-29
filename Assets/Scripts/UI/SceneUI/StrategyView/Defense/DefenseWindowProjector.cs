@@ -387,7 +387,7 @@ internal sealed class DefenseWindowProjector
             return uiContext.GetTexture(item.InjuredImagePath);
 
         bool damaged =
-            item is CapitalShip capitalShip && capitalShip.IsDamaged()
+            item is CapitalShip capitalShip && capitalShip.NeedsRepair
             || item is Starfighter starfighter && starfighter.HasLosses();
         return damaged
             ? uiContext.GetTexture(

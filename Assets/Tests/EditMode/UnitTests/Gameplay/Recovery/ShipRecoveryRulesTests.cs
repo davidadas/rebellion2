@@ -1,4 +1,5 @@
 using NUnit.Framework;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 
@@ -22,6 +23,22 @@ namespace Rebellion.Tests.Gameplay
             long? completion = ShipRecoveryRules.EstimateCompletionTick(ship, 100);
 
             Assert.AreEqual(104, completion);
+        }
+
+        [Test]
+        public void EstimateCompletionTick_PendingComponentRepair_OmitsUncertainCompletionDay()
+        {
+            CapitalShip ship = new CapitalShip
+            {
+                ManufacturingStatus = ManufacturingStatus.Complete,
+                MaxHullStrength = 360,
+                CurrentHullStrength = 300,
+                NextRepairTick = 102,
+                RepairIntervalTicks = 2,
+                ShieldGenerator = new ShieldGenerator { CurrentHealth = 50 },
+            };
+
+            Assert.IsNull(ShipRecoveryRules.EstimateCompletionTick(ship, 100));
         }
 
         [Test]

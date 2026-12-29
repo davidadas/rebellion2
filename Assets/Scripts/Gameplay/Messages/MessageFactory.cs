@@ -183,7 +183,7 @@ namespace Rebellion.Gameplay
             );
             AddMaintenanceMessages(batch.OfType<GameObjectAutoscrappedResult>(), game, deliveries);
             AddRepairMessages(
-                batch.OfType<ShipHullDamageResult>(),
+                batch.OfType<CapitalShipRepairedResult>(),
                 batch.OfType<FighterDamageResult>(),
                 game,
                 deliveries
@@ -521,13 +521,15 @@ namespace Rebellion.Gameplay
         /// <param name="officer">The officer described by the message.</param>
         /// <param name="planet">The planet associated with the officer state.</param>
         /// <param name="game">The game state used for voice selection randomness.</param>
+        /// <param name="captor">The captor at the time the reported event occurred.</param>
         /// <returns>The officer status message, or null when no matching definition exists.</returns>
         private MessageDelivery CreateOfficerMessage(
             MessageResultType resultType,
             Faction faction,
             Officer officer,
             Planet planet,
-            GameRoot game
+            GameRoot game,
+            Faction captor = null
         )
         {
             if (officer == null)
@@ -543,7 +545,7 @@ namespace Rebellion.Gameplay
                         { "officer", officer.GetDisplayName() ?? string.Empty },
                         {
                             "captor",
-                            GetFaction(game, officer.CaptorInstanceID)?.GetDisplayName()
+                            (captor ?? GetFaction(game, officer.CaptorInstanceID))?.GetDisplayName()
                                 ?? string.Empty
                         },
                         { "system", planet?.GetDisplayName() ?? string.Empty },
@@ -864,6 +866,12 @@ namespace Rebellion.Gameplay
             {
                 Officer officer = GetCaptureStateOfficer(result);
                 Faction ownerFaction = GetOwnerFaction(game, officer);
+                // Custody can change again before this batch is delivered.
+                Faction captorFaction = GetFaction(
+                    game,
+                    result.CaptorInstanceID
+                        ?? (result.IsCaptured ? officer?.CaptorInstanceID : null)
+                );
                 Planet planet = GetOfficerPlanet(officer, result.Context);
                 AddDelivery(
                     deliveries,
@@ -875,14 +883,11 @@ namespace Rebellion.Gameplay
                         ownerFaction,
                         officer,
                         planet,
-                        game
+                        game,
+                        captorFaction
                     )
                 );
 
-                Faction captorFaction = GetFaction(
-                    game,
-                    result.IsCaptured ? officer?.CaptorInstanceID : result.CaptorInstanceID
-                );
                 if (captorFaction?.InstanceID == ownerFaction?.InstanceID)
                     continue;
 
@@ -896,7 +901,8 @@ namespace Rebellion.Gameplay
                         captorFaction,
                         officer,
                         planet,
-                        game
+                        game,
+                        captorFaction
                     )
                 );
             }
@@ -905,14 +911,19 @@ namespace Rebellion.Gameplay
             {
                 if (
                     result.Severity > 0
-                    && killedOfficerIDs.Contains(result.Officer?.InstanceID ?? string.Empty)
+                    && (
+                        result.PreviousInjuryPoints > 0
+                        || killedOfficerIDs.Contains(result.Officer?.InstanceID ?? string.Empty)
+                    )
                 )
                 {
                     continue;
                 }
 
                 Faction faction = GetOwnerFaction(game, result.Officer);
-                Planet planet = GetOfficerPlanet(result.Officer);
+                Planet planet =
+                    (result.ReportContext as DuelResult)?.Location
+                    ?? GetOfficerPlanet(result.Officer, result.ParentAtInjury);
                 AddDelivery(
                     deliveries,
                     faction,
@@ -4044,15 +4055,15 @@ namespace Rebellion.Gameplay
         /// <param name="game">The game.</param>
         /// <param name="deliveries">The deliveries.</param>
         private void AddRepairMessages(
-            IEnumerable<ShipHullDamageResult> shipResults,
+            IEnumerable<CapitalShipRepairedResult> shipResults,
             IEnumerable<FighterDamageResult> fighterResults,
             GameRoot game,
             ICollection<MessageDelivery> deliveries
         )
         {
-            foreach (ShipHullDamageResult result in shipResults)
+            foreach (CapitalShipRepairedResult result in shipResults)
             {
-                if (result?.Ship == null || result.Ship.IsDamaged())
+                if (result?.Ship == null || result.Ship.NeedsRepair)
                     continue;
                 AddRepairDelivery(
                     deliveries,

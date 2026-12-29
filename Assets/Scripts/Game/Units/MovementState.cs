@@ -33,7 +33,7 @@ namespace Rebellion.Game.Units
         private bool _resolveEncounterOnArrival;
 
         /// <summary>
-        /// Identifies the officer leading a ship recovery party through its arrival encounter.
+        /// Identifies the officer leading an evacuation or ship recovery party through its arrival encounter.
         /// </summary>
         [PersistableAttribute]
         internal string RecoveryLeaderInstanceID { get; set; }
