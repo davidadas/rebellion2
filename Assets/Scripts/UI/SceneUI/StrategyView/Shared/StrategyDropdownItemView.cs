@@ -89,7 +89,13 @@ public sealed class StrategyDropdownItemView : MonoBehaviour
 
         VerifyReferences();
         if (preserveAuthoredImageRect)
-            UILayout.SetImageTexture(itemImage, data.Texture);
+        {
+            RectInt crop =
+                data.Texture == null
+                    ? default
+                    : new RectInt(0, 0, data.Texture.width, data.Texture.height);
+            UILayout.SetCroppedImage(itemImage, data.Texture, crop, imageSlot);
+        }
         else
             UILayout.SetHorizontallyCenteredImage(itemImage, data.Texture, imageSlot);
         UILayout.SetTextContent(itemTextField, data.Label, data.LabelColor);

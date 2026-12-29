@@ -101,7 +101,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Construction
         }
 
         [Test]
-        public void Render_SelectionArtworkAndDropdown_UseOriginalSourceGeometry()
+        public void Render_SelectionArtworkAndDropdown_PreserveAspectWithinSourceGeometry()
         {
             _view.Render(
                 CreateRenderData(
@@ -121,7 +121,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Construction
                 .Single(image => image.name == "ItemImage");
 
             Assert.AreEqual(
-                new RectInt(42, 28, 122, 50),
+                new RectInt(53, 28, 100, 50),
                 UILayout.GetSourceRect(selectedImage.rectTransform)
             );
             Assert.AreEqual(new RectInt(6, 85, 195, 130), UILayout.GetSourceRect(dropdown));
@@ -132,6 +132,66 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Construction
             Assert.AreEqual(
                 new RectInt(0, 0, 195, 63),
                 UILayout.GetSourceRect(row.transform as RectTransform)
+            );
+            Assert.AreEqual(
+                new RectInt(47, 6, 100, 50),
+                UILayout.GetSourceRect(rowImage.rectTransform)
+            );
+        }
+
+        [Test]
+        public void Render_ChangedArtworkAndLayout_FitsOriginalAndThemedSlots()
+        {
+            _texture.Reinitialize(90, 90);
+            var data = CreateRenderData(
+                new[] { new StrategyDropdownItemRenderData(_texture, "First", Color.white) },
+                true,
+                true
+            );
+            _view.Render(data);
+            RawImage selected = FindComponent<RawImage>("SelectedItemImage");
+            StrategyDropdownItemView row = _viewObject
+                .GetComponentsInChildren<StrategyDropdownItemView>(true)
+                .Single(item => item.name == "DropdownItemRow0");
+            RawImage rowImage = row.GetComponentsInChildren<RawImage>(true)
+                .Single(image => image.name == "ItemImage");
+            Assert.AreEqual(
+                new RectInt(78, 28, 50, 50),
+                UILayout.GetSourceRect(selected.rectTransform)
+            );
+            Assert.AreEqual(
+                new RectInt(72, 6, 50, 50),
+                UILayout.GetSourceRect(rowImage.rectTransform)
+            );
+
+            _view.ApplyLayout(
+                new ConstructionWindowLayout
+                {
+                    ItemImageArea = new SourceRectLayout
+                    {
+                        X = 10,
+                        Y = 20,
+                        Width = 100,
+                        Height = 40,
+                    },
+                }
+            );
+            _view.Render(data);
+            Assert.AreEqual(
+                new RectInt(40, 20, 40, 40),
+                UILayout.GetSourceRect(selected.rectTransform)
+            );
+            Assert.AreEqual(
+                new RectInt(10, 20, 100, 40),
+                _view.LayoutRegions[nameof(ConstructionWindowLayout.ItemImageArea)].Bounds
+            );
+
+            _texture.Reinitialize(549, 225);
+            _view.ApplyLayout(null);
+            _view.Render(data);
+            Assert.AreEqual(
+                new RectInt(42, 28, 122, 50),
+                UILayout.GetSourceRect(selected.rectTransform)
             );
             Assert.AreEqual(
                 new RectInt(36, 6, 122, 50),

@@ -196,6 +196,7 @@ public sealed class ConstructionWindowView
     private bool renderedAnyDropdownItems;
     private bool renderedDropdownOpen;
     private ConstructionWindowRenderData lastData;
+    private RectInt? selectedItemSlot;
 
     public event Action<ConstructionWindowView, string> BuildCountSubmitted;
 
@@ -211,9 +212,11 @@ public sealed class ConstructionWindowView
     public IReadOnlyDictionary<string, WindowLayoutRegion> LayoutRegions =>
         new Dictionary<string, WindowLayoutRegion>
         {
-            [nameof(ConstructionWindowLayout.ItemImageArea)] = UILayout.GetLayoutRegion(
-                selectedItemImage.rectTransform,
-                transform
+            [nameof(ConstructionWindowLayout.ItemImageArea)] = new WindowLayoutRegion(
+                selectedItemSlot
+                    ?? UILayout.GetSourceRect(selectedItemImage.rectTransform, transform),
+                selectedItemImage,
+                selectedItemImage.rectTransform
             ),
             [nameof(ConstructionWindowLayout.NameArea)] = UILayout.GetLayoutRegion(
                 selectedNameTextField.rectTransform,
@@ -328,7 +331,7 @@ public sealed class ConstructionWindowView
     /// <param name="layout">The owning theme's optional window layout.</param>
     public void ApplyLayout(ConstructionWindowLayout layout)
     {
-        UILayout.ApplySourceLayout(
+        selectedItemSlot = UILayout.ApplySourceLayout(
             selectedItemImage.rectTransform,
             layout?.ItemImageArea,
             layoutDefaults,
@@ -667,7 +670,20 @@ public sealed class ConstructionWindowView
         bool visible = data.HasSelection;
         selectedItemImage.gameObject.SetActive(visible && data.SelectedTexture != null);
         if (visible && data.SelectedTexture != null)
-            UILayout.SetImageTexture(selectedItemImage, data.SelectedTexture);
+        {
+            selectedItemSlot ??= UILayout.ApplySourceLayout(
+                selectedItemImage.rectTransform,
+                null,
+                layoutDefaults,
+                transform
+            );
+            UILayout.SetCroppedImage(
+                selectedItemImage,
+                data.SelectedTexture,
+                new RectInt(0, 0, data.SelectedTexture.width, data.SelectedTexture.height),
+                selectedItemSlot.Value
+            );
+        }
 
         selectedNameTextField.gameObject.SetActive(visible);
         if (visible)
