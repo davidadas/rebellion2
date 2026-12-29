@@ -521,7 +521,7 @@ public sealed class BattleAlertWindowController
         )
             return;
 
-        ActionDialogView prefab = windowLayer.TacticalLaunchDialogPrefab;
+        ActionDialogView prefab = windowLayer.ActionDialogPrefab;
         Vector2Int size = windowLayer.GetWindowSize(prefab);
         session.TacticalLaunchDialog = windowManager.CreateWindow(
             prefab,

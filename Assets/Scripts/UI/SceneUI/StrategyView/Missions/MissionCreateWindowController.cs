@@ -56,6 +56,11 @@ public sealed class MissionCreateWindowController
     private IMissionCreateWindowActions actions;
 
     /// <summary>
+    /// Gets whether this controller will consume Enter, including an incomplete order.
+    /// </summary>
+    internal bool OwnsSubmit => TryGetActiveWindow(out _, out _);
+
+    /// <summary>
     /// Creates the Mission Create feature controller.
     /// </summary>
     /// <param name="services">Resolves the active game's mission commands and queries.</param>
@@ -292,12 +297,11 @@ public sealed class MissionCreateWindowController
     /// <returns>True when the active window is a Mission Create window and the key was consumed.</returns>
     public bool TrySubmitActiveWindow()
     {
-        UIWindow window = windowManager.ActiveWindow;
         if (
-            window == null
-            || !windowManager.CanInteractWithWindow(window)
-            || !windowManager.TryGetWindowView(window, out MissionCreateWindowView view)
-            || !sessions.TryGetValue(view, out MissionCreateWindowSession session)
+            !TryGetActiveWindow(
+                out MissionCreateWindowView view,
+                out MissionCreateWindowSession session
+            )
         )
             return false;
 
@@ -351,6 +355,26 @@ public sealed class MissionCreateWindowController
             getUIContext()?.GetPlayerFactionTheme()?.StrategyWindows?.MissionCreate?.Layout
         );
         view.Render(projector.Build(session, window));
+    }
+
+    /// <summary>
+    /// Finds the interactive window and live session that own the submit key.
+    /// </summary>
+    /// <param name="view">The active window view.</param>
+    /// <param name="session">Its current session.</param>
+    /// <returns>Whether this window can receive submit input.</returns>
+    private bool TryGetActiveWindow(
+        out MissionCreateWindowView view,
+        out MissionCreateWindowSession session
+    )
+    {
+        view = null;
+        session = null;
+        UIWindow window = windowManager.ActiveWindow;
+        return window != null
+            && windowManager.CanInteractWithWindow(window)
+            && windowManager.TryGetWindowView(window, out view)
+            && sessions.TryGetValue(view, out session);
     }
 
     /// <summary>
@@ -553,6 +577,21 @@ public sealed class MissionCreateWindowController
             session.Window.RequestFocus();
         else if (eventData.button == PointerEventData.InputButton.Right)
             session.Window.RequestContext(eventData);
+    }
+
+    /// <summary>
+    /// Both arrow directions toggle between mission settings and personnel.
+    /// </summary>
+    /// <param name="view">The active mission dialog.</param>
+    internal void ChangeTab(MissionCreateWindowView view)
+    {
+        MissionCreateWindowTab current = GetSession(view).ActiveTab;
+        HandleTabRequested(
+            view,
+            current == MissionCreateWindowTab.Mission
+                ? MissionCreateWindowTab.Personnel
+                : MissionCreateWindowTab.Mission
+        );
     }
 
     /// <summary>

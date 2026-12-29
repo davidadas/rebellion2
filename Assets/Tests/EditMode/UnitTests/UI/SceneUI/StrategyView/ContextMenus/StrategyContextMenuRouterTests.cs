@@ -170,6 +170,38 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.ContextMenus
             Assert.IsFalse(_router.IsOpen);
         }
 
+        [TestCase(true, true, true)]
+        [TestCase(true, false, false)]
+        [TestCase(false, true, false)]
+        public void TryExecuteShortcut_Scrap_RequiresEnabledSelection(
+            bool selected,
+            bool enabled,
+            bool expected
+        )
+        {
+            _windowManager.Focus(_window);
+            var receiver = new RecordingReceiver();
+            _provider.Handle = true;
+            _provider.Selected = selected;
+            _provider.Request = new ContextMenuRequest(
+                _window,
+                new IContextMenuCommand[]
+                {
+                    new StrategyMenuCommand(StrategyMenuAction.Scrap, "Scrap", enabled),
+                },
+                receiver
+            );
+            var hover = new PointerEventData(null)
+            {
+                pointerCurrentRaycast = new RaycastResult { gameObject = _window.gameObject },
+            };
+            Assert.AreEqual(
+                expected,
+                _router.TryExecuteShortcut(hover, 17, 29, StrategyMenuAction.Scrap)
+            );
+            Assert.AreEqual(expected ? 1 : 0, receiver.SelectedCount);
+        }
+
         [Test]
         public void TryExecuteShortcut_EnabledMatchingCommand_ExecutesWithoutOpeningMenu()
         {
@@ -388,16 +420,17 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.ContextMenus
         {
             public bool Called { get; private set; }
             public bool Handle { get; set; }
+            public bool Selected { get; set; }
             public StrategyContextMenuProviderContext LastContext { get; private set; }
             public ContextMenuRequest Request { get; set; }
             public int Width { get; set; }
 
             /// <summary>
-            /// Models a window with no selected units.
+            /// Indicates whether the window has a selected unit.
             /// </summary>
             /// <param name="window">The window being queried.</param>
-            /// <returns>False so the router uses the pointer hit.</returns>
-            public bool RequiresShortcutSelection(UIWindow window) => false;
+            /// <returns>True to route the command to a selection.</returns>
+            public bool RequiresShortcutSelection(UIWindow window) => Selected;
 
             /// <summary>
             /// Supplies a hovered command without invoking the right-click handler.
@@ -412,7 +445,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.ContextMenus
                 PointerEventData pointer,
                 int x,
                 int y
-            ) => Handle && pointer != null ? Request : null;
+            ) => Handle && (pointer != null || Selected) ? Request : null;
 
             /// <summary>
             /// Attempts create context menu.

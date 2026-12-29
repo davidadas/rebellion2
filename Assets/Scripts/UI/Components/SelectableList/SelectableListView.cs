@@ -4,6 +4,19 @@ using UnityEngine;
 using UnityEngine.EventSystems;
 
 /// <summary>
+/// Describes a keyboard move within a list, independent of the bound key.
+/// </summary>
+internal enum ListNavigation
+{
+    Up,
+    Down,
+    PageUp,
+    PageDown,
+    First,
+    Last,
+}
+
+/// <summary>
 /// Reuses authored row templates to render and navigate a scrollable selectable list.
 /// </summary>
 /// <typeparam name="TRowView">The authored row-view type.</typeparam>
@@ -21,7 +34,8 @@ public sealed class SelectableListView<TRowView, TRowData>
     private readonly bool viewportOnly;
     private IReadOnlyList<TRowData> viewportRows;
     private Action<TRowView, TRowData, int> viewportRenderRow;
-    private int viewportRowPitch;
+    private int renderedRowPitch;
+    private int selectedIndex;
     private int firstRowIndex;
     private int renderedRowCount;
     private int renderedWidth;
@@ -86,6 +100,7 @@ public sealed class SelectableListView<TRowView, TRowData>
     )
     {
         IReadOnlyList<TRowData> safeRows = rows ?? Array.Empty<TRowData>();
+        renderedRowPitch = rowPitch;
         if (viewportOnly)
         {
             TRowView focused = list.GetFocusedRow();
@@ -102,24 +117,28 @@ public sealed class SelectableListView<TRowView, TRowData>
                 resetScroll,
                 preserveScrollOffset: isSelected == null
             );
-            int selectedIndex = FindSelectedIndex(safeRows, isSelected);
+            selectedIndex = FindSelectedIndex(safeRows, isSelected);
             if (selectedIndex >= 0)
                 scrollArea.RevealContentRect(selectedIndex * rowPitch, rowPitch);
             viewportRows = safeRows;
             viewportRenderRow = renderRow;
-            viewportRowPitch = rowPitch;
             firstRowIndex = -1;
             scrollArea.ViewportChanged += RefreshViewport;
             RefreshViewport(focused, focusedIndex);
             FocusRow(selectedIndex);
             return;
         }
+        // Reused row objects can represent different records after a filter or removal.
+        // Drop the old row focus before restoring the selection from the new data.
+        if (resetScroll && isSelected != null)
+            list.ClearFocus();
         list.Render(safeRows, contentHeight, scrollStep, resetScroll, rowPitch, renderRow);
-        int index = FindSelectedIndex(safeRows, isSelected);
-        if (index >= 0 && Rows[index].gameObject.activeInHierarchy)
+        renderedRowCount = safeRows.Count;
+        selectedIndex = FindSelectedIndex(safeRows, isSelected);
+        if (selectedIndex >= 0 && Rows[selectedIndex].gameObject.activeInHierarchy)
         {
-            scrollArea.RevealContentRect(index * rowPitch, rowPitch);
-            FocusRow(index);
+            scrollArea.RevealContentRect(selectedIndex * rowPitch, rowPitch);
+            FocusRow(selectedIndex);
         }
     }
 
@@ -146,6 +165,7 @@ public sealed class SelectableListView<TRowView, TRowData>
     /// </summary>
     private void StopRenderingViewport()
     {
+        renderedRowCount = 0;
         if (viewportRows == null)
             return;
         scrollArea.ViewportChanged -= RefreshViewport;
@@ -174,12 +194,12 @@ public sealed class SelectableListView<TRowView, TRowData>
 
         float offset = scrollArea.ContentRoot.anchoredPosition.y;
         int first = Mathf.Clamp(
-            Mathf.FloorToInt(offset / viewportRowPitch) - 1,
+            Mathf.FloorToInt(offset / renderedRowPitch) - 1,
             0,
             viewportRows.Count
         );
         int end = Mathf.Clamp(
-            Mathf.CeilToInt((offset + scrollArea.ViewportHeight) / viewportRowPitch) + 1,
+            Mathf.CeilToInt((offset + scrollArea.ViewportHeight) / renderedRowPitch) + 1,
             first,
             viewportRows.Count
         );
@@ -195,7 +215,7 @@ public sealed class SelectableListView<TRowView, TRowData>
             viewportRows,
             first,
             count,
-            viewportRowPitch,
+            renderedRowPitch,
             viewportRenderRow,
             focused,
             focusedIndex
@@ -214,7 +234,7 @@ public sealed class SelectableListView<TRowView, TRowData>
         row.ContextRequested += HandleRowContextRequested;
         row.SetNavigationGate(CanNavigate);
         if (viewportOnly)
-            row.SetNavigationTarget(NavigateViewport);
+            row.SetNavigationTarget(RevealRow);
     }
 
     /// <summary>
@@ -282,6 +302,40 @@ public sealed class SelectableListView<TRowView, TRowData>
     }
 
     /// <summary>
+    /// Moves focus and selection together, including when the list has no focused row yet.
+    /// </summary>
+    /// <param name="movement">The movement in displayed row order.</param>
+    internal void Navigate(ListNavigation movement)
+    {
+        int count = viewportRows?.Count ?? renderedRowCount;
+        if (count == 0 || !CanNavigate() || !scrollArea.gameObject.activeInHierarchy)
+            return;
+
+        TRowView focused = list.GetFocusedRow();
+        // An unselected list starts at its first row before applying the movement.
+        int current = focused == null ? Mathf.Max(0, selectedIndex) : focused.Index;
+        int pageSize = Mathf.Max(1, Mathf.FloorToInt(scrollArea.ViewportHeight / renderedRowPitch));
+        int index = movement switch
+        {
+            ListNavigation.First => 0,
+            ListNavigation.Last => count - 1,
+            ListNavigation.PageUp => Mathf.Max(0, current - pageSize),
+            ListNavigation.PageDown => Mathf.Min(count - 1, current + pageSize),
+            _ => SelectableListSelection.GetMovedIndex(
+                current,
+                count,
+                movement == ListNavigation.Down ? 1 : -1
+            ),
+        };
+
+        SelectableListRowView target = RevealRow(index);
+        if (!target || target == focused || !target.gameObject.activeInHierarchy)
+            return;
+        target.FocusForNavigation();
+        HandleRowSelected(target, null);
+    }
+
+    /// <summary>
     /// Restores navigation focus to a revealed source row.
     /// </summary>
     /// <param name="index">The source index to focus.</param>
@@ -320,12 +374,12 @@ public sealed class SelectableListView<TRowView, TRowData>
     /// </summary>
     /// <param name="index">The requested source index.</param>
     /// <returns>The row that now represents that index, or null at the end of the list.</returns>
-    private SelectableListRowView NavigateViewport(int index)
+    private SelectableListRowView RevealRow(int index)
     {
-        if (viewportRows == null || index < 0 || index >= viewportRows.Count)
+        if (index < 0 || index >= (viewportRows?.Count ?? renderedRowCount))
             return null;
-        scrollArea.RevealContentRect(index * viewportRowPitch, viewportRowPitch);
-        int slot = index - firstRowIndex;
+        scrollArea.RevealContentRect(index * renderedRowPitch, renderedRowPitch);
+        int slot = viewportOnly ? index - firstRowIndex : index;
         return slot >= 0 && slot < renderedRowCount ? Rows[slot] : null;
     }
 

@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
-using UnityEngine.InputSystem.Controls;
 using UnityEngine.UI;
 
 /// <summary>
@@ -28,6 +27,11 @@ public sealed class MessagesWindowView : MonoBehaviour, ICancelable
 
     private bool initialized;
     private bool renderedDetail;
+
+    /// <summary>
+    /// Reads the current arrow-key policy even if the preset changes while the window stays open.
+    /// </summary>
+    internal Func<bool> ScrollReportText { private get; set; }
 
     /// <summary>
     /// Gets the named source rectangles of the message detail panel.
@@ -201,6 +205,46 @@ public sealed class MessagesWindowView : MonoBehaviour, ICancelable
     }
 
     /// <summary>
+    /// Reserves message navigation, selection and removal while this window has focus.
+    /// </summary>
+    /// <param name="key">The pressed key.</param>
+    /// <returns>Whether the message list handles the key.</returns>
+    internal bool OwnsShortcut(Key key) =>
+        CanNavigateRows()
+        && (
+            key is Key.UpArrow or Key.DownArrow or Key.Delete or Key.Backspace
+            || key == Key.A
+                && Keyboard.current is Keyboard keyboard
+                && IsSelectAllModifierPressed(keyboard)
+        );
+
+    /// <summary>
+    /// Navigates the report list or scrolls the open report with the original controls.
+    /// </summary>
+    /// <param name="movement">The movement in displayed row order.</param>
+    internal void NavigateRows(ListNavigation movement)
+    {
+        if (renderedDetail && ScrollReportText?.Invoke() == true)
+        {
+            if (movement is ListNavigation.Up or ListNavigation.Down)
+                detailPanel.ScrollLine(movement == ListNavigation.Down);
+            return;
+        }
+
+        // Move the focused row itself so a subsequent Submit opens the selected message.
+        // Without row focus, the controller owns the current report and its display order.
+        if (movement is ListNavigation.Up or ListNavigation.Down && !HasFocusedMessageRow())
+        {
+            if (movement == ListNavigation.Down)
+                MessagePreviousRequested?.Invoke(this);
+            else
+                MessageNextRequested?.Invoke(this);
+        }
+        else if (!renderedDetail)
+            indexPanel.NavigateRows(movement);
+    }
+
+    /// <summary>
     /// Translates active-window keyboard input into semantic Messages gestures.
     /// </summary>
     private void Update()
@@ -213,28 +257,23 @@ public sealed class MessagesWindowView : MonoBehaviour, ICancelable
             return;
 
         bool rowHasFocus = HasFocusedMessageRow();
-        if (!rowHasFocus && keyboard.upArrowKey.wasPressedThisFrame)
+        if (!rowHasFocus && UIInputFocus.WasPressed(keyboard.upArrowKey))
         {
-            MessageNextRequested?.Invoke(this);
+            NavigateRows(ListNavigation.Up);
             return;
         }
 
-        if (!rowHasFocus && keyboard.downArrowKey.wasPressedThisFrame)
+        if (!rowHasFocus && UIInputFocus.WasPressed(keyboard.downArrowKey))
         {
-            MessagePreviousRequested?.Invoke(this);
+            NavigateRows(ListNavigation.Down);
             return;
         }
 
-        bool commandPressed =
-            IsPressed(keyboard.leftCtrlKey)
-            || IsPressed(keyboard.rightCtrlKey)
-            || IsPressed(keyboard.leftCommandKey)
-            || IsPressed(keyboard.rightCommandKey);
-
-        if (commandPressed && keyboard.aKey.wasPressedThisFrame)
+        if (IsSelectAllModifierPressed(keyboard) && UIInputFocus.WasPressed(keyboard.aKey))
             MessageSelectAllRequested?.Invoke(this);
         else if (
-            keyboard.deleteKey.wasPressedThisFrame || keyboard.backspaceKey.wasPressedThisFrame
+            UIInputFocus.WasPressed(keyboard.deleteKey)
+            || UIInputFocus.WasPressed(keyboard.backspaceKey)
         )
             MessageRemovalRequested?.Invoke(this);
     }
@@ -440,14 +479,14 @@ public sealed class MessagesWindowView : MonoBehaviour, ICancelable
     }
 
     /// <summary>
-    /// Returns whether an optional keyboard control is currently pressed.
+    /// Recognizes either Control or Command for list selection.
     /// </summary>
-    /// <param name="key">The optional keyboard control.</param>
-    /// <returns>True when the key is pressed.</returns>
-    private static bool IsPressed(KeyControl key)
-    {
-        return key?.isPressed == true;
-    }
+    /// <param name="keyboard">The active keyboard.</param>
+    /// <returns>Whether a selection modifier is held.</returns>
+    private static bool IsSelectAllModifierPressed(Keyboard keyboard) =>
+        keyboard.ctrlKey.isPressed
+        || keyboard.leftCommandKey.isPressed
+        || keyboard.rightCommandKey.isPressed;
 
     /// <summary>
     /// Returns whether the event system is routing navigation through a message row.
@@ -470,7 +509,7 @@ public sealed class MessagesWindowView : MonoBehaviour, ICancelable
     /// <returns>True when the window is active.</returns>
     private bool CanNavigateRows()
     {
-        return windowShell.ActiveWindow;
+        return windowShell.ActiveWindow && !UIInputFocus.BlocksShortcuts;
     }
 
     /// <summary>

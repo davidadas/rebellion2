@@ -288,6 +288,175 @@ namespace Rebellion.Tests.Tactical.Rendering
         }
 
         [UnityTest]
+        public IEnumerator ViewportScroll_AssignedToNextShip_OnlyZoomsWithZoomBinding()
+        {
+            InputTestFixture input = new();
+            input.Setup();
+            QueuedMouseTestEventSystem events = null;
+            try
+            {
+                InputSystem.settings.shortcutKeysConsumeInput = true;
+                Mouse mouse = InputSystem.AddDevice<Mouse>();
+                Keyboard keyboard = InputSystem.AddDevice<Keyboard>();
+                TacticalCombatSession encounter = CreateEncounter(_pack.GameData);
+                yield return PrepareController(encounter);
+                encounter.IsPaused = true;
+                Canvas.ForceUpdateCanvases();
+                controller.Advance(0);
+                events = CreateQueuedMouseEventSystem(5);
+                Camera camera = view.Renderer.Camera;
+                Vector3 anchor = GetBattlePlanePoint(camera, encounter.BattleDepth);
+                Vector2 cursor = camera.WorldToViewportPoint(anchor);
+                PointerEventData pointer = RaycastViewport(events, cursor);
+                InputManager manager = view.GetComponent<InputManager>();
+                InputAction next = manager.Asset.FindAction("Tactical/NextShip", true);
+                int inspections = 0;
+                SelectInspectionButton(encounter).onClick.AddListener(() => inspections++);
+                float before = camera.fieldOfView;
+                var legacy = events.GetComponent<QueuedMouseTestInput>();
+                legacy.Position = pointer.position;
+                void ScrollUp(bool releaseControl = false, float amount = 1f)
+                {
+                    legacy.Scroll = Vector2.up * amount;
+                    InputSystem.QueueStateEvent(
+                        mouse,
+                        new MouseState { position = pointer.position, scroll = Vector2.up * amount }
+                    );
+                    if (releaseControl)
+                        InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+                    InputSystem.Update();
+                    events.ProcessFrame();
+                    controller.Advance(0.5f);
+                    legacy.Scroll = Vector2.zero;
+                    SampleMouse(events, mouse, pointer.position, 0);
+                }
+
+                next.ApplyBindingOverride(0, "<Mouse>/scroll/up");
+                manager.LoadBindingOverrides(manager.SaveBindingOverrides());
+                ScrollUp(amount: 0.75f);
+                controller.SetApplicationMenuOpen(true);
+                controller.SetApplicationMenuOpen(false);
+                ScrollUp(amount: 0.25f);
+                Assert.Zero(inspections, "A partial step must not carry through the menu.");
+                for (int n = 0; n < 3; n++)
+                    ScrollUp(amount: 0.25f);
+                Assert.AreEqual(1, inspections);
+                Assert.AreEqual(before, camera.fieldOfView);
+
+                manager.LoadBindingOverrides(string.Empty);
+                int chord = next.bindings.IndexOf(binding => binding.name == "SecondaryChord");
+                next.ApplyBindingOverride(chord + 2, "<Keyboard>/ctrl");
+                next.ApplyBindingOverride(chord + 1, "<Mouse>/scroll/up");
+                SendKeys(keyboard, Key.LeftCtrl);
+                ScrollUp();
+                Assert.AreEqual(2, inspections);
+                Assert.AreEqual(before, camera.fieldOfView);
+
+                ScrollUp(releaseControl: true);
+                Assert.AreEqual(3, inspections);
+                Assert.AreEqual(before, camera.fieldOfView);
+                for (int n = 0; n < 4; n++)
+                {
+                    SendKeys(keyboard, Key.LeftCtrl);
+                    ScrollUp(releaseControl: true, amount: 0.25f);
+                    Assert.AreEqual(before, camera.fieldOfView);
+                }
+                Assert.AreEqual(4, inspections);
+                Assert.AreEqual(before, camera.fieldOfView);
+
+                // A half step for inspection and one full step for zoom arrive together.
+                SendKeys(keyboard, Key.LeftCtrl);
+                InputSystem.QueueStateEvent(
+                    mouse,
+                    new MouseState { position = pointer.position, scroll = Vector2.up * 0.5f }
+                );
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+                InputSystem.QueueStateEvent(
+                    mouse,
+                    new MouseState { position = pointer.position, scroll = Vector2.up }
+                );
+                InputSystem.Update();
+                legacy.Scroll = Vector2.up * 1.5f;
+                events.ProcessFrame();
+                controller.Advance(0.5f);
+
+                Assert.AreEqual(4, inspections);
+                float ratio =
+                    Mathf.Tan(camera.fieldOfView * Mathf.Deg2Rad * 0.5f)
+                    / Mathf.Tan(before * Mathf.Deg2Rad * 0.5f);
+                Assert.That(ratio, Is.EqualTo(0.965f).Within(0.0001f));
+                AssertViewportPosition(camera, anchor, cursor);
+            }
+            finally
+            {
+                DestroyQueuedMouseEventSystem(events);
+                input.TearDown();
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator ViewportScroll_UnassignedGesture_CannotStartZoomAfterLateModifier()
+        {
+            InputTestFixture input = new();
+            input.Setup();
+            QueuedMouseTestEventSystem events = null;
+            try
+            {
+                InputSystem.settings.shortcutKeysConsumeInput = true;
+                Mouse mouse = InputSystem.AddDevice<Mouse>();
+                Keyboard keyboard = InputSystem.AddDevice<Keyboard>();
+                TacticalCombatSession encounter = CreateEncounter(_pack.GameData);
+                yield return PrepareController(encounter);
+                encounter.IsPaused = true;
+                Canvas.ForceUpdateCanvases();
+                controller.Advance(0);
+                events = CreateQueuedMouseEventSystem(5);
+                Camera camera = view.Renderer.Camera;
+                Vector3 anchor = GetBattlePlanePoint(camera, encounter.BattleDepth);
+                Vector2 cursor = camera.WorldToViewportPoint(anchor);
+                PointerEventData pointer = RaycastViewport(events, cursor);
+                InputManager manager = view.GetComponent<InputManager>();
+                InputAction zoom = manager.Asset.FindAction("Tactical/ZoomIn", true);
+                var legacy = events.GetComponent<QueuedMouseTestInput>();
+                legacy.Position = pointer.position;
+                InputManager.DisableAliases(zoom, "Secondary");
+                int chord = zoom.bindings.IndexOf(binding => binding.name == "SecondaryChord");
+                zoom.ApplyBindingOverride(
+                    zoom.bindings.IndexOf(binding => binding.name == "Secondary"),
+                    string.Empty
+                );
+                zoom.ApplyBindingOverride(chord + 2, "<Keyboard>/ctrl");
+                zoom.ApplyBindingOverride(chord + 1, "<Mouse>/scroll/up");
+                manager.LoadBindingOverrides(manager.SaveBindingOverrides());
+                float before = camera.fieldOfView;
+                InputSystem.QueueStateEvent(
+                    mouse,
+                    new MouseState { position = pointer.position, scroll = Vector2.up }
+                );
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.LeftCtrl));
+                InputSystem.Update();
+                legacy.Scroll = Vector2.up;
+                events.ProcessFrame();
+                controller.Advance(.5f);
+                Assert.AreEqual(before, camera.fieldOfView);
+                InputSystem.QueueStateEvent(
+                    mouse,
+                    new MouseState { position = pointer.position, scroll = Vector2.up }
+                );
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+                InputSystem.Update();
+                events.ProcessFrame();
+                controller.Advance(.5f);
+                Assert.Less(camera.fieldOfView, before);
+            }
+            finally
+            {
+                DestroyQueuedMouseEventSystem(events);
+                input.TearDown();
+            }
+        }
+
+        [UnityTest]
         public IEnumerator ViewportScroll_EasesFractionalZoomAtTheCursorWhilePaused()
         {
             InputTestFixture input = new();
@@ -408,6 +577,72 @@ namespace Rebellion.Tests.Tactical.Rendering
                 view.OnScroll(pointer);
                 controller.Advance(1f / 60);
                 Assert.Greater(camera.fieldOfView, beforeReversal);
+            }
+            finally
+            {
+                DestroyQueuedMouseEventSystem(events);
+                input.TearDown();
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator ViewportMiddleDrag_WithBoundShortcut_PansOnlyWithoutTheModifier(
+            [Values(false, true)] bool zoom
+        )
+        {
+            InputTestFixture input = new();
+            input.Setup();
+            QueuedMouseTestEventSystem events = null;
+            try
+            {
+                InputSystem.settings.shortcutKeysConsumeInput = true;
+                Keyboard keyboard = InputSystem.AddDevice<Keyboard>();
+                Mouse mouse = InputSystem.AddDevice<Mouse>();
+                TacticalCombatSession encounter = CreateEncounter(_pack.GameData);
+                yield return PrepareController(encounter);
+                encounter.IsPaused = true;
+                Canvas.ForceUpdateCanvases();
+                controller.Advance(0);
+                events = CreateQueuedMouseEventSystem(5);
+
+                var control = zoom
+                    ? TacticalCombatControl.CameraZoomIn
+                    : TacticalCombatControl.SaveCamera;
+                InputAction shortcut = view.GetComponent<InputManager>()
+                    .Asset.FindAction(zoom ? "Tactical/ZoomIn" : "Tactical/SaveCamera", true);
+                int chord = shortcut.bindings.IndexOf(binding => binding.name == "SecondaryChord");
+                shortcut.ApplyBindingOverride(chord + 1, "<Mouse>/middleButton");
+                shortcut.ApplyBindingOverride(chord + 2, "<Keyboard>/ctrl");
+                int presses = 0;
+                view.GetComponentsInChildren<TacticalCombatHudButton>(true)
+                    .Single(button => button.name == control.ToString())
+                    .onClick.AddListener(() => presses++);
+
+                Camera camera = view.Renderer.Camera;
+                Vector3 initial = camera.transform.position;
+                Vector2 cursor = camera.WorldToViewportPoint(
+                    GetBattlePlanePoint(camera, encounter.BattleDepth)
+                );
+                Vector2 start = RaycastViewport(events, cursor).position;
+                Vector2 end = ViewportScreenPoint(cursor + new Vector2(0.14f, -0.08f));
+
+                SendKeys(keyboard, Key.LeftCtrl);
+                Drag();
+                Assert.AreEqual(1, presses);
+                Assert.AreEqual(initial, camera.transform.position);
+                SendKeys(keyboard);
+                Drag();
+                Assert.AreEqual(1, presses);
+                Assert.AreNotEqual(initial, camera.transform.position);
+
+                void Drag()
+                {
+                    const ushort middle = 1 << (int)MouseButton.Middle;
+                    SampleMouse(events, mouse, start, 0);
+                    SampleMouse(events, mouse, start, middle);
+                    SampleMouse(events, mouse, end, middle);
+                    SampleMouse(events, mouse, end, 0);
+                }
             }
             finally
             {
@@ -1071,11 +1306,19 @@ namespace Rebellion.Tests.Tactical.Rendering
                 float zoomedHorizontalScale = view.Renderer.Camera.projectionMatrix.m00;
                 Assert.Greater(zoomedHorizontalScale, unzoomedHorizontalScale);
                 Assert.IsEmpty(commands);
-                Assert.IsTrue(
+                InputAction group = view.GetComponent<InputManager>()
+                    .Asset.FindAction("Tactical/SelectTaskForce1", true);
+                group.ApplyBindingOverride(0, "<Keyboard>/j");
+                SendKeys(keyboard, Key.Digit1);
+                SendKeys(keyboard);
+                Assert.IsEmpty(commands);
+                Assert.IsFalse(
                     view.HandleKeyboardEvent(
                         new Event { type = EventType.KeyDown, keyCode = KeyCode.Alpha1 }
                     )
                 );
+                SendKeys(keyboard, Key.J);
+                SendKeys(keyboard);
                 Assert.AreEqual(1, commands.Count);
                 Assert.AreEqual(TacticalCombatCommandKind.ObjectCategory, commands[0].Kind);
                 Assert.AreEqual(TacticalCombatSelectionKind.Empty, guest.Selection.Kind);
@@ -2437,6 +2680,109 @@ namespace Rebellion.Tests.Tactical.Rendering
         }
 
         [UnityTest]
+        public IEnumerator Advance_TabBoundToOrbit_IgnoresAltTabAndRespectsReboundBoost()
+        {
+            InputTestFixture input = new();
+            input.Setup();
+            try
+            {
+                Keyboard keyboard = InputSystem.AddDevice<Keyboard>();
+                TacticalCombatSession encounter = CreateEncounter(_pack.GameData);
+                encounter.IsPaused = true;
+                yield return PrepareController(encounter);
+                controller.Advance(0);
+
+                var manager = view.GetComponent<InputManager>();
+                var orbit = manager.Asset.FindAction("Tactical/OrbitLeft", true);
+                var boost = manager.Asset.FindAction("Tactical/PanBoost", true);
+                int primary = orbit.bindings.IndexOf(binding => binding.name == "Primary");
+                orbit.ApplyBindingOverride(primary, "<Keyboard>/tab");
+                manager.LoadBindingOverrides(manager.SaveBindingOverrides());
+
+                Transform camera = view.Renderer.Camera.transform;
+                Quaternion initial = camera.rotation;
+                SendKeys(keyboard, Key.LeftAlt, Key.Tab);
+                controller.Advance(1f / 30);
+                Assert.AreEqual(initial, camera.rotation);
+                SendKeys(keyboard, Key.Tab);
+                controller.Advance(1f / 30);
+                Assert.AreEqual(initial, camera.rotation);
+
+                SendKeys(keyboard);
+                SendKeys(keyboard, Key.Tab);
+                controller.Advance(1f / 30);
+                float normal = Quaternion.Angle(initial, camera.rotation);
+                Assert.Greater(normal, 0f);
+                SendKeys(keyboard);
+
+                int chord = orbit.bindings.IndexOf(binding => binding.name == "SecondaryChord");
+                orbit.ApplyBindingOverride(chord + 1, "<Keyboard>/k");
+                orbit.ApplyBindingOverride(chord + 2, "<Keyboard>/alt");
+                Quaternion before = camera.rotation;
+                SendKeys(keyboard, Key.RightAlt, Key.LeftShift, Key.K);
+                controller.Advance(1f / 30);
+                Assert.Greater(Quaternion.Angle(before, camera.rotation), normal);
+                SendKeys(keyboard);
+
+                orbit.ApplyBindingOverride(primary, "<Keyboard>/q");
+                boost.ApplyBindingOverride(
+                    boost.bindings.IndexOf(binding => binding.name == "Primary"),
+                    "<Keyboard>/leftAlt"
+                );
+                before = camera.rotation;
+                SendKeys(keyboard, Key.LeftAlt, Key.Q);
+                controller.Advance(1f / 30);
+                Assert.Greater(Quaternion.Angle(before, camera.rotation), normal);
+            }
+            finally
+            {
+                input.TearDown();
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator Advance_ModifierAfterHeldKey_KeepsPanDirection()
+        {
+            InputTestFixture input = new();
+            input.Setup();
+            try
+            {
+                InputSystem.settings.shortcutKeysConsumeInput = true;
+                Keyboard keyboard = InputSystem.AddDevice<Keyboard>();
+                TacticalCombatSession encounter = CreateEncounter(_pack.GameData);
+                encounter.IsPaused = true;
+                yield return PrepareController(encounter);
+                controller.Advance(0);
+                var manager = view.GetComponent<InputManager>();
+                var backward = manager.Asset.FindAction("Tactical/PanBackward", true);
+                int chord = backward.bindings.IndexOf(b => b.name == "PrimaryChord");
+                backward.ApplyBindingOverride(0, "");
+                backward.ApplyBindingOverride(chord + 1, "<Keyboard>/w");
+                backward.ApplyBindingOverride(chord + 2, "<Keyboard>/shift");
+                manager.LoadBindingOverrides(manager.SaveBindingOverrides());
+                Transform camera = view.Renderer.Camera.transform;
+                var axis = Vector3.ProjectOnPlane(camera.forward, Vector3.up).normalized;
+                float Step(params Key[] keys)
+                {
+                    input.currentTime += 0.02;
+                    SendKeys(keyboard, keys);
+                    var pos = camera.position;
+                    controller.Advance(1f / 60);
+                    float d = Vector3.Dot(camera.position - pos, axis);
+                    return d;
+                }
+                Assert.Less(Step(Key.LeftShift, Key.W), 0);
+                Step();
+                Assert.Greater(Step(Key.W), 0);
+                Assert.Greater(Step(Key.W, Key.LeftShift), 0);
+            }
+            finally
+            {
+                input.TearDown();
+            }
+        }
+
+        [UnityTest]
         public IEnumerator Advance_HeldArrowsAndWasd_PanAcrossTheBattlePlane()
         {
             InputTestFixture input = new();
@@ -2613,6 +2959,85 @@ namespace Rebellion.Tests.Tactical.Rendering
         }
 
         [UnityTest]
+        public IEnumerator ZoomKeyReleasedDuringScroll_RestoresButtonWithoutRepeatingCommand()
+        {
+            InputTestFixture input = new();
+            input.Setup();
+            try
+            {
+                Mouse mouse = InputSystem.AddDevice<Mouse>();
+                Keyboard keyboard = InputSystem.AddDevice<Keyboard>();
+                yield return PrepareController(CreateEncounter(_pack.GameData));
+                controller.Advance(0);
+                TacticalCombatHudButton button =
+                    view.GetComponentsInChildren<TacticalCombatHudButton>(true)
+                        .Single(item => item.name == TacticalCombatControl.CameraZoomIn.ToString());
+                Image icon = (Image)button.targetGraphic;
+                Sprite released = icon.overrideSprite;
+                int clicks = 0;
+                button.onClick.AddListener(() => clicks++);
+
+                SendKeys(keyboard, Key.Equals);
+                Assert.AreNotSame(released, icon.overrideSprite);
+                InputSystem.QueueStateEvent(mouse, new MouseState { scroll = Vector2.up });
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+                InputSystem.Update();
+                InputSystem.Update();
+                controller.Advance(1f / 60);
+
+                Assert.AreSame(released, icon.overrideSprite);
+                Assert.AreEqual(1, clicks);
+            }
+            finally
+            {
+                input.TearDown();
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator SetApplicationMenuOpen_HeldCameraKeys_WaitForANewPress()
+        {
+            InputTestFixture input = new();
+            input.Setup();
+            try
+            {
+                Keyboard keyboard = InputSystem.AddDevice<Keyboard>();
+                yield return PrepareController(CreateEncounter(_pack.GameData));
+                var buttons = view.GetComponentsInChildren<TacticalCombatHudButton>(true);
+                foreach (
+                    var (key, control) in new[]
+                    {
+                        (Key.Enter, TacticalCombatControl.FocusCamera),
+                        (Key.PageUp, TacticalCombatControl.CameraZoomIn),
+                        (Key.Minus, TacticalCombatControl.CameraZoomOut),
+                        (Key.Home, TacticalCombatControl.SaveCamera),
+                        (Key.End, TacticalCombatControl.RestoreCamera),
+                    }
+                )
+                {
+                    int clicks = 0;
+                    buttons
+                        .Single(button => button.name == control.ToString())
+                        .onClick.AddListener(() => clicks++);
+                    controller.SetApplicationMenuOpen(true);
+                    SendKeys(keyboard, key);
+                    controller.SetApplicationMenuOpen(false);
+                    InputSystem.Update();
+                    SendKeys(keyboard);
+                    Assert.AreEqual(0, clicks, key.ToString());
+
+                    SendKeys(keyboard, key);
+                    SendKeys(keyboard);
+                    Assert.AreEqual(1, clicks, key.ToString());
+                }
+            }
+            finally
+            {
+                input.TearDown();
+            }
+        }
+
+        [UnityTest]
         public IEnumerator ReboundZoom_RespectsMenuOwnershipAndStopsAfterRelease()
         {
             InputTestFixture input = new();
@@ -2762,7 +3187,7 @@ namespace Rebellion.Tests.Tactical.Rendering
         public IEnumerator HandleKeyboardEvent_CategoryRepeats_PostsEveryPressAndIgnoresRelease()
         {
             TacticalCombatSession encounter = CreateEncounter(_pack.GameData);
-            yield return PrepareController(encounter);
+            yield return PrepareController(encounter, nativeInput: true);
             for (int frame = 0; frame < 9; frame++)
                 controller.Advance(0.5f);
             TacticalCombatGroup group = encounter.GetGroup(
@@ -2813,16 +3238,10 @@ namespace Rebellion.Tests.Tactical.Rendering
 
                 SendKeys(keyboard, Key.PageUp);
                 SendKeys(keyboard);
-                Assert.IsTrue(
-                    view.HandleKeyboardEvent(
-                        new Event { type = EventType.KeyDown, keyCode = KeyCode.Space }
-                    )
-                );
-                Assert.IsTrue(
-                    view.HandleKeyboardEvent(
-                        new Event { type = EventType.KeyDown, keyCode = KeyCode.Alpha1 }
-                    )
-                );
+                SendKeys(keyboard, Key.Space);
+                SendKeys(keyboard);
+                SendKeys(keyboard, Key.Digit1);
+                SendKeys(keyboard);
                 controller.Advance(1f / 60);
 
                 Assert.Less(view.Renderer.Camera.fieldOfView, before);
@@ -2839,7 +3258,7 @@ namespace Rebellion.Tests.Tactical.Rendering
         public IEnumerator HandleKeyboardEvent_HeldTab_TraversesOnceUntilReleased()
         {
             TacticalCombatSession encounter = CreateEncounter(_pack.GameData);
-            yield return PrepareController(encounter);
+            yield return PrepareController(encounter, nativeInput: true);
             for (int frame = 0; frame < 9; frame++)
                 controller.Advance(0.5f);
             CombatUnit unit = encounter.Units.First(item =>
@@ -2883,6 +3302,80 @@ namespace Rebellion.Tests.Tactical.Rendering
         }
 
         [UnityTest]
+        public IEnumerator HandleTacticalShortcut_AltTab_IgnoresPlainTabButAllowsExplicitAltChord()
+        {
+            InputTestFixture input = new();
+            input.Setup();
+            try
+            {
+                InputSystem.settings.shortcutKeysConsumeInput = true;
+                Keyboard keyboard = InputSystem.AddDevice<Keyboard>();
+                TacticalCombatSession encounter = CreateEncounter(_pack.GameData);
+                yield return PrepareController(encounter);
+                TacticalCombatHudButton button = SelectInspectionButton(encounter);
+                int presses = 0;
+                button.onClick.AddListener(() => presses++);
+                SendKeys(keyboard, Key.LeftAlt);
+                SendKeys(keyboard, Key.LeftAlt, Key.Tab);
+                SendKeys(keyboard);
+                Assert.AreEqual(0, presses);
+                SendKeys(keyboard, Key.Tab);
+                SendKeys(keyboard);
+                Assert.AreEqual(1, presses);
+
+                InputAction next = view.GetComponent<InputManager>()
+                    .Asset.FindAction("Tactical/NextShip", true);
+                int chord = next.bindings.IndexOf(binding => binding.name == "SecondaryChord");
+                next.ApplyBindingOverride(chord + 1, "<Keyboard>/k");
+                next.ApplyBindingOverride(chord + 2, "<Keyboard>/alt");
+                SendKeys(keyboard, Key.RightAlt);
+                SendKeys(keyboard, Key.RightAlt, Key.K);
+                SendKeys(keyboard);
+                Assert.AreEqual(2, presses);
+            }
+            finally
+            {
+                input.TearDown();
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator HandleTacticalShortcut_ShiftAndTabInOneEvent_InspectsOnlyPreviousShip()
+        {
+            InputTestFixture input = new();
+            input.Setup();
+            try
+            {
+                InputSystem.settings.shortcutKeysConsumeInput = true;
+                Keyboard keyboard = InputSystem.AddDevice<Keyboard>();
+                TacticalCombatSession encounter = CreateEncounter(_pack.GameData);
+                yield return PrepareController(encounter);
+                var next = SelectInspectionButton(encounter);
+                var previous = view.GetComponentsInChildren<TacticalCombatHudButton>()
+                    .Single(button => button.name == nameof(TacticalCombatControl.PreviousObject));
+                int forward = 0;
+                int back = 0;
+                next.onClick.AddListener(() => forward++);
+                previous.onClick.AddListener(() => back++);
+
+                input.currentTime += 1;
+                SendKeys(keyboard, Key.LeftShift, Key.Tab);
+                SendKeys(keyboard);
+                Assert.AreEqual((1, 0), (back, forward));
+                input.currentTime += 0.01;
+                SendKeys(keyboard, Key.Tab);
+                input.currentTime += 0.01;
+                SendKeys(keyboard, Key.Tab, Key.LeftShift);
+                SendKeys(keyboard);
+                Assert.AreEqual((1, 1), (back, forward));
+            }
+            finally
+            {
+                input.TearDown();
+            }
+        }
+
+        [UnityTest]
         public IEnumerator HandleKeyboardEvent_TabHeldAcrossApplicationMenu_WaitsForRelease()
         {
             InputTestFixture input = new();
@@ -2900,25 +3393,13 @@ namespace Rebellion.Tests.Tactical.Rendering
                 InputSystem.Update();
                 controller.SetApplicationMenuOpen(false);
 
-                Assert.IsTrue(
-                    view.HandleKeyboardEvent(
-                        new Event { type = EventType.KeyDown, keyCode = KeyCode.Tab }
-                    )
-                );
+                SendKeys(keyboard, Key.Tab);
                 Assert.AreEqual(0, presses);
 
                 InputSystem.QueueStateEvent(keyboard, new KeyboardState());
                 InputSystem.Update();
-                Assert.IsTrue(
-                    view.HandleKeyboardEvent(
-                        new Event { type = EventType.KeyUp, keyCode = KeyCode.Tab }
-                    )
-                );
-                Assert.IsTrue(
-                    view.HandleKeyboardEvent(
-                        new Event { type = EventType.KeyDown, keyCode = KeyCode.Tab }
-                    )
-                );
+                SendKeys(keyboard);
+                SendKeys(keyboard, Key.Tab);
                 Assert.AreEqual(1, presses);
             }
             finally
@@ -2942,22 +3423,14 @@ namespace Rebellion.Tests.Tactical.Rendering
                 button.onClick.AddListener(() => presses++);
                 InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.Tab));
                 InputSystem.Update();
-                Assert.IsTrue(
-                    view.HandleKeyboardEvent(
-                        new Event { type = EventType.KeyDown, keyCode = KeyCode.Tab }
-                    )
-                );
+                SendKeys(keyboard, Key.Tab);
                 Assert.AreEqual(1, presses);
                 controller.SetApplicationMenuOpen(true);
                 InputSystem.QueueStateEvent(keyboard, new KeyboardState());
                 InputSystem.Update();
                 controller.SetApplicationMenuOpen(false);
 
-                Assert.IsTrue(
-                    view.HandleKeyboardEvent(
-                        new Event { type = EventType.KeyDown, keyCode = KeyCode.Tab }
-                    )
-                );
+                SendKeys(keyboard, Key.Tab);
                 Assert.AreEqual(2, presses);
             }
             finally
@@ -3470,7 +3943,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                 playerSide: CombatSide.Defender
             );
             encounter.IsPaused = true;
-            yield return PrepareController(encounter);
+            yield return PrepareController(encounter, nativeInput: true);
             for (int frame = 0; frame < 9; frame++)
                 controller.Advance(0.5f);
             TacticalCombatGroup group = encounter.GetGroup(encounter.GetUnit("CSEM006"));
@@ -3720,6 +4193,7 @@ namespace Rebellion.Tests.Tactical.Rendering
         /// <param name="inputSettings">The settings used by the camera.</param>
         /// <param name="planetImagePath">The encounter's optional planet image.</param>
         /// <param name="resolver">An optional resolver with test artwork overrides.</param>
+        /// <param name="nativeInput">Whether to exercise the fallback for hosts without an action map.</param>
         /// <returns>The asynchronous preparation sequence.</returns>
         private IEnumerator PrepareController(
             TacticalCombatSession encounter,
@@ -3727,7 +4201,8 @@ namespace Rebellion.Tests.Tactical.Rendering
             Action<TacticalCombatSession> complete = null,
             UserInputSettings inputSettings = null,
             string planetImagePath = _planetImagePath,
-            ContentFileResolver resolver = null
+            ContentFileResolver resolver = null,
+            bool nativeInput = false
         )
         {
             assets = new ContentAssets(resolver ?? _pack.FileResolver);
@@ -3742,7 +4217,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                 complete ?? (_ => { }),
                 CancellationToken.None,
                 driver: driver,
-                inputManager: view.gameObject.AddComponent<InputManager>(),
+                inputManager: nativeInput ? null : view.gameObject.AddComponent<InputManager>(),
                 inputSettings: inputSettings
             );
             Task preparation = controller.PrepareAsync(

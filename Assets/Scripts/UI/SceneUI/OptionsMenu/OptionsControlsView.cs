@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -9,10 +10,10 @@ using UnityEngine.UI;
 /// </summary>
 public sealed class OptionsControlsView : MonoBehaviour
 {
-    private static readonly string[] _maps = { "Tactical", "Strategy", "Global" };
+    private static readonly string[] _maps = { "Global", "Strategy", "Tactical" };
     private static readonly Color _textColor = new(0.875f, 0.910f, 0.941f);
     private static readonly Color _mutedColor = new(0.65f, 0.70f, 0.76f);
-    private static readonly Color _keyColor = new(0.38f, 0.46f, 0.58f);
+    private static readonly Color _keyColor = new(0.65f, 0.78f, 0.92f);
     private static readonly Color _listeningColor = new(0.373f, 0.659f, 0.925f);
 
     [SerializeField]
@@ -22,19 +23,13 @@ public sealed class OptionsControlsView : MonoBehaviour
     private Button[] _scopeButtons;
 
     [SerializeField]
-    private Image[] _scopeSurfaces;
+    private Image[] _indicators;
 
     [SerializeField]
     private RectTransform _cameraSection;
 
     [SerializeField]
     private RectTransform _bindingsHeader;
-
-    [SerializeField]
-    private Button _jumpToBindings;
-
-    [SerializeField]
-    private Button _jumpToCamera;
 
     [SerializeField]
     private NormalizedSliderView[] _speedSliders;
@@ -48,14 +43,31 @@ public sealed class OptionsControlsView : MonoBehaviour
     [SerializeField]
     private RectTransform _bindingRowTemplate;
 
+    [SerializeField]
+    private TMP_Dropdown _preset;
+
+    [SerializeField]
+    private TMP_InputField _search;
+
+    [SerializeField]
+    private Button _clearSearch;
+
+    [SerializeField]
+    private TextMeshProUGUI _sectionTemplate;
+
+    [SerializeField]
+    private TextMeshProUGUI _empty;
+
+    private readonly List<TextMeshProUGUI> _sections = new();
+    internal event Action<bool> PresetRequested;
+    internal event Action<bool> SearchEditingChanged;
+    internal event Action<bool> ResetAvailabilityChanged;
     private readonly List<BindingRow> _rows = new();
     private OptionsMenuRenderData _data;
     private int _scope;
-    private Sprite _idleTab;
-    private Sprite _activeTab;
 
-    private int CameraSectionHeight => UILayout.GetSourceRect(_cameraSection).height;
     internal string ActiveMap => _maps[_scope];
+    internal bool CanResetTab => string.IsNullOrWhiteSpace(_search.text) && _data.ListeningRow < 0;
     internal event Action<int, bool> RebindRequested;
     internal event Action<int> BindingRestoreRequested;
     internal event Action<CameraSpeedSetting, float> CameraSpeedChanged;
@@ -65,27 +77,20 @@ public sealed class OptionsControlsView : MonoBehaviour
     /// Refreshes the selected scope while retaining the player's place in its scroll area.
     /// </summary>
     /// <param name="data">The options and key bindings.</param>
-    /// <param name="idleTab">The default navigation surface.</param>
-    /// <param name="activeTab">The selected navigation surface.</param>
     /// <param name="resetScroll">Whether the page was just entered.</param>
-    internal void Render(
-        OptionsMenuRenderData data,
-        Sprite idleTab,
-        Sprite activeTab,
-        bool resetScroll
-    )
+    internal void Render(OptionsMenuRenderData data, bool resetScroll)
     {
         if (_data == null)
         {
             _scope =
-                data.InTacticalCombat ? 0
+                data.InTacticalCombat ? 2
                 : data.HasActiveGame ? 1
-                : 2;
+                : 0;
             BindControls();
         }
+        if (resetScroll)
+            _search.SetTextWithoutNotify(string.Empty);
         _data = data;
-        _idleTab = idleTab;
-        _activeTab = activeTab;
         RenderScope(resetScroll);
     }
 
@@ -100,8 +105,19 @@ public sealed class OptionsControlsView : MonoBehaviour
             _scopeButtons[index].onClick.AddListener(() => SelectScope(scope));
         }
 
-        _jumpToBindings.onClick.AddListener(() => _scrollArea.AlignContentTop(CameraSectionHeight));
-        _jumpToCamera.onClick.AddListener(() => _scrollArea.AlignContentTop(0f));
+        _preset.onValueChanged.AddListener(index =>
+        {
+            // Keep the applied preset visible until the player confirms replacement.
+            _preset.SetValueWithoutNotify(_data.InputSettings.OriginalControls ? 1 : 0);
+            // TMP selects the dropdown when it closes. Close it before the dialog takes focus.
+            if (_preset.IsExpanded)
+                _preset.Hide();
+            PresetRequested?.Invoke(index == 1);
+        });
+        _search.onSelect.AddListener(_ => SearchEditingChanged?.Invoke(true));
+        _search.onDeselect.AddListener(_ => SearchEditingChanged?.Invoke(false));
+        _search.onValueChanged.AddListener(_ => RenderScope(true));
+        _clearSearch.onClick.AddListener(() => _search.text = string.Empty);
 
         for (int index = 0; index < _speedSliders.Length; index++)
         {
@@ -120,9 +136,10 @@ public sealed class OptionsControlsView : MonoBehaviour
     /// <param name="scope">The selected navigation button.</param>
     private void SelectScope(int scope)
     {
-        if (_scope == scope || _data.ListeningRow >= 0)
+        if ((_scope == scope && _search.text.Length == 0) || _data.ListeningRow >= 0)
             return;
         _scope = scope;
+        _search.SetTextWithoutNotify(string.Empty);
         RenderScope(true);
     }
 
@@ -132,35 +149,68 @@ public sealed class OptionsControlsView : MonoBehaviour
     /// <param name="resetScroll">Whether to move to the top.</param>
     private void RenderScope(bool resetScroll)
     {
-        bool hasCamera = ActiveMap == "Tactical";
+        string query = _search.text.Trim();
+        bool filtering = query.Length != 0;
+        bool hasCamera = !filtering && ActiveMap == "Tactical";
         bool listening = _data.ListeningRow >= 0;
+        ResetAvailabilityChanged?.Invoke(CanResetTab);
+        _preset.interactable = _search.interactable = _clearSearch.interactable = !listening;
+        _preset.SetValueWithoutNotify(_data.InputSettings.OriginalControls ? 1 : 0);
+        _clearSearch.gameObject.SetActive(_search.text.Length > 0);
         for (int index = 0; index < _scopeButtons.Length; index++)
         {
-            bool selected = index == _scope;
+            bool selected = !filtering && index == _scope;
             Button tab = _scopeButtons[index];
             tab.interactable = !listening;
-            _scopeSurfaces[index].gameObject.SetActive(!selected);
-            tab.GetComponent<Image>().sprite = selected ? _activeTab : _idleTab;
+            _indicators[index].gameObject.SetActive(selected);
+            ColorBlock colors = tab.colors;
+            colors.normalColor = selected
+                ? new Color(0.13f, 0.23f, 0.34f)
+                : new Color(0.09f, 0.12f, 0.16f);
+            colors.selectedColor = colors.normalColor;
+            colors.highlightedColor = new Color(0.18f, 0.29f, 0.41f);
+            colors.pressedColor = new Color(0.21f, 0.36f, 0.52f);
+            tab.colors = colors;
         }
         _cameraSection.gameObject.SetActive(hasCamera);
-        _jumpToCamera.gameObject.SetActive(hasCamera);
-        _jumpToCamera.interactable = !listening;
-        _jumpToBindings.interactable = !listening;
-
         if (hasCamera)
             RenderCamera(_data.InputSettings);
 
-        int bindingsTop = hasCamera ? CameraSectionHeight : 0;
+        int bindingsTop = hasCamera ? UILayout.GetSourceRect(_cameraSection).height : 0;
         int top = bindingsTop + UILayout.GetSourceRect(_bindingsHeader).height;
         UILayout.SetSourcePosition(_bindingsHeader, 0, bindingsTop);
         RectInt rowBounds = UILayout.GetSourceRect(_bindingRowTemplate);
-        int rowStride = rowBounds.height + 3;
+        int rowStride = rowBounds.height + 1;
         int visibleCount = 0;
+        int sectionCount = 0;
+        string lastSection = string.Empty;
         for (int index = 0; index < _data.Bindings.Count; index++)
         {
             OptionsBindingRow binding = _data.Bindings[index];
-            if (binding.MapName != ActiveMap)
+            if (filtering ? !Matches(binding, query) : binding.MapName != ActiveMap)
                 continue;
+            string section = binding.Section;
+            if (filtering)
+            {
+                string scope = binding.MapName switch
+                {
+                    "Global" => "General",
+                    "Tactical" => "Space combat",
+                    _ => "Strategy",
+                };
+                section = string.IsNullOrEmpty(section) ? scope : $"{scope} / {section}";
+            }
+            if (section != lastSection)
+            {
+                if (sectionCount == _sections.Count)
+                    _sections.Add(Instantiate(_sectionTemplate, _scrollArea.ContentRoot));
+                TextMeshProUGUI heading = _sections[sectionCount++];
+                heading.gameObject.SetActive(true);
+                UILayout.SetTextContent(heading, section.ToUpperInvariant());
+                UILayout.SetSourcePosition(heading.rectTransform, 9, top);
+                top += UILayout.GetSourceRect(heading.rectTransform).height;
+                lastSection = section;
+            }
 
             if (visibleCount == _rows.Count)
                 _rows.Add(CreateRow(visibleCount));
@@ -172,6 +222,10 @@ public sealed class OptionsControlsView : MonoBehaviour
         for (int index = visibleCount; index < _rows.Count; index++)
             _rows[index].Root.gameObject.SetActive(false);
 
+        for (int index = sectionCount; index < _sections.Count; index++)
+            _sections[index].gameObject.SetActive(false);
+        _empty.gameObject.SetActive(filtering && visibleCount == 0);
+        _bindingsHeader.gameObject.SetActive(!filtering || visibleCount > 0);
         int contentHeight = visibleCount == 0 ? top : top - (rowStride - rowBounds.height);
         _scrollArea.SetContentHeight(
             contentHeight,
@@ -180,6 +234,18 @@ public sealed class OptionsControlsView : MonoBehaviour
             preserveScrollOffset: true
         );
     }
+
+    /// <summary>
+    /// Matches action names, section headings and displayed key combinations across all pages.
+    /// </summary>
+    /// <param name="row">The shortcut to search.</param>
+    /// <param name="query">The trimmed search term.</param>
+    /// <returns>Whether the row matches.</returns>
+    private static bool Matches(OptionsBindingRow row, string query) =>
+        row.Action.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0
+        || row.Section.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0
+        || row.Primary.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0
+        || row.Secondary.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
 
     /// <summary>
     /// Displays the sensitivity and mouse direction values.
@@ -282,6 +348,7 @@ public sealed class OptionsControlsView : MonoBehaviour
         {
             Index = index;
             Root.gameObject.SetActive(true);
+            Restore.gameObject.SetActive(binding.Customized);
             UILayout.SetTextContent(_caption, binding.Action);
             ShowKey(
                 Primary,
@@ -317,12 +384,17 @@ public sealed class OptionsControlsView : MonoBehaviour
         {
             bool unbound = string.IsNullOrEmpty(key) || key == "UNBOUND";
             button.interactable = editable;
-            SetButtonColor(button, listening ? _listeningColor : _keyColor);
+            SetButtonColor(
+                button,
+                listening ? _listeningColor
+                    : unbound ? Color.clear
+                    : _keyColor
+            );
             UILayout.SetTextContent(
                 field,
                 listening ? "Press key"
-                    : unbound ? "Add"
-                    : key,
+                    : unbound ? "+"
+                    : CultureInfo.InvariantCulture.TextInfo.ToTitleCase(key.ToLowerInvariant()),
                 listening || (editable && !unbound) ? _textColor : _mutedColor
             );
         }
@@ -347,7 +419,7 @@ public sealed class OptionsControlsView : MonoBehaviour
         private static void SetButtonColor(Button button, Color color)
         {
             ColorBlock colors = button.colors;
-            colors.normalColor = color;
+            colors.normalColor = colors.selectedColor = color;
             colors.highlightedColor = Color.Lerp(color, Color.white, 0.35f);
             colors.pressedColor = Color.Lerp(color, Color.white, 0.6f);
             button.colors = colors;

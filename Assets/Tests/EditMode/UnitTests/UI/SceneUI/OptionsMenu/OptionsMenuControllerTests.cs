@@ -115,6 +115,60 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
             GameLaunchContext.Reset(TestContent.Pack);
         }
 
+        [Test]
+        public void HandleBackToGame_DiscardDuringCapture_RestoresAllBindings()
+        {
+            _bootstrap.GetGameSessionManager().StartGame(CreateGame());
+            var view = OpenStrategyControls();
+            var manager = _bootstrap.GetInputManager();
+            var speed = manager.Asset.FindAction("Strategy/IncreaseGameSpeed", true);
+            string CurrentBindings() =>
+                string.Join(";", speed.bindings.Select(b => b.effectivePath));
+            string original = CurrentBindings();
+            var preset = view.Controls.GetComponentInChildren<TMP_Dropdown>(true);
+            var dialog = GetField<ConfirmationDialogView>(view, "_confirmDialog");
+            var yes = GetField<Button>(dialog, "confirmButton");
+            preset.value = 1;
+            yes.onClick.Invoke();
+            _controller.RenderWindows();
+            Assert.AreNotEqual(original, CurrentBindings());
+            GetRebindBadge(view, "Increase Game Speed").onClick.Invoke();
+            GetField<Button>(view, "_backToGameButton").onClick.Invoke();
+            Assert.IsTrue(dialog.gameObject.activeSelf);
+            yes.onClick.Invoke();
+            Assert.IsFalse(_controller.IsOpen);
+            Assert.AreEqual(original, CurrentBindings());
+        }
+
+        [Test]
+        public void HandleQuitRequested_ConfirmWhileListening_DoesNotRebind()
+        {
+            var fixture = new InputTestFixture();
+            fixture.Setup();
+            try
+            {
+                var keyboard = InputSystem.AddDevice<Keyboard>();
+                var view = OpenStrategyControls();
+                var manager = _bootstrap.GetInputManager();
+                string original = manager.SaveBindingOverrides();
+                GetRebindBadge(view, "Increase Game Speed").onClick.Invoke();
+                GetField<Button>(view, "_quitButton").onClick.Invoke();
+                Assert.IsTrue(
+                    GetField<ConfirmationDialogView>(view, "_confirmDialog").gameObject.activeSelf
+                );
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.K));
+                InputSystem.Update();
+                fixture.currentTime += 0.15;
+                InputSystem.Update();
+                Assert.AreEqual(original, manager.SaveBindingOverrides());
+            }
+            finally
+            {
+                _controller.Close();
+                fixture.TearDown();
+            }
+        }
+
         [TestCase(0, false, false, false, false)]
         [TestCase(0, false, true, false, false)]
         [TestCase(0, true, false, false, false)]
@@ -459,6 +513,117 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
             {
                 pack.Definition.Version = originalVersion;
             }
+        }
+
+        [Test]
+        public void HandleTabSelected_ListeningForShortcut_ReleasesKeyboardBeforeLeavingControls()
+        {
+            InputTestFixture fixture = new();
+            fixture.Setup();
+            Keyboard keyboard = InputSystem.AddDevice<Keyboard>();
+            try
+            {
+                OptionsMenuView view = OpenStrategyControls();
+                InputManager manager = _bootstrap.GetInputManager();
+                string previous = manager.SaveBindingOverrides();
+                GetRebindBadge(view, "Increase Game Speed").onClick.Invoke();
+                _controller.RenderWindows();
+                Button reset = GetField<Button>(view, "_defaultsButton");
+                Assert.IsFalse(reset.interactable);
+                GetField<Button[]>(view, "_tabButtons")[(int)OptionsMenuTab.Graphics]
+                    .onClick.Invoke();
+                _controller.RenderWindows();
+                Assert.IsTrue(GetField<GameObject>(view, "_graphicsPage").activeSelf);
+                Assert.IsTrue(reset.interactable);
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.K));
+                InputSystem.Update();
+                fixture.currentTime += 0.1;
+                InputSystem.Update();
+                Assert.AreEqual(previous, manager.SaveBindingOverrides());
+                Assert.IsFalse(manager.AreApplicationShortcutsSuppressed);
+            }
+            finally
+            {
+                _controller.Close();
+                fixture.TearDown();
+            }
+        }
+
+        [Test]
+        public void HandleDefaults_SearchResults_DisablesTabResetUntilCleared()
+        {
+            OptionsMenuView view = OpenStrategyControls();
+            Button reset = GetField<Button>(view, "_defaultsButton");
+            var search = view.Controls.GetComponentInChildren<TMP_InputField>(true);
+            var confirmation = view.GetComponentInChildren<ConfirmationDialogView>(true);
+            Assert.IsTrue(reset.interactable);
+            search.text = "quick save";
+            Assert.IsFalse(reset.interactable);
+            reset.onClick.Invoke();
+            Assert.IsFalse(confirmation.gameObject.activeSelf);
+            search.text = string.Empty;
+            Assert.IsTrue(reset.interactable);
+            reset.onClick.Invoke();
+            Assert.IsTrue(confirmation.gameObject.activeSelf);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Close_UnappliedPreset_RestoresShortcutsBeforeReopening(bool windowDestroyed)
+        {
+            OptionsMenuView view = OpenStrategyControls();
+            var input = _bootstrap.GetInputManager();
+            string previous = input.SaveBindingOverrides();
+            var preset = view.Controls.GetComponentInChildren<TMP_Dropdown>(true);
+            int selected = preset.value;
+            preset.value = 1 - selected;
+            view.GetComponentsInChildren<Button>(true)
+                .Single(button => button.name == "ConfirmButtonImage")
+                .onClick.Invoke();
+            _controller.RenderWindows();
+            Assert.AreNotEqual(selected, preset.value);
+            Assert.AreNotEqual(previous, input.SaveBindingOverrides());
+
+            if (windowDestroyed)
+                _windowManager.DestroyWindow(view.GetComponent<UIWindow>());
+            else
+                _controller.Close();
+
+            Assert.AreEqual(previous, input.SaveBindingOverrides());
+            OptionsMenuView reopened = OpenStrategyControls();
+            Assert.AreEqual(
+                selected,
+                reopened.Controls.GetComponentInChildren<TMP_Dropdown>(true).value
+            );
+        }
+
+        [Test]
+        public void ApplyPreset_ConfirmedChoice_RestoresChosenKeysOnTabReset()
+        {
+            OptionsMenuView view = OpenStrategyControls();
+            Button ButtonNamed(string name) =>
+                view.GetComponentsInChildren<Button>(true).Single(button => button.name == name);
+            InputAction quickSave = _bootstrap
+                .GetInputManager()
+                .Asset.FindAction("Global/QuickSave", true);
+            string previous = quickSave.bindings[0].effectivePath;
+            TMP_Dropdown preset = view.Controls.GetComponentInChildren<TMP_Dropdown>(true);
+            preset.value = 1;
+            ButtonNamed("CancelButtonImage").onClick.Invoke();
+            Assert.AreEqual(previous, quickSave.bindings[0].effectivePath);
+            Assert.AreEqual(0, preset.value);
+            preset.value = 1;
+            ButtonNamed("ConfirmButtonImage").onClick.Invoke();
+            _controller.RenderWindows();
+            Assert.AreEqual("<Keyboard>/s", quickSave.bindings[2].effectivePath);
+            ButtonNamed("GeneralControlsTab").onClick.Invoke();
+            ButtonNamed("DefaultsButton").onClick.Invoke();
+            ButtonNamed("ConfirmButtonImage").onClick.Invoke();
+            Assert.AreEqual("<Keyboard>/s", quickSave.bindings[2].effectivePath);
+            Assert.AreEqual(1, preset.value);
+            preset.value = 0;
+            ButtonNamed("ConfirmButtonImage").onClick.Invoke();
+            Assert.AreEqual("<Keyboard>/f4", quickSave.bindings[0].effectivePath);
         }
 
         [Test]
@@ -1387,6 +1552,26 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         }
 
         [Test]
+        public void Close_AfterReplacingTheActiveGame_RetainsTheIncomingGameSpeed()
+        {
+            GameSessionManager sessions = _bootstrap.GetGameSessionManager();
+            sessions.StartGame(CreateGame());
+            GameManager manager = sessions.GetActiveGameManager();
+            manager.SetGameSpeed(TickSpeed.Fast);
+            OptionsMenuView view = OpenAndRender();
+            Assert.AreEqual(TickSpeed.Paused, manager.GetGameSpeed());
+
+            GameRoot incoming = CreateGame();
+            incoming.SetGameSpeed(TickSpeed.Slow);
+            sessions.GameReplaced += _ =>
+                _windowManager.DestroyWindow(view.GetComponent<UIWindow>());
+            sessions.ReplaceGame(incoming);
+
+            Assert.IsFalse(_controller.IsOpen);
+            Assert.AreEqual(TickSpeed.Slow, manager.GetGameSpeed());
+        }
+
+        [Test]
         public void HandleBackToGame_ActiveGame_RestoresSpeedAndClosesWindow()
         {
             _bootstrap.GetGameSessionManager().StartGame(CreateGame());
@@ -1487,6 +1672,25 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
                 "Return to the Main Menu? Any unsaved progress will be lost.",
                 GetField<TextMeshProUGUI>(confirmation, "messageTextField").text
             );
+        }
+
+        [Test]
+        public void RequestQuit_DeclinedFromCampaign_ResumesWithoutLeavingOptionsOpen()
+        {
+            _bootstrap.GetGameSessionManager().StartGame(CreateGame());
+            GameManager gameManager = _bootstrap.GetGameSessionManager().GetActiveGameManager();
+            gameManager.SetGameSpeed(TickSpeed.Fast);
+
+            _controller.RequestQuit();
+            OptionsMenuView view = RenderOpenMenu();
+            var confirmation = GetField<ConfirmationDialogView>(view, "_confirmDialog");
+            Assert.IsTrue(confirmation.gameObject.activeSelf);
+            Assert.AreEqual(TickSpeed.Paused, gameManager.GetGameSpeed());
+
+            Assert.IsTrue(_controller.TryCancel());
+
+            Assert.IsFalse(_controller.IsOpen);
+            Assert.AreEqual(TickSpeed.Fast, gameManager.GetGameSpeed());
         }
 
         [Test]
@@ -2259,6 +2463,15 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         private OptionsMenuView OpenAndRender(OptionsMenuTab initialTab = OptionsMenuTab.Gameplay)
         {
             _controller.Open(initialTab);
+            return RenderOpenMenu();
+        }
+
+        /// <summary>
+        /// Initializes and renders a menu opened by a button or a keyboard shortcut.
+        /// </summary>
+        /// <returns>The active menu view.</returns>
+        private OptionsMenuView RenderOpenMenu()
+        {
             OptionsMenuView view = GetOpenView();
             UIComponentTestHelper.InvokeLifecycle(
                 GetField<OptionsSaveListView>(view, "_saveListView"),

@@ -426,6 +426,8 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Facility
             };
             items[1].GetComponent<UIPointerGestureRelay>().OnPointerDown(additionPointer);
             items[1].GetComponent<UIPointerGestureRelay>().OnPointerClick(additionPointer);
+            Assert.IsNull(_controller.GetSelectedStatusTarget(view));
+            Assert.AreSame(secondBuilding, _controller.GetStatusTarget(view).Item);
             _dragStartWindow = null;
             Assert.IsTrue(items[0].TryGetDragImage(out _, out RectTransform firstImageTransform));
             PointerEventData removalPointer = new PointerEventData(null)
@@ -447,6 +449,66 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Facility
                 new ISceneNode[] { secondBuilding },
                 _controller.GetContextItems(window)
             );
+            Assert.AreSame(secondBuilding, _controller.GetSelectedStatusTarget(view).Item);
+        }
+
+        [Test]
+        public void NavigateManufacturing_Overview_SelectsAVisibleLaneWithoutWrapping()
+        {
+            FacilityWindowView view = OpenWindow(out _);
+            Assert.IsTrue(_controller.IsManufacturingOverview(view));
+            _controller.NavigateManufacturing(view, false);
+            Assert.AreEqual(
+                ManufacturingType.Ship,
+                _controller.GetSelectedStatusTarget(view).ManufacturingType
+            );
+            _controller.NavigateManufacturing(view, true);
+            Assert.AreEqual(
+                ManufacturingType.Troop,
+                _controller.GetSelectedStatusTarget(view).ManufacturingType
+            );
+            _controller.NavigateManufacturing(view, true);
+            _controller.NavigateManufacturing(view, true);
+            Assert.AreEqual(
+                ManufacturingType.Building,
+                _controller.GetSelectedStatusTarget(view).ManufacturingType
+            );
+            _controller.ChangeTab(view, true);
+            Assert.IsFalse(_controller.IsManufacturingOverview(view));
+            _controller.ChangeTab(view, false);
+            Assert.IsTrue(_controller.IsManufacturingOverview(view));
+            Assert.IsNull(_controller.GetSelectedStatusTarget(view));
+        }
+
+        [Test]
+        public void StatusShortcut_ChangingLaneSelection_IgnoresLastPointerTarget()
+        {
+            FacilityWindowView view = OpenWindow(out _);
+            ManufacturingLaneCardView[] cards =
+                view.GetComponentsInChildren<ManufacturingLaneCardView>(true);
+            UIComponentTestHelper.InvokeLifecycle(view, "Awake");
+            foreach (ManufacturingLaneCardView card in cards)
+                UIComponentTestHelper.InvokeLifecycle(card, "Awake");
+
+            UIPointerGestureRelay first = cards[0].GetComponent<UIPointerGestureRelay>();
+            UIPointerGestureRelay second = cards[1].GetComponent<UIPointerGestureRelay>();
+            PointerEventData pointer = new PointerEventData(null)
+            {
+                button = PointerEventData.InputButton.Left,
+            };
+            first.OnPointerDown(pointer);
+            ManufacturingType? expected = _controller.GetStatusTarget(view).ManufacturingType;
+            Assert.IsNotNull(expected);
+            _selectionModifiers = new SelectionModifierState(true, false);
+            second.OnPointerDown(pointer);
+            Assert.IsNull(_controller.GetSelectedStatusTarget(view));
+
+            second.OnPointerDown(pointer);
+            Assert.AreEqual(expected, _controller.GetSelectedStatusTarget(view).ManufacturingType);
+            Assert.AreNotEqual(expected, _controller.GetStatusTarget(view).ManufacturingType);
+
+            first.OnPointerDown(pointer);
+            Assert.IsNull(_controller.GetSelectedStatusTarget(view));
         }
 
         [Test]

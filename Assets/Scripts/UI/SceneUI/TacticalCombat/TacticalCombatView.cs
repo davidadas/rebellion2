@@ -907,7 +907,14 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         public void OnInitializePotentialDrag(PointerEventData eventData)
         {
             bool viewportPress = eventData.pointerPressRaycast.gameObject == _viewport.gameObject;
-            if (!viewportPress)
+            if (
+                !viewportPress
+                || (
+                    eventData.button == PointerEventData.InputButton.Middle
+                    && Mouse.current is Mouse mouse
+                    && UIInputFocus.WasConsumed(mouse.middleButton)
+                )
+            )
                 eventData.pointerDrag = null;
             if (eventData.button == PointerEventData.InputButton.Left)
                 _selectingInViewport = viewportPress;

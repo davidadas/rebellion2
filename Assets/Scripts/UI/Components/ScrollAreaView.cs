@@ -559,11 +559,17 @@ public sealed class ScrollAreaView : MonoBehaviour
     }
 
     /// <summary>
+    /// Scrolls by the same distance as one press of a scrollbar arrow.
+    /// </summary>
+    /// <param name="down">Whether to move toward the end of the content.</param>
+    internal void ScrollLine(bool down) => QueueScrollBy(down ? scrollStep : -scrollStep);
+
+    /// <summary>
     /// Moves the content upward by one configured step.
     /// </summary>
     private void ScrollUp()
     {
-        QueueScrollBy(-scrollStep);
+        ScrollLine(false);
     }
 
     /// <summary>
@@ -571,7 +577,7 @@ public sealed class ScrollAreaView : MonoBehaviour
     /// </summary>
     private void ScrollDown()
     {
-        QueueScrollBy(scrollStep);
+        ScrollLine(true);
     }
 
     /// <summary>

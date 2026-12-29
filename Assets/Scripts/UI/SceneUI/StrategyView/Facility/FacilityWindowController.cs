@@ -654,18 +654,34 @@ public sealed class FacilityWindowController
         if (!TryGetSession(view, out FacilityWindowSession session))
             return null;
 
-        GalaxyMapPlanet strategyPlanet = session.Planet;
         if (session.ActiveTab == FacilityWindowTab.Manufacturing)
-        {
-            FacilityWindowTab? manufacturingTab = session.GetContextManufacturingTab();
-            ManufacturingType? type = manufacturingTab.HasValue
-                ? FacilityManufacturingLaneCatalog.GetManufacturingType(manufacturingTab.Value)
-                : null;
-            return type.HasValue ? new StrategyStatusTarget(strategyPlanet, null, type) : null;
-        }
+            return GetManufacturingStatusTarget(
+                session.Planet,
+                session.GetContextManufacturingTab()
+            );
 
         Building building = session.GetStatusBuilding();
-        return building == null ? null : new StrategyStatusTarget(strategyPlanet, building);
+        return building == null ? null : new StrategyStatusTarget(session.Planet, building);
+    }
+
+    /// <summary>
+    /// Resolves a status shortcut without using the last card pressed by the pointer.
+    /// </summary>
+    /// <param name="view">The facility receiving the shortcut.</param>
+    /// <returns>The single selected lane or building, or null.</returns>
+    internal StrategyStatusTarget GetSelectedStatusTarget(FacilityWindowView view)
+    {
+        if (!TryGetSession(view, out FacilityWindowSession session))
+            return null;
+
+        if (session.ActiveTab == FacilityWindowTab.Manufacturing)
+            return GetManufacturingStatusTarget(
+                session.Planet,
+                session.GetSelectedManufacturingTab()
+            );
+
+        List<Building> selected = session.GetSelectedBuildings();
+        return selected.Count == 1 ? new StrategyStatusTarget(session.Planet, selected[0]) : null;
     }
 
     /// <summary>
@@ -813,6 +829,23 @@ public sealed class FacilityWindowController
             idleBarTrackingActions.IsIdleBarEnabled,
             manufacturingTracked
         );
+    }
+
+    /// <summary>
+    /// Resolves the production status represented by one manufacturing card.
+    /// </summary>
+    /// <param name="planet">The facility planet.</param>
+    /// <param name="tab">The selected or clicked manufacturing lane.</param>
+    /// <returns>The lane status, or null if there is no single lane.</returns>
+    private static StrategyStatusTarget GetManufacturingStatusTarget(
+        GalaxyMapPlanet planet,
+        FacilityWindowTab? tab
+    )
+    {
+        ManufacturingType? type = tab.HasValue
+            ? FacilityManufacturingLaneCatalog.GetManufacturingType(tab.Value)
+            : null;
+        return type.HasValue ? new StrategyStatusTarget(planet, null, type) : null;
     }
 
     /// <summary>
@@ -1278,6 +1311,57 @@ public sealed class FacilityWindowController
             && !targetingController.IsTargeting
         )
             actions.OpenFacilityStatus(GetStatusTarget(view));
+    }
+
+    /// <summary>
+    /// Changes inventory tabs using their display order.
+    /// </summary>
+    /// <param name="view">The active facility window.</param>
+    /// <param name="forward">Whether to go to the next tab.</param>
+    internal void ChangeTab(FacilityWindowView view, bool forward)
+    {
+        if (!TryGetSession(view, out FacilityWindowSession session))
+            return;
+        int index = UIWindowManager.GetAdjacentTabIndex(
+            (int)session.ActiveTab,
+            FacilityWindowRenderData.TabCount,
+            forward
+        );
+        HandleTabSelected(view, FacilityWindowRenderData.OrderedTabs[index]);
+    }
+
+    /// <summary>
+    /// Checks whether the manufacturing lanes own vertical navigation.
+    /// </summary>
+    /// <param name="view">The active facility window.</param>
+    /// <returns>True on the manufacturing overview.</returns>
+    internal bool IsManufacturingOverview(FacilityWindowView view) =>
+        TryGetSession(view, out FacilityWindowSession session)
+        && session.ActiveTab == FacilityWindowTab.Manufacturing;
+
+    /// <summary>
+    /// Starts at the first lane, then moves one lane without wrapping.
+    /// </summary>
+    /// <param name="view">The active facility window.</param>
+    /// <param name="down">Whether to move down.</param>
+    internal void NavigateManufacturing(FacilityWindowView view, bool down)
+    {
+        if (!TryGetSession(view, out FacilityWindowSession session))
+            return;
+        int index = session.GetSelectedManufacturingTab() is FacilityWindowTab tab
+            ? FacilityManufacturingLaneCatalog.GetCardIndex(tab) ?? -1
+            : -1;
+        int next =
+            index < 0
+                ? 0
+                : SelectableListSelection.GetMovedIndex(
+                    index,
+                    FacilityManufacturingLaneCatalog.Count,
+                    down ? 1 : -1
+                );
+        session.ClearSelection();
+        session.SelectManufacturingCard(next);
+        markDirty();
     }
 
     /// <summary>

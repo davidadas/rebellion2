@@ -64,6 +64,27 @@ namespace Rebellion.Tests.UI.Components
         }
 
         [Test]
+        public void CycleFocus_ThreeWindows_WrapsBothWaysAndRespectsModals()
+        {
+            UIWindowManager manager = CreateWindowManager();
+            UIWindow first = CreateWindow(manager, 1, modal: false, canFocus: true);
+            UIWindow second = CreateWindow(manager, 2, modal: false, canFocus: true);
+            UIWindow third = CreateWindow(manager, 3, modal: false, canFocus: true);
+            manager.Focus(first);
+            manager.CycleFocus(true);
+            Assert.AreSame(second, manager.ActiveWindow);
+            manager.CycleFocus(true);
+            Assert.AreSame(third, manager.ActiveWindow);
+            manager.CycleFocus(true);
+            Assert.AreSame(first, manager.ActiveWindow);
+            manager.CycleFocus(false);
+            Assert.AreSame(third, manager.ActiveWindow);
+            UIWindow modal = CreateWindow(manager, 4, modal: true, canFocus: true);
+            manager.CycleFocus(true);
+            Assert.AreSame(modal, manager.ActiveWindow);
+        }
+
+        [Test]
         public void TryCancel_FocusedWindow_UsesFocusedWindow()
         {
             UIWindowManager windowManager = CreateWindowManager();

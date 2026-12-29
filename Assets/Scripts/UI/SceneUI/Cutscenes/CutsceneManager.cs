@@ -31,6 +31,11 @@ public sealed class CutsceneManager : MonoBehaviour
     private float previousTimeScale = _runningTimeScale;
 
     /// <summary>
+    /// Keeps the skip input with the movie through the frame that releases its player.
+    /// </summary>
+    internal bool OwnsInput => _presentationPauseApplied || pendingCompletion != null;
+
+    /// <summary>
     /// Occurs when full-screen video takes ownership of presentation.
     /// </summary>
     internal event Action PlaybackStarting;

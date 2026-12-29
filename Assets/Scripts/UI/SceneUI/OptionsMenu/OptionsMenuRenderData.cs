@@ -78,6 +78,8 @@ public sealed class OptionsBindingRow
     public string Primary { get; }
     public string Secondary { get; }
     public bool PrimaryEditable { get; }
+    internal string Section { get; }
+    internal bool Customized { get; }
 
     /// <summary>
     /// Creates a binding row.
@@ -87,12 +89,16 @@ public sealed class OptionsBindingRow
     /// <param name="primary">The primary bound keys.</param>
     /// <param name="secondary">The secondary bound keys, if any.</param>
     /// <param name="primaryEditable">Whether the primary binding can be changed.</param>
+    /// <param name="section">The heading for related commands.</param>
+    /// <param name="customized">Whether resetting would change either key.</param>
     public OptionsBindingRow(
         string mapName,
         string action,
         string primary,
         string secondary = "",
-        bool primaryEditable = true
+        bool primaryEditable = true,
+        string section = "",
+        bool customized = false
     )
     {
         MapName = mapName;
@@ -100,6 +106,8 @@ public sealed class OptionsBindingRow
         Primary = primary ?? string.Empty;
         Secondary = secondary ?? string.Empty;
         PrimaryEditable = primaryEditable;
+        Section = section ?? string.Empty;
+        Customized = customized;
     }
 }
 

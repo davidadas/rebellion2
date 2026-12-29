@@ -346,7 +346,7 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
                 RenderSaveLoadPage(data, resetSaveLoadScroll);
                 break;
             case OptionsMenuTab.Controls:
-                _controlsPage.Render(data, _rowIdleSprite, _rowActiveSprite, resetControlsScroll);
+                _controlsPage.Render(data, resetControlsScroll);
                 break;
             case OptionsMenuTab.Mods:
                 RenderModsPage(data, resetModsScroll);
@@ -407,7 +407,16 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
         SetPageActive(_controlsPage.gameObject, activeTab == OptionsMenuTab.Controls);
         SetPageActive(_modsPage, showModsTab && activeTab == OptionsMenuTab.Mods);
         _settingsActions?.SetActive(activeTab != OptionsMenuTab.SaveLoad);
-        _defaultsButton?.gameObject.SetActive(activeTab != OptionsMenuTab.SaveLoad);
+        if (_defaultsButton != null)
+        {
+            _defaultsButton.gameObject.SetActive(activeTab != OptionsMenuTab.SaveLoad);
+            if (activeTab != OptionsMenuTab.Controls)
+                _defaultsButton.interactable = true;
+            UILayout.SetTextContent(
+                _defaultsButton.GetComponentInChildren<TextMeshProUGUI>(true),
+                activeTab == OptionsMenuTab.Controls ? "RESET TAB" : "APPLY DEFAULTS"
+            );
+        }
         _applyButton?.gameObject.SetActive(activeTab != OptionsMenuTab.SaveLoad);
     }
 
@@ -507,6 +516,7 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
     /// <param name="data">The Options menu data.</param>
     private void RenderFooter(OptionsMenuRenderData data)
     {
+        _legalDocumentsButton.interactable = data.ListeningRow < 0;
         bool layoutChanged = _backToGameButton.gameObject.activeSelf != data.HasActiveGame;
         _backToGameButton.gameObject.SetActive(data.HasActiveGame);
         if (layoutChanged && _backToGameButton.transform.parent is RectTransform navigationRoot)
@@ -762,6 +772,7 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
         _saveListView.RenameEditingChanged += HandleTextEditingChanged;
         _applyButton.onClick.AddListener(HandleApplyClicked);
         _defaultsButton.onClick.AddListener(() => DefaultsRequested?.Invoke());
+        _controlsPage.ResetAvailabilityChanged += SetResetAvailable;
         _confirmDialog.Confirmed += HandleConfirmAccepted;
         _confirmDialog.Canceled += HandleConfirmDeclined;
 
@@ -848,10 +859,17 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
     }
 
     /// <summary>
+    /// Disables tab reset while the shortcuts list spans tabs or captures input.
+    /// </summary>
+    /// <param name="available">Whether a single tab can be reset.</param>
+    private void SetResetAvailable(bool available) => _defaultsButton.interactable = available;
+
+    /// <summary>
     /// Removes tactical-row listeners that outlive the Unity button lifetime.
     /// </summary>
     private void UnbindControls()
     {
+        _controlsPage.ResetAvailabilityChanged -= SetResetAvailable;
         _legalDocumentsButton.onClick.RemoveListener(ShowLegalDocuments);
         _saveListView.SaveRequested -= HandleSaveRequested;
         _saveListView.LoadRequested -= HandleLoadRequested;

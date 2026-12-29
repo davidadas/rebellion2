@@ -72,6 +72,30 @@ namespace Rebellion.Tests.UI.Components
         }
 
         [UnityTest]
+        public IEnumerator Show_WhileExpanded_ReservesKeyboardUntilDismissed()
+        {
+            dropdown.SetOptions(new List<TMP_Dropdown.OptionData> { new("One"), new("Two") });
+            yield return null;
+            Assert.IsFalse(UIInputFocus.BlocksShortcuts);
+
+            dropdown.Show();
+            Assert.IsTrue(dropdown.IsExpanded);
+            Assert.IsNotNull(EventSystem.current.currentSelectedGameObject);
+            Assert.IsTrue(UIInputFocus.BlocksShortcuts);
+
+            Assert.IsTrue(
+                ExecuteEvents.Execute(
+                    EventSystem.current.currentSelectedGameObject,
+                    new BaseEventData(EventSystem.current),
+                    ExecuteEvents.cancelHandler
+                )
+            );
+            yield return null;
+            Assert.IsFalse(dropdown.IsExpanded);
+            Assert.IsFalse(UIInputFocus.BlocksShortcuts);
+        }
+
+        [UnityTest]
         public IEnumerator Show_DeferredArtwork_PopulatesItsPopupRow()
         {
             TaskCompletionSource<Sprite> image = new();

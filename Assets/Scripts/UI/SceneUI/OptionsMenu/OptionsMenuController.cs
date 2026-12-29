@@ -37,12 +37,13 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
     private bool _saveSlotsLoaded;
 
     private Action _pendingConfirmAction;
+    private Action _pendingDeclineAction;
     private bool _pendingConfirmKeepsVisible;
     private OptionsMenuView _view;
     private UIWindow _window;
     private OptionsMenuTab _activeTab = OptionsMenuTab.Gameplay;
     private TickSpeed _speedBeforeOptions;
-    private bool _gamePaused;
+    private GameRoot _pausedGame;
     private bool _disposed;
     private bool _persistencePending;
     private int _selectedPackIndex = -1;
@@ -189,7 +190,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         _statusMessage = string.Empty;
         _statusIsError = false;
         ResetContentSelection();
-        _bindingSession.Rebuild();
+        _bindingSession.Rebuild(_settingsSession.Input);
         _activeTab = IsTabAvailable(initialTab) ? initialTab : OptionsMenuTab.Gameplay;
         _selectedSlot = -1;
         _saveSlotsLoaded = false;
@@ -214,6 +215,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
             out _view
         );
         BindView(_view);
+        _windowManager.WindowClosed += HandleWindowClosed;
         _bootstrap.GetCancelStack()?.Register(this);
         PauseGame();
         _markDirty();
@@ -224,21 +226,45 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
     /// </summary>
     public void Close()
     {
-        if (_window == null)
+        UIWindow closing = _window;
+        if (ReferenceEquals(closing, null))
             return;
 
+        ReleaseWindow();
+        if (closing != null)
+            _closeWindow(closing);
+        _markDirty();
+    }
+
+    /// <summary>
+    /// Releases input immediately when a game replacement unregisters the window.
+    /// Unity destroys the view later, after another window may have taken focus.
+    /// </summary>
+    /// <param name="window">The shell removed by the window manager.</param>
+    private void HandleWindowClosed(UIWindow window)
+    {
+        if (ReferenceEquals(window, _window))
+            ReleaseWindow();
+    }
+
+    /// <summary>
+    /// Rolls back unfinished capture before discarding live previews and resuming the game.
+    /// </summary>
+    private void ReleaseWindow()
+    {
+        _windowManager.WindowClosed -= HandleWindowClosed;
+        _window = null;
+        _view = null;
         _pendingConfirmAction = null;
+        _pendingDeclineAction = null;
         _pendingConfirmKeepsVisible = false;
         _bindingSession.CancelRebind();
         if (_bindingSession.HasPendingConflict)
             _bindingSession.ResolveConflict(false);
         _bindingSession.SetTextEntryActive(false);
-        UIWindow closing = _window;
-        _window = null;
-        _view = null;
+        if (_settingsSession.IsDirty)
+            _settingsSession.Revert();
         ResumeGame();
-        _closeWindow(closing);
-        _markDirty();
     }
 
     /// <summary>
@@ -249,8 +275,6 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         if (_disposed)
             return;
 
-        if (_settingsSession.IsDirty)
-            _settingsSession.Revert();
         Close();
         _bindingSession.Changed -= _settingsSession.MarkInputChanged;
         _bindingSession.PresentationChanged -= MarkDirty;
@@ -790,8 +814,10 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         target.ConfirmDeclined += HandleConfirmDeclined;
         target.Controls.RebindRequested += HandleRebindRequested;
         target.Controls.BindingRestoreRequested += HandleBindingRestoreRequested;
+        target.Controls.PresetRequested += HandlePresetRequested;
+        target.Controls.SearchEditingChanged += HandleTextEditingChanged;
         target.MainMenuRequested += HandleMainMenuRequested;
-        target.QuitRequested += HandleQuitRequested;
+        target.QuitRequested += RequestQuit;
         target.TacticalToggleRequested += HandleTacticalToggle;
         target.GameplayToggleRequested += HandleGameplayToggle;
         target.AnalyticsToggleRequested += HandleAnalyticsToggle;
@@ -826,6 +852,9 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         if (tab == _activeTab)
             return;
 
+        if (_bindingSession.ListeningRow >= 0)
+            _bindingSession.CancelRebind();
+
         if (_settingsSession.IsDirty || IsContentSelectionDirty())
         {
             RequestConfirm(
@@ -834,7 +863,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
                 {
                     _settingsSession.Revert();
                     ResetContentSelection();
-                    _bindingSession.Rebuild();
+                    _bindingSession.Rebuild(_settingsSession.Input);
                     SwitchTab(tab);
                 }
             );
@@ -1193,6 +1222,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
             return;
         }
 
+        _bindingSession.CancelRebind();
         _settingsSession.Commit();
         SetStatus("Settings applied.", false);
     }
@@ -1217,18 +1247,25 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
                 RequestConfirm("Reset volume to defaults?", ApplyActiveDefaults);
                 break;
             case OptionsMenuTab.Controls:
+                if (!_view.Controls.CanResetTab)
+                    return;
                 string bindingMap = _view.Controls.ActiveMap;
                 bool spaceCombat = bindingMap == "Tactical";
+                string tabName = bindingMap == "Global" ? "General" : "Strategy";
                 RequestConfirm(
                     spaceCombat
                         ? "Reset space combat camera settings and shortcuts?"
-                        : "Reset the shortcuts on this page?",
+                        : $"Reset the {tabName} shortcuts to the selected preset?",
                     () =>
                     {
-                        _bindingSession.RestoreMapDefaults(bindingMap);
+                        _bindingSession.RestoreMapDefaults(
+                            bindingMap,
+                            _settingsSession.Input.OriginalControls
+                        );
                         if (spaceCombat)
                             _settingsSession.RestoreDefaults(OptionsMenuTab.Controls);
-                        MarkDirty();
+                        if (!_bindingSession.HasPendingConflict)
+                            MarkDirty();
                     }
                 );
                 break;
@@ -1289,9 +1326,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
             $"Discard unsaved settings and return to {destination}?",
             () =>
             {
-                _settingsSession.Revert();
                 ResetContentSelection();
-                _bindingSession.Rebuild();
                 Close();
             }
         );
@@ -1318,14 +1353,26 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
     /// <summary>
     /// Confirms quitting to desktop, warning about progress when a game is active.
     /// </summary>
-    private void HandleQuitRequested()
+    internal void RequestQuit()
     {
+        bool fromGame = !IsOpen;
+        if (fromGame)
+        {
+            Open();
+            if (!IsOpen)
+                return;
+        }
         string message =
             HasActiveGame() ? "Quit to desktop? Any unsaved progress will be lost."
             : _settingsSession.IsDirty ? "Quit to desktop? Unsaved settings will be lost."
             : "Quit to desktop?";
 
-        RequestConfirm(message, () => ExitWithoutSaving(QuitApplication), true);
+        RequestConfirm(
+            message,
+            () => ExitWithoutSaving(QuitApplication),
+            keepVisibleWhileExecuting: true,
+            onDeclined: fromGame ? Close : null
+        );
     }
 
     /// <summary>
@@ -1347,13 +1394,17 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
     /// <param name="message">The prompt text.</param>
     /// <param name="onConfirmed">The action to run on acceptance.</param>
     /// <param name="keepVisibleWhileExecuting">Whether the prompt remains during a scene exit.</param>
+    /// <param name="onDeclined">Restores the caller's screen when the prompt is declined.</param>
     private void RequestConfirm(
         string message,
         Action onConfirmed,
-        bool keepVisibleWhileExecuting = false
+        bool keepVisibleWhileExecuting = false,
+        Action onDeclined = null
     )
     {
+        _bindingSession.CancelRebind();
         _pendingConfirmAction = onConfirmed;
+        _pendingDeclineAction = onDeclined;
         _pendingConfirmKeepsVisible = keepVisibleWhileExecuting;
         _view?.ShowConfirm(message);
     }
@@ -1373,6 +1424,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         Action confirmed = _pendingConfirmAction;
         bool keepVisible = _pendingConfirmKeepsVisible;
         _pendingConfirmAction = null;
+        _pendingDeclineAction = null;
         _pendingConfirmKeepsVisible = false;
         if (!keepVisible)
             _view?.HideConfirm();
@@ -1391,8 +1443,11 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
             return;
         }
 
+        Action declined = _pendingDeclineAction;
         _pendingConfirmAction = null;
+        _pendingDeclineAction = null;
         _pendingConfirmKeepsVisible = false;
+        declined?.Invoke();
     }
 
     /// <summary>
@@ -1406,12 +1461,25 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
     }
 
     /// <summary>
+    /// Confirms replacement of all three pages before staging the selected defaults.
+    /// </summary>
+    /// <param name="original">Whether to use original Rebellion shortcuts.</param>
+    private void HandlePresetRequested(bool original)
+    {
+        string name = original ? "Original Rebellion" : "Rebellion 2";
+        RequestConfirm(
+            $"Replace shortcuts on all three tabs with {name} defaults? Custom keys will be cleared.",
+            () => _bindingSession.ApplyPreset(_settingsSession.Input, original)
+        );
+    }
+
+    /// <summary>
     /// Restores one action's authored binding defaults.
     /// </summary>
     /// <param name="row">The controls row to restore.</param>
     private void HandleBindingRestoreRequested(int row)
     {
-        _bindingSession.RestoreDefault(row);
+        _bindingSession.RestoreDefault(row, _settingsSession.Input.OriginalControls);
     }
 
     /// <summary>
@@ -1616,8 +1684,10 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         destroyed.ConfirmDeclined -= HandleConfirmDeclined;
         destroyed.Controls.RebindRequested -= HandleRebindRequested;
         destroyed.Controls.BindingRestoreRequested -= HandleBindingRestoreRequested;
+        destroyed.Controls.PresetRequested -= HandlePresetRequested;
+        destroyed.Controls.SearchEditingChanged -= HandleTextEditingChanged;
         destroyed.MainMenuRequested -= HandleMainMenuRequested;
-        destroyed.QuitRequested -= HandleQuitRequested;
+        destroyed.QuitRequested -= RequestQuit;
         destroyed.TacticalToggleRequested -= HandleTacticalToggle;
         destroyed.GameplayToggleRequested -= HandleGameplayToggle;
         destroyed.AnalyticsToggleRequested -= HandleAnalyticsToggle;
@@ -1639,13 +1709,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         destroyed.Controls.CameraInversionRequested -= HandleTacticalCameraInversionRequested;
         destroyed.Destroyed -= HandleViewDestroyed;
         if (ReferenceEquals(destroyed, _view))
-        {
-            bool wasOpen = _window != null;
-            _view = null;
-            _window = null;
-            if (wasOpen)
-                ResumeGame();
-        }
+            ReleaseWindow();
     }
 
     /// <summary>
@@ -1681,13 +1745,13 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
     private void PauseGame()
     {
         GameManager gameManager = _bootstrap.GetGameSessionManager()?.GetActiveGameManager();
-        if (gameManager == null || _gamePaused)
+        if (gameManager == null || _pausedGame != null)
             return;
 
         _bootstrap.GetInputController()?.PushContext(InputContext.Menu);
         _speedBeforeOptions = gameManager.GetPlayerRequestedGameSpeed();
+        _pausedGame = GetActiveGame();
         gameManager.SetGameSpeed(TickSpeed.Paused);
-        _gamePaused = true;
     }
 
     /// <summary>
@@ -1695,15 +1759,18 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
     /// </summary>
     private void ResumeGame()
     {
-        if (!_gamePaused)
+        if (_pausedGame == null)
             return;
 
         _bootstrap.GetInputController()?.PopContext();
-        _bootstrap
-            .GetGameSessionManager()
-            ?.GetActiveGameManager()
-            ?.SetGameSpeed(_speedBeforeOptions);
-        _gamePaused = false;
+        // A coordinated load can replace the game while retaining its GameManager.
+        bool sameGame = ReferenceEquals(_pausedGame, GetActiveGame());
+        _pausedGame = null;
+        if (sameGame)
+            _bootstrap
+                .GetGameSessionManager()
+                .GetActiveGameManager()
+                ?.SetGameSpeed(_speedBeforeOptions);
     }
 
     /// <summary>

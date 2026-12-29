@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Threading.Tasks;
 using NUnit.Framework;
 using Rebellion.Game;
@@ -44,10 +45,64 @@ namespace Rebellion.Tests.UI.Input
         }
 
         [Test]
-        public void OpenGameMenu_ShiftEscape_RaisesOptionsMenuRequest()
+        public void CancelOrSettings_AlternateShiftChord_ReachesCancelStack()
+        {
+            using var input = new ShortcutFixture();
+            var target = new TestCancelable();
+            input.CancelStack.Register(target);
+            var manager = input.Controller.GetComponent<InputManager>();
+            var action = manager.Asset.FindAction("Global/CancelOrSettings", true);
+            int chord = action.bindings.IndexOf(binding => binding.name == "SecondaryChord");
+            action.ApplyBindingOverride(chord + 2, "<Keyboard>/shift");
+            action.ApplyBindingOverride(chord + 1, "<Keyboard>/k");
+            input.Press(Key.LeftShift, Key.K);
+            Assert.AreEqual(1, target.CancelCount);
+            Assert.AreEqual(0, input.MenuShortcutPerformances);
+        }
+
+        [TestCase(Key.LeftCtrl)]
+        [TestCase(Key.RightAlt)]
+        [TestCase(Key.LeftMeta)]
+        [TestCase(Key.RightMeta)]
+        public void CancelOrSettings_UnassignedModifiedEscape_IgnoresPress(Key modifier)
+        {
+            using var input = new ShortcutFixture();
+            var target = new TestCancelable();
+            input.CancelStack.Register(target);
+            input.Press(modifier, Key.Escape);
+            Assert.AreEqual(0, target.CancelCount);
+            input.Press(Key.Escape);
+            Assert.AreEqual(1, target.CancelCount);
+        }
+
+        [Test]
+        public void CancelOrSettings_ExplicitAlternateEscapeChord_RequiresMatchingModifiers()
+        {
+            using var input = new ShortcutFixture();
+            var target = new TestCancelable();
+            input.CancelStack.Register(target);
+            var manager = input.Controller.GetComponent<InputManager>();
+            var action = manager.Asset.FindAction("Global/CancelOrSettings", true);
+            int chord = action.bindings.IndexOf(binding => binding.name == "SecondaryChord");
+            action.ApplyBindingOverride(chord + 2, "<Keyboard>/ctrl");
+            action.ApplyBindingOverride(chord + 1, "<Keyboard>/escape");
+
+            input.Press(Key.LeftCtrl, Key.LeftAlt, Key.Escape);
+            Assert.AreEqual(0, target.CancelCount);
+            input.Press(Key.RightCtrl, Key.Escape);
+            Assert.AreEqual(1, target.CancelCount);
+        }
+
+        [TestCase(Key.LeftShift, "<Keyboard>/shift")]
+        [TestCase(Key.LeftCtrl, "<Keyboard>/ctrl")]
+        public void OpenGameMenu_ModifiedEscape_RaisesOnlyOptionsMenuRequest(
+            Key modifier,
+            string path
+        )
         {
             InputTestFixture inputFixture = new();
             inputFixture.Setup();
+            InputSystem.settings.shortcutKeysConsumeInput = true;
             GameObject root = new("AppInputControllerUnderTest");
             InputManager inputManager = root.AddComponent<InputManager>();
             AppInputController controller = root.AddComponent<AppInputController>();
@@ -61,7 +116,16 @@ namespace Rebellion.Tests.UI.Input
             try
             {
                 controller.Initialize(inputManager, cancelStack, null);
-                InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.LeftShift, Key.Escape));
+                if (modifier != Key.LeftShift)
+                {
+                    var menu = inputManager.Asset.FindAction("Global/OpenGameMenu", true);
+                    menu.ApplyBindingOverride(
+                        menu.bindings.IndexOf(binding => binding.name == "PrimaryChord") + 2,
+                        path
+                    );
+                }
+                inputFixture.currentTime += 1;
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState(modifier, Key.Escape));
                 InputSystem.Update();
 
                 Assert.AreEqual(1, requestCount);
@@ -100,6 +164,177 @@ namespace Rebellion.Tests.UI.Input
             {
                 Object.DestroyImmediate(root);
                 inputFixture.TearDown();
+            }
+        }
+
+        [TestCase(Key.LeftAlt)]
+        [TestCase(Key.RightShift)]
+        [TestCase(Key.LeftMeta)]
+        public void QuickLoad_ExtraModifier_DoesNotLoadWithEitherPreset(Key extra)
+        {
+            using ShortcutFixture input = new();
+            InputSystem.settings.shortcutKeysConsumeInput = true;
+            input.Press(extra, Key.F9);
+            Assert.Zero(input.LoadRequests);
+            var manager = input.Controller.GetComponent<InputManager>();
+            using OptionsBindingSession session = new(manager);
+            session.ApplyPreset(new UserInputSettings(), true);
+            var modifier = manager
+                .Asset.FindAction("Global/QuickLoad", true)
+                .bindings.Any(binding => binding.effectivePath == "<Keyboard>/leftMeta")
+                ? Key.LeftMeta
+                : Key.LeftCtrl;
+            input.Press(extra == modifier ? Key.LeftCtrl : extra, modifier, Key.L);
+            Assert.Zero(input.LoadRequests);
+            input.Press(modifier, Key.L);
+            Assert.AreEqual(1, input.LoadRequests);
+        }
+
+        [Test]
+        public void QuickLoad_WheelWithExtraModifier_DoesNotLoad()
+        {
+            using ShortcutFixture input = new();
+            Mouse mouse = input.BindWheelToQuickLoad();
+            InputSystem.QueueStateEvent(Keyboard.current, new KeyboardState(Key.LeftAlt));
+            InputSystem.QueueStateEvent(mouse, new MouseState { scroll = Vector2.up });
+            InputSystem.Update();
+            Assert.Zero(input.LoadRequests);
+        }
+
+        [TestCase(Key.Enter, "<Keyboard>/enter")]
+        [TestCase(Key.NumpadEnter, "<Keyboard>/numpadEnter")]
+        public void QuickLoad_EnterRebound_RespectsContextualSubmit(Key key, string path)
+        {
+            InputTestFixture inputFixture = new();
+            inputFixture.Setup();
+            GameObject root = new("AppInputControllerUnderTest");
+            try
+            {
+                InputManager input = root.AddComponent<InputManager>();
+                AppInputController controller = root.AddComponent<AppInputController>();
+                Keyboard keyboard = InputSystem.AddDevice<Keyboard>();
+                int loads = 0;
+                controller.Initialize(
+                    input,
+                    new CancelStack(),
+                    null,
+                    _ =>
+                    {
+                        loads++;
+                        return Task.FromResult(true);
+                    }
+                );
+                input.Asset.FindAction("Global/QuickLoad", true).ApplyBindingOverride(0, path);
+                bool reserved = true;
+                controller.IsKeyReserved = _ => reserved;
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState(key));
+                InputSystem.Update();
+                Assert.AreEqual(0, loads);
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+                InputSystem.Update();
+                reserved = false;
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState(key));
+                InputSystem.Update();
+                Assert.AreEqual(1, loads);
+            }
+            finally
+            {
+                Object.DestroyImmediate(root);
+                inputFixture.TearDown();
+            }
+        }
+
+        [TestCase(1, 4)]
+        [TestCase(2, 2)]
+        [TestCase(4, 1)]
+        public void QuickLoad_OneWheelStep_RequestsOneLoad(int updates, int packets)
+        {
+            using ShortcutFixture input = new();
+            Mouse mouse = input.BindWheelToQuickLoad();
+            for (int frame = 0; frame < updates; frame++)
+            {
+                for (int packet = 0; packet < packets; packet++)
+                    InputSystem.QueueStateEvent(
+                        mouse,
+                        new MouseState { scroll = Vector2.up * 0.25f }
+                    );
+                InputSystem.Update();
+                Assert.AreEqual((frame + 1) / updates, input.LoadRequests);
+            }
+        }
+
+        [Test]
+        public void QuickLoad_PartialWheelCrossesButtonThresholdInSameUpdate_RequestsOneLoad()
+        {
+            using ShortcutFixture input = new();
+            Mouse mouse = input.BindWheelToQuickLoad();
+            MouseState quarter = new() { scroll = Vector2.up * 0.25f };
+            for (int frame = 0; frame < 3; frame++)
+            {
+                InputSystem.QueueStateEvent(mouse, quarter);
+                InputSystem.Update();
+            }
+            Assert.Zero(input.LoadRequests);
+            // Interleave a keyboard event so Unity delivers two distinct mouse packets.
+            InputSystem.QueueStateEvent(mouse, quarter);
+            InputSystem.QueueStateEvent(Keyboard.current, new KeyboardState());
+            InputSystem.QueueStateEvent(mouse, quarter);
+            InputSystem.Update();
+            Assert.AreEqual(1, input.LoadRequests);
+        }
+
+        [TestCase(0.75f, 0)]
+        [TestCase(1.75f, 1)]
+        public void QuickLoad_UnassignedReverseScroll_DiscardsPartialStep(
+            float initial,
+            int expected
+        )
+        {
+            using ShortcutFixture input = new();
+            Mouse mouse = input.BindWheelToQuickLoad();
+            InputSystem.QueueStateEvent(mouse, new MouseState { scroll = Vector2.up * initial });
+            // Keep the opposite packets distinct even when the device merges adjacent motion.
+            InputSystem.QueueStateEvent(Keyboard.current, new KeyboardState());
+            InputSystem.QueueStateEvent(mouse, new MouseState { scroll = Vector2.down });
+            InputSystem.Update();
+            InputSystem.QueueStateEvent(mouse, new MouseState { scroll = Vector2.up * 0.25f });
+            InputSystem.Update();
+            Assert.AreEqual(expected, input.LoadRequests);
+        }
+
+        [Test]
+        public void QuickLoad_MenuOpensDuringScroll_DiscardsPendingWheelCommand()
+        {
+            using ShortcutFixture input = new();
+            Mouse mouse = input.BindWheelToQuickLoad();
+            input.Controller.OptionsMenuRequested += () =>
+                input.Controller.PushContext(InputContext.Menu);
+            InputSystem.QueueStateEvent(mouse, new MouseState { scroll = Vector2.up });
+            InputSystem.QueueStateEvent(
+                Keyboard.current,
+                new KeyboardState(Key.LeftShift, Key.Escape)
+            );
+            InputSystem.Update();
+            Assert.AreEqual(1, input.MenuShortcutPerformances);
+            Assert.Zero(input.LoadRequests);
+        }
+
+        [Test]
+        public void QuickLoad_ContextChangesInEarlierUpdateCallback_CancelsPendingLoad()
+        {
+            using ShortcutFixture input = new();
+            Mouse mouse = input.BindWheelToQuickLoad();
+            void OpenMenu() => input.Controller.PushContext(InputContext.Menu);
+            InputSystem.onAfterUpdate += OpenMenu;
+            try
+            {
+                InputSystem.QueueStateEvent(mouse, new MouseState { scroll = Vector2.up });
+                InputSystem.Update();
+                Assert.Zero(input.LoadRequests);
+            }
+            finally
+            {
+                InputSystem.onAfterUpdate -= OpenMenu;
             }
         }
 
@@ -179,6 +414,31 @@ namespace Rebellion.Tests.UI.Input
             }
         }
 
+        [TestCase("QuickLoad", Key.Enter, "<Keyboard>/enter")]
+        [TestCase("QuickSave", Key.Space, "<Keyboard>/space")]
+        public void GameplayShortcut_WhileInMenu_LeavesSubmitAvailable(
+            string action,
+            Key key,
+            string path
+        )
+        {
+            using var input = new ShortcutFixture();
+            InputManager manager = input.Controller.GetComponent<InputManager>();
+            manager.Asset.FindAction("Global/" + action, true).ApplyBindingOverride(0, path);
+            input.Controller.PushContext(InputContext.Menu);
+            InputSystem.QueueStateEvent(Keyboard.current, new KeyboardState(key));
+            InputSystem.Update();
+            Assert.AreEqual(0, input.LoadRequests);
+            Assert.IsFalse(UIInputFocus.ConsumedSubmitOrCancel);
+
+            input.Controller.PopContext();
+            InputSystem.QueueStateEvent(Keyboard.current, new KeyboardState());
+            InputSystem.Update();
+            InputSystem.QueueStateEvent(Keyboard.current, new KeyboardState(key));
+            InputSystem.Update();
+            Assert.IsTrue(UIInputFocus.ConsumedSubmitOrCancel);
+        }
+
         [Test]
         public void QuickLoad_MenuContext_BlocksLoadingUntilPreviousContextIsRestored()
         {
@@ -220,6 +480,46 @@ namespace Rebellion.Tests.UI.Input
                 Object.DestroyImmediate(root);
                 inputFixture.TearDown();
             }
+        }
+
+        [Test]
+        public void SuppressApplicationShortcuts_SameChordInBattle_OnlyActiveMapConsumesInput()
+        {
+            using var input = new ShortcutFixture();
+            InputSystem.settings.shortcutKeysConsumeInput = true;
+            var manager = input.Controller.GetComponent<InputManager>();
+            var menu = manager.Asset.FindAction("Global/OpenGameMenu", true);
+            int chord = menu.bindings.IndexOf(binding => binding.name == "PrimaryChord");
+            menu.ApplyBindingOverride(chord + 1, "<Keyboard>/tab");
+            var tactical = manager.Asset.FindActionMap("Tactical", true);
+            int previous = 0;
+            tactical.FindAction("PreviousShip", true).performed += _ => previous++;
+            var target = new TestCancelable();
+            input.CancelStack.Register(target);
+            using (manager.SuppressApplicationShortcuts())
+            {
+                tactical.Enable();
+                input.Press(Key.LeftShift, Key.Tab);
+                tactical.Disable();
+            }
+            Assert.AreEqual(1, previous);
+            Assert.Zero(input.MenuShortcutPerformances);
+            input.Press(Key.Escape);
+            input.Press(Key.LeftShift, Key.Tab);
+            Assert.AreEqual(1, target.CancelCount);
+            Assert.AreEqual(1, input.MenuShortcutPerformances);
+        }
+
+        [Test]
+        public void SuppressApplicationShortcuts_ControllerDetached_DoesNotResurrectGlobalActions()
+        {
+            using var input = new ShortcutFixture();
+            var manager = input.Controller.GetComponent<InputManager>();
+            using (manager.SuppressApplicationShortcuts())
+                input.Controller.Initialize(null, input.CancelStack, null);
+            Assert.IsFalse(manager.Asset.FindActionMap("Global", true).enabled);
+            input.Controller.Initialize(manager, input.CancelStack, null);
+            Assert.IsTrue(manager.Asset.FindActionMap("Global", true).enabled);
         }
 
         [Test]
@@ -319,6 +619,32 @@ namespace Rebellion.Tests.UI.Input
         }
 
         [Test]
+        [Category("RequiresMedia")]
+        public void ShortcutsSuppressed_LoadingScreen_BlocksCampaignAndGlobalKeysUntilHandoff()
+        {
+            using ShortcutFixture input = new();
+            try
+            {
+                LoadingScreenController.ShowStartupFailure(
+                    new System.IO.IOException("Test failure")
+                );
+                UnityEngine.Object.FindAnyObjectByType<LoadingScreenView>().ShowReady();
+                Assert.IsTrue(input.Controller.ShortcutsSuppressed);
+                input.Press(Key.F9);
+                Assert.Zero(input.LoadRequests);
+            }
+            finally
+            {
+                var loading = UnityEngine.Object.FindAnyObjectByType<LoadingScreenController>();
+                if (loading != null)
+                    UnityEngine.Object.DestroyImmediate(loading.gameObject);
+            }
+            Assert.IsFalse(input.Controller.ShortcutsSuppressed);
+            input.Press(Key.F9);
+            Assert.AreEqual(1, input.LoadRequests);
+        }
+
+        [Test]
         public void SuppressShortcuts_MenuShortcut_WaitsForLeaseRelease()
         {
             using ShortcutFixture input = new();
@@ -414,6 +740,21 @@ namespace Rebellion.Tests.UI.Input
                 );
                 manager.Asset.FindAction("Global/OpenGameMenu").performed += _ =>
                     MenuShortcutPerformances++;
+            }
+
+            /// <summary>
+            /// Routes upward wheel gestures through the actual global load callback.
+            /// </summary>
+            /// <returns>The mouse sending the gestures.</returns>
+            public Mouse BindWheelToQuickLoad()
+            {
+                InputSystem.settings.shortcutKeysConsumeInput = true;
+                Mouse mouse = InputSystem.AddDevice<Mouse>();
+                _root
+                    .GetComponent<InputManager>()
+                    .Asset.FindAction("Global/QuickLoad", true)
+                    .ApplyBindingOverride(0, "<Mouse>/scroll/up");
+                return mouse;
             }
 
             /// <summary>

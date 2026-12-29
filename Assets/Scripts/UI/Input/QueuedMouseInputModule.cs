@@ -84,7 +84,7 @@ public sealed class QueuedMouseInputModule : StandaloneInputModule
         {
             _pending.Clear();
             _processedButtons = _capturedButtons;
-            base.Process();
+            ProcessFallbackInput();
             return;
         }
 
@@ -112,7 +112,7 @@ public sealed class QueuedMouseInputModule : StandaloneInputModule
                     InputState.currentTime,
                     false
                 );
-                _scroll = input.mouseScrollDelta;
+                _scroll = UIInputFocus.AvailableScroll(input.mouseScrollDelta);
                 ProcessMouseEvent();
             }
             finally
@@ -123,10 +123,36 @@ public sealed class QueuedMouseInputModule : StandaloneInputModule
 
         if (eventSystem.sendNavigationEvents)
         {
-            if (!used)
+            if (!used && !UIInputFocus.ConsumedMove)
                 used = SendMoveEventToSelectedObject();
-            if (!used)
+            if (!used && !UIInputFocus.ConsumedSubmitOrCancel)
                 SendSubmitEventToSelectedObject();
+        }
+    }
+
+    /// <summary>
+    /// Unity processes touch and keyboard together when the mouse is unavailable.
+    /// Keep touch delivery active even when a game shortcut claimed navigation.
+    /// </summary>
+    private void ProcessFallbackInput()
+    {
+        if (
+            !eventSystem.sendNavigationEvents
+            || !UIInputFocus.ConsumedMove && !UIInputFocus.ConsumedSubmitOrCancel
+        )
+        {
+            base.Process();
+            return;
+        }
+
+        eventSystem.sendNavigationEvents = false;
+        try
+        {
+            base.Process();
+        }
+        finally
+        {
+            eventSystem.sendNavigationEvents = true;
         }
     }
 

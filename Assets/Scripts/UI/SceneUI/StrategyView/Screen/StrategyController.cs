@@ -21,6 +21,7 @@ using Rebellion.UI.SceneUI.TacticalCombat;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.Controls;
 using UnityEngine.UI;
 
 /// <summary>
@@ -123,11 +124,12 @@ public sealed class StrategyController
     private EventSystem briefingEventSystem;
     private bool briefingSkipConfirmationOpen;
     private UIContext uiContext;
-    private readonly List<(
-        InputAction action,
-        Action<InputAction.CallbackContext> callback
-    )> _boundInputActions = new List<(InputAction, Action<InputAction.CallbackContext>)>();
-    private InputActionMap _strategyInputActionMap;
+    private readonly Dictionary<InputAction, Action> _boundInputActions = new();
+    private InputManager _strategyInput;
+    private UIWindow pauseWindow;
+    private IDisposable pauseShortcutSuppression;
+    private bool chatRequested;
+    private bool submitRequested;
     private bool dirty = true;
     private bool contentReady;
     private bool initialized;
@@ -177,6 +179,24 @@ public sealed class StrategyController
 
     private IReadOnlyList<GalaxyMapSector> Sectors =>
         galaxyMapController?.Sectors ?? Array.Empty<GalaxyMapSector>();
+
+    /// <summary>
+    /// Gets whether the visible strategy screen can handle both shortcuts and contextual Enter.
+    /// </summary>
+    private bool CanUseStrategyShortcuts =>
+        contentReady
+        && !briefingActive
+        && _optionsMenuController?.IsOpen != true
+        && !(_appInputController?.ShortcutsSuppressed ?? UIInputFocus.BlocksShortcuts);
+
+    private bool OwnsSubmit =>
+        targetingController?.IsTargeting == true
+        || missionCreateWindowController?.OwnsSubmit == true
+        || constructionWindowController?.OwnsSubmit == true
+        || UsesOriginalControls && messagesWindowController?.OwnsSubmit == true;
+
+    private bool UsesOriginalControls =>
+        _appBootstrap?.GetUserSettingsManager()?.Settings?.Input?.OriginalControls == true;
 
     private string PlayerFactionId => galaxyMapController?.PlayerFactionId ?? string.Empty;
 
@@ -743,7 +763,8 @@ public sealed class StrategyController
             windowPlacementController.GetMessagesWindowPosition,
             CloseWindow,
             MarkDirty,
-            getSelectionModifiers
+            getSelectionModifiers,
+            () => UsesOriginalControls
         );
         encyclopediaWindowController = new EncyclopediaWindowController(
             () => uiContext,
@@ -810,10 +831,7 @@ public sealed class StrategyController
                 MultiplayerCoordinator.Instance?.GetVisibleSavedGames()
                 ?? saveGameManager.GetSavedGames()
         );
-        _appInputController = bootstrap.GetInputController();
-        if (_appInputController != null)
-            _appInputController.OptionsMenuRequested += HandleToggleOptions;
-        WireStrategyInputActions();
+        WireStrategyInputActions(bootstrap.GetInputManager(), bootstrap.GetInputController());
         battleAlertWindowController = new BattleAlertWindowController(
             () => session.GetService<SpaceCombatCommands>().HasPendingDecision,
             () =>
@@ -1178,11 +1196,6 @@ public sealed class StrategyController
         UnregisterCancelHandlers();
         UnsubscribeViewEvents();
         idleBarController?.Dispose();
-        if (_appInputController != null)
-        {
-            _appInputController.OptionsMenuRequested -= HandleToggleOptions;
-            _appInputController = null;
-        }
         if (gameManager != null)
         {
             gameManager.GameSpeedChanged -= MarkDirty;
@@ -1204,6 +1217,11 @@ public sealed class StrategyController
     /// </summary>
     private void Update()
     {
+        // Keep input dispatch out of the middle of a window transition.
+        bool openChat = chatRequested;
+        bool submit = submitRequested;
+        chatRequested = false;
+        submitRequested = false;
         if (gameManager == null || !contentReady || runtime?.GetActiveGameSession() != session)
             return;
 
@@ -1251,24 +1269,21 @@ public sealed class StrategyController
             return;
         }
 
-        if (
-            !UIInputFocus.IsTextEntryActive()
-            && (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter))
-        )
+        if (CanUseStrategyShortcuts)
         {
-            if (targetingController.IsTargeting)
+            if (submit && targetingController.IsTargeting)
                 HandleTargetingSubmit();
             else if (
-                missionCreateWindowController?.TrySubmitActiveWindow() == true
-                || constructionWindowController?.TrySubmitActiveWindow() == true
+                submit
+                && (
+                    missionCreateWindowController?.TrySubmitActiveWindow() == true
+                    || constructionWindowController?.TrySubmitActiveWindow() == true
+                    || UsesOriginalControls
+                        && messagesWindowController?.TrySubmitActiveWindow() == true
+                )
             )
                 dirty = true;
-            else if (
-                ChatAvailable
-                && !strategyWindowManager.HasModalWindow()
-                && _appInputController?.ShortcutsSuppressed != true
-                && _optionsMenuController?.IsOpen != true
-            )
+            else if (openChat && ChatAvailable && !strategyWindowManager.HasModalWindow())
                 gameChat.FocusInput();
         }
 
@@ -2166,6 +2181,8 @@ public sealed class StrategyController
     {
         if (window == null)
             return;
+        if (window == pauseWindow)
+            ReleasePauseWindow();
 
         bool hasModalWindow = strategyWindowManager.HasModalWindow();
         strategyWindowLayerView.RenderModalState(hasModalWindow, hasModalWindow);
@@ -3972,188 +3989,185 @@ public sealed class StrategyController
     /// <summary>
     /// Adds the strategy key binding listeners.
     /// </summary>
-    private void WireStrategyInputActions()
+    /// <param name="input">The input manager for this game session.</param>
+    /// <param name="app">The global shortcut controller for this session.</param>
+    private void WireStrategyInputActions(InputManager input, AppInputController app)
     {
-        InputActionAsset asset = AppBootstrap.Instance?.GetInputManager()?.Asset;
-        if (asset == null)
+        _appInputController = app;
+        if (_appInputController != null)
+        {
+            _appInputController.OptionsMenuRequested += HandleToggleOptions;
+            _appInputController.IsKeyReserved = IsKeyReserved;
+        }
+        if (input == null)
             return;
-
-        _strategyInputActionMap = asset.FindActionMap("Strategy");
-        _strategyInputActionMap?.Enable();
+        _strategyInput = input;
+        var strategy = input.Actions.Strategy;
+        input.ShortcutInput += HandleStrategyShortcut;
+        InputSystem.onAfterUpdate += CaptureWindowSubmit;
+        strategy.Enable();
 
         for (int slot = 0; slot < 12; slot++)
         {
             int index = slot;
-            BindInputAction(
-                asset,
-                $"Strategy/BookmarkSlot{slot + 1}",
+            _boundInputActions.Add(
+                strategy.Get().FindAction($"BookmarkSlot{slot + 1}", true),
                 () => HandleBookmarkRequested(index)
             );
         }
 
-        BindInputAction(
-            asset,
-            "Strategy/OpenSystemFinder",
+        _boundInputActions.Add(
+            strategy.OpenSystemFinder,
             () => finderWindowController.Open(FinderMode.Systems)
         );
-        BindInputAction(
-            asset,
-            "Strategy/OpenFleetFinder",
+        _boundInputActions.Add(
+            strategy.OpenFleetFinder,
             () => finderWindowController.Open(FinderMode.Fleets)
         );
-        BindInputAction(
-            asset,
-            "Strategy/OpenPersonnelFinder",
+        _boundInputActions.Add(
+            strategy.OpenPersonnelFinder,
             () => finderWindowController.Open(FinderMode.Personnel)
         );
-        BindInputAction(
-            asset,
-            "Strategy/OpenPlanetFinder",
+        _boundInputActions.Add(
+            strategy.OpenPlanetFinder,
             () => finderWindowController.Open(FinderMode.Troops)
         );
-        BindInputAction(
-            asset,
-            "Strategy/OpenEncyclopedia",
+        _boundInputActions.Add(
+            strategy.OpenEncyclopedia,
             () => encyclopediaWindowController.Open()
         );
-        BindInputAction(
-            asset,
-            "Strategy/OpenAllMessages",
+        _boundInputActions.Add(
+            strategy.OpenAllMessages,
             () => messagesWindowController.Open(MessagesTab.All)
         );
-        BindInputAction(
-            asset,
-            "Strategy/AdvisorBuildShips",
-            () => strategyHudController.BeginAdvisorConstruction(ManufacturingType.Ship)
-        );
-        BindInputAction(
-            asset,
-            "Strategy/AdvisorBuildTroops",
-            () => strategyHudController.BeginAdvisorConstruction(ManufacturingType.Troop)
-        );
-        BindInputAction(
-            asset,
-            "Strategy/AdvisorBuildFacilities",
-            () => strategyHudController.BeginAdvisorConstruction(ManufacturingType.Building)
-        );
-        BindInputAction(
-            asset,
-            "Strategy/OpenMissionSetup",
+        _boundInputActions.Add(
+            strategy.OpenMissionSetup,
             () => inputController.TryExecuteContextShortcut(StrategyMenuAction.CreateMission)
         );
-        BindInputAction(
-            asset,
-            "Strategy/IssueMoveOrder",
+        _boundInputActions.Add(
+            strategy.IssueMoveOrder,
             () => inputController.TryExecuteContextShortcut(StrategyMenuAction.Move)
         );
-        BindInputAction(
-            asset,
-            "Strategy/ConfirmMoveOrder",
+        _boundInputActions.Add(
+            strategy.ConfirmMoveOrder,
             () => inputController.TryExecuteContextShortcut(StrategyMenuAction.MoveConfirm)
         );
-        BindInputAction(asset, "Strategy/DecreaseGameSpeed", () => StepGameSpeed(false));
-        BindInputAction(asset, "Strategy/IncreaseGameSpeed", () => StepGameSpeed(true));
-        BindInputAction(asset, "Strategy/CloseAllWindows", CloseAllWindows);
+        _boundInputActions.Add(
+            strategy.DestroySelectedUnits,
+            () => inputController.TryExecuteContextShortcut(StrategyMenuAction.Scrap)
+        );
+        _boundInputActions.Add(strategy.PauseGame, HandlePauseShortcut);
+        _boundInputActions.Add(
+            strategy.QuitGame,
+            () =>
+            {
+                if (!strategyWindowManager.HasModalWindow())
+                    _optionsMenuController.RequestQuit();
+            }
+        );
+        _boundInputActions.Add(strategy.NextWindow, () => CycleWindow(true));
+        _boundInputActions.Add(strategy.PreviousWindow, () => CycleWindow(false));
+        _boundInputActions.Add(strategy.ReturnToIndex, ReturnToIndex);
+        _boundInputActions.Add(strategy.ShowUnitStatus, ShowSelectedUnitStatus);
+        _boundInputActions.Add(strategy.OpenChat, () => chatRequested = true);
+        BindAdvisorShortcut(strategy.AdvisorBuildShips, StrategyMenuAction.AdvisorBuildShips);
+        BindAdvisorShortcut(strategy.AdvisorBuildTroops, StrategyMenuAction.AdvisorBuildTroops);
+        BindAdvisorShortcut(
+            strategy.AdvisorBuildFacilities,
+            StrategyMenuAction.AdvisorBuildFacilities
+        );
+        BindAdvisorShortcut(strategy.GalaxyOverview, StrategyMenuAction.AdvisorGalaxyOverview);
+        BindAdvisorShortcut(strategy.ManageGarrisons, StrategyMenuAction.AdvisorManageGarrisons);
+        BindAdvisorShortcut(strategy.ManageProduction, StrategyMenuAction.AdvisorManageProduction);
+        BindAdvisorShortcut(
+            strategy.TranslateCounterpart,
+            StrategyMenuAction.AdvisorTranslateCounterpart
+        );
+        BindAdvisorShortcut(strategy.AgentAdvice, StrategyMenuAction.AdvisorAgentAdvice);
+        BindAdvisorShortcut(strategy.Objectives, StrategyMenuAction.AdvisorObjectives);
+        _boundInputActions.Add(strategy.DecreaseGameSpeed, () => StepGameSpeed(false));
+        _boundInputActions.Add(strategy.IncreaseGameSpeed, () => StepGameSpeed(true));
+        _boundInputActions.Add(strategy.CloseAllWindows, CloseAllWindows);
 
         BindGalacticInformationAction(
-            asset,
-            "ShowPopularSupport",
+            strategy.ShowPopularSupport,
             GalacticInformationFilterMode.PopularSupport
         );
         BindGalacticInformationAction(
-            asset,
-            "ShowUprisings",
+            strategy.ShowUprisings,
             GalacticInformationFilterMode.Uprisings
         );
         BindGalacticInformationAction(
-            asset,
-            "ShowIdleFleets",
+            strategy.ShowIdleFleets,
             GalacticInformationFilterMode.IdleFleets
         );
         BindGalacticInformationAction(
-            asset,
-            "ShowFleetsEnroute",
+            strategy.ShowFleetsEnroute,
             GalacticInformationFilterMode.FleetsEnroute
         );
         BindGalacticInformationAction(
-            asset,
-            "ShowIdlePersonnel",
+            strategy.ShowIdlePersonnel,
             GalacticInformationFilterMode.IdlePersonnel
         );
         BindGalacticInformationAction(
-            asset,
-            "ShowActivePersonnel",
+            strategy.ShowActivePersonnel,
             GalacticInformationFilterMode.ActivePersonnel
         );
         BindGalacticInformationAction(
-            asset,
-            "ShowAvailableEnergy",
+            strategy.ShowAvailableEnergy,
             GalacticInformationFilterMode.AvailableEnergy
         );
         BindGalacticInformationAction(
-            asset,
-            "ShowAvailableRawMaterial",
+            strategy.ShowAvailableRawMaterial,
             GalacticInformationFilterMode.AvailableRawMaterial
         );
-        BindGalacticInformationAction(asset, "ShowMines", GalacticInformationFilterMode.Mines);
+        BindGalacticInformationAction(strategy.ShowMines, GalacticInformationFilterMode.Mines);
         BindGalacticInformationAction(
-            asset,
-            "ShowRefineries",
+            strategy.ShowRefineries,
             GalacticInformationFilterMode.Refineries
         );
         BindGalacticInformationAction(
-            asset,
-            "ShowShipyards",
+            strategy.ShowShipyards,
             GalacticInformationFilterMode.Shipyards
         );
         BindGalacticInformationAction(
-            asset,
-            "ShowTrainingFacilities",
+            strategy.ShowTrainingFacilities,
             GalacticInformationFilterMode.TrainingFacilities
         );
         BindGalacticInformationAction(
-            asset,
-            "ShowConstructionYards",
+            strategy.ShowConstructionYards,
             GalacticInformationFilterMode.ConstructionYards
         );
         BindGalacticInformationAction(
-            asset,
-            "ShowIdleShipyards",
+            strategy.ShowIdleShipyards,
             GalacticInformationFilterMode.IdleShipyards
         );
         BindGalacticInformationAction(
-            asset,
-            "ShowIdleTrainingFacilities",
+            strategy.ShowIdleTrainingFacilities,
             GalacticInformationFilterMode.IdleTrainingFacilities
         );
         BindGalacticInformationAction(
-            asset,
-            "ShowIdleConstructionYards",
+            strategy.ShowIdleConstructionYards,
             GalacticInformationFilterMode.IdleConstructionYards
         );
         BindGalacticInformationAction(
-            asset,
-            "ShowTroopers",
+            strategy.ShowTroopers,
             GalacticInformationFilterMode.Troopers
         );
         BindGalacticInformationAction(
-            asset,
-            "ShowFighterSquadrons",
+            strategy.ShowFighterSquadrons,
             GalacticInformationFilterMode.FighterSquadrons
         );
         BindGalacticInformationAction(
-            asset,
-            "ShowUnitShieldGenerators",
+            strategy.ShowUnitShieldGenerators,
             GalacticInformationFilterMode.UnitShieldGenerators
         );
         BindGalacticInformationAction(
-            asset,
-            "ShowPlanetaryShieldGenerators",
+            strategy.ShowPlanetaryShieldGenerators,
             GalacticInformationFilterMode.PlanetaryShieldGenerators
         );
         BindGalacticInformationAction(
-            asset,
-            "ShowPlanetaryDefenseBatteries",
+            strategy.ShowPlanetaryDefenseBatteries,
             GalacticInformationFilterMode.PlanetaryDefenseBatteries
         );
     }
@@ -4161,61 +4175,327 @@ public sealed class StrategyController
     /// <summary>
     /// Applies the information filter selected by a keyboard shortcut.
     /// </summary>
-    /// <param name="asset">The asset.</param>
-    /// <param name="actionName">The action name.</param>
-    /// <param name="mode">The mode.</param>
+    /// <param name="action">The shortcut for the filter.</param>
+    /// <param name="mode">The information to display.</param>
     private void BindGalacticInformationAction(
-        InputActionAsset asset,
-        string actionName,
+        InputAction action,
         GalacticInformationFilterMode mode
     )
     {
-        BindInputAction(
-            asset,
-            $"Strategy/{actionName}",
+        _boundInputActions.Add(
+            action,
             () => galacticInformationDisplayController?.SelectFilterFromShortcut(mode)
         );
     }
 
     /// <summary>
-    /// Adds a listener for an input action.
+    /// Reserves Enter before the event system can also click the selected button.
+    /// Read the window keys after action processing because a rebound modifier
+    /// chord can suppress the simpler Confirm action even when the window owns it.
     /// </summary>
-    /// <param name="asset">The input asset.</param>
-    /// <param name="actionPath">The map/action path.</param>
-    /// <param name="command">The command to run.</param>
-    private void BindInputAction(InputActionAsset asset, string actionPath, Action command)
+    private void CaptureWindowSubmit()
     {
-        InputAction action = asset.FindAction(actionPath, false);
-        if (action == null)
+        if (
+            tacticalCombatController != null
+            || tacticalCombatStarting
+            || _strategyInput == null
+            || !_strategyInput.TryGetActions(out var actions)
+            || !actions.Strategy.enabled
+        )
             return;
 
-        void Callback(InputAction.CallbackContext context)
+        foreach (InputControl control in actions.Window.Confirm.controls)
         {
             if (
-                context.performed
-                && !briefingActive
-                && _appInputController?.ShortcutsSuppressed != true
-                && _optionsMenuController?.IsOpen != true
-                && !UIInputFocus.IsTextEntryActive()
+                control is KeyControl key
+                && UIInputFocus.WasPressed(key)
+                && CanUseStrategyShortcuts
+                && OwnsSubmit
             )
-                command();
+            {
+                UIInputFocus.ConsumeShortcut(key);
+                submitRequested = true;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Keeps a key consumed by the active window from triggering a second shortcut.
+    /// </summary>
+    /// <param name="key">The pressed key.</param>
+    /// <returns>Whether the key belongs to the current interaction.</returns>
+    private bool IsKeyReserved(Key key)
+    {
+        if (tacticalCombatController != null || tacticalCombatStarting)
+            return false;
+        if (key is Key.Enter or Key.NumpadEnter)
+        {
+            if (OwnsSubmit)
+                return true;
+
+            // Let the event system submit a focused row without also running a
+            // shortcut bound to the same Enter key.
+            UIWindow active = strategyWindowManager?.ActiveWindow;
+            GameObject selected = EventSystem.current?.currentSelectedGameObject;
+            return active
+                && selected
+                && selected.activeInHierarchy
+                && selected.transform.IsChildOf(active.transform)
+                && selected.TryGetComponent<SelectableListRowView>(out _);
+        }
+        if (key is >= Key.F1 and <= Key.F7)
+            return strategyWindowManager?.HasModalWindow() == true;
+        return strategyWindowManager?.ActiveWindow?.Content switch
+        {
+            MessagesWindowView messages => messages.OwnsShortcut(key),
+            EncyclopediaWindowView encyclopedia => encyclopedia.OwnsShortcut(key),
+            _ => false,
+        };
+    }
+
+    /// <summary>
+    /// Executes a strategy command while this screen owns the pressed shortcut.
+    /// </summary>
+    /// <param name="action">The shortcut that was pressed.</param>
+    /// <param name="control">The button or wheel direction that triggered it.</param>
+    /// <param name="complete">Whether this input has reached a full press or wheel step.</param>
+    private void HandleStrategyShortcut(InputAction action, InputControl control, bool complete)
+    {
+        var strategy = _strategyInput.Actions.Strategy;
+        if (
+            action.actionMap != strategy.Get()
+            || !CanUseStrategyShortcuts
+            || action == strategy.OpenChat
+                && (!ChatAvailable || strategyWindowManager.HasModalWindow())
+        )
+            return;
+
+        bool windowCommand = !_boundInputActions.TryGetValue(action, out Action command);
+        if (windowCommand)
+            command = GetWindowShortcut(action);
+        if (command == null)
+            return;
+
+        // A window owns its arrow keys. Its own navigation bindings take precedence
+        // over its built-in arrow handling, while unrelated shortcuts stay blocked.
+        bool windowArrow =
+            windowCommand
+            && control
+                is KeyControl
+                {
+                    keyCode: Key.UpArrow or Key.DownArrow or Key.LeftArrow or Key.RightArrow
+                };
+        if (!windowArrow && _appInputController?.IsShortcutReserved(action, control) == true)
+            return;
+
+        UIInputFocus.ConsumeShortcut(control);
+        if (complete)
+            command();
+    }
+
+    /// <summary>
+    /// Resolves navigation only in the foreground window. Other windows retain
+    /// their normal arrow keys and scrolling, even for a partial wheel step.
+    /// </summary>
+    /// <param name="action">The pressed strategy action.</param>
+    /// <returns>The active window's command, or null to leave the input to Unity.</returns>
+    private Action GetWindowShortcut(InputAction action)
+    {
+        UIWindow window = strategyWindowManager?.ActiveWindow;
+        if (window == null || !strategyWindowManager.CanInteractWithWindow(window))
+            return null;
+
+        var strategy = _strategyInput.Actions.Strategy;
+        bool forward = action == strategy.NextTab;
+        if (forward || action == strategy.PreviousTab)
+            return window.Content switch
+            {
+                FinderWindowView finder => () => finderWindowController.ChangeTab(finder, forward),
+                MessagesWindowView messages => () =>
+                    messagesWindowController.ChangeTab(messages, forward),
+                EncyclopediaWindowView encyclopedia => () =>
+                    encyclopediaWindowController.ChangeTab(encyclopedia, forward),
+                FacilityWindowView facility => () =>
+                    facilityWindowController.ChangeTab(facility, forward),
+                MissionCreateWindowView mission => () =>
+                    missionCreateWindowController.ChangeTab(mission),
+                _ => null,
+            };
+
+        ListNavigation? movement = action.name switch
+        {
+            nameof(strategy.NavigateUp) => ListNavigation.Up,
+            nameof(strategy.NavigateDown) => ListNavigation.Down,
+            nameof(strategy.ScrollPageUp) => ListNavigation.PageUp,
+            nameof(strategy.ScrollPageDown) => ListNavigation.PageDown,
+            nameof(strategy.SelectFirstRow) => ListNavigation.First,
+            nameof(strategy.SelectLastRow) => ListNavigation.Last,
+            _ => null,
+        };
+        if (movement is ListNavigation direction)
+        {
+            bool singleRow = direction is ListNavigation.Up or ListNavigation.Down;
+            return window.Content switch
+            {
+                FinderWindowView finder => () => finder.NavigateRows(direction),
+                MessagesWindowView messages
+                    when singleRow || !messagesWindowController.IsDetailVisible(messages) => () =>
+                    messages.NavigateRows(direction),
+                EncyclopediaWindowView encyclopedia
+                    when singleRow || !encyclopediaWindowController.GetState(encyclopedia).Panel =>
+                    () => encyclopedia.NavigateRows(direction),
+                FacilityWindowView facility
+                    when singleRow && facilityWindowController.IsManufacturingOverview(facility) =>
+                    () =>
+                        facilityWindowController.NavigateManufacturing(
+                            facility,
+                            direction == ListNavigation.Down
+                        ),
+                _ when direction is ListNavigation.PageUp or ListNavigation.PageDown => () =>
+                    strategyWindowManager.ScrollPage(direction == ListNavigation.PageDown),
+                _ => null,
+            };
         }
 
-        action.performed += Callback;
-        _boundInputActions.Add((action, Callback));
+        bool increase = action == strategy.IncreaseBuildQuantity;
+        if (
+            (increase || action == strategy.DecreaseBuildQuantity)
+            && window.Content is ConstructionWindowView construction
+        )
+            return () => constructionWindowController.StepQuantity(construction, increase);
+        return null;
+    }
+
+    /// <summary>
+    /// Uses the active selection only. A pointer target belongs to its double-click or menu.
+    /// </summary>
+    private void ShowSelectedUnitStatus()
+    {
+        UIWindow window = strategyWindowManager.LastInteractedWindow;
+        if (!strategyWindowManager.CanInteractWithWindow(window) || targetingController.IsTargeting)
+            return;
+
+        if (strategyWindowManager.TryGetWindowView(window, out FacilityWindowView facility))
+        {
+            if (strategyContextMenuRouter.DismissMenuForShortcut(window))
+                TryOpenStatusWindow(facilityWindowController.GetSelectedStatusTarget(facility));
+            return;
+        }
+
+        inputController.TryExecuteContextShortcut(StrategyMenuAction.Status);
+    }
+
+    /// <summary>
+    /// Changes focus without moving an active order, drag or popup into another window.
+    /// </summary>
+    /// <param name="forward">Whether to select the next window.</param>
+    private void CycleWindow(bool forward)
+    {
+        if (targetingController.IsTargeting || strategyDragController.HasDirectItemInteraction)
+            return;
+        contextMenuController.Cancel();
+        strategyWindowManager.CycleFocus(forward);
+    }
+
+    /// <summary>
+    /// Returns only the foreground report or encyclopedia to its list.
+    /// </summary>
+    private void ReturnToIndex()
+    {
+        UIWindow window = strategyWindowManager.ActiveWindow;
+        if (!strategyWindowManager.CanInteractWithWindow(window))
+            return;
+        if (strategyWindowManager.TryGetWindowView(window, out MessagesWindowView messages))
+            messagesWindowController.HandleIndexRequested(messages);
+        else if (
+            strategyWindowManager.TryGetWindowView(window, out EncyclopediaWindowView encyclopedia)
+        )
+            encyclopediaWindowController.ShowIndex(encyclopedia);
+    }
+
+    /// <summary>
+    /// Allows advisor shortcuts only while the player is free to begin a new command.
+    /// </summary>
+    /// <param name="shortcut">The advisor shortcut.</param>
+    /// <param name="action">The corresponding menu action.</param>
+    private void BindAdvisorShortcut(InputAction shortcut, StrategyMenuAction action)
+    {
+        _boundInputActions.Add(
+            shortcut,
+            () =>
+            {
+                if (
+                    targetingController.IsTargeting
+                    || strategyDragController?.HasDirectItemInteraction == true
+                    || strategyWindowManager.HasModalWindow()
+                )
+                    return;
+                strategyHudController.ExecuteAdvisorShortcut(action);
+            }
+        );
+    }
+
+    /// <summary>
+    /// The original shortcut waits for the player to continue. Rebellion 2 toggles the clock.
+    /// </summary>
+    private void HandlePauseShortcut()
+    {
+        if (!UsesOriginalControls)
+        {
+            gameManager?.TogglePause();
+            return;
+        }
+
+        TickSpeed speed = gameManager.GetPlayerRequestedGameSpeed();
+        if (speed == TickSpeed.Paused || strategyWindowManager.HasModalWindow())
+            return;
+
+        GameRoot pausedGame = session.Game;
+        ActionDialogView template = strategyWindowLayerView.ActionDialogPrefab;
+        Vector2Int position = windowPlacementController.GetCenteredWindowPosition(template);
+        pauseWindow = strategyWindowManager.CreateWindow(
+            template,
+            strategyWindowLayerView.GetWindowParent(true),
+            "PauseDialog",
+            position.x,
+            position.y,
+            strategyWindowLayerView.GetWindowSize(template),
+            modal: true,
+            canFocus: true,
+            canMove: false,
+            behind: false,
+            out ActionDialogView dialog
+        );
+        pauseShortcutSuppression = _appInputController.SuppressShortcuts();
+        dialog.Show("Game paused.", "Resume", Resume, allowCancel: false);
+        gameManager.SetGameSpeed(TickSpeed.Paused);
+
+        void Resume()
+        {
+            if (pauseWindow == null || pauseWindow.Content != dialog)
+                return;
+            CloseWindow(pauseWindow);
+            if (ReferenceEquals(session.Game, pausedGame))
+                gameManager.SetGameSpeed(speed);
+        }
+    }
+
+    /// <summary>
+    /// Releases input when the pause dialog closes, including during a coordinated load.
+    /// </summary>
+    private void ReleasePauseWindow()
+    {
+        pauseWindow = null;
+        pauseShortcutSuppression?.Dispose();
+        pauseShortcutSuppression = null;
     }
 
     /// <summary>
     /// Steps the game speed one step faster or slower.
     /// </summary>
     /// <param name="faster">Whether to speed up.</param>
-    private void StepGameSpeed(bool faster)
-    {
-        if (gameManager == null)
-            return;
-
-        gameManager.StepGameSpeed(faster);
-    }
+    private void StepGameSpeed(bool faster) =>
+        gameManager?.StepGameSpeed(faster, includePause: !UsesOriginalControls);
 
     /// <summary>
     /// Closes every registered strategy window through its semantic close path.
@@ -4230,13 +4510,24 @@ public sealed class StrategyController
     /// </summary>
     private void UnwireStrategyInputActions()
     {
-        foreach (
-            (InputAction action, Action<InputAction.CallbackContext> callback) in _boundInputActions
-        )
-            action.performed -= callback;
+        ReleasePauseWindow();
+        if (_appInputController != null)
+        {
+            _appInputController.OptionsMenuRequested -= HandleToggleOptions;
+            _appInputController.IsKeyReserved = null;
+            _appInputController = null;
+        }
+        InputSystem.onAfterUpdate -= CaptureWindowSubmit;
+        if (_strategyInput != null)
+        {
+            _strategyInput.ShortcutInput -= HandleStrategyShortcut;
+            if (_strategyInput.TryGetActions(out var actions))
+                actions.Strategy.Disable();
+            _strategyInput = null;
+        }
         _boundInputActions.Clear();
-        _strategyInputActionMap?.Disable();
-        _strategyInputActionMap = null;
+        chatRequested = false;
+        submitRequested = false;
     }
 
     /// <summary>
@@ -4634,7 +4925,7 @@ public sealed class StrategyController
             tacticalShortcutSuppression ??= AppBootstrap
                 .Instance.GetInputManager()
                 .SuppressApplicationShortcuts();
-            _strategyInputActionMap?.Disable();
+            _strategyInput?.Actions.Strategy.Disable();
             UnregisterCancelHandlers();
             targetingController?.Cancel();
             contextMenuController?.Cancel();
@@ -4645,7 +4936,7 @@ public sealed class StrategyController
             tacticalShortcutSuppression = null;
             if (presentationActive)
             {
-                _strategyInputActionMap?.Enable();
+                _strategyInput?.Actions.Strategy.Enable();
                 RegisterCancelHandlers();
             }
         }

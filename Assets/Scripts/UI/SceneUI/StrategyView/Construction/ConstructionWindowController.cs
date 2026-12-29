@@ -60,6 +60,11 @@ public sealed class ConstructionWindowController
     private IConstructionWindowActions actions;
 
     /// <summary>
+    /// Gets whether this controller will consume Enter, including an incomplete order.
+    /// </summary>
+    internal bool OwnsSubmit => TryGetActiveWindow(out _, out _);
+
+    /// <summary>
     /// Creates a construction feature controller.
     /// </summary>
     /// <param name="services">Resolves the active game's commands and queries.</param>
@@ -244,12 +249,11 @@ public sealed class ConstructionWindowController
     /// <returns>True when the active window is a construction window and the key was consumed.</returns>
     public bool TrySubmitActiveWindow()
     {
-        UIWindow window = windowManager.ActiveWindow;
         if (
-            window == null
-            || !windowManager.CanInteractWithWindow(window)
-            || !windowManager.TryGetWindowView(window, out ConstructionWindowView view)
-            || !sessions.TryGetValue(view, out ConstructionWindowSession session)
+            !TryGetActiveWindow(
+                out ConstructionWindowView view,
+                out ConstructionWindowSession session
+            )
         )
             return false;
 
@@ -464,6 +468,26 @@ public sealed class ConstructionWindowController
     }
 
     /// <summary>
+    /// Finds the interactive window and live session that own the submit key.
+    /// </summary>
+    /// <param name="view">The active window view.</param>
+    /// <param name="session">Its current session.</param>
+    /// <returns>Whether this window can receive submit input.</returns>
+    private bool TryGetActiveWindow(
+        out ConstructionWindowView view,
+        out ConstructionWindowSession session
+    )
+    {
+        view = null;
+        session = null;
+        UIWindow window = windowManager.ActiveWindow;
+        return window != null
+            && windowManager.CanInteractWithWindow(window)
+            && windowManager.TryGetWindowView(window, out view)
+            && sessions.TryGetValue(view, out session);
+    }
+
+    /// <summary>
     /// Routes a semantic close request for one construction session.
     /// </summary>
     /// <param name="view">The requesting construction view.</param>
@@ -520,6 +544,19 @@ public sealed class ConstructionWindowController
 
         session.Window.RequestFocus();
         markDirty();
+    }
+
+    /// <summary>
+    /// Applies the same quantity change as the active build dialog's plus or minus button.
+    /// </summary>
+    /// <param name="view">The active construction dialog.</param>
+    /// <param name="increase">Whether to add one item.</param>
+    internal void StepQuantity(ConstructionWindowView view, bool increase)
+    {
+        if (increase)
+            HandleIncrementRequested(view);
+        else
+            HandleDecrementRequested(view);
     }
 
     /// <summary>

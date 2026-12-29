@@ -775,7 +775,9 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
                 .Range(0, 24)
                 .Select(index => new OptionsBindingRow("Strategy", $"Action {index}", "A"))
                 .ToArray();
-            ScrollRect scrollRect = _view.Controls.GetComponentInChildren<ScrollRect>(true);
+            ScrollRect scrollRect = _view
+                .Controls.GetComponentInChildren<ScrollAreaView>(true)
+                .GetComponentInChildren<ScrollRect>(true);
 
             _view.Render(CreateRenderDataForTab(OptionsMenuTab.Controls, bindings: bindings));
 
@@ -813,6 +815,8 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
 
             AssertRenderedTextWithinRect(primary);
             AssertRenderedTextWithinRect(secondary);
+            Assert.IsFalse(primary.isTextTruncated, primary.text);
+            Assert.IsFalse(secondary.isTextTruncated, secondary.text);
         }
 
         [Test]
@@ -837,33 +841,28 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
 
             Transform tooltipRoot = key.transform.parent.Find("BindingPrimaryKey0Tooltip");
             Assert.IsNotNull(tooltipRoot);
-            Assert.AreEqual(binding, tooltipRoot.Find("Text").GetComponent<TextMeshProUGUI>().text);
+            Assert.AreEqual(
+                "Ctrl+Very Long Key Name",
+                tooltipRoot.Find("Text").GetComponent<TextMeshProUGUI>().text
+            );
         }
 
         [Test]
-        public void ControlsPage_OpenGameMenuRow_LocksPrimaryBadgeOnly()
+        public void ControlsPage_General_LocksOnlyThePrimaryCancelShortcut()
         {
             OptionsBindingRow[] bindings =
             {
-                new OptionsBindingRow(
-                    "Strategy",
-                    "Open Game Menu",
-                    "ESC",
-                    "UNBOUND",
-                    primaryEditable: false
-                ),
+                new("Global", "Cancel", "ESC", "UNBOUND", primaryEditable: false),
+                new("Global", "Open Game Menu", "SHIFT+ESC", "UNBOUND"),
             };
 
             _view.Render(CreateRenderDataForTab(OptionsMenuTab.Controls, bindings: bindings));
+            FindControlsButton("GeneralControlsTab").onClick.Invoke();
 
-            Button primary = _root
-                .GetComponentsInChildren<Button>(true)
-                .Single(button => button.name == "BindingPrimaryBadge0");
-            Button secondary = _root
-                .GetComponentsInChildren<Button>(true)
-                .Single(button => button.name == "BindingSecondaryBadge0");
-            Assert.IsFalse(primary.interactable);
-            Assert.IsTrue(secondary.interactable);
+            Assert.IsFalse(FindControlsButton("BindingPrimaryBadge0").interactable);
+            Assert.IsTrue(FindControlsButton("BindingSecondaryBadge0").interactable);
+            Assert.IsTrue(FindControlsButton("BindingPrimaryBadge1").interactable);
+            Assert.IsTrue(FindControlsButton("BindingSecondaryBadge1").interactable);
         }
 
         [Test]
@@ -912,12 +911,12 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
             _view.Controls.BindingRestoreRequested += row => restoredRow = row;
             OptionsBindingRow[] bindings =
             {
-                new OptionsBindingRow("Strategy", "Show Troopers", "T"),
+                new OptionsBindingRow("Strategy", "Show Troopers", "T", customized: true),
             };
             _view.Render(CreateRenderDataForTab(OptionsMenuTab.Controls, bindings: bindings));
 
             _root
-                .GetComponentsInChildren<Button>(true)
+                .GetComponentsInChildren<Button>()
                 .Single(button => button.name == "BindingRestore0")
                 .onClick.Invoke();
 
@@ -935,7 +934,7 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
                 "Application/OptionsMenu/UI/ui_settingsmenu_restore_default_icon",
                 icon.GetComponent<ContentTextureBinding>().Address
             );
-            Assert.AreEqual(new RectInt(9, 2, 12, 12), UILayout.GetSourceRect(icon.rectTransform));
+            Assert.AreEqual(new RectInt(4, 3, 11, 11), UILayout.GetSourceRect(icon.rectTransform));
             Assert.IsEmpty(template.GetComponentsInChildren<TextMeshProUGUI>(true));
         }
 
@@ -1492,13 +1491,17 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
             );
         }
 
-        [Test]
-        public void SettingsPages_DefaultsAction_UsesApplyDefaultsLabel()
+        [TestCase(OptionsMenuTab.Controls, "RESET TAB")]
+        [TestCase(OptionsMenuTab.Gameplay, "APPLY DEFAULTS")]
+        [TestCase(OptionsMenuTab.Graphics, "APPLY DEFAULTS")]
+        [TestCase(OptionsMenuTab.UserInterface, "APPLY DEFAULTS")]
+        [TestCase(OptionsMenuTab.Audio, "APPLY DEFAULTS")]
+        public void Render_SettingsPage_DescribesResetScope(OptionsMenuTab tab, string expected)
         {
-            _view.Render(CreateRenderDataForTab(OptionsMenuTab.Controls));
+            _view.Render(CreateRenderDataForTab(tab));
 
             Assert.AreEqual(
-                "APPLY DEFAULTS",
+                expected,
                 GetField<Button>("_defaultsButton").GetComponentInChildren<TextMeshProUGUI>().text
             );
         }
@@ -1804,6 +1807,65 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         }
 
         [Test]
+        public void Controls_SearchText_LeavesRoomForClearAndReusesTheRightResetButton()
+        {
+            OptionsBindingRow[] bindings =
+            {
+                new("Strategy", "Pause", "Space"),
+                new("Strategy", "Messages", "J", customized: true),
+            };
+            _view.Render(CreateRenderDataForTab(OptionsMenuTab.Controls, bindings: bindings));
+            var search = _view.Controls.GetComponentInChildren<TMP_InputField>(true);
+            var clear = FindControlsButton("ClearSearch");
+            var restore = FindControlsButton("BindingRestore0");
+            Assert.IsFalse(clear.gameObject.activeSelf);
+            Assert.IsFalse(restore.gameObject.activeSelf);
+            search.text = "messages";
+            Canvas.ForceUpdateCanvases();
+            Assert.IsTrue(restore.gameObject.activeInHierarchy);
+            Assert.IsTrue(clear.gameObject.activeInHierarchy);
+            var viewportCorners = new Vector3[4];
+            search.textViewport.GetWorldCorners(viewportCorners);
+            var clearCorners = new Vector3[4];
+            ((RectTransform)clear.transform).GetWorldCorners(clearCorners);
+            Assert.LessOrEqual(viewportCorners[2].x, clearCorners[0].x);
+            clear.onClick.Invoke();
+            Assert.IsEmpty(search.text);
+            Assert.IsFalse(restore.gameObject.activeSelf);
+        }
+
+        [Test]
+        public void Controls_SearchAcrossTabs_RebindsOriginalRowAndClearsOnTabChange()
+        {
+            OptionsBindingRow[] bindings =
+            {
+                new("Global", "Quick Save", "F4", section: null),
+                new("Strategy", "Pause", "Space"),
+                new("Tactical", "Follow Gold Group", "F12"),
+            };
+            int requested = -1;
+            _view.Controls.RebindRequested += (index, _) => requested = index;
+            _view.Render(CreateRenderDataForTab(OptionsMenuTab.Controls, bindings: bindings));
+            var search = _view.Controls.GetComponentInChildren<TMP_InputField>(true);
+            search.text = "gold";
+            FindControlsButton("BindingPrimaryBadge0").onClick.Invoke();
+            Assert.AreEqual(2, requested);
+            search.text = "f4";
+            FindControlsButton("BindingPrimaryBadge0").onClick.Invoke();
+            Assert.AreEqual(0, requested);
+            search.text = "no match";
+            Assert.IsTrue(
+                _view
+                    .Controls.GetComponentsInChildren<TextMeshProUGUI>()
+                    .Any(field => field.name == "NoShortcuts")
+            );
+            FindControlsButton("StrategyControlsTab").onClick.Invoke();
+            Assert.IsEmpty(search.text);
+            FindControlsButton("BindingPrimaryBadge0").onClick.Invoke();
+            Assert.AreEqual(1, requested);
+        }
+
+        [Test]
         public void Controls_SwitchScopes_ReusesRowsForTheSelectedBindingMap()
         {
             int requestedRow = -1;
@@ -1865,10 +1927,12 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
             ScrollAreaView scroll = _view.Controls.GetComponentInChildren<ScrollAreaView>(true);
             RectTransform camera = (RectTransform)scroll.ContentRoot.Find("CameraSettings");
             Assert.IsTrue(camera.gameObject.activeInHierarchy);
+            Assert.IsTrue(FindControlsButton("BindingPrimaryBadge0").gameObject.activeInHierarchy);
             Assert.AreEqual("Tactical", _view.Controls.ActiveMap);
-            Assert.AreSame(
-                GetField<Sprite>("_rowActiveSprite"),
-                FindControlsButton("SpaceCombatControlsTab").GetComponent<Image>().sprite
+            Assert.IsTrue(
+                FindControlsButton("SpaceCombatControlsTab")
+                    .transform.Find("Underline")
+                    .gameObject.activeInHierarchy
             );
 
             CameraInversionSetting? requested = null;
@@ -1876,10 +1940,19 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
             camera.Find("CameraInversion1").GetComponentInChildren<Button>().onClick.Invoke();
             Assert.AreEqual(CameraInversionSetting.OrbitY, requested);
 
-            FindControlsButton("JumpToBindings").onClick.Invoke();
+            var header = (RectTransform)scroll.ContentRoot.Find("KeyBindingsHeader");
+            Assert.AreEqual(camera.rect.height, -header.anchoredPosition.y, 0.01f);
+            scroll.AlignContentTop(camera.rect.height);
             Assert.AreEqual(camera.rect.height, scroll.ContentRoot.anchoredPosition.y, 0.01f);
-            FindControlsButton("JumpToCamera").onClick.Invoke();
-            Assert.AreEqual(0f, scroll.ContentRoot.anchoredPosition.y, 0.01f);
+            Assert.IsTrue(camera.gameObject.activeInHierarchy);
+
+            var search = _view.Controls.GetComponentInChildren<TMP_InputField>(true);
+            search.text = "Action";
+            Assert.IsFalse(camera.gameObject.activeInHierarchy);
+            Assert.AreEqual(0f, header.anchoredPosition.y, 0.01f);
+            search.text = string.Empty;
+            Assert.IsTrue(camera.gameObject.activeInHierarchy);
+            Assert.AreEqual(camera.rect.height, -header.anchoredPosition.y, 0.01f);
         }
 
         /// <summary>

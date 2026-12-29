@@ -255,7 +255,7 @@ namespace Rebellion.Tests.Managers
         }
 
         [Test]
-        public void LoadBindingOverrides_OpenGameMenuPrimary_PreservesShiftEscapeShortcut()
+        public void LoadBindingOverrides_OpenGameMenuPrimary_RetainsCustomShortcut()
         {
             GameObject root = new GameObject("InputManager");
             try
@@ -263,14 +263,14 @@ namespace Rebellion.Tests.Managers
                 InputManager inputManager = root.AddComponent<InputManager>();
                 InputAction action = inputManager.Asset.FindAction("Global/OpenGameMenu", true);
                 int chord = FindBinding(action, "PrimaryChord");
-                action.ApplyBindingOverride(chord + 1, "<Keyboard>/ctrl");
-                action.ApplyBindingOverride(chord + 2, "<Keyboard>/m");
-                string json = inputManager.Asset.SaveBindingOverridesAsJson();
+                action.ApplyBindingOverride(chord + 2, "<Keyboard>/ctrl");
+                action.ApplyBindingOverride(chord + 1, "<Keyboard>/m");
+                string json = inputManager.SaveBindingOverrides();
 
                 inputManager.LoadBindingOverrides(json);
 
-                Assert.AreEqual("<Keyboard>/shift", action.bindings[chord + 1].effectivePath);
-                Assert.AreEqual("<Keyboard>/escape", action.bindings[chord + 2].effectivePath);
+                Assert.AreEqual("<Keyboard>/ctrl", action.bindings[chord + 2].effectivePath);
+                Assert.AreEqual("<Keyboard>/m", action.bindings[chord + 1].effectivePath);
             }
             finally
             {
@@ -293,8 +293,8 @@ namespace Rebellion.Tests.Managers
                     .Asset.FindAction($"Strategy/{actionName}", true);
                 int chord = FindBinding(action, "PrimaryChord");
 
-                Assert.AreEqual("<Keyboard>/alt", action.bindings[chord + 1].effectivePath);
-                Assert.AreEqual(keyPath, action.bindings[chord + 2].effectivePath);
+                Assert.AreEqual("<Keyboard>/alt", action.bindings[chord + 2].effectivePath);
+                Assert.AreEqual(keyPath, action.bindings[chord + 1].effectivePath);
             }
             finally
             {

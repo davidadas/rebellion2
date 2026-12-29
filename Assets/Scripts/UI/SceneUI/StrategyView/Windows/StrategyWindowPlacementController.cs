@@ -254,7 +254,7 @@ public sealed class StrategyWindowPlacementController
     /// </summary>
     /// <param name="prefab">The authored window prefab.</param>
     /// <returns>The centered source-space position.</returns>
-    private Vector2Int GetCenteredWindowPosition(MonoBehaviour prefab)
+    internal Vector2Int GetCenteredWindowPosition(MonoBehaviour prefab)
     {
         Vector2Int windowSize = windowLayer.GetWindowSize(prefab);
         RectInt bounds = GetWindowBounds();

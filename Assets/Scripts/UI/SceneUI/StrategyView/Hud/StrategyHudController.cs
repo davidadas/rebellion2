@@ -6,7 +6,6 @@ using Rebellion.Game.Factions;
 using Rebellion.Game.Messages;
 using Rebellion.Game.Results;
 using Rebellion.Game.UIState;
-using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 using Rebellion.PlayerRequests;
 using UnityEngine;
@@ -164,13 +163,11 @@ public sealed class StrategyHudController : IContextMenuReceiver
     }
 
     /// <summary>
-    /// Begins protocol-advisor construction targeting for a keyboard shortcut.
+    /// Routes an advisor shortcut to its command menu.
     /// </summary>
-    /// <param name="manufacturingType">The requested manufacturing category.</param>
-    public void BeginAdvisorConstruction(ManufacturingType manufacturingType)
-    {
-        advisorController.BeginConstruction(manufacturingType);
-    }
+    /// <param name="action">The requested command.</param>
+    internal void ExecuteAdvisorShortcut(StrategyMenuAction action) =>
+        advisorController.ExecuteShortcut(action);
 
     /// <summary>
     /// Plays the protocol advisor's authored rejection for a unit already in transit.

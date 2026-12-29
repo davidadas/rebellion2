@@ -145,8 +145,13 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Hud
             }
         }
 
-        [Test]
-        public void BeginConstruction_PlayerFaction_RoutesRequestedCategory()
+        [TestCase(StrategyMenuAction.AdvisorBuildShips, ManufacturingType.Ship)]
+        [TestCase(StrategyMenuAction.AdvisorBuildTroops, ManufacturingType.Troop)]
+        [TestCase(StrategyMenuAction.AdvisorBuildFacilities, ManufacturingType.Building)]
+        public void ExecuteShortcut_PlayerFaction_RoutesRequestedCategory(
+            StrategyMenuAction action,
+            ManufacturingType expected
+        )
         {
             StrategyAdvisorController controller = new StrategyAdvisorController(
                 () => new Faction(),
@@ -157,14 +162,14 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Hud
             TestActions actions = new TestActions();
             controller.Initialize(actions);
 
-            controller.BeginConstruction(ManufacturingType.Ship);
+            controller.ExecuteShortcut(action);
 
-            Assert.AreEqual(ManufacturingType.Ship, actions.ConstructionType);
+            Assert.AreEqual(expected, actions.ConstructionType);
             Assert.AreEqual(Vector2Int.zero, actions.ConstructionSource);
         }
 
         [Test]
-        public void BeginConstruction_WithoutPlayerFaction_DoesNotRouteRequest()
+        public void ExecuteShortcut_WithoutPlayerFaction_DoesNotRouteRequest()
         {
             StrategyAdvisorController controller = new StrategyAdvisorController(
                 () => null,
@@ -175,7 +180,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Hud
             TestActions actions = new TestActions();
             controller.Initialize(actions);
 
-            controller.BeginConstruction(ManufacturingType.Ship);
+            controller.ExecuteShortcut(StrategyMenuAction.AdvisorBuildShips);
 
             Assert.IsNull(actions.ConstructionType);
         }

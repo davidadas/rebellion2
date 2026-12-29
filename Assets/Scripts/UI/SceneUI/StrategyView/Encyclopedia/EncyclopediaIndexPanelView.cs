@@ -257,6 +257,12 @@ public sealed class EncyclopediaIndexPanelView : MonoBehaviour
     }
 
     /// <summary>
+    /// Navigates the visible index with the same selection callback as a row click.
+    /// </summary>
+    /// <param name="movement">The movement in displayed row order.</param>
+    internal void NavigateRows(ListNavigation movement) => RowsList.Navigate(movement);
+
+    /// <summary>
     /// Forwards selection from one reusable index row.
     /// </summary>
     /// <param name="row">The selected row.</param>

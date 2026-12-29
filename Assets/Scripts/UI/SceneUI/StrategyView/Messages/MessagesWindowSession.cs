@@ -40,12 +40,29 @@ internal sealed class MessagesWindowSession
     /// Selects a semantic tab and clears state that does not carry between categories.
     /// </summary>
     /// <param name="tab">The semantic tab to display.</param>
-    public void SelectTab(MessagesTab tab)
+    /// <param name="currentMessages">Reports visible in this category, oldest first.</param>
+    /// <param name="preserveSelection">Whether to keep a keyboard selection across categories.</param>
+    public void SelectTab(
+        MessagesTab tab,
+        IReadOnlyList<Message> currentMessages,
+        bool preserveSelection = false
+    )
     {
         Generation++;
         ActiveTab = tab;
         DetailVisible = false;
-        ClearSelection();
+        Reconcile(currentMessages);
+        if (!preserveSelection)
+        {
+            ClearSelection();
+            return;
+        }
+
+        // The original list focuses the first surviving selection, or the top
+        // report when none survived. Giving it focus does not mark it read.
+        selectedMessageId = GetFirstSelectedMessageID();
+        if (selectedMessageId == null && messages.Count != 0)
+            SelectOnly(messages[messages.Count - 1]);
     }
 
     /// <summary>
@@ -132,6 +149,11 @@ internal sealed class MessagesWindowSession
     /// <returns>The selected message identifiers.</returns>
     public IReadOnlyCollection<string> GetSelectedMessageIDs()
     {
+        // The detail panel exposes just one report, even after opening it
+        // from a list containing several selected reports.
+        if (DetailVisible && selectedMessageId != null)
+            return Array.AsReadOnly(new[] { selectedMessageId });
+
         string[] result = new string[selectedMessageIds.Count];
         selectedMessageIds.CopyTo(result);
         return Array.AsReadOnly(result);
@@ -156,9 +178,10 @@ internal sealed class MessagesWindowSession
     }
 
     /// <summary>
-    /// Selects the nearest unselected message above the primary row, falling back below it.
+    /// Selects the nearest remaining report in display order, falling back to the other side.
     /// </summary>
-    public void SelectAdjacentMessage()
+    /// <param name="preferOlder">Whether to start below the deleted row in the newest-first list.</param>
+    public void SelectAdjacentMessage(bool preferOlder = false)
     {
         int selectedIndex = FindMessageIndex(messages, selectedMessageId);
         if (selectedIndex < 0)
@@ -167,29 +190,25 @@ internal sealed class MessagesWindowSession
             return;
         }
 
-        for (int index = selectedIndex + 1; index < messages.Count; index++)
-        {
-            Message message = messages[index];
-            string messageId = GetMessageID(message);
-            if (messageId != null && !selectedMessageIds.Contains(messageId))
-            {
-                SelectOnly(message);
-                return;
-            }
-        }
+        int step = preferOlder ? -1 : 1;
+        SelectOnly(FindNeighbor(step) ?? FindNeighbor(-step));
 
-        for (int index = selectedIndex - 1; index >= 0; index--)
+        Message FindNeighbor(int direction)
         {
-            Message message = messages[index];
-            string messageId = GetMessageID(message);
-            if (messageId != null && !selectedMessageIds.Contains(messageId))
+            for (
+                int index = selectedIndex + direction;
+                index >= 0 && index < messages.Count;
+                index += direction
+            )
             {
-                SelectOnly(message);
-                return;
+                Message candidate = messages[index];
+                string id = GetMessageID(candidate);
+                if (id != null && (DetailVisible || !selectedMessageIds.Contains(id)))
+                    return candidate;
             }
-        }
 
-        ClearSelection();
+            return null;
+        }
     }
 
     /// <summary>

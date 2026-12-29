@@ -76,6 +76,21 @@ public sealed class StrategyContextMenuRouter : ICancelable
     }
 
     /// <summary>
+    /// Dismisses an open command menu without redirecting a shortcut to another window.
+    /// </summary>
+    /// <param name="active">The intended recipient of the shortcut.</param>
+    /// <returns>True if the active window owns the menu or no menu was open.</returns>
+    internal bool DismissMenuForShortcut(UIWindow active)
+    {
+        if (!IsOpen)
+            return true;
+
+        UIWindow owner = contextMenuPresenter.Window;
+        TryCancel();
+        return owner != null && owner == active;
+    }
+
+    /// <summary>
     /// Runs a command on the active selection. Only movement permits an unselected pointer target.
     /// </summary>
     /// <param name="eventData">The current pointer raycast.</param>
@@ -92,13 +107,8 @@ public sealed class StrategyContextMenuRouter : ICancelable
     {
         UIWindow active = windowManager.LastInteractedWindow;
         bool menuOpen = IsOpen;
-        if (menuOpen)
-        {
-            UIWindow owner = contextMenuPresenter.Window;
-            TryCancel();
-            if (owner == null || owner != active)
-                return false;
-        }
+        if (menuOpen && !DismissMenuForShortcut(active))
+            return false;
 
         if (active != null && eventData == null)
         {

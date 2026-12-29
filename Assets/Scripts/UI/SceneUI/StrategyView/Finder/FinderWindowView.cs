@@ -494,6 +494,23 @@ public sealed class FinderWindowView : MonoBehaviour
     }
 
     /// <summary>
+    /// Moves within the finder results, or focuses the name filter on Up before selection.
+    /// </summary>
+    /// <param name="movement">The movement in displayed row order.</param>
+    internal void NavigateRows(ListNavigation movement)
+    {
+        if (lastData == null)
+            return;
+        if (movement == ListNavigation.Up && lastData.SelectedIndex < 0)
+        {
+            labelInputField.Select();
+            labelInputField.ActivateInputField();
+            return;
+        }
+        rowsList?.Navigate(movement);
+    }
+
+    /// <summary>
     /// Emits one visible-row selection gesture.
     /// </summary>
     /// <param name="row">The selected row view.</param>

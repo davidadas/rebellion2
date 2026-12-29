@@ -327,6 +327,22 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Construction
         }
 
         [Test]
+        public void StepQuantity_BuildCount_StopsAtOneAndUsesTheDisplayedCount()
+        {
+            ConstructionWindowView view = OpenAdvisorWindow(out UIWindow window);
+            TMP_InputField input = view.GetComponentInChildren<TMP_InputField>(true);
+            view.RequestBuildCount("1");
+            _controller.StepQuantity(view, false);
+            _controller.RenderWindow(view, window, true);
+            Assert.AreEqual("1", input.text);
+
+            view.RequestBuildCount("12");
+            _controller.StepQuantity(view, true);
+            _controller.RenderWindow(view, window, true);
+            Assert.AreEqual("13", input.text);
+        }
+
+        [Test]
         public void BuildCountSubmitted_ValidInteger_UpdatesRenderedQuantity()
         {
             ConstructionWindowView view = OpenAdvisorWindow(out UIWindow window);
@@ -407,6 +423,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Construction
             SetBuildTemplates();
             OpenAdvisorWindow(out UIWindow window);
 
+            Assert.IsTrue(_controller.OwnsSubmit);
             Assert.IsTrue(_controller.TrySubmitActiveWindow());
 
             Assert.IsNotNull(
@@ -418,6 +435,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Construction
         [Test]
         public void TrySubmitActiveWindow_NoConstructionWindow_ReturnsFalse()
         {
+            Assert.IsFalse(_controller.OwnsSubmit);
             Assert.IsFalse(_controller.TrySubmitActiveWindow());
         }
 

@@ -76,6 +76,54 @@ namespace Rebellion.Tests.UI.Input
         }
 
         [UnityTest]
+        public IEnumerator Process_CycleFocus_EnterDoesNotReactivateThePreviousWindow()
+        {
+            var manager = _root.AddComponent<UIWindowManager>();
+            UIWindow CreateWindow(int id)
+            {
+                var panel = new GameObject(
+                    "Window",
+                    typeof(RectTransform),
+                    typeof(CanvasGroup),
+                    typeof(UIWindow)
+                );
+                panel.transform.SetParent(_root.transform, false);
+                var window = panel.GetComponent<UIWindow>();
+                window.Configure(id, 0, 0, 200, 100, modal: false, canFocus: true, canMove: false);
+                manager.Register(window, behind: false);
+                return window;
+            }
+
+            UIWindow first = CreateWindow(1);
+            UIWindow second = CreateWindow(2);
+            Button tab = CreateButton("Personnel", 30);
+            tab.transform.SetParent(first.transform, false);
+            int presses = 0;
+            tab.onClick.AddListener(() =>
+            {
+                first.RequestFocus();
+                presses++;
+            });
+            yield return null;
+            QueueMouse(Position(tab), true);
+            QueueMouse(Position(tab), false);
+            ProcessFrame();
+            Assert.AreSame(first, manager.ActiveWindow);
+            Assert.AreSame(tab.gameObject, _events.currentSelectedGameObject);
+            Assert.AreEqual(1, presses);
+
+            manager.Focus(first);
+            Assert.AreSame(tab.gameObject, _events.currentSelectedGameObject);
+            manager.CycleFocus(true);
+            Assert.AreSame(second, manager.ActiveWindow);
+            _legacyInput.Submit = true;
+            ProcessFrame();
+
+            Assert.AreEqual(1, presses);
+            Assert.AreSame(second, manager.ActiveWindow);
+        }
+
+        [UnityTest]
         [Category("RequiresMedia")]
         public IEnumerator Process_DefenseTabsWithOverlappingClickFrames_DeliversEveryClick()
         {
@@ -473,6 +521,124 @@ namespace Rebellion.Tests.UI.Input
             ProcessFrame();
 
             Assert.AreEqual(0, secondClicks);
+        }
+
+        [UnityTest]
+        public IEnumerator Process_WheelShortcut_LeavesOnlyUnassignedMotionForTheList()
+        {
+            Button button = CreateButton("Button", 30);
+            QueuedMouseTestPointer pointer =
+                button.gameObject.AddComponent<QueuedMouseTestPointer>();
+            yield return null;
+
+            InputSystem.AddDevice<Keyboard>();
+            var manager = _root.AddComponent<InputManager>();
+            InputActionMap strategy = manager.Asset.FindActionMap("Strategy", true);
+            InputAction page = strategy.FindAction("ScrollPageDown", true);
+            page.ApplyBindingOverride(0, "<Mouse>/scroll/up");
+            int pages = 0;
+            manager.ShortcutInput += (action, control, complete) =>
+            {
+                if (action == page)
+                {
+                    if (complete)
+                        pages++;
+                    UIInputFocus.ConsumeShortcut(control);
+                }
+            };
+            strategy.Enable();
+            Scroll(0.5f);
+            Scroll(0.5f);
+            Scroll(1);
+            Assert.AreEqual(2, pages);
+            Assert.IsEmpty(pointer.Scrolls);
+
+            page.RemoveAllBindingOverrides();
+            Scroll(1);
+            Assert.AreEqual(2, pages);
+            CollectionAssert.AreEqual(new[] { Vector2.up }, pointer.Scrolls);
+
+            void Scroll(float delta)
+            {
+                _legacyInput.Scroll = Vector2.up * delta;
+                InputSystem.QueueStateEvent(
+                    _mouse,
+                    new InputSystemMouseState
+                    {
+                        position = Position(button),
+                        scroll = _legacyInput.Scroll,
+                    }
+                );
+                ProcessFrame();
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator Process_PauseShortcut_DoesNotAlsoSubmitSelectedRow()
+        {
+            Button button = CreateButton("Button", 30);
+            QueuedMouseTestPointer pointer =
+                button.gameObject.AddComponent<QueuedMouseTestPointer>();
+            yield return null;
+            _events.SetSelectedGameObject(button.gameObject);
+
+            Keyboard keyboard = InputSystem.AddDevice<Keyboard>();
+            var manager = _root.AddComponent<InputManager>();
+            InputActionMap strategy = manager.Asset.FindActionMap("Strategy", true);
+            InputAction pause = strategy.FindAction("PauseGame", true);
+            int pauses = 0;
+            manager.ShortcutInput += (action, control, _) =>
+            {
+                if (action == pause)
+                {
+                    pauses++;
+                    UIInputFocus.ConsumeShortcut(control);
+                }
+            };
+            strategy.Enable();
+            _legacyInput.Submit = true;
+            for (int pass = 0; pass < 2; pass++)
+            {
+                if (pass == 1)
+                    InputSystem.RemoveDevice(_mouse);
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.Space));
+                ProcessFrame();
+                Assert.AreEqual(pass + 1, pauses);
+                Assert.AreEqual(pass, pointer.Submits);
+
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.Enter));
+                ProcessFrame();
+                Assert.AreEqual(pass + 1, pointer.Submits);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator Process_HeldShortcut_DoesNotMoveSelectionUntilAnotherPress()
+        {
+            Button start = CreateButton("Start", 30);
+            Button next = CreateButton("Next", 90);
+            start.navigation = new Navigation
+            {
+                mode = Navigation.Mode.Explicit,
+                selectOnDown = next,
+            };
+            yield return null;
+            _events.SetSelectedGameObject(start.gameObject);
+            Keyboard keyboard = InputSystem.AddDevice<Keyboard>();
+            InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.DownArrow));
+            InputSystem.Update();
+            UIInputFocus.ConsumeShortcut(keyboard.downArrowKey);
+            _legacyInput.Vertical = -1;
+            _events.ProcessFrame();
+            Assert.AreSame(start.gameObject, _events.currentSelectedGameObject);
+            ProcessFrame();
+            Assert.AreSame(start.gameObject, _events.currentSelectedGameObject);
+
+            InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+            InputSystem.Update();
+            InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.DownArrow));
+            ProcessFrame();
+            Assert.AreSame(next.gameObject, _events.currentSelectedGameObject);
         }
 
         [UnityTest]
@@ -975,6 +1141,7 @@ namespace Rebellion.Tests.UI.Input
         public bool Down;
         public bool Up;
         public bool Submit;
+        public float Vertical;
         public Vector2 Scroll;
         public override bool mousePresent => true;
         public override Vector2 mousePosition => Position;
@@ -1003,11 +1170,11 @@ namespace Rebellion.Tests.UI.Input
         public override bool GetMouseButton(int button) => false;
 
         /// <summary>
-        /// Suppresses automatic axis navigation in pointer tests.
+        /// Supplies the simulated vertical axis for keyboard navigation tests.
         /// </summary>
         /// <param name="axisName">The requested axis.</param>
-        /// <returns>A neutral axis value.</returns>
-        public override float GetAxisRaw(string axisName) => 0;
+        /// <returns>The requested vertical value, or zero for another axis.</returns>
+        public override float GetAxisRaw(string axisName) => axisName == "Vertical" ? Vertical : 0;
 
         /// <summary>
         /// Reports an explicitly requested keyboard submit.

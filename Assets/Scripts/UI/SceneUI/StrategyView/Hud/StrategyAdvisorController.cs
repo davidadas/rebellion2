@@ -166,19 +166,21 @@ public sealed class StrategyAdvisorController : IContextMenuReceiver
     }
 
     /// <summary>
-    /// Begins construction targeting from the protocol advisor's authored position.
+    /// Runs an enabled command through the protocol advisor menu at its authored position.
     /// </summary>
-    /// <param name="manufacturingType">The requested manufacturing category.</param>
-    public void BeginConstruction(ManufacturingType manufacturingType)
+    /// <param name="action">The advisor command assigned to the shortcut.</param>
+    internal void ExecuteShortcut(StrategyMenuAction action)
     {
         EnsureInitialized();
-        if (getPlayerFaction() == null)
+        var commands = BuildCommandMenu(getPlayerFaction());
+        var command = commands.FirstOrDefault(item => item.Action == action);
+        if (command?.Enabled != true)
             return;
 
         RectInt? protocolBounds = ToRect(theme?.ProtocolSourceLayout);
         int sourceX = protocolBounds?.x + protocolBounds?.width / 2 ?? 0;
         int sourceY = protocolBounds?.y + protocolBounds?.height / 2 ?? 0;
-        actions.BeginAdvisorConstruction(manufacturingType, sourceX, sourceY);
+        OnContextMenuCommandSelected(CreateContextMenuRequest(commands, sourceX, sourceY), command);
     }
 
     /// <summary>

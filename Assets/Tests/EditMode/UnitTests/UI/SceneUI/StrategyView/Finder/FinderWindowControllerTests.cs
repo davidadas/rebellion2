@@ -137,6 +137,19 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Finder
         }
 
         [Test]
+        public void ChangeTab_SystemFinder_UsesNeighborAndReturnsToFirstAtTheEdge()
+        {
+            _controller.Open(FinderMode.Systems);
+            var view = (FinderWindowView)_windowManager.ActiveWindow.Content;
+            _controller.ChangeTab(view, false);
+            Assert.AreEqual(0, _controller.GetState(view).ActiveTab);
+            _controller.ChangeTab(view, true);
+            Assert.AreEqual(1, _controller.GetState(view).ActiveTab);
+            _controller.ChangeTab(view, false);
+            Assert.AreEqual(0, _controller.GetState(view).ActiveTab);
+        }
+
+        [Test]
         public void SearchInput_BoundWindow_UpdatesControllerSessionAndMarksDirty()
         {
             _controller.Open(FinderMode.Fleets);

@@ -69,6 +69,7 @@ internal sealed class OptionsSettingsSession
     private int _snapshotAutosavesToKeep;
     private IdleBarLocation _snapshotIdleBarLocation;
     private GameLaunchSpeed _snapshotGameLaunchSpeed;
+    private bool _snapshotOriginalControls;
     private string _snapshotBindingOverrides = string.Empty;
     private bool _inputDiffersFromSnapshot;
 
@@ -533,13 +534,22 @@ internal sealed class OptionsSettingsSession
     /// </summary>
     internal void MarkInputChanged()
     {
-        _inputDiffersFromSnapshot =
-            _inputManager.TrySaveBindingOverrides(out string bindingOverrides)
-            && !string.Equals(
-                bindingOverrides,
-                _snapshotBindingOverrides,
-                StringComparison.Ordinal
-            );
+        // The selected preset and its key overrides must be saved or discarded together.
+        if (!_inputManager.TrySaveBindingOverrides(out string bindingOverrides))
+        {
+            Input.OriginalControls = _snapshotOriginalControls;
+            _inputDiffersFromSnapshot = false;
+        }
+        else
+        {
+            _inputDiffersFromSnapshot =
+                Input.OriginalControls != _snapshotOriginalControls
+                || !string.Equals(
+                    bindingOverrides,
+                    _snapshotBindingOverrides,
+                    StringComparison.Ordinal
+                );
+        }
         RefreshDirtyState();
     }
 
@@ -554,7 +564,8 @@ internal sealed class OptionsSettingsSession
         active.UserInterface = _draft.UserInterface;
         active.Audio = _draft.Audio;
         active.Video = _draft.Video;
-        active.Input = _draft.Input;
+        // The current battle reads camera settings from this instance for its lifetime.
+        JsonUtility.FromJsonOverwrite(JsonUtility.ToJson(_draft.Input), active.Input);
         active.Analytics = _draft.Analytics;
     }
 
@@ -599,6 +610,7 @@ internal sealed class OptionsSettingsSession
         _snapshotIdleBarLocation = UserInterface.IdleBarLocation;
         _snapshotGameLaunchSpeed = Gameplay.GameLaunchSpeed;
         _snapshotAnalyticsConsent = Analytics.Consent;
+        _snapshotOriginalControls = Input.OriginalControls;
         _snapshotBindingOverrides = _inputManager.TrySaveBindingOverrides(
             out string bindingOverrides
         )

@@ -263,6 +263,13 @@ public sealed class EncyclopediaWindowController
     }
 
     /// <summary>
+    /// Returns the active article to its index using the toolbar command.
+    /// </summary>
+    /// <param name="view">The focused encyclopedia.</param>
+    internal void ShowIndex(EncyclopediaWindowView view) =>
+        HandleCommandRequested(view, EncyclopediaWindowCommand.ShowIndex);
+
+    /// <summary>
     /// Applies one semantic Encyclopedia command.
     /// </summary>
     /// <param name="view">The Encyclopedia view that emitted the command.</param>
@@ -378,6 +385,30 @@ public sealed class EncyclopediaWindowController
         session.SetSearchText(searchText);
         RefreshSession(session);
         markDirty();
+    }
+
+    /// <summary>
+    /// Changes the index category, or the current entry when reading an article.
+    /// </summary>
+    /// <param name="view">The active encyclopedia.</param>
+    /// <param name="forward">Whether to go to the next category or entry.</param>
+    internal void ChangeTab(EncyclopediaWindowView view, bool forward)
+    {
+        EncyclopediaWindowSession session = GetSession(view);
+        if (session.Panel)
+        {
+            if (forward)
+                HandleNextRequested(view);
+            else
+                HandlePreviousRequested(view);
+            return;
+        }
+        int index = UIWindowManager.GetAdjacentTabIndex(
+            EncyclopediaWindowTabCatalog.GetIndex(session.ActiveTab),
+            EncyclopediaWindowTabCatalog.Count,
+            forward
+        );
+        HandleTabSelected(view, EncyclopediaWindowTabCatalog.GetTab(index));
     }
 
     /// <summary>

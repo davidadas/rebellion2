@@ -6,8 +6,11 @@ using NUnit.Framework;
 using Rebellion.Game;
 using Rebellion.Game.Encyclopedia;
 using Rebellion.Game.Factions;
+using Rebellion.Game.Galaxy;
 using Rebellion.Game.Messages;
 using Rebellion.Game.Missions;
+using Rebellion.Game.PlayerRequests;
+using Rebellion.PlayerRequests;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
@@ -19,6 +22,205 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Messages
     {
         private const string _strategyViewPrefabPath =
             "Assets/Prefabs/UI/StrategyView/StrategyViewRoot.prefab";
+
+        [TestCase(false)]
+        [TestCase(true)]
+        [Category("RequiresMedia")]
+        public void NavigateRows_MissionDetail_OnlyOriginalArrowsScrollTheOpenReport(bool original)
+        {
+            Message other = CreateMessage("older");
+            var report = new StatusMessage(
+                MessageType.Fleet,
+                "Report",
+                string.Join("\n", Enumerable.Repeat("A long report", 45))
+            )
+            {
+                InstanceID = "report",
+                MissionInstanceID = "mission",
+                MissionContinuationPending = true,
+            };
+            var (root, _, controller, view) = OpenMessagesWindow(
+                new Message[] { other, report },
+                () => default,
+                AddWorkingMission,
+                originalControls: original
+            );
+            try
+            {
+                controller.OpenDetail(report, MessagesTab.Fleet);
+                controller.RenderWindows();
+                ScrollAreaView text = view.GetComponentInChildren<ScrollAreaView>();
+                view.NavigateRows(ListNavigation.Down);
+                for (int frame = 0; frame < 30; frame++)
+                    text.AdvanceScroll(0.04f);
+                Assert.AreEqual(original, report.MissionContinuationPending);
+                Assert.AreEqual(!original, other.Read);
+                if (original)
+                {
+                    Assert.Greater(text.ContentRoot.anchoredPosition.y, 0f);
+                    view.NavigateRows(ListNavigation.Up);
+                    for (int frame = 0; frame < 30; frame++)
+                        text.AdvanceScroll(0.04f);
+                    Assert.AreEqual(0f, text.ContentRoot.anchoredPosition.y, 0.1f);
+                    Assert.IsTrue(controller.OwnsSubmit);
+                }
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(root);
+            }
+        }
+
+        [Test]
+        [Category("RequiresMedia")]
+        public void ChangeTab_MissionDetail_DoesNotChooseContinueForThePlayer()
+        {
+            Message report = CreateMessage("report");
+            report.MissionInstanceID = "mission";
+            report.MissionContinuationPending = true;
+            var (root, _, controller, view) = OpenMessagesWindow(
+                new[] { report },
+                () => default,
+                AddWorkingMission,
+                originalControls: true
+            );
+            try
+            {
+                controller.OpenDetail(report, MessagesTab.Fleet);
+                controller.RenderWindows();
+                controller.ChangeTab(view, true);
+                Assert.IsTrue(report.MissionContinuationPending);
+                Assert.IsTrue(controller.IsDetailVisible(view));
+                Assert.AreEqual(MessagesTab.Fleet, controller.GetActiveTab(view));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(root);
+            }
+        }
+
+        [Test]
+        [Category("RequiresMedia")]
+        public void NavigateRows_OriginalControls_OnlyDisplayingTheSubjectMarksTheReportRead()
+        {
+            Message first = CreateMessage("first");
+            first.NavigationTargetInstanceID = "target";
+            Message second = CreateMessage("second");
+            var actions = new TestActions();
+            var (root, _, controller, view) = OpenMessagesWindow(
+                new[] { first, second },
+                () => default,
+                actions: actions,
+                originalControls: true
+            );
+            try
+            {
+                view.NavigateRows(ListNavigation.Last);
+                controller.RenderWindows();
+                Assert.IsFalse(first.Read);
+                Assert.IsFalse(second.Read);
+                Button target = view.GetComponentsInChildren<Button>()
+                    .Single(button => button.name == "SignalTargetButtonImage");
+                Assert.IsTrue(target.interactable);
+                target.onClick.Invoke();
+                Assert.AreEqual("target", actions.OpenedTarget);
+                Assert.IsTrue(first.Read);
+                Assert.IsFalse(second.Read);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(root);
+            }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        [Category("RequiresMedia")]
+        public void Delete_FromDisplayedReport_LeavesTheOtherSelectedReportsAlone(bool original)
+        {
+            Message oldest = CreateMessage("oldest");
+            Message middle = CreateMessage("middle");
+            Message newest = CreateMessage("newest");
+            var (root, faction, controller, view) = OpenMessagesWindow(
+                new[] { oldest, middle, newest },
+                () => default,
+                originalControls: original
+            );
+            var input = new UnityEngine.InputSystem.InputTestFixture();
+            input.Setup();
+            try
+            {
+                var keyboard =
+                    UnityEngine.InputSystem.InputSystem.AddDevice<UnityEngine.InputSystem.Keyboard>();
+                Button Find(string name) =>
+                    view.GetComponentsInChildren<Button>(true)
+                        .Single(button => button.name == name);
+                SelectMessage(view, middle.InstanceID);
+                controller.RenderWindows();
+                Find("SelectAllButtonImage").onClick.Invoke();
+                controller.RenderWindows();
+                Find("DisplayButtonImage").onClick.Invoke();
+                controller.RenderWindows();
+                Assert.IsTrue(controller.IsDetailVisible(view));
+                Assert.IsTrue(middle.Read);
+
+                input.Press(keyboard.deleteKey);
+                UIComponentTestHelper.InvokeLifecycle(view, "Update");
+                controller.RenderWindows();
+
+                CollectionAssert.AreEqual(
+                    new[] { oldest, newest },
+                    faction.Messages[MessageType.Fleet]
+                );
+                Assert.AreEqual(original, controller.IsDetailVisible(view));
+                Assert.AreEqual(original, oldest.Read);
+                Assert.AreEqual(!original, newest.Read);
+            }
+            finally
+            {
+                input.TearDown();
+                UnityEngine.Object.DestroyImmediate(root);
+            }
+        }
+
+        [Test]
+        [Category("RequiresMedia")]
+        public async Task MessageRemovalRequested_DelayedDeletion_LeavesTheNewSelectionAloneAsync()
+        {
+            Message oldest = CreateMessage("oldest");
+            Message middle = CreateMessage("middle");
+            Message newest = CreateMessage("newest");
+            TaskCompletionSource<PlayerRequestOutcome> completion = new();
+            RecordingPlayerRequestDispatcher dispatcher = new(_ => completion.Task);
+            var (root, faction, controller, view) = OpenMessagesWindow(
+                new[] { oldest, middle, newest },
+                () => default,
+                dispatcher: dispatcher,
+                originalControls: true
+            );
+            try
+            {
+                RemoveSelectedMessages(view);
+                Assert.AreEqual(1, dispatcher.Requests.Count);
+                SelectMessage(view, oldest.InstanceID);
+                controller.RenderWindows();
+                faction.Messages[MessageType.Fleet].Remove(newest);
+                completion.SetResult(new PlayerRequestOutcome(true));
+                await Task.Yield();
+                controller.RenderWindows();
+
+                RemoveSelectedMessages(view);
+                Assert.AreEqual(2, dispatcher.Requests.Count);
+                Assert.IsInstanceOf<RemoveMessagesRequest>(dispatcher.Requests[1]);
+                var removal = (RemoveMessagesRequest)dispatcher.Requests[1];
+                CollectionAssert.AreEqual(new[] { oldest.InstanceID }, removal.MessageIDs);
+            }
+            finally
+            {
+                completion.TrySetResult(new PlayerRequestOutcome(false));
+                UnityEngine.Object.DestroyImmediate(root);
+            }
+        }
 
         [TestCase(MessagesTab.All)]
         [TestCase(MessagesTab.Fleet)]
@@ -163,6 +365,61 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Messages
                 UnityEngine.Object.DestroyImmediate(secondBackground);
                 UnityEngine.Object.DestroyImmediate(dependencies);
                 DestroyAudioManagers();
+            }
+        }
+
+        [ExecuteAlways]
+        private sealed class ReportEventSystem : EventSystem { }
+
+        [TestCase(false, false)]
+        [TestCase(true, false)]
+        [TestCase(false, true)]
+        [TestCase(true, true)]
+        [Category("RequiresMedia")]
+        public void NavigateRows_FocusedReport_TracksTheTargetOfRemoval(bool page, bool original)
+        {
+            Message oldest = CreateMessage("oldest");
+            Message middle = CreateMessage("middle");
+            Message newest = CreateMessage("newest");
+            var (root, faction, controller, view) = OpenMessagesWindow(
+                new[] { oldest, middle, newest },
+                () => default,
+                originalControls: original
+            );
+            EventSystem previous = EventSystem.current;
+            var host = new GameObject("Report input", typeof(ReportEventSystem));
+            EventSystem events = host.GetComponent<EventSystem>();
+            EventSystem.current = events;
+            try
+            {
+                SelectMessage(view, newest.InstanceID);
+                controller.RenderWindows();
+                view.NavigateRows(page ? ListNavigation.PageDown : ListNavigation.Down);
+                controller.RenderWindows();
+                var focused = events.currentSelectedGameObject.GetComponent<MessageWindowRowView>();
+                Assert.AreEqual(page ? oldest.InstanceID : middle.InstanceID, focused.MessageId);
+                RemoveSelectedMessages(view);
+                controller.RenderWindows();
+
+                var remaining =
+                    events.currentSelectedGameObject.GetComponent<MessageWindowRowView>();
+                Message expected =
+                    page ? middle
+                    : original ? oldest
+                    : newest;
+                Assert.AreEqual(expected.InstanceID, remaining.MessageId);
+                Assert.AreEqual(!original, expected.Read);
+                CollectionAssert.AreEqual(
+                    new[] { page ? middle : oldest, newest },
+                    faction.Messages[MessageType.Fleet]
+                );
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(root);
+                UnityEngine.Object.DestroyImmediate(host);
+                if (previous != null)
+                    EventSystem.current = previous;
             }
         }
 
@@ -319,13 +576,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Messages
             message.MissionContinuationPending = true;
             TestActions actions = new TestActions();
             (GameObject root, _, MessagesWindowController controller, MessagesWindowView view) =
-                OpenMessagesWindow(
-                    new[] { message },
-                    () => default,
-                    game =>
-                        game.AddSceneNodeByInstanceID(CreateWorkingMission("mission", "FNALL1")),
-                    actions
-                );
+                OpenMessagesWindow(new[] { message }, () => default, AddWorkingMission, actions);
 
             try
             {
@@ -351,33 +602,66 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Messages
 
         [Test]
         [Category("RequiresMedia")]
-        public void MissionContinueRequested_PendingReport_ReturnsToIndexWithoutAbortingMission()
+        public void TrySubmitActiveWindow_ActiveDetail_OpensItsTarget()
+        {
+            Message message = CreateMessage("report");
+            message.NavigationTargetInstanceID = "target";
+            var actions = new TestActions();
+            var (root, _, controller, view) = OpenMessagesWindow(
+                new[] { message },
+                () => default,
+                actions: actions
+            );
+            try
+            {
+                SelectMessage(view, message.InstanceID);
+                Assert.IsFalse(controller.OwnsSubmit);
+                Assert.IsFalse(controller.TrySubmitActiveWindow());
+                Assert.IsNull(actions.OpenedTarget);
+                controller.OpenDetail(message, MessagesTab.Fleet);
+                controller.RenderWindows();
+                Assert.IsTrue(controller.OwnsSubmit);
+                Assert.IsTrue(controller.TrySubmitActiveWindow());
+                Assert.AreEqual("target", actions.OpenedTarget);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(root);
+            }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        [Category("RequiresMedia")]
+        public void MissionContinueRequested_PendingReport_ReturnsToIndexWithoutAbortingMission(
+            bool submit
+        )
         {
             Message message = CreateMessage("report");
             message.MissionInstanceID = "mission";
+            message.NavigationTargetInstanceID = "target";
             message.MissionContinuationPending = true;
             TestActions actions = new TestActions();
             (GameObject root, _, MessagesWindowController controller, MessagesWindowView view) =
-                OpenMessagesWindow(
-                    new[] { message },
-                    () => default,
-                    game =>
-                        game.AddSceneNodeByInstanceID(CreateWorkingMission("mission", "FNALL1")),
-                    actions
-                );
+                OpenMessagesWindow(new[] { message }, () => default, AddWorkingMission, actions);
 
             try
             {
                 controller.OpenDetail(message, MessagesTab.Fleet);
                 controller.RenderWindows();
 
-                view.GetComponentsInChildren<Button>(true)
-                    .Single(button => button.name == "MissionContinueButton")
-                    .onClick.Invoke();
+                Button continueButton = view.GetComponentsInChildren<Button>()
+                    .Single(button => button.name == "MissionContinueButton");
+                Assert.IsTrue(continueButton.interactable);
+                if (submit)
+                    Assert.IsTrue(controller.TrySubmitActiveWindow());
+                else
+                    continueButton.onClick.Invoke();
                 controller.RenderWindows();
 
                 Assert.IsFalse(message.MissionContinuationPending);
                 Assert.IsNull(actions.AbortedMissionInstanceId);
+                Assert.IsNull(actions.OpenedTarget);
                 AssertMessageIndexVisible(controller, view, message.InstanceID);
             }
             finally
@@ -395,13 +679,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Messages
             message.MissionContinuationPending = true;
             TestActions actions = new TestActions();
             (GameObject root, _, MessagesWindowController controller, MessagesWindowView view) =
-                OpenMessagesWindow(
-                    new[] { message },
-                    () => default,
-                    game =>
-                        game.AddSceneNodeByInstanceID(CreateWorkingMission("mission", "FNALL1")),
-                    actions
-                );
+                OpenMessagesWindow(new[] { message }, () => default, AddWorkingMission, actions);
 
             try
             {
@@ -425,6 +703,67 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Messages
 
         [Test]
         [Category("RequiresMedia")]
+        public void OpenTab_OriginalControls_FollowsTheReportAcrossFiltersWithoutReadingIt()
+        {
+            EventSystem previous = EventSystem.current;
+            var host = new GameObject("Report input", typeof(ReportEventSystem));
+            EventSystem events = host.GetComponent<EventSystem>();
+            EventSystem.current = events;
+            GameObject root = null;
+            try
+            {
+                Message first = CreateMessage("first");
+                Message second = CreateMessage("second");
+                var window = OpenMessagesWindow(
+                    new[] { first, second },
+                    () => default,
+                    originalControls: true
+                );
+                root = window.root;
+                string FocusedReport() =>
+                    events
+                        .currentSelectedGameObject?.GetComponent<MessageWindowRowView>()
+                        ?.MessageId;
+
+                Assert.AreEqual(second.InstanceID, FocusedReport());
+                Assert.IsFalse(second.Read);
+                var mission = new StatusMessage(MessageType.Mission, "mission", "mission")
+                {
+                    InstanceID = "mission",
+                    CreatedTick = 1,
+                };
+                window.faction.Messages[MessageType.Mission] = new List<Message> { mission };
+
+                window.controller.OpenTab(window.view, MessagesTab.All);
+                window.controller.RenderWindows();
+                Assert.AreEqual(second.InstanceID, FocusedReport());
+                Assert.IsFalse(second.Read);
+
+                window.controller.OpenTab(window.view, MessagesTab.Mission);
+                window.controller.RenderWindows();
+                Assert.AreEqual(mission.InstanceID, FocusedReport());
+                Assert.IsFalse(mission.Read);
+
+                ExecuteEvents.Execute(
+                    events.currentSelectedGameObject,
+                    new BaseEventData(events),
+                    ExecuteEvents.submitHandler
+                );
+                Assert.IsTrue(window.controller.IsDetailVisible(window.view));
+                Assert.IsTrue(mission.Read);
+                Assert.IsFalse(second.Read);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(root);
+                UnityEngine.Object.DestroyImmediate(host);
+                if (previous != null)
+                    EventSystem.current = previous;
+            }
+        }
+
+        [Test]
+        [Category("RequiresMedia")]
         public void Open_CategoryTab_PreservesIndividualUnreadState()
         {
             Message first = CreateMessage("first");
@@ -441,6 +780,55 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Messages
                 Assert.IsFalse(first.NotificationAcknowledged);
                 Assert.IsFalse(second.NotificationAcknowledged);
                 Assert.IsTrue(faction.HasUnreadMessages());
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(root);
+            }
+        }
+
+        [Test]
+        [Category("RequiresMedia")]
+        public async Task ReturnToIndex_WhileAlreadyOnList_PreservesPendingTabChangeAsync()
+        {
+            TaskCompletionSource<PlayerRequestOutcome> completion = new();
+            RecordingPlayerRequestDispatcher dispatcher = new(_ => completion.Task);
+            var (root, _, controller, view) = OpenMessagesWindow(
+                new[] { CreateMessage("unread") },
+                () => default,
+                dispatcher: dispatcher
+            );
+            try
+            {
+                controller.ChangeTab(view, true);
+                Assert.AreEqual(1, dispatcher.Requests.Count);
+                Assert.AreEqual(MessagesTab.Fleet, controller.GetActiveTab(view));
+                controller.HandleIndexRequested(view);
+                completion.SetResult(new PlayerRequestOutcome(true));
+                await Task.Yield();
+                Assert.AreEqual(MessagesTab.Mission, controller.GetActiveTab(view));
+            }
+            finally
+            {
+                completion.TrySetResult(new PlayerRequestOutcome(false));
+                UnityEngine.Object.DestroyImmediate(root);
+            }
+        }
+
+        [Test]
+        [Category("RequiresMedia")]
+        public void ChangeTab_LeavingFleetMessages_AcknowledgesWithoutReading()
+        {
+            Message message = CreateMessage("unread");
+            var (root, _, controller, view) = OpenMessagesWindow(new[] { message }, () => default);
+            try
+            {
+                controller.ChangeTab(view, true);
+                Assert.AreEqual(MessagesTab.Mission, controller.GetActiveTab(view));
+                Assert.IsTrue(message.NotificationAcknowledged);
+                Assert.IsFalse(message.Read);
+                controller.ChangeTab(view, false);
+                Assert.AreEqual(MessagesTab.Fleet, controller.GetActiveTab(view));
             }
             finally
             {
@@ -831,23 +1219,22 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Messages
         }
 
         /// <summary>
-        /// Creates one working mission for continuation tests.
+        /// Attaches the mission to a planet so session initialization retains it.
         /// </summary>
-        /// <param name="instanceId">The mission instance identifier.</param>
-        /// <param name="ownerInstanceId">The owning faction identifier.</param>
-        /// <returns>The working mission.</returns>
-        private static DiplomacyMission CreateWorkingMission(
-            string instanceId,
-            string ownerInstanceId
-        )
+        /// <param name="game">The game that owns the continuing mission.</param>
+        private static void AddWorkingMission(GameRoot game)
         {
-            DiplomacyMission mission = new DiplomacyMission
+            var sector = new Rebellion.Game.Galaxy.PlanetSector { InstanceID = "sector" };
+            Planet planet = new() { InstanceID = "target" };
+            DiplomacyMission mission = new()
             {
-                InstanceID = instanceId,
-                OwnerInstanceID = ownerInstanceId,
+                InstanceID = "mission",
+                OwnerInstanceID = game.GetPlayerFaction().InstanceID,
             };
             mission.Initiate(1);
-            return mission;
+            game.AttachNode(sector, game.Galaxy);
+            game.AttachNode(planet, sector);
+            game.AttachNode(mission, planet);
         }
 
         /// <summary>
@@ -857,6 +1244,8 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Messages
         /// <param name="getSelectionModifiers">Returns the active selection modifiers.</param>
         /// <param name="configureGame">Optionally configures the game before UI creation.</param>
         /// <param name="actions">Optional test actions used by the controller.</param>
+        /// <param name="dispatcher">An optional dispatcher for delayed multiplayer replies.</param>
+        /// <param name="originalControls">Whether to use the original keyboard navigation.</param>
         /// <returns>The created view fixture.</returns>
         private static (
             GameObject root,
@@ -867,7 +1256,9 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Messages
             IReadOnlyList<Message> messages,
             Func<SelectionModifierState> getSelectionModifiers,
             Action<GameRoot> configureGame = null,
-            TestActions actions = null
+            TestActions actions = null,
+            IPlayerRequestDispatcher dispatcher = null,
+            bool originalControls = false
         )
         {
             Faction faction = new Faction { InstanceID = "FNALL1" };
@@ -887,7 +1278,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Messages
                 root.GetComponentInChildren<StrategyWindowLayerView>(true);
             UIWindowManager windowManager = root.GetComponentInChildren<UIWindowManager>(true);
             MessagesWindowController controller = new MessagesWindowController(
-                TestPlayerRequests.Create(game, () => faction.InstanceID),
+                dispatcher ?? TestPlayerRequests.Create(game, () => faction.InstanceID),
                 _ => { },
                 _ => null,
                 () => uiContext,
@@ -896,7 +1287,8 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Messages
                 () => Vector2Int.zero,
                 windowManager.DestroyWindow,
                 () => { },
-                getSelectionModifiers
+                getSelectionModifiers,
+                () => originalControls
             );
             controller.Initialize(actions ?? new TestActions());
             controller.Open(MessagesTab.Fleet);
@@ -940,6 +1332,8 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Messages
         {
             public string AbortedMissionInstanceId { get; private set; }
 
+            public string OpenedTarget { get; private set; }
+
             public CombatReport OpenedCombatReport { get; private set; }
 
             public MessagesTab CombatReportReturnTab { get; private set; }
@@ -968,6 +1362,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Messages
                 string locationInstanceId
             )
             {
+                OpenedTarget = targetInstanceId;
                 return true;
             }
 

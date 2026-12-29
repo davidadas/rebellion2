@@ -11,6 +11,7 @@ using Rebellion.Game.Research;
 using Rebellion.Game.Units;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
 using GameFleet = Rebellion.Game.Units.Fleet;
 
 namespace Rebellion.Tests.UI.SceneUI.StrategyView.Encyclopedia
@@ -82,6 +83,50 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Encyclopedia
         }
 
         [Test]
+        public void NavigateRows_Article_ScrollsTheTextWithoutChangingTheEntry()
+        {
+            _controller.Open();
+            UIWindow window = _windowManager.Windows.Single();
+            _windowManager.TryGetWindowView(window, out EncyclopediaWindowView view);
+            _controller.RequestEntry(view, new GameFleet());
+            _controller.RenderWindow(view, window);
+            ScrollAreaView text = view.GetComponentInChildren<ScrollAreaView>();
+            text.SetContentHeight(1000, 12, true);
+            int index = _controller.GetState(view).SelectedIndex;
+            view.NavigateRows(ListNavigation.Down);
+            for (int frame = 0; frame < 30; frame++)
+                text.AdvanceScroll(0.04f);
+            Assert.AreEqual(12f, text.ContentRoot.anchoredPosition.y, 0.1f);
+            view.NavigateRows(ListNavigation.Up);
+            for (int frame = 0; frame < 30; frame++)
+                text.AdvanceScroll(0.04f);
+            Assert.AreEqual(0f, text.ContentRoot.anchoredPosition.y, 0.1f);
+            Assert.AreEqual(index, _controller.GetState(view).SelectedIndex);
+        }
+
+        [TestCase(false, 0)]
+        [TestCase(true, 1)]
+        public void NavigateRows_FreshIndex_MovesFromFirstEntryBeforeChangingCategory(
+            bool down,
+            int expected
+        )
+        {
+            _controller.Open();
+            UIWindow window = _windowManager.Windows.Single();
+            var view = (EncyclopediaWindowView)window.Content;
+            UIComponentTestHelper.InvokeLifecycle(view, "Awake");
+            _controller.RenderWindow(view, window);
+            view.NavigateRows(down ? ListNavigation.Down : ListNavigation.Up);
+            Assert.AreEqual(expected, _controller.GetState(view).SelectedIndex);
+            _controller.RenderWindow(view, window);
+            view.NavigateRows(ListNavigation.Down);
+            Assert.AreEqual(1, _controller.GetState(view).SelectedIndex);
+            _controller.ChangeTab(view, true);
+            Assert.AreEqual(EncyclopediaWindowTab.Systems, _controller.GetState(view).ActiveTab);
+            Assert.AreEqual(-1, _controller.GetState(view).SelectedIndex);
+        }
+
+        [Test]
         public void Constructor_NullContextProvider_ThrowsArgumentNullException()
         {
             Assert.Throws<ArgumentNullException>(() =>
@@ -125,6 +170,41 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Encyclopedia
             Assert.IsEmpty(_windowManager.Windows);
             Assert.IsNull(_windowManager.ActiveWindow);
             Assert.AreEqual(1, _dirtyCount);
+        }
+
+        [TestCase(Key.LeftArrow)]
+        [TestCase(Key.RightArrow)]
+        public void OwnsShortcut_ArticleNavigation_ReleasesArrowsOnReturnToIndex(Key key)
+        {
+            _controller.Open();
+            UIWindow window = _windowManager.Windows.Single();
+            _windowManager.TryGetWindowView(window, out EncyclopediaWindowView view);
+            _controller.RequestEntry(view, new GameFleet());
+            _controller.RenderWindow(view, window);
+            Assert.IsTrue(view.OwnsShortcut(key));
+
+            // Focus changes immediately, before either window receives its next render.
+            var options = _windowManager.CreateWindow(
+                _windowLayer.OptionsMenuWindowPrefab,
+                _windowLayer.GetWindowParent(true),
+                "OptionsMenu",
+                0,
+                0,
+                _windowLayer.GetWindowSize(_windowLayer.OptionsMenuWindowPrefab),
+                true,
+                true,
+                false,
+                false,
+                out _
+            );
+            Assert.IsFalse(view.OwnsShortcut(key));
+            _controller.RenderWindow(view, window);
+            _windowManager.DestroyWindow(options);
+            Assert.IsTrue(view.OwnsShortcut(key));
+
+            _controller.ShowIndex(view);
+            _controller.RenderWindow(view, window);
+            Assert.IsFalse(view.OwnsShortcut(key));
         }
 
         [Test]
