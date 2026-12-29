@@ -17,6 +17,8 @@ internal sealed class StrategyAdvisorModel : IDisposable
     private static readonly int _links = Shader.PropertyToID("_Links");
     private static readonly int _signals = Shader.PropertyToID("_Signals");
     private static readonly int _gate = Shader.PropertyToID("_Gate");
+    private static readonly int _lacquer = Shader.PropertyToID("_Lacquer");
+    private static readonly int _highlightGain = Shader.PropertyToID("_HighlightGain");
     private static readonly int _surface = Shader.PropertyToID("_AdvisorSurface");
     private static readonly int _mirror = Shader.PropertyToID("_AdvisorReflection");
 
@@ -104,6 +106,14 @@ internal sealed class StrategyAdvisorModel : IDisposable
             autoGenerateMips = false,
         };
         material = new Material(shader) { hideFlags = HideFlags.HideAndDontSave };
+        // Select the finish from the authored GLB root, independently of faction
+        // and clip. Only the polished deck needs a finer reflection at the feet.
+        bool polishedDeck = root.name == "Marshal";
+        if (polishedDeck)
+            material.SetFloat(_lacquer, 1f);
+        else if (root.name == "Repair")
+            material.SetFloat(_highlightGain, .85f);
+        int mirrorDivisor = polishedDeck ? 2 : 4;
         Vector3 up = deck.localRotation * Vector3.up;
         material.SetVector(
             _gate,
@@ -112,8 +122,8 @@ internal sealed class StrategyAdvisorModel : IDisposable
         commands = new CommandBuffer { name = "Advisor " + root.name };
         commands.GetTemporaryRT(
             _mirror,
-            Mathf.Max(1, width / 4),
-            Mathf.Max(1, height / 4),
+            Mathf.Max(1, width / mirrorDivisor),
+            Mathf.Max(1, height / mirrorDivisor),
             24,
             FilterMode.Bilinear,
             RenderTextureFormat.ARGB32

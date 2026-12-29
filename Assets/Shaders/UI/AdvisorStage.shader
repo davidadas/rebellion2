@@ -3,6 +3,8 @@ Shader "Custom/AdvisorStage"
     Properties
     {
         [HideInInspector] _MainTex ("Floor reflection", 2D) = "black" {}
+        [HideInInspector] _Lacquer ("Red lacquer and polished deck", Float) = 0
+        [HideInInspector] _HighlightGain ("Panel and lamp gain", Float) = 1
     }
 
     SubShader
@@ -21,6 +23,8 @@ Shader "Custom/AdvisorStage"
         float4x4 _Links[64];
         float4 _Gate;     // height / width, floor up (y,z), distance along up
         float4 _Signals;  // animated light levels, in linear space
+        float _Lacquer;
+        float _HighlightGain;
         sampler2D _MainTex;
         float4 _MainTex_TexelSize;
 
@@ -105,6 +109,15 @@ Shader "Custom/AdvisorStage"
             if (s.finish.z > 0)
                 return albedo * emission;
 
+            // Keep recessed trim cool under the red lacquer. The white face
+            // uses the unmodified emissive path above.
+            if (_Lacquer > 0)
+            {
+                float pigment = smoothstep(.065, .46, albedo.r);
+                float3 enamel = albedo * float3(1.07, 1.55, 1.1);
+                albedo = lerp(float3(.055, .063, .072), enamel, pigment);
+            }
+
             float3 key = normalize(float3(-1.6, 1.5, 2.05) - s.viewPos * 0.46);
             float3 back = normalize(float3(1.6, 1, -1.25) - s.viewPos * 0.24);
             float3 fill = normalize(float3(1.4, 0.3, 1.9));
@@ -130,6 +143,14 @@ Shader "Custom/AdvisorStage"
             float edge = pow(1.0 - saturate(abs(n.z)), 2.0);
             float3 rim = float3(.105,.36,.52) * edge * saturate(.12 + .68 * n.x + .4 * n.y);
             float3 rgb = diffuse + gloss + rim;
+            if (_Lacquer > 0)
+            {
+                // Pick up the long, warm window along the cylindrical panels.
+                float window = Panel(r, float3(-1.45,.34,1.15), float2(.45,1.4), wide + .14);
+                float3 coat = float3(.002,.005,.004)
+                            + window * (float3(.022,.016,.014) + albedo * float3(.73,.24,.14));
+                rgb = rgb * float3(.94,1,.98) + coat;
+            }
             if (s.finish.z < -.5)
                 rgb = .16 * studio + albedo * max(.015, emission);
             return rgb * (.14 + .86 * ao);
@@ -142,16 +163,33 @@ Shader "Custom/AdvisorStage"
             return min(x,.52) + .48 * bright / (.48 + bright);
         }
 
+        float3 PortraitColor(Surface s)
+        {
+            float3 rgb = ResolveLight(Light(s));
+            // Control fixed lamps and highlights after tone mapping. Animated
+            // indicators keep their full range, including the dim pulse frames.
+            if (_HighlightGain == 1 || s.finish.z < -.5)
+                return rgb;
+            float peak = max(rgb.r, max(rgb.g, rgb.b));
+            float weight = s.finish.z > 0 ? 1.0 : smoothstep(.22, .52, peak);
+            return rgb * lerp(1.0, _HighlightGain, weight);
+        }
+
         half4 Frag(Surface s) : SV_Target
         {
-            return half4(ResolveLight(Light(s)),1);
+            return half4(PortraitColor(s),1);
         }
 
         half4 FragMirror(Surface s) : SV_Target
         {
             clip(.75 - s.elevation);
             float fade = saturate(1.0 - s.elevation / .76);
-            return half4(ResolveLight(Light(s)) * fade, fade);
+            // Preserve a dark contact line under the moving foot while
+            // letting more light return from the polished deck.
+            float contact = exp2(-10.0 * max(0, s.elevation));
+            float gain = lerp(.47 - .45 * contact, .59 - .52 * contact, _Lacquer);
+            float3 reflection = PortraitColor(s) * gain;
+            return half4(reflection, .66 + .32 * contact) * fade;
         }
 
         half4 Floor(v2f_img input) : SV_Target
@@ -160,22 +198,34 @@ Shader "Custom/AdvisorStage"
             float2 p = (uv * 2 - 1) / float2(_Gate.x,1);
             float floorY = _Gate.w * _Gate.y;
             float spread = (floorY + 0.12 - p.y);
-            float2 blur = abs(_MainTex_TexelSize.xy) * (1.28 + .25 * saturate(spread));
+            float radius = lerp(.92, 1.5, smoothstep(0, .25, abs(floorY - p.y)));
+            // Keep the outline of the reflected boots clear at contact.
+            // At half resolution one mirror texel covers two portrait pixels.
+            float distanceOnDeck = max(0, floorY - p.y);
+            float polished = lerp(.39, 1.48, smoothstep(.05, .32, distanceOnDeck));
+            radius = lerp(radius, polished, _Lacquer);
+            float2 blur = abs(_MainTex_TexelSize.xy) * radius;
             float4 sum = tex2D(_MainTex,uv) * 4;
             sum += 2 * (tex2D(_MainTex,uv + float2(blur.x,0)) + tex2D(_MainTex,uv - float2(blur.x,0))
                       + tex2D(_MainTex,uv + float2(0,blur.y)) + tex2D(_MainTex,uv - float2(0,blur.y)));
             sum += tex2D(_MainTex,uv + blur) + tex2D(_MainTex,uv - blur)
                  + tex2D(_MainTex,uv + float2(blur.x,-blur.y)) + tex2D(_MainTex,uv + float2(-blur.x,blur.y));
             sum *= .0625;
-            float width = lerp(.26,.75,saturate(1.0 - _Gate.x * .53));
+            // The chassis on a wide portrait covers more of the deck.
+            float width = lerp(.26, .74, saturate(1.76 - _Gate.x));
             float2 local = (p - float2(0,floorY)) / float2(width, width * _Gate.z + .026);
-            float shadow = .59 * exp2(-dot(local,local)*2.6);
-            float shine = sum.a * .45 * smoothstep(-.045,.048,spread);
-            float alpha = shadow + shine * (1 - shadow);
-            float3 color = sum.rgb * .215 * smoothstep(-.045,.048,spread);
-            // Fade to transparent inside the portrait, including the shortest HUD bounds.
-            float falloff = smoothstep(0, .16, uv.y) * smoothstep(0, .05, min(uv.x, 1.0 - uv.x));
-            return half4(color,alpha) * falloff;
+            float shadow = lerp(.74, .48, _Lacquer) * exp2(-dot(local,local) * 1.52);
+            sum *= smoothstep(-.045, .048, spread);
+            sum.a += shadow * (1.0 - sum.a);
+
+            // Limit the fade to the outer half of the available deck. A tall
+            // portrait can leave just a few display pixels below the feet.
+            float texel = min(abs(_MainTex_TexelSize.y), .16);
+            float feather = clamp(.31 * (1.0 + floorY), texel, .16);
+            feather = lerp(feather, .47 * (1.0 + floorY), _Lacquer);
+            float falloff = smoothstep(.25 * texel, feather, uv.y)
+                          * smoothstep(0, .05, min(uv.x, 1.0 - uv.x));
+            return sum * falloff;
         }
 
         // Filter premultiplied samples before converting to the straight alpha
