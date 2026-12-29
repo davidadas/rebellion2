@@ -14,7 +14,7 @@ namespace Rebellion.Gameplay
     /// <summary>
     /// Establishes custody, releases officers, and evaluates scheduled escape attempts.
     /// Escape probability is based on the officer's skills and the forces guarding
-    /// the planet, fleet, or ship where the officer is held.
+    /// the officer's immediate location.
     /// </summary>
     public class CaptiveCommands
     {
@@ -146,11 +146,10 @@ namespace Rebellion.Gameplay
                 return;
 
             int previousAttemptTick = officer.NextEscapeAttemptTick;
-            ContainerNode custodyContext = GetCustodyContext(officer);
             Planet planet = officer.GetParentOfType<Planet>();
             if (
-                custodyContext != null
-                && (planet != null || custodyContext is OffMapLocation)
+                officer.GetParent() is ContainerNode custodyContext
+                && (planet != null || custodyContext is OffMapLocation { IsPrison: true })
                 && ((IMovable)officer).GetTransitMovement() == null
                 && RollEscapeAttempt(officer, custodyContext)
             )
@@ -165,20 +164,6 @@ namespace Rebellion.Gameplay
                 _provider,
                 previousAttemptTick
             );
-        }
-
-        /// <summary>
-        /// Returns the local container whose forces guard a captive.
-        /// </summary>
-        /// <param name="officer">The captive officer.</param>
-        /// <returns>The fleet, ship, planet or faction prison holding the officer.</returns>
-        private static ContainerNode GetCustodyContext(Officer officer)
-        {
-            if (officer.GetParent() is OffMapLocation { IsPrison: true } prison)
-                return prison;
-            ContainerNode fleet = officer.GetParentOfType<Fleet>();
-            ContainerNode ship = officer.GetParentOfType<CapitalShip>();
-            return fleet ?? ship ?? officer.GetParentOfType<Planet>();
         }
 
         /// <summary>
@@ -341,11 +326,13 @@ namespace Rebellion.Gameplay
             string captorInstanceId
         )
         {
-            List<Officer> guards = GetCustodyUnits<Officer>(custodyContext)
+            List<Officer> guards = custodyContext
+                .GetChildren<Officer>()
                 .Where(officer =>
                     officer.GetOwnerInstanceID() == captorInstanceId
                     && !officer.IsCaptured
                     && !officer.IsKilled
+                    && officer.IsPresentAtDestination()
                 )
                 .ToList();
 
@@ -366,21 +353,12 @@ namespace Rebellion.Gameplay
             string captorInstanceId
         )
         {
-            return GetCustodyUnits<Regiment>(custodyContext)
-                .Count(regiment => regiment.OwnerInstanceID == captorInstanceId);
-        }
-
-        /// <summary>
-        /// Returns units directly on a planet or recursively carried by a fleet or ship.
-        /// </summary>
-        /// <typeparam name="T">The unit type to return.</typeparam>
-        /// <param name="custodyContext">The planet, fleet, or ship holding the captive.</param>
-        /// <returns>The units guarding the captive.</returns>
-        private static IReadOnlyList<T> GetCustodyUnits<T>(ContainerNode custodyContext)
-            where T : class, ISceneNode
-        {
-            bool recursive = custodyContext is Fleet or CapitalShip;
-            return custodyContext.GetChildren<T>(recursive);
+            return custodyContext
+                .GetChildren<Regiment>()
+                .Count(regiment =>
+                    regiment.OwnerInstanceID == captorInstanceId
+                    && regiment.IsPresentAtDestination()
+                );
         }
     }
 }

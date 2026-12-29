@@ -721,7 +721,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ProcessTick_CaptiveAboardFleet_UsesCaptorFleetGuards()
+        public void ProcessTick_CaptiveAboardFleet_UsesGuardsOnHoldingShip()
         {
             (
                 GameRoot game,
@@ -748,6 +748,70 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.IsTrue(captive.IsCaptured);
             Assert.AreSame(ship, captive.GetParent());
+        }
+
+        [Test]
+        public void ProcessTick_GuardOnAnotherShipInSameFleet_DoesNotPreventEscape()
+        {
+            var (game, _, captive, fleet, _, movement) = BuildFleetCustodyScene();
+            captive.SetBaseRating(SkillRating.Espionage, 40);
+            captive.SetBaseRating(SkillRating.Combat, 40);
+            CapitalShip otherShip = new()
+            {
+                InstanceID = "other",
+                OwnerInstanceID = "rebels",
+                ManufacturingStatus = ManufacturingStatus.Complete,
+            };
+            game.AttachNode(otherShip, fleet);
+            Officer guard = EntityFactory.CreateOfficer("guard", "rebels");
+            guard.SetBaseRating(SkillRating.Combat, 100);
+            game.AttachNode(guard, otherShip);
+            CaptiveCommands commands = CreateCommands(game, new FixedRNG(0.2), movement);
+
+            new CaptiveTickProcessor(commands).ProcessTick(game);
+
+            Assert.IsFalse(captive.IsCaptured);
+        }
+
+        [Test]
+        public void ProcessTick_GuardStillTravellingToPlanet_DoesNotPreventEscape()
+        {
+            var (game, planet, captive, movement) = BuildScene();
+            captive.SetBaseRating(SkillRating.Espionage, 40);
+            captive.SetBaseRating(SkillRating.Combat, 40);
+            Officer guard = EntityFactory.CreateOfficer("guard", "rebels");
+            guard.SetBaseRating(SkillRating.Combat, 100);
+            guard.Movement = TestMovement.Create(transitTicks: 2);
+            game.AttachNode(guard, planet);
+            CaptiveCommands commands = CreateCommands(game, new FixedRNG(0.2), movement);
+
+            new CaptiveTickProcessor(commands).ProcessTick(game);
+
+            Assert.IsFalse(captive.IsCaptured);
+        }
+
+        [TestCase(ManufacturingStatus.Building, false, false)]
+        [TestCase(ManufacturingStatus.Complete, true, false)]
+        [TestCase(ManufacturingStatus.Complete, false, true)]
+        public void ProcessTick_RegimentAssignedToPlanet_OnlyPresentTroopsReduceEscapeChance(
+            ManufacturingStatus status,
+            bool travelling,
+            bool remainsCaptured
+        )
+        {
+            var (game, planet, captive, movement) = BuildScene();
+            captive.SetBaseRating(SkillRating.Espionage, 25);
+            captive.SetBaseRating(SkillRating.Combat, 25);
+            Regiment regiment = EntityFactory.CreateRegiment("guard", "rebels");
+            regiment.ManufacturingStatus = status;
+            if (travelling)
+                regiment.Movement = TestMovement.Create(transitTicks: 2);
+            game.AttachNode(regiment, planet);
+            CaptiveCommands commands = CreateCommands(game, new FixedRNG(0.275), movement);
+
+            new CaptiveTickProcessor(commands).ProcessTick(game);
+
+            Assert.AreEqual(remainsCaptured, captive.IsCaptured);
         }
 
         [Test]
