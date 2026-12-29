@@ -80,14 +80,14 @@ namespace Rebellion.Tests.Gameplay
             officer.CaptorInstanceID = "captor";
             officer.CanEscape = true;
             officer.NextEscapeAttemptTick = 104;
-            officer.HasPendingEscapeAttempt = true;
+            officer.EscapeRequested = true;
             _game.AttachNode(officer, _planet);
 
             _commands.KillOfficer(officer);
 
             Assert.IsFalse(officer.CanEscape);
             Assert.AreEqual(0, officer.NextEscapeAttemptTick);
-            Assert.IsFalse(officer.HasPendingEscapeAttempt);
+            Assert.IsFalse(officer.EscapeRequested);
             Assert.IsTrue(officer.IsCaptured);
             Assert.AreEqual("captor", officer.CaptorInstanceID);
         }

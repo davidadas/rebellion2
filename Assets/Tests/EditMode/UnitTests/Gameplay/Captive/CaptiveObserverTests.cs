@@ -50,7 +50,7 @@ namespace Rebellion.Tests.Gameplay
                 CapitalShip ship,
                 MovementCommands movement
             ) = BuildFleetCustodyScene();
-            captive.HasPendingEscapeAttempt = true;
+            captive.EscapeRequested = true;
             captive.NextEscapeAttemptTick = 101;
             if (stillTravelling)
                 fleet.Movement = TestMovement.Create(transitTicks: 10);
@@ -65,7 +65,7 @@ namespace Rebellion.Tests.Gameplay
 
             List<GameResult> results = observer.HandleResults(new[] { arrival, arrival });
 
-            Assert.AreEqual(stillTravelling, captive.HasPendingEscapeAttempt);
+            Assert.AreEqual(stillTravelling, captive.EscapeRequested);
             Assert.AreEqual(stillTravelling, captive.IsCaptured);
             Assert.AreEqual(stillTravelling ? 101 : 0, captive.NextEscapeAttemptTick);
             Assert.AreEqual(stillTravelling ? 0 : 1, results.Count);
@@ -77,7 +77,7 @@ namespace Rebellion.Tests.Gameplay
             var (game, planet, captive, fleet, _, movement) = BuildFleetCustodyScene();
             game.ChangeOwnership(planet, "rebels");
             game.ChangeOwnership(game.GetSceneNodeByInstanceID<Planet>("emp_planet"), "rebels");
-            captive.HasPendingEscapeAttempt = true;
+            captive.EscapeRequested = true;
             captive.NextEscapeAttemptTick = 101;
             using CaptiveObserver observer = CreateObserver(game, movement);
             UnitArrivedResult arrival = new() { Unit = fleet, Destination = planet };
@@ -86,7 +86,7 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.IsEmpty(results);
             Assert.IsTrue(captive.IsCaptured);
-            Assert.IsFalse(captive.HasPendingEscapeAttempt);
+            Assert.IsFalse(captive.EscapeRequested);
             Assert.AreEqual(101, captive.NextEscapeAttemptTick);
         }
 
@@ -95,7 +95,7 @@ namespace Rebellion.Tests.Gameplay
         {
             var (game, planet, captive, fleet, _, movement) = BuildFleetCustodyScene();
             fleet.Movement = TestMovement.Create(transitTicks: 20);
-            captive.HasPendingEscapeAttempt = true;
+            captive.EscapeRequested = true;
             captive.NextEscapeAttemptTick = 101;
             GameResultBus bus = new();
             using CaptiveObserver observer = CreateObserver(game, movement);

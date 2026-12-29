@@ -132,7 +132,7 @@ namespace Rebellion.Gameplay
                 return;
             }
 
-            if (officer.HasPendingEscapeAttempt)
+            if (officer.EscapeRequested)
             {
                 ProcessPendingEscape(officer, results);
                 if (!officer.IsCaptured)
@@ -162,7 +162,7 @@ namespace Rebellion.Gameplay
                 && RollEscapeAttempt(officer, custodyContext)
             )
             {
-                officer.HasPendingEscapeAttempt = true;
+                officer.EscapeRequested = true;
                 ProcessPendingEscape(officer, results);
             }
             officer.ScheduleEscapeAttempt(
@@ -181,7 +181,7 @@ namespace Rebellion.Gameplay
         internal void ProcessPendingEscape(Officer officer, List<GameResult> results)
         {
             if (
-                !officer.HasPendingEscapeAttempt
+                !officer.EscapeRequested
                 || !officer.IsCaptured
                 || !officer.CanEscape
                 || officer.IsKilled
@@ -190,7 +190,7 @@ namespace Rebellion.Gameplay
             )
                 return;
 
-            officer.HasPendingEscapeAttempt = false;
+            officer.EscapeRequested = false;
             if (officer.GetParent() is OffMapLocation { IsPrison: true })
                 _movementCommands.TryReturnFromPrison(officer, results);
             else if (

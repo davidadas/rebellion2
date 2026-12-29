@@ -980,7 +980,7 @@ namespace Rebellion.Tests.Game.Units
             {
                 CanEscape = true,
                 NextEscapeAttemptTick = 180,
-                HasPendingEscapeAttempt = true,
+                EscapeRequested = true,
             };
 
             officer.TryCapture(
@@ -992,7 +992,7 @@ namespace Rebellion.Tests.Game.Units
             );
 
             Assert.AreEqual(0, officer.NextEscapeAttemptTick);
-            Assert.IsFalse(officer.HasPendingEscapeAttempt);
+            Assert.IsFalse(officer.EscapeRequested);
         }
 
         [Test]
@@ -1077,6 +1077,19 @@ namespace Rebellion.Tests.Game.Units
         }
 
         [Test]
+        public void Deserialize_PreviousEscapeFlag_PreservesRequestUnderCurrentName()
+        {
+            Officer officer = SerializationHelper.Deserialize<Officer>(
+                "<Officer><HasPendingEscapeAttempt>True</HasPendingEscapeAttempt></Officer>"
+            );
+
+            string xml = SerializationHelper.Serialize(officer);
+
+            StringAssert.Contains("<EscapeRequested>True</EscapeRequested>", xml);
+            StringAssert.DoesNotContain("HasPendingEscapeAttempt", xml);
+        }
+
+        [Test]
         public void SerializeDeserialize_Officer_PreservesAllData()
         {
             Officer originalOfficer = EntityFactory.CreateOfficer(
@@ -1101,7 +1114,7 @@ namespace Rebellion.Tests.Game.Units
             originalOfficer.NextForceDiscoveryTick = 713;
             originalOfficer.ForceDiscoveryOrder = 4294967300L;
             originalOfficer.NextEscapeAttemptTick = 725;
-            originalOfficer.HasPendingEscapeAttempt = true;
+            originalOfficer.EscapeRequested = true;
             originalOfficer.MissionReturnParentInstanceID = "return-parent";
             originalOfficer.MissionReturnLocationInstanceID = "return-location";
             originalOfficer.Traits.Add("smuggler");
@@ -1112,14 +1125,12 @@ namespace Rebellion.Tests.Game.Units
             Officer deserializedOfficer = SerializationHelper.Deserialize<Officer>(xml);
             Officer copiedOfficer = (Officer)originalOfficer.CreateCopy();
 
-            Assert.IsTrue(deserializedOfficer.HasPendingEscapeAttempt);
-            Assert.IsTrue(copiedOfficer.HasPendingEscapeAttempt);
+            Assert.IsTrue(deserializedOfficer.EscapeRequested);
+            Assert.IsTrue(copiedOfficer.EscapeRequested);
             XDocument legacySave = XDocument.Parse(xml);
-            legacySave.Descendants(nameof(Officer.HasPendingEscapeAttempt)).Remove();
+            legacySave.Descendants(nameof(Officer.EscapeRequested)).Remove();
             Assert.IsFalse(
-                SerializationHelper
-                    .Deserialize<Officer>(legacySave.ToString())
-                    .HasPendingEscapeAttempt
+                SerializationHelper.Deserialize<Officer>(legacySave.ToString()).EscapeRequested
             );
             StringAssert.Contains("<CanBetray>False</CanBetray>", xml);
             StringAssert.Contains("<Loyalty>75</Loyalty>", xml);

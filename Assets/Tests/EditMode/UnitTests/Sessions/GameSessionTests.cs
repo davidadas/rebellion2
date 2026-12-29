@@ -4215,7 +4215,7 @@ namespace Rebellion.Tests.Gameplay
             if (reload)
             {
                 session.Tick.ProcessTick();
-                Assert.IsTrue(captive.HasPendingEscapeAttempt);
+                Assert.IsTrue(captive.EscapeRequested);
                 using MemoryStream save = new();
                 new GameSerializer(typeof(GameRoot)).Serialize(save, game);
                 save.Position = 0;
@@ -4225,14 +4225,14 @@ namespace Rebellion.Tests.Gameplay
                 fleet = game.GetSceneNodeByInstanceID<Fleet>(fleet.InstanceID);
                 destination = game.GetSceneNodeByInstanceID<Planet>(destination.InstanceID);
                 refuge = game.GetSceneNodeByInstanceID<Planet>(refuge.InstanceID);
-                Assert.IsTrue(captive.HasPendingEscapeAttempt);
+                Assert.IsTrue(captive.EscapeRequested);
                 Assert.AreEqual(101, captive.NextEscapeAttemptTick);
             }
             TestMovement.AdvanceTo(fleet.Movement, fleet.Movement.TransitTicks - 1);
 
             session.Tick.ProcessTick();
 
-            Assert.IsFalse(captive.HasPendingEscapeAttempt);
+            Assert.IsFalse(captive.EscapeRequested);
             Assert.IsFalse(captive.IsCaptured);
             Assert.IsFalse(captive.IsKilled);
             Assert.IsNotNull(fleet.Movement);

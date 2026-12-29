@@ -871,7 +871,7 @@ namespace Rebellion.Tests.Gameplay
 
             IReadOnlyList<GameResult> results = new CaptiveTickProcessor(system).ProcessTick(game);
 
-            Assert.IsTrue(captive.HasPendingEscapeAttempt);
+            Assert.IsTrue(captive.EscapeRequested);
             Assert.IsTrue(captive.IsCaptured);
             Assert.AreSame(ship, captive.GetParent());
             Assert.IsEmpty(results);
@@ -880,7 +880,7 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.IsEmpty(new CaptiveTickProcessor(system).ProcessTick(game));
             Assert.AreEqual(451, captive.NextEscapeAttemptTick);
-            Assert.IsTrue(captive.HasPendingEscapeAttempt);
+            Assert.IsTrue(captive.EscapeRequested);
             Assert.IsTrue(captive.IsCaptured);
         }
 
@@ -901,7 +901,7 @@ namespace Rebellion.Tests.Gameplay
 
             new CaptiveTickProcessor(commands).ProcessTick(game);
 
-            Assert.IsTrue(captive.HasPendingEscapeAttempt);
+            Assert.IsTrue(captive.EscapeRequested);
         }
 
         [Test]
@@ -920,14 +920,14 @@ namespace Rebellion.Tests.Gameplay
 
             new CaptiveTickProcessor(failed).ProcessTick(game);
 
-            Assert.IsFalse(captive.HasPendingEscapeAttempt);
+            Assert.IsFalse(captive.EscapeRequested);
             Assert.AreEqual(101, captive.NextEscapeAttemptTick);
             game.CurrentTick = 101;
             CaptiveCommands succeeded = CreateCommands(game, new FixedRNG(0), movement);
 
             new CaptiveTickProcessor(succeeded).ProcessTick(game);
 
-            Assert.IsTrue(captive.HasPendingEscapeAttempt);
+            Assert.IsTrue(captive.EscapeRequested);
             Assert.IsTrue(captive.IsCaptured);
         }
 
@@ -939,7 +939,7 @@ namespace Rebellion.Tests.Gameplay
             new CaptiveTickProcessor(CreateCommands(game, new FixedRNG(0), movement)).ProcessTick(
                 game
             );
-            Assert.IsTrue(captive.HasPendingEscapeAttempt);
+            Assert.IsTrue(captive.EscapeRequested);
             game.CurrentTick = 50;
             fleet.Movement = null;
             captive.InjuryPoints = 4;
@@ -947,7 +947,7 @@ namespace Rebellion.Tests.Gameplay
 
             IReadOnlyList<GameResult> results = new CaptiveTickProcessor(arrival).ProcessTick(game);
 
-            Assert.IsFalse(captive.HasPendingEscapeAttempt);
+            Assert.IsFalse(captive.EscapeRequested);
             Assert.IsFalse(captive.IsCaptured);
             Assert.IsFalse(captive.IsKilled);
             Assert.AreEqual(4, captive.InjuryPoints);
@@ -958,10 +958,10 @@ namespace Rebellion.Tests.Gameplay
 
         [TestCase(false)]
         [TestCase(true)]
-        public void ProcessTick_InvalidPendingAttempt_ClearsDeferredState(bool killed)
+        public void ProcessTick_InvalidEscapeRequest_ClearsDeferredState(bool killed)
         {
             (GameRoot game, Planet _, Officer captive, MovementCommands movement) = BuildScene();
-            captive.HasPendingEscapeAttempt = true;
+            captive.EscapeRequested = true;
             captive.IsKilled = killed;
             captive.CanEscape = killed;
             CaptiveCommands commands = CreateCommands(game, new ThrowingRNG(), movement);
@@ -970,7 +970,7 @@ namespace Rebellion.Tests.Gameplay
                 game
             );
 
-            Assert.IsFalse(captive.HasPendingEscapeAttempt);
+            Assert.IsFalse(captive.EscapeRequested);
             Assert.AreEqual(0, captive.NextEscapeAttemptTick);
             Assert.IsEmpty(results);
         }
@@ -982,13 +982,13 @@ namespace Rebellion.Tests.Gameplay
                 BuildScene();
             MovementState transfer = TestMovement.Create(transitTicks: 5);
             captive.Movement = transfer;
-            captive.HasPendingEscapeAttempt = true;
+            captive.EscapeRequested = true;
             CaptiveCommands commands = CreateCommands(game, new ThrowingRNG(), movement);
 
             commands.TryReleaseOfficer(captive);
 
             Assert.AreSame(transfer, captive.Movement);
-            Assert.IsFalse(captive.HasPendingEscapeAttempt);
+            Assert.IsFalse(captive.EscapeRequested);
         }
 
         [Test]

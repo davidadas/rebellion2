@@ -317,7 +317,13 @@ namespace Rebellion.Game.Units
         public string CaptorInstanceID { get; set; }
         public bool CanEscape { get; set; }
         public int NextEscapeAttemptTick { get; set; }
-        public bool HasPendingEscapeAttempt { get; set; }
+
+        /// <summary>
+        /// Gets or sets whether a successful escape roll is waiting for the officer to leave custody.
+        /// </summary>
+        [PersistableReadAlias("HasPendingEscapeAttempt")]
+        public bool EscapeRequested { get; set; }
+
         public bool IsKilled { get; set; }
 
         /// <summary>
@@ -636,7 +642,7 @@ namespace Rebellion.Game.Units
             copy.CaptorInstanceID = CaptorInstanceID;
             copy.CanEscape = CanEscape;
             copy.NextEscapeAttemptTick = NextEscapeAttemptTick;
-            copy.HasPendingEscapeAttempt = HasPendingEscapeAttempt;
+            copy.EscapeRequested = EscapeRequested;
             copy.IsKilled = IsKilled;
             copy._canBetray = _canBetray;
             copy._loyalty = _loyalty;
@@ -1249,7 +1255,7 @@ namespace Rebellion.Game.Units
 
             bool captureStateChanged = !IsCaptured;
             if (captureStateChanged)
-                HasPendingEscapeAttempt = false;
+                EscapeRequested = false;
             IsCaptured = true;
             CaptorInstanceID = captorInstanceId;
             if (captureStateChanged && !CanEscape)
@@ -1294,7 +1300,7 @@ namespace Rebellion.Game.Units
         internal void CancelEscapeAttempts()
         {
             NextEscapeAttemptTick = 0;
-            HasPendingEscapeAttempt = false;
+            EscapeRequested = false;
         }
 
         /// <summary>
