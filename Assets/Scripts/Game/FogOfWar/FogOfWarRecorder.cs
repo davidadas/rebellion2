@@ -697,6 +697,8 @@ namespace Rebellion.Game.FogOfWar
             PlanetSectorSnapshot sectorSnapshot = GetOrCreatePlanetSectorSnapshot(faction, sector);
             faction.Fog.PlanetToSector[planet.InstanceID] = sector.InstanceID;
             PlanetSnapshot snapshot = GetOrCreatePlanetSnapshot(sectorSnapshot, planet);
+            // The mission refresh clears this planet's fleet list in place.
+            Fleet[] previousFleets = snapshot.Fleets.ToArray();
             Dictionary<string, Officer> localOfficers = planet
                 .GetChildren<Officer>()
                 .Concat(
@@ -728,6 +730,12 @@ namespace Rebellion.Game.FogOfWar
             foreach (Officer remembered in rememberedCommanders)
             {
                 localOfficers.TryGetValue(remembered.InstanceID, out Officer current);
+                if (
+                    current == null
+                    && remembered.Movement?.HasObservedArrival(currentTick) == false
+                )
+                    continue;
+
                 RemoveEntityFromSnapshot(snapshot, remembered.InstanceID);
                 if (
                     current != null
@@ -746,6 +754,7 @@ namespace Rebellion.Game.FogOfWar
                 if (officer.OwnerInstanceID != faction.InstanceID || officer.IsCaptured)
                     RecordUnitIntelligence(snapshot, officer);
             }
+            PreserveIncomingFleetIntelligence(previousFleets, snapshot);
             ReconcileEntityLocations(faction, planet.InstanceID, snapshot);
             RemoveUnrepresentedEntityLocations(faction);
         }
@@ -1659,7 +1668,7 @@ namespace Rebellion.Game.FogOfWar
                     )
                         mission.RemoveChild(participant);
                 }
-                PreserveIncomingFleetIntelligence(previousSnapshot, planetSnapshot);
+                PreserveIncomingFleetIntelligence(previousSnapshot?.Fleets, planetSnapshot);
                 if (includeManufacturingIntelligence)
                     AddManufacturingQueueToSnapshot(planet, planetSnapshot);
                 else
@@ -1742,33 +1751,39 @@ namespace Rebellion.Game.FogOfWar
         }
 
         /// <summary>
-        /// Retains incoming fleets until an ordinary observation can confirm or disprove their arrival.
+        /// Retains reported arrivals that a local scan cannot yet confirm or disprove.
         /// </summary>
-        /// <param name="previousSnapshot">The prior intelligence snapshot.</param>
-        /// <param name="snapshot">The replacement snapshot.</param>
+        /// <param name="previousFleets">Fleets previously reported at this planet.</param>
+        /// <param name="snapshot">The refreshed local observations.</param>
         private static void PreserveIncomingFleetIntelligence(
-            PlanetSnapshot previousSnapshot,
+            IReadOnlyList<Fleet> previousFleets,
             PlanetSnapshot snapshot
         )
         {
             if (
-                previousSnapshot?.Fleets is { Count: 0 }
+                previousFleets is not { Count: > 0 }
                 || (
-                    previousSnapshot?.HasIntelligence(PlanetIntelligenceCategory.CapitalShips)
-                        != true
-                    && previousSnapshot?.HasIntelligence(PlanetIntelligenceCategory.Fleets) != true
+                    !snapshot.HasIntelligence(PlanetIntelligenceCategory.CapitalShips)
+                    && !snapshot.HasIntelligence(PlanetIntelligenceCategory.Fleets)
                 )
             )
                 return;
 
-            foreach (
-                Fleet fleet in previousSnapshot.Fleets.Where(fleet =>
-                    fleet.Movement?.HasObservedArrival(snapshot.FleetsObservedAtTick) == false
-                    && snapshot.Fleets.All(current => current.InstanceID != fleet.InstanceID)
-                )
-            )
+            HashSet<string> observed = null;
+            foreach (Fleet fleet in previousFleets)
             {
-                snapshot.Fleets.Add(CopyFleetForSnapshot(fleet));
+                if (fleet.Movement?.HasObservedArrival(snapshot.FleetsObservedAtTick) != false)
+                    continue;
+
+                // A ship or passenger may already have been seen outside the reported fleet.
+                observed ??= GetSnapshotEntityIDs(snapshot);
+                if (observed.Contains(fleet.InstanceID))
+                    continue;
+
+                Fleet report = CopyFleetForSnapshot(fleet);
+                RemoveEntitiesFromFleet(report, unit => observed.Contains(unit.InstanceID));
+                if (report.GetChildren<CapitalShip>().Count != 0)
+                    snapshot.Fleets.Add(report);
             }
         }
 

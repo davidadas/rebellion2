@@ -201,6 +201,158 @@ namespace Rebellion.Tests.Game.FogOfWar
         }
 
         [Test]
+        public void RecordMissionSnapshot_PendingFleet_PreservesOnlyReportedShipsAndOfficers()
+        {
+            Fleet fleet = CreateFleet("INBOUND", _empire);
+            _game.AttachNode(fleet, _coruscant);
+            CapitalShip ship = AddCapitalShip(fleet, _empire, "SHIP");
+            Officer passenger = CreateOfficer("PASSENGER", _empire);
+            Officer admiral = CreateOfficer("ADMIRAL", _empire);
+            admiral.CurrentRank = OfficerRank.Admiral;
+            _game.AttachNode(passenger, ship);
+            _game.AttachNode(admiral, ship);
+            fleet.Movement = TestMovement.Create(transitTicks: 31);
+            FogOfWarRecorder recorder = new();
+            recorder.RecordEspionageSnapshot(_alliance, _coruscant, _coreSector, 58);
+            _alliance.Fog = SerializationHelper.Deserialize<FogState>(
+                SerializationHelper.Serialize(_alliance.Fog)
+            );
+            AddCapitalShip(fleet, _empire, "UNSEEN");
+
+            recorder.RecordMissionSnapshot(_alliance, _coruscant, _coreSector, 59);
+            recorder.RecordMissionSnapshot(_alliance, _coruscant, _coreSector, 88);
+
+            PlanetSnapshot snapshot = GetSnapshot(_coreSector, _coruscant);
+            Assert.That(snapshot.FleetsObservedAtTick, Is.EqualTo(88));
+            Assert.That(snapshot.Fleets, Has.Count.EqualTo(1));
+            Fleet report = snapshot.Fleets.Single();
+            Assert.That(report.Movement.ObservedAtTick, Is.EqualTo(58));
+            Assert.That(report.Movement.TicksRemaining(), Is.EqualTo(31));
+            Assert.That(report.GetChildren<CapitalShip>().Single().InstanceID, Is.EqualTo("SHIP"));
+            foreach (string id in new[] { "INBOUND", "SHIP", "PASSENGER", "ADMIRAL" })
+            {
+                Assert.That(FindSnapshotEntities(snapshot, id), Has.Length.EqualTo(1), id);
+                Assert.That(_alliance.Fog.EntityLastSeenAt[id], Is.EqualTo(_coruscant.InstanceID));
+            }
+            Assert.IsFalse(_alliance.Fog.EntityLastSeenAt.ContainsKey("UNSEEN"));
+        }
+
+        [TestCase(14, true)]
+        [TestCase(15, false)]
+        [TestCase(16, false)]
+        public void RecordMissionSnapshot_EmptyOrbit_KeepsFleetOnlyUntilReportedArrival(
+            int tick,
+            bool pending
+        )
+        {
+            Fleet fleet = CreateFleet("INBOUND", _empire);
+            _game.AttachNode(fleet, _coruscant);
+            CapitalShip ship = AddCapitalShip(fleet, _empire, "SHIP");
+            fleet.Movement = TestMovement.Create(transitTicks: 5);
+            FogOfWarRecorder recorder = new();
+            recorder.RecordIntelligenceSnapshot(
+                _alliance,
+                _coruscant,
+                _coreSector,
+                10,
+                PlanetIntelligenceCategory.CapitalShips
+            );
+            _game.MoveNode(fleet, _tatooine);
+
+            recorder.RecordMissionSnapshot(_alliance, _coruscant, _coreSector, tick);
+
+            Assert.AreEqual(pending, GetSnapshot(_coreSector, _coruscant).Fleets.Any());
+            Assert.AreEqual(pending, _alliance.Fog.EntityLastSeenAt.ContainsKey(fleet.InstanceID));
+            Assert.AreEqual(pending, _alliance.Fog.EntityLastSeenAt.ContainsKey(ship.InstanceID));
+        }
+
+        [Test]
+        public void RecordMissionSnapshot_FleetAlreadyPresent_ReplacesPendingReport()
+        {
+            Fleet fleet = CreateFleet("INBOUND", _empire);
+            _game.AttachNode(fleet, _coruscant);
+            AddCapitalShip(fleet, _empire, "SHIP");
+            fleet.Movement = TestMovement.Create(transitTicks: 5);
+            FogOfWarRecorder recorder = new();
+            recorder.RecordEspionageSnapshot(_alliance, _coruscant, _coreSector, 10);
+            fleet.Movement = null;
+            AddCapitalShip(fleet, _empire, "REINFORCEMENT");
+
+            recorder.RecordMissionSnapshot(_alliance, _coruscant, _coreSector, 14);
+
+            Fleet report = GetSnapshot(_coreSector, _coruscant).Fleets.Single();
+            Assert.IsNull(report.Movement);
+            Assert.AreEqual(2, report.GetChildren<CapitalShip>().Count);
+        }
+
+        [Test]
+        public void RecordMissionSnapshot_ShipSeenInAnotherFleet_KeepsOnlyOneSighting()
+        {
+            Fleet inbound = CreateFleet("INBOUND", _empire);
+            _game.AttachNode(inbound, _coruscant);
+            CapitalShip ship = AddCapitalShip(inbound, _empire, "SHIP");
+            AddCapitalShip(inbound, _empire, "ESCORT");
+            inbound.Movement = TestMovement.Create(transitTicks: 5);
+            FogOfWarRecorder recorder = new();
+            recorder.RecordEspionageSnapshot(_alliance, _coruscant, _coreSector, 10);
+            Fleet local = CreateFleet("LOCAL", _empire);
+            _game.AttachNode(local, _coruscant);
+            _game.MoveNode(ship, local);
+
+            recorder.RecordMissionSnapshot(_alliance, _coruscant, _coreSector, 14);
+
+            PlanetSnapshot snapshot = GetSnapshot(_coreSector, _coruscant);
+            Assert.AreEqual(
+                "LOCAL",
+                FindSnapshotEntities(snapshot, "SHIP").Single().GetParent().InstanceID
+            );
+            Assert.AreEqual(
+                "INBOUND",
+                FindSnapshotEntities(snapshot, "ESCORT").Single().GetParent().InstanceID
+            );
+        }
+
+        [Test]
+        public void RecordMissionSnapshot_CommanderSeenAshore_RemovesStalePassengerOnly()
+        {
+            Fleet inbound = CreateFleet("INBOUND", _empire);
+            _game.AttachNode(inbound, _coruscant);
+            CapitalShip ship = AddCapitalShip(inbound, _empire, "SHIP");
+            Officer officer = CreateOfficer("OFFICER", _empire);
+            officer.CurrentRank = OfficerRank.Admiral;
+            _game.AttachNode(officer, ship);
+            inbound.Movement = TestMovement.Create(transitTicks: 5);
+            FogOfWarRecorder recorder = new();
+            recorder.RecordEspionageSnapshot(_alliance, _coruscant, _coreSector, 10);
+            _game.MoveNode(officer, _coruscant);
+
+            recorder.RecordMissionSnapshot(_alliance, _coruscant, _coreSector, 14);
+
+            PlanetSnapshot snapshot = GetSnapshot(_coreSector, _coruscant);
+            Assert.AreEqual("OFFICER", snapshot.Officers.Single().InstanceID);
+            Assert.That(FindSnapshotEntities(snapshot, "OFFICER"), Has.Length.EqualTo(1));
+            Assert.That(FindSnapshotEntities(snapshot, "SHIP"), Has.Length.EqualTo(1));
+            Assert.AreEqual(10, snapshot.Fleets.Single().Movement.ObservedAtTick);
+        }
+
+        [Test]
+        public void RecordMissionSnapshot_ReportedCommander_RetainsOnlyPendingArrival()
+        {
+            Officer officer = CreateOfficer("OFFICER", _empire);
+            officer.CurrentRank = OfficerRank.General;
+            officer.Movement = TestMovement.Create(transitTicks: 5);
+            _game.AttachNode(officer, _coruscant);
+            FogOfWarRecorder recorder = new();
+            recorder.RecordEspionageSnapshot(_alliance, _coruscant, _coreSector, 10);
+
+            recorder.RecordMissionSnapshot(_alliance, _coruscant, _coreSector, 14);
+            Assert.IsTrue(_alliance.Fog.EntityLastSeenAt.ContainsKey(officer.InstanceID));
+
+            recorder.RecordMissionSnapshot(_alliance, _coruscant, _coreSector, 15);
+            Assert.IsFalse(_alliance.Fog.EntityLastSeenAt.ContainsKey(officer.InstanceID));
+        }
+
+        [Test]
         public void RecordEspionageSnapshot_InTransitEnemyForces_RevealsForces()
         {
             Officer travellingOfficer = CreateOfficer("TRAVELLING_OFFICER", _empire);

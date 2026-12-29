@@ -65,9 +65,10 @@ units and cargo aboard an arriving fleet. This projection uses each movement's
 original observation time, not a later unrelated planet report.
 
 The projection leaves the stored report and live units unchanged. Undated
-observations stay in transit until refreshed. A new fleet scan before the
-expected arrival keeps the incoming report. A scan on or after that day
-replaces it, so a missing fleet stays gone when the scout leaves. The AI can
+observations stay in transit until refreshed. A scout or a mission team
+keeps earlier reports of incoming fleets and their passengers until the
+expected arrival day. A current sighting takes precedence. On or after the
+expected day an empty orbit clears the report. The AI can
 count a reported fleet as a possible reinforcement after arrival even when
 the report covered only fleets or capital ships.
 
