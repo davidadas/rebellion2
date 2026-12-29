@@ -346,6 +346,74 @@ namespace Rebellion.Tests.Game.Encyclopedia
             Assert.IsNotNull(catalog.FindEntry("BUILDING1", null));
         }
 
+        [Test]
+        public void IncludeCampaignOfficers_TrainedOfficerWithoutPersonalArtwork_UsesAuthoredAndDefaultFallbacks()
+        {
+            Officer officer = new Officer
+            {
+                TypeID = "OF_JEDI",
+                DisplayName = "Padawan",
+                OwnerInstanceID = "FNALL1",
+                EncyclopediaDescription = "Trained officer.",
+            };
+            officer.SetJediImageSet(
+                new OfficerImageSet
+                {
+                    EncyclopediaImagePath = "Pack/jedi-encyclopedia",
+                    BackgroundImagePath = "Pack/jedi-background",
+                }
+            );
+            officer.EnableJediImageSet();
+
+            EncyclopediaCatalogBuilder builder = new EncyclopediaCatalogBuilder();
+            EncyclopediaCatalog generated = builder.Build(
+                new EncyclopediaEntries(),
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                new[] { officer },
+                defaultBackground: (_, _) => "Pack/default-background"
+            );
+            EncyclopediaEntry generatedEntry = generated.FindEntry("OF_JEDI", "FNALL1");
+            Assert.AreEqual("Pack/jedi-encyclopedia", generatedEntry.ImagePath);
+            Assert.AreEqual("Pack/jedi-background", generatedEntry.BackgroundImagePath);
+            Assert.AreEqual("Pack/default-background", generatedEntry.BackgroundFallbackPath);
+
+            EncyclopediaCatalog authored = builder.Build(
+                new EncyclopediaEntries
+                {
+                    new EncyclopediaEntry
+                    {
+                        TypeID = "OF_JEDI",
+                        Category = EncyclopediaEntryCategory.Personnel,
+                        DisplayName = "Padawan",
+                        ImagePath = "Pack/authored-image",
+                        BackgroundImagePath = "Pack/authored-background",
+                    },
+                },
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                System.Array.Empty<Officer>()
+            );
+            EncyclopediaCatalog updated = EncyclopediaCatalogBuilder.IncludeCampaignOfficers(
+                authored,
+                new[] { officer },
+                (_, _) => "Pack/default-background"
+            );
+            EncyclopediaEntry updatedEntry = updated.FindEntry("OF_JEDI", null);
+            Assert.AreEqual("Pack/jedi-encyclopedia", updatedEntry.ImagePath);
+            Assert.AreEqual("Pack/authored-image", updatedEntry.ImageFallbackPath);
+            Assert.AreEqual("Pack/jedi-background", updatedEntry.BackgroundImagePath);
+            Assert.AreEqual("Pack/authored-background", updatedEntry.BackgroundFallbackPath);
+        }
+
         /// <summary>
         /// Builds catalog.
         /// </summary>

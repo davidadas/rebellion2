@@ -170,21 +170,19 @@ namespace Rebellion.Game.Encyclopedia
         {
             bool changed = false;
             OfficerImageSet images = officer.GetImageSet();
-            string encyclopediaFallback = officer.GetFallbackImagePath(
-                OfficerArtworkSlot.Encyclopedia
-            );
-            if (encyclopediaFallback != null && !string.IsNullOrWhiteSpace(images.EncyclopediaImagePath))
+            if (officer.HasJediImagePath(OfficerArtworkSlot.Encyclopedia))
             {
-                entry.ImageFallbackPath = encyclopediaFallback;
+                entry.ImageFallbackPath =
+                    officer.GetFallbackImagePath(OfficerArtworkSlot.Encyclopedia)
+                    ?? entry.ImagePath;
                 entry.ImagePath = images.EncyclopediaImagePath;
                 changed = true;
             }
-            string backgroundFallback = officer.GetFallbackImagePath(
-                OfficerArtworkSlot.Background
-            );
-            if (backgroundFallback != null && !string.IsNullOrWhiteSpace(images.BackgroundImagePath))
+            if (officer.HasJediImagePath(OfficerArtworkSlot.Background))
             {
-                entry.BackgroundFallbackPath = backgroundFallback;
+                entry.BackgroundFallbackPath =
+                    officer.GetFallbackImagePath(OfficerArtworkSlot.Background)
+                    ?? entry.BackgroundImagePath;
                 entry.BackgroundImagePath = images.BackgroundImagePath;
                 changed = true;
             }
@@ -314,9 +312,9 @@ namespace Rebellion.Game.Encyclopedia
                 ),
                 BackgroundFallbackPath =
                     entity is Officer officer
-                    && officer.GetFallbackImagePath(OfficerArtworkSlot.Background)
-                        is string fallbackBackground
-                        ? fallbackBackground
+                    && officer.HasJediImagePath(OfficerArtworkSlot.Background)
+                        ? officer.GetFallbackImagePath(OfficerArtworkSlot.Background)
+                            ?? defaultBackground?.Invoke(entity, owner)
                         : null,
                 Stats = CloneStats(entity.EncyclopediaStats, entity),
                 Description = GetEncyclopediaDescription(entity),

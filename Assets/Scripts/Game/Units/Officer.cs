@@ -648,6 +648,16 @@ namespace Rebellion.Game.Units
         public string GetImagePath(OfficerArtworkSlot slot) => GetImageSet().GetPath(slot);
 
         /// <summary>
+        /// Returns whether the officer has an active trained override for the specified artwork slot.
+        /// </summary>
+        /// <param name="slot">The artwork slot being queried.</param>
+        /// <returns>True when trained artwork is enabled and defines a non-empty path for the slot.</returns>
+        public bool HasJediImagePath(OfficerArtworkSlot slot) =>
+            _useJediImageSet
+            && _jediImageSet != null
+            && !string.IsNullOrWhiteSpace(_jediImageSet.GetPath(slot));
+
+        /// <summary>
         /// Gets the original image when a trained artwork reference cannot be loaded.
         /// </summary>
         /// <param name="slot">The artwork slot being displayed.</param>
