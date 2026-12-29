@@ -135,6 +135,16 @@ namespace Rebellion.Gameplay
 
             return new PendingCombatResult
             {
+                AttackingUnits = GetEncounterUnits(
+                    attackerFleets,
+                    planet,
+                    decision.AttackerOwnerInstanceID
+                ),
+                DefendingUnits = GetEncounterUnits(
+                    defenderFleets,
+                    planet,
+                    decision.DefenderOwnerInstanceID
+                ),
                 AttackerOwnerInstanceID = decision.AttackerOwnerInstanceID,
                 DefenderOwnerInstanceID = decision.DefenderOwnerInstanceID,
                 PlanetInstanceID = planet?.InstanceID,
@@ -159,6 +169,32 @@ namespace Rebellion.Gameplay
                 ),
                 Tick = _game.CurrentTick,
             };
+        }
+
+        /// <summary>
+        /// Lists the ships and squadrons committed to one side of the encounter, in fleet order.
+        /// </summary>
+        /// <param name="fleets">The fleets admitted to the encounter.</param>
+        /// <param name="planet">The encounter planet.</param>
+        /// <param name="ownerInstanceId">The owner of this side's planetary squadrons.</param>
+        /// <returns>The active ships, their embarked squadrons, and the planet-based squadrons.</returns>
+        private static IReadOnlyList<ISceneNode> GetEncounterUnits(
+            IReadOnlyList<Fleet> fleets,
+            Planet planet,
+            string ownerInstanceId
+        )
+        {
+            List<ISceneNode> units = new();
+            foreach (Fleet fleet in fleets)
+            {
+                foreach (CapitalShip ship in GetActiveCapitalShips(fleet))
+                {
+                    units.Add(ship);
+                    units.AddRange(ship.GetChildren<Starfighter>().Where(IsActiveStarfighter));
+                }
+            }
+            units.AddRange(GetActivePlanetStarfighters(planet, ownerInstanceId));
+            return units;
         }
 
         /// <summary>

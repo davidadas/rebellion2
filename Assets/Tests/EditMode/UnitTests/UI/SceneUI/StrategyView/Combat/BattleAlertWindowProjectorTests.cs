@@ -7,6 +7,8 @@ using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Results;
 using Rebellion.Game.Units;
+using Rebellion.Gameplay;
+using Rebellion.Generation;
 using UnityEngine;
 using GalaxyPlanetSector = Rebellion.Game.Galaxy.PlanetSector;
 using GameFleet = Rebellion.Game.Units.Fleet;
@@ -144,12 +146,11 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
                 GameFleet PlayerFleet,
                 GameFleet OpponentFleet
             ) scene = CreateScene();
-            PendingCombatResult pending = new PendingCombatResult
-            {
-                PlanetInstanceID = scene.Planet.InstanceID,
-                AttackerOwnerInstanceID = _playerFactionId,
-                DefenderOwnerInstanceID = _opponentFactionId,
-            };
+            scene.Game.AttachNode(
+                CreateOfficer("known-officer", _opponentFactionId, "Known Officer"),
+                scene.OpponentFleet.GetChildren<CapitalShip>().Single()
+            );
+            PendingCombatResult pending = BeginEncounter(scene.Game);
             BattleAlertWindowProjector projector = new BattleAlertWindowProjector();
 
             BattleAlertWindowRenderData data = projector.Project(
@@ -168,7 +169,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
 
             Assert.AreEqual("Imperial Forces", data.Pending.Header);
             CollectionAssert.AreEqual(
-                new[] { "Opponent Fleet", "Opponent Ship" },
+                new[] { "Opponent Fleet", "Opponent Ship", "Known Officer" },
                 data.Pending.Rows.Select(row => row.Text)
             );
             Assert.IsTrue(data.Pending.Rows.All(row => row.IconTexture != null));
@@ -185,12 +186,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
                 GameFleet PlayerFleet,
                 GameFleet OpponentFleet
             ) scene = CreateScene();
-            PendingCombatResult pending = new PendingCombatResult
-            {
-                PlanetInstanceID = scene.Planet.InstanceID,
-                AttackerOwnerInstanceID = _opponentFactionId,
-                DefenderOwnerInstanceID = _playerFactionId,
-            };
+            PendingCombatResult pending = BeginEncounter(scene.Game);
             BattleAlertWindowProjector projector = new BattleAlertWindowProjector();
 
             BattleAlertWindowRenderData alliance = projector.Project(
@@ -326,12 +322,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
             );
             reinforcement.Movement = TestMovement.Create(transitTicks: 10, ticksElapsed: 5);
             scene.Game.AttachNode(reinforcement, scene.OpponentFleet);
-            PendingCombatResult pending = new PendingCombatResult
-            {
-                PlanetInstanceID = scene.Planet.InstanceID,
-                AttackerOwnerInstanceID = _playerFactionId,
-                DefenderOwnerInstanceID = _opponentFactionId,
-            };
+            PendingCombatResult pending = BeginEncounter(scene.Game);
             BattleAlertWindowProjector projector = new BattleAlertWindowProjector();
 
             BattleAlertWindowRenderData data = projector.Project(
@@ -371,12 +362,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
                 "Planetary Fighter"
             );
             scene.Game.AttachNode(fighter, scene.Planet);
-            PendingCombatResult pending = new PendingCombatResult
-            {
-                PlanetInstanceID = scene.Planet.InstanceID,
-                AttackerOwnerInstanceID = _playerFactionId,
-                DefenderOwnerInstanceID = _opponentFactionId,
-            };
+            PendingCombatResult pending = BeginEncounter(scene.Game);
             BattleAlertWindowProjector projector = new BattleAlertWindowProjector();
 
             BattleAlertWindowRenderData forces = projector.Project(
@@ -411,6 +397,132 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
                 forces.Pending.Rows.Select(row => row.Text)
             );
             Assert.IsFalse(assets.Pending.Rows.Any(row => row.Text == "Planetary Fighter"));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Project_ArrivingRaid_ShowsEngagedShipsEvenWithFleetIntelligenceOff(
+            bool includeFighterDefenders
+        )
+        {
+            var scene = CreateScene(includeFleets: false);
+            Planet target = new()
+            {
+                InstanceID = "raid-target",
+                OwnerInstanceID = _opponentFactionId,
+                IsColonized = true,
+                PositionX = 5,
+            };
+            scene.Game.AttachNode(target, scene.Planet.GetParent());
+            GameFleet defenders = CreateFleet(
+                "defenders",
+                _opponentFactionId,
+                "Defending Fleet",
+                "Carrier"
+            );
+            scene.Game.AttachNode(defenders, target);
+            CapitalShip carrier = defenders.GetChildren<CapitalShip>().Single();
+            scene.Game.AttachNode(
+                CreateCapitalShip("escort", _opponentFactionId, "Escort"),
+                defenders
+            );
+            scene.Game.AttachNode(
+                CreateOfficer("passenger", _opponentFactionId, "Hidden Officer"),
+                carrier
+            );
+            if (includeFighterDefenders)
+            {
+                carrier.StarfighterCapacity = 1;
+                scene.Game.AttachNode(
+                    CreateStarfighter("embarked", _opponentFactionId, "Carrier Squadron"),
+                    carrier
+                );
+                scene.Game.AttachNode(
+                    CreateStarfighter("garrison", _opponentFactionId, "Planet Squadron"),
+                    target
+                );
+            }
+            Starfighter[] raiders =
+            {
+                CreateStarfighter("red", _playerFactionId, "Red Squadron"),
+                CreateStarfighter("gold", _playerFactionId, "Gold Squadron"),
+            };
+            foreach (Starfighter raider in raiders)
+            {
+                raider.Hyperdrive = 80;
+                scene.Game.AttachNode(raider, scene.Planet);
+            }
+
+            var generation = GenerationContextFactory.CreateDefault();
+            generation.Game = scene.Game;
+            generation.Config.StartingIntelligence = new()
+            {
+                new()
+                {
+                    Difficulty = generation.Summary.Difficulty,
+                    RevealFleets = false,
+                    RevealAgents = false,
+                },
+            };
+            new FogOfWarSeeder().Seed(generation);
+            using GameSession session = new(scene.Game, TestGameData.Create(scene.Game.Config));
+            Assert.IsTrue(
+                session
+                    .GetService<MovementCommands>()
+                    .TryRequestMove(raiders, target, _playerFactionId)
+            );
+            int transitTicks = raiders[0].Movement.TransitTicks;
+            for (int tick = 0; tick < transitTicks; tick++)
+                session.Tick.ProcessTick();
+            Assert.IsTrue(
+                session.GetService<SpaceCombatCommands>().TryGetPendingCombat(out var pending)
+            );
+            Assert.AreEqual(target.InstanceID, pending.PlanetInstanceID);
+            Planet mapPlanet = session
+                .GetService<FogOfWarQueries>()
+                .BuildFactionView(scene.Game.GetFactionByOwnerInstanceID(_playerFactionId))
+                .GetChildren<Planet>(recursive: true)
+                .Single(planet => planet.InstanceID == target.InstanceID);
+            Assert.IsEmpty(
+                mapPlanet
+                    .GetChildren<GameFleet>()
+                    .Where(fleet => fleet.OwnerInstanceID == _opponentFactionId)
+            );
+
+            string[] ForceRows(BattleAlertPanel panel) =>
+                new BattleAlertWindowProjector()
+                    .Project(
+                        BattleAlertWindowMode.Pending,
+                        panel,
+                        BattleResultPanel.Summary,
+                        BattleResultCategory.CapitalShips,
+                        pending,
+                        null,
+                        _playerFactionId,
+                        0,
+                        0,
+                        scene.Context,
+                        mapPlanet
+                    )
+                    .Pending.Rows.Select(row => row.Text)
+                    .ToArray();
+            CollectionAssert.AreEquivalent(
+                new[] { "Red Squadron", "Gold Squadron" },
+                ForceRows(BattleAlertPanel.FirstForces)
+            );
+            CollectionAssert.AreEqual(
+                includeFighterDefenders
+                    ? new[]
+                    {
+                        "Defending Fleet",
+                        "Carrier",
+                        "Carrier Squadron",
+                        "Escort",
+                        "Planet Squadron",
+                    }
+                    : new[] { "Defending Fleet", "Carrier", "Escort" },
+                ForceRows(BattleAlertPanel.SecondForces)
+            );
         }
 
         [Test]
@@ -1200,6 +1312,20 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
         }
 
         /// <summary>
+        /// Detects the encounter using the campaign combat rules and returns its pending result.
+        /// </summary>
+        /// <param name="game">The test campaign containing both forces.</param>
+        /// <returns>The pending encounter for the force panels.</returns>
+        private static PendingCombatResult BeginEncounter(GameRoot game)
+        {
+            using GameSession session = new(game, TestGameData.Create(game.Config));
+            return new SpaceCombatTickProcessor(session.GetService<SpaceCombatCommands>())
+                .ProcessTick(game)
+                .OfType<PendingCombatResult>()
+                .Single();
+        }
+
+        /// <summary>
         /// Creates scene.
         /// </summary>
         /// <param name="includeFleets">Whether include fleets.</param>
@@ -1305,6 +1431,8 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
                 DisplayName = displayName,
                 DisplayImagePath = definition.DisplayImagePath,
                 SmallDisplayImagePath = definition.SmallDisplayImagePath,
+                MaxHullStrength = 100,
+                CurrentHullStrength = 100,
                 ManufacturingStatus = ManufacturingStatus.Complete,
             };
         }
