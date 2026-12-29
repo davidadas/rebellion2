@@ -62,7 +62,7 @@ public sealed class StrategyAdvisorView : MonoBehaviour
     private StrategyAdvisorModel protocolModel;
     private StrategyAdvisorModel droidModel;
     private StrategyAdvisorModel activeModel;
-    private AudioPlaybackHandle uncachedVoice;
+    private AudioPlaybackHandle activeVoice;
     private ContentAssets portraitAssets;
     private StrategyAdvisorViewData presentation;
     private StrategyAdvisorAnimationViewData activeAnimation;
@@ -79,18 +79,23 @@ public sealed class StrategyAdvisorView : MonoBehaviour
     private bool preparingModels;
 
     /// <summary>
+    /// Cutscenes pause application audio independently of the briefing's own pause.
+    /// </summary>
+    private bool IsPlaybackPaused => playbackPaused || AudioListener.pause;
+
+    /// <summary>
     /// The cue that has started and still owns the current playback.
     /// </summary>
     internal StrategyAdvisorAnimationViewData PlayingAnimation =>
         animationStarted ? activeAnimation : null;
 
     /// <summary>
-    /// Keeps the final pose until a voice with no known duration finishes loading and playing.
+    /// Tracks the voice so a completion callback cannot cut it off.
     /// </summary>
     /// <param name="voice">The controller's handle for this cue.</param>
     internal void WaitForVoice(AudioPlaybackHandle voice)
     {
-        uncachedVoice = voice;
+        activeVoice = voice;
     }
 
     /// <summary>
@@ -108,7 +113,7 @@ public sealed class StrategyAdvisorView : MonoBehaviour
     private void Update()
     {
         float delta = Time.unscaledDeltaTime;
-        if (activeAnimation != null && !playbackPaused)
+        if (activeAnimation != null && !IsPlaybackPaused)
             delta = playbackClock.Step(Time.frameCount, Time.realtimeSinceStartupAsDouble, delta);
         AdvanceAnimation(delta);
     }
@@ -370,7 +375,7 @@ public sealed class StrategyAdvisorView : MonoBehaviour
         if (presentation == null || !float.IsFinite(elapsedSeconds) || elapsedSeconds <= 0f)
             return;
 
-        if (playbackPaused)
+        if (IsPlaybackPaused)
         {
             protocolModel?.Settle(0f);
             droidModel?.Settle(0f);
@@ -382,7 +387,11 @@ public sealed class StrategyAdvisorView : MonoBehaviour
         if (!animationStarted || activeModel != droidModel)
             droidModel?.Settle(elapsedSeconds);
         if (activeAnimation == null)
+        {
+            if (playbackQueue.Count > 0)
+                StartNextAnimation();
             return;
+        }
 
         if (!animationStarted)
         {
@@ -393,8 +402,14 @@ public sealed class StrategyAdvisorView : MonoBehaviour
             elapsedSeconds = Mathf.Max(0f, -delayRemainingSeconds);
             var starting = activeAnimation;
             BeginAnimation();
-            if (playbackPaused || !ReferenceEquals(activeAnimation, starting))
+            if (IsPlaybackPaused || !ReferenceEquals(activeAnimation, starting))
                 return;
+            // The voice was requested just now. Time before that request cannot advance it.
+            if (!string.IsNullOrEmpty(starting.AudioPath))
+            {
+                playbackClock.Start(Time.frameCount, Time.realtimeSinceStartupAsDouble);
+                return;
+            }
         }
 
         playbackElapsedSeconds += elapsedSeconds;
@@ -471,7 +486,7 @@ public sealed class StrategyAdvisorView : MonoBehaviour
     private void StartNextAnimation()
     {
         if (
-            playbackPaused
+            IsPlaybackPaused
             || preparingModels
             || activeAnimation != null
             || playbackQueue.Count == 0
@@ -540,13 +555,18 @@ public sealed class StrategyAdvisorView : MonoBehaviour
     }
 
     /// <summary>
-    /// Advances the queue once both the authored frames and the accompanying voice have ended.
+    /// Advances queued responses on their authored clock and guards the final voice before handoff.
     /// </summary>
     private void TryFinishAnimation()
     {
+        if (playbackElapsedSeconds < activeAnimation.MinimumPlaybackSeconds)
+            return;
+
+        // A queued response leaves the preceding sound playing. Completing the batch can
+        // stop it when the next briefing segment takes over. Uncached voices have no timer.
         if (
-            playbackElapsedSeconds < activeAnimation.MinimumPlaybackSeconds
-            || uncachedVoice?.IsActive == true
+            activeVoice?.IsActive == true
+            && (playbackQueue.Count == 0 || activeAnimation.MinimumPlaybackSeconds == 0f)
         )
             return;
 
@@ -595,7 +615,7 @@ public sealed class StrategyAdvisorView : MonoBehaviour
     /// </summary>
     private void ClearActiveAnimation()
     {
-        uncachedVoice = null;
+        activeVoice = null;
         activeModel = null;
         activeAnimation = null;
         activeFrameIndex = 0;

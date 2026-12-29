@@ -938,8 +938,7 @@ public sealed class StrategyAdvisorController : IContextMenuReceiver
         if (playback != null)
         {
             activeAudioPlaybacks.Add(playback);
-            if (animation.MinimumPlaybackSeconds == 0f)
-                view.WaitForVoice(playback);
+            view.WaitForVoice(playback);
         }
         if (playSfxInstance == null)
             playSfx(animation.AudioPath);

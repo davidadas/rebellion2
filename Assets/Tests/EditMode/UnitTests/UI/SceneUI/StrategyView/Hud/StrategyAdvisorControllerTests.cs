@@ -668,6 +668,58 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Hud
         }
 
         [Test]
+        public void ReplaceAnimation_CachedVoiceOutlastsTimer_DefersCompletionUntilRelease()
+        {
+            DestroyAudioManagers();
+            AudioManager audioManager = AudioManager.EnsureExists();
+            AudioClip clip = AudioClip.Create("Briefing", 44100, 1, 44100, false);
+            GameObject root = UIComponentTestHelper.InstantiatePrefab(_prefabPath);
+            try
+            {
+                var view = root.GetComponentInChildren<StrategyAdvisorView>(true);
+                UIComponentTestHelper.InvokeLifecycle(view, "Awake");
+                AudioPlaybackHandle voice = null;
+                var controller = new StrategyAdvisorController(
+                    () => new Faction(),
+                    _ => Texture2D.whiteTexture,
+                    _ => { },
+                    TestPlayerRequests.RejectAll(),
+                    playSfxInstance: _ => voice = audioManager.PlaySfxInstance(clip)
+                );
+                controller.Initialize(new TestActions());
+                controller.BindView(view);
+                controller.Render(CreateTheme());
+                int completed = 0;
+                controller.ReplaceAnimation(
+                    new StrategyAdvisorAnimationViewData(
+                        new[] { Texture2D.whiteTexture },
+                        false,
+                        "Pack/Briefing",
+                        minimumPlaybackSeconds: clip.length,
+                        holdFinalFrame: true
+                    ),
+                    null,
+                    () => completed++
+                );
+
+                view.AdvanceAnimation(clip.length);
+
+                Assert.IsTrue(voice.IsActive);
+                Assert.AreEqual(0, completed);
+                voice.Stop();
+                view.AdvanceAnimation(0.01f);
+                Assert.AreEqual(1, completed);
+            }
+            finally
+            {
+                audioManager.StopSfx();
+                UnityEngine.Object.DestroyImmediate(clip);
+                UnityEngine.Object.DestroyImmediate(root);
+                DestroyAudioManagers();
+            }
+        }
+
+        [Test]
         public void ReplaceAnimation_CancelledInStartCallback_DoesNotPlayAbandonedVoice()
         {
             GameObject root = UIComponentTestHelper.InstantiatePrefab(_prefabPath);

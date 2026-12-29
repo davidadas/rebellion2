@@ -316,6 +316,8 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Hud
             _view.AdvanceAnimation(1f);
             Assert.AreEqual(0, completed);
             _view.AdvanceAnimation(.25f);
+            Assert.AreEqual(0, completed);
+            _view.AdvanceAnimation(.75f);
             Assert.AreEqual(1, completed);
         }
 
@@ -485,6 +487,87 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Hud
         }
 
         [Test]
+        public void AdvanceAnimation_ListenerPaused_FreezesPlayingCueUntilAudioResumes()
+        {
+            bool previous = AudioListener.pause;
+            try
+            {
+                AudioListener.pause = false;
+                _view.Render(CreatePresentation(true));
+                int completed = 0;
+                _view.PlaybackCompleted += () => completed++;
+                _view.EnqueuePlaybacks(
+                    new[]
+                    {
+                        new StrategyAdvisorAnimationViewData(
+                            new[] { _protocolFirstTexture, _protocolSecondTexture },
+                            false,
+                            "voice"
+                        ),
+                    }
+                );
+                _view.AdvanceAnimation(0.25f);
+                AudioListener.pause = true;
+
+                _view.AdvanceAnimation(8f);
+
+                Assert.AreEqual(0, completed);
+                Assert.AreSame(_protocolFirstTexture, GetField<RawImage>("protocolImage").texture);
+                AudioListener.pause = false;
+                _view.AdvanceAnimation(0.25f);
+                Assert.AreSame(_protocolSecondTexture, GetField<RawImage>("protocolImage").texture);
+                _view.AdvanceAnimation(0.5f);
+                Assert.AreEqual(1, completed);
+            }
+            finally
+            {
+                AudioListener.pause = previous;
+            }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void EnqueuePlaybacks_ListenerPaused_WaitsForAllPausesToEnd(bool manualPause)
+        {
+            bool previous = AudioListener.pause;
+            try
+            {
+                _view.Render(CreatePresentation(true));
+                int started = 0;
+                _view.PlaybackStarted += _ => started++;
+                AudioListener.pause = true;
+                _view.EnqueuePlaybacks(
+                    new[]
+                    {
+                        new StrategyAdvisorAnimationViewData(
+                            new[] { _protocolFirstTexture },
+                            false,
+                            "voice"
+                        ),
+                    }
+                );
+                _view.AdvanceAnimation(1f);
+                Assert.AreEqual(0, started);
+
+                if (manualPause)
+                    _view.PausePlayback();
+                AudioListener.pause = false;
+                _view.AdvanceAnimation(1f);
+                if (manualPause)
+                {
+                    Assert.AreEqual(0, started);
+                    _view.ResumePlayback();
+                }
+                Assert.AreEqual(1, started);
+                Assert.AreSame(_protocolFirstTexture, GetField<RawImage>("protocolImage").texture);
+            }
+            finally
+            {
+                AudioListener.pause = previous;
+            }
+        }
+
+        [Test]
         public void EnqueuePlaybacks_DelayedAnimation_WaitsBeforeStarting()
         {
             _view.Render(CreatePresentation(true));
@@ -507,6 +590,58 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Hud
 
             Assert.AreEqual(1, startedCount);
             Assert.AreSame(_protocolFirstTexture, GetField<RawImage>("protocolImage").texture);
+        }
+
+        [Test]
+        public void AdvanceAnimation_FrameCrossesVoiceDelay_CountsDurationFromPlaybackStart()
+        {
+            _view.Render(CreatePresentation(true));
+            bool started = false;
+            bool completed = false;
+            _view.PlaybackStarted += _ => started = true;
+            _view.PlaybackCompleted += () => completed = true;
+            _view.EnqueuePlaybacks(
+                new[]
+                {
+                    new StrategyAdvisorAnimationViewData(
+                        new[] { _protocolFirstTexture, _protocolSecondTexture },
+                        false,
+                        "briefing",
+                        delayBeforeSeconds: 0.25f,
+                        minimumPlaybackSeconds: 2f
+                    ),
+                }
+            );
+
+            _view.AdvanceAnimation(1f);
+
+            Assert.IsTrue(started);
+            Assert.AreSame(_protocolFirstTexture, GetField<RawImage>("protocolImage").texture);
+            _view.AdvanceAnimation(1.75f);
+            Assert.IsFalse(completed);
+            _view.AdvanceAnimation(0.25f);
+            Assert.IsTrue(completed);
+        }
+
+        [Test]
+        public void AdvanceAnimation_FrameCrossesSilentDelay_PreservesElapsedTime()
+        {
+            _view.Render(CreatePresentation(true));
+            _view.EnqueuePlaybacks(
+                new[]
+                {
+                    new StrategyAdvisorAnimationViewData(
+                        new[] { _protocolFirstTexture, _protocolSecondTexture },
+                        false,
+                        null,
+                        delayBeforeSeconds: 0.25f
+                    ),
+                }
+            );
+
+            _view.AdvanceAnimation(1f);
+
+            Assert.AreSame(_protocolSecondTexture, GetField<RawImage>("protocolImage").texture);
         }
 
         [Test]
