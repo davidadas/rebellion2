@@ -2662,6 +2662,14 @@ public sealed class StrategyController
     }
 
     /// <summary>
+    /// Reports the rejected group once, regardless of how many lanes were selected.
+    /// </summary>
+    void IFacilityWindowActions.RejectFacilityOrder()
+    {
+        strategyHudController.PlayInvalidOrderRejected();
+    }
+
+    /// <summary>
     /// Opens Encyclopedia information for one selected fleet item.
     /// </summary>
     /// <param name="items">The selected items.</param>

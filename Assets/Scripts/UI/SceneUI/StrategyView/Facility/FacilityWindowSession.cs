@@ -65,6 +65,7 @@ internal sealed class FacilityWindowSession
                 nameof(planet)
             );
 
+        destinations.Clear();
         Planet = planet;
         Reconcile();
     }
@@ -197,13 +198,32 @@ internal sealed class FacilityWindowSession
     /// Applies normal selection rules to one manufacturing lane.
     /// </summary>
     /// <param name="cardIndex">The manufacturing lane index.</param>
-    public void SelectManufacturingCard(int cardIndex)
+    /// <param name="modifiers">The captured click modifiers, or null for the current bindings.</param>
+    public void SelectManufacturingCard(int cardIndex, SelectionModifierState? modifiers = null)
     {
         SelectableListSelection.SelectIndexedItem(
             selectedCards,
             cardIndex,
             FacilityManufacturingLaneCatalog.Count,
-            getSelectionModifiers()
+            modifiers ?? getSelectionModifiers()
+        );
+    }
+
+    /// <summary>
+    /// Preserves a selected group when a drag starts on one of its lanes.
+    /// </summary>
+    /// <param name="cardIndex">The pressed lane.</param>
+    /// <param name="modifiers">The selection modifiers at press time.</param>
+    public void SelectManufacturingCardForDrag(int cardIndex, SelectionModifierState modifiers)
+    {
+        if (modifiers.MultiSelect && selectedCards.Contains(cardIndex))
+            return;
+
+        SelectableListSelection.SelectIndexedItemForDrag(
+            selectedCards,
+            cardIndex,
+            FacilityManufacturingLaneCatalog.Count,
+            modifiers
         );
     }
 
@@ -448,6 +468,7 @@ internal sealed class FacilityWindowSession
     /// </summary>
     public void ClearSelection()
     {
+        SelectionClick.Cancel();
         selectedCards.Clear();
         selectedBuildingIds.Clear();
         ClearContext();

@@ -309,7 +309,70 @@ namespace Rebellion.Tests.UI.Input
             Assert.AreEqual(1, source.DragStarts);
             Assert.AreEqual(1, source.DragEnds);
             Assert.AreEqual(1, target.Drops);
+            Assert.IsNotNull(source.DragEndTarget);
             Assert.IsEmpty(source.ClickCounts);
+        }
+
+        [UnityTest]
+        public IEnumerator Process_ManufacturingDragWithinOneFrame_PreservesFirstMoveAndDrop()
+        {
+            Button first = CreateButton("First", 30);
+            Button second = CreateButton("Second", 160);
+            var target = second.gameObject.AddComponent<QueuedMouseTestPointer>();
+            var template = AssetDatabase
+                .LoadAssetAtPath<GameObject>("Assets/Prefabs/UI/StrategyView/FacilityWindow.prefab")
+                .GetComponentInChildren<ManufacturingLaneCardView>(true);
+            var card = Object.Instantiate(template, first.transform, false);
+            card.gameObject.SetActive(true);
+            var rect = (RectTransform)card.transform;
+            rect.anchorMin = rect.anchorMax = rect.pivot = Vector2.one * 0.5f;
+            var hit = (RectTransform)card.transform.Find("HitAreaImage");
+            rect.anchoredPosition = -(Vector2)
+                rect.InverseTransformPoint(hit.TransformPoint(hit.rect.center));
+            List<Vector2> moves = new();
+            card.Dragged += (_, data) => moves.Add(data.position);
+            int ends = 0;
+            card.DragEnded += (_, _) => ends++;
+            yield return null;
+
+            Vector2 origin = Position(first);
+            Vector2 initial = origin + Vector2.right;
+            Vector2 release = Position(second);
+            QueueMouse(origin, true);
+            QueueMouse(initial, true);
+            QueueMouse(origin + Vector2.right * 10, true);
+            QueueMouse(release, true);
+            QueueMouse(release, false);
+            ProcessFrame();
+
+            Assert.AreEqual(1, ends);
+            Assert.AreEqual(1, target.Drops);
+            CollectionAssert.AreEqual(new[] { initial, release }, moves);
+        }
+
+        [UnityTest]
+        public IEnumerator Process_FocusLostDuringDrag_ClearsDestinationBeforeEndDrag()
+        {
+            Button first = CreateButton("First", 30);
+            Button second = CreateButton("Second", 160);
+            QueuedMouseTestPointer source = first.gameObject.AddComponent<QueuedMouseTestPointer>();
+            QueuedMouseTestPointer target =
+                second.gameObject.AddComponent<QueuedMouseTestPointer>();
+            yield return null;
+
+            QueueMouse(Position(first), true);
+            QueueMouse(Position(second), true);
+            ProcessFrame();
+            Assert.AreEqual(1, source.DragStarts);
+            _events.SetFocus(false);
+            QueueMouse(Position(second), false);
+            ProcessFrame();
+            _events.SetFocus(true);
+            ProcessFrame();
+
+            Assert.AreEqual(1, source.DragEnds);
+            Assert.IsNull(source.DragEndTarget);
+            Assert.AreEqual(0, target.Drops);
         }
 
         [UnityTest]
@@ -1037,6 +1100,7 @@ namespace Rebellion.Tests.UI.Input
         public int DragStarts;
         public int Drags;
         public int DragEnds;
+        public GameObject DragEndTarget;
         public int Drops;
         public int Submits;
         public int SelectedUpdates;
@@ -1085,6 +1149,7 @@ namespace Rebellion.Tests.UI.Input
         public void OnEndDrag(PointerEventData eventData)
         {
             DragEnds++;
+            DragEndTarget = eventData.pointerCurrentRaycast.gameObject;
         }
 
         /// <summary>

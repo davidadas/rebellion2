@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using TMPro;
 using UnityEngine;
 using UnityEngine.Events;
@@ -9,7 +10,11 @@ using UnityEngine.UI;
 /// <summary>
 /// Renders the authored facility window and reports semantic pointer interaction.
 /// </summary>
-public sealed class FacilityWindowView : MonoBehaviour, IPointerClickHandler, IContentInitializable
+public sealed class FacilityWindowView
+    : MonoBehaviour,
+        IPointerClickHandler,
+        IDropHandler,
+        IContentInitializable
 {
     [SerializeField]
     private RawImage titleImage;
@@ -28,6 +33,8 @@ public sealed class FacilityWindowView : MonoBehaviour, IPointerClickHandler, IC
 
     [SerializeField]
     private Texture2D shipyardTabActiveTexture;
+
+    private Texture2D manufacturingCardTexture;
 
     [SerializeField]
     private Texture2D shipyardTabInactiveTexture;
@@ -166,7 +173,7 @@ public sealed class FacilityWindowView : MonoBehaviour, IPointerClickHandler, IC
         };
 
     /// <summary>
-    /// Occurs when the background is clicked.
+    /// Occurs when the background is clicked or receives a drop.
     /// </summary>
     public event Action<FacilityWindowView, PointerEventData> BackgroundClicked;
 
@@ -181,14 +188,14 @@ public sealed class FacilityWindowView : MonoBehaviour, IPointerClickHandler, IC
     public event Action<FacilityWindowView, int, PointerEventData> InventoryItemDoubleClicked;
 
     /// <summary>
-    /// Occurs while an inventory-item drag advances.
+    /// Occurs while a facility item drag advances.
     /// </summary>
-    public event Action<FacilityWindowView, PointerEventData> InventoryItemDragged;
+    public event Action<FacilityWindowView, PointerEventData> ItemDragged;
 
     /// <summary>
-    /// Occurs when an inventory-item drag ends.
+    /// Occurs when a facility item drag ends.
     /// </summary>
-    public event Action<FacilityWindowView, PointerEventData> InventoryItemDragEnded;
+    public event Action<FacilityWindowView, PointerEventData> ItemDragEnded;
 
     /// <summary>
     /// Occurs when the inventory item is pressed.
@@ -338,6 +345,10 @@ public sealed class FacilityWindowView : MonoBehaviour, IPointerClickHandler, IC
     /// <param name="contentAssets">The active content asset source.</param>
     public void InitializeContent(IContentAssetSource contentAssets)
     {
+        manufacturingCardTexture = ContentBindings.RequireTexture(
+            contentAssets,
+            "Application/Strategy/UI/Windows/ui_strategyview_facility_manufacturing_lane_card"
+        );
         shipyardTabActiveTexture = ContentBindings.RequireTexture(
             contentAssets,
             "Application/Strategy/UI/Windows/ui_strategyview_facility_window_tab_shipyard_tab_active"
@@ -540,6 +551,44 @@ public sealed class FacilityWindowView : MonoBehaviour, IPointerClickHandler, IC
     }
 
     /// <summary>
+    /// Layers miniature manufacturing cards behind the pointer.
+    /// </summary>
+    /// <param name="count">The number of selected manufacturing lanes.</param>
+    /// <param name="header">The active lane header for the owning faction.</param>
+    /// <returns>The preview in pointer-relative coordinates.</returns>
+    internal DragPreview CreateManufacturingPreview(int count, Texture header)
+    {
+        if (count < 1 || count > manufacturingCardViews.Length || manufacturingCardTexture == null)
+            return null;
+
+        // Center the stack in the original 36-pixel pointer area.
+        int left = (36 - 28 - (count - 1) * 3) / 2;
+        int top = (36 - 15 - (count - 1) * 6) / 2;
+        List<DragPreviewImage> images = new(count * 2);
+        for (int i = 0; i < count; i++)
+        {
+            int x = left + i * 3;
+            int y = top + i * 6;
+            RectInt card = new(x, y, 28, 15);
+            images.Add(new DragPreviewImage(manufacturingCardTexture, card));
+            if (header != null)
+                images.Add(new DragPreviewImage(header, new RectInt(x, y, card.width, 3)));
+        }
+
+        return new DragPreview(images, 3, 3);
+    }
+
+    /// <summary>
+    /// Treats a drop on the facility background as a target on the represented planet.
+    /// </summary>
+    /// <param name="eventData">The drop event.</param>
+    public void OnDrop(PointerEventData eventData)
+    {
+        if (eventData?.button == PointerEventData.InputButton.Left)
+            BackgroundClicked?.Invoke(this, eventData);
+    }
+
+    /// <summary>
     /// Reports a background click that may complete strategy targeting.
     /// </summary>
     /// <param name="eventData">The pointer event.</param>
@@ -589,6 +638,8 @@ public sealed class FacilityWindowView : MonoBehaviour, IPointerClickHandler, IC
             ManufacturingLaneCardView card = manufacturingCardViews[index];
             card.SetIndex(index);
             card.Pressed += HandleManufacturingCardPressed;
+            card.Dragged += HandleItemDragged;
+            card.DragEnded += HandleItemDragEnded;
             card.Released += HandleManufacturingCardReleased;
             card.Dropped += HandleManufacturingCardReleased;
             card.CurrentItemRequested += HandleManufacturingItemRequested;
@@ -613,6 +664,8 @@ public sealed class FacilityWindowView : MonoBehaviour, IPointerClickHandler, IC
         {
             ManufacturingLaneCardView card = manufacturingCardViews[index];
             card.Pressed -= HandleManufacturingCardPressed;
+            card.Dragged -= HandleItemDragged;
+            card.DragEnded -= HandleItemDragEnded;
             card.Released -= HandleManufacturingCardReleased;
             card.Dropped -= HandleManufacturingCardReleased;
             card.CurrentItemRequested -= HandleManufacturingItemRequested;
@@ -625,8 +678,8 @@ public sealed class FacilityWindowView : MonoBehaviour, IPointerClickHandler, IC
             item.Released -= HandleInventoryItemReleased;
             item.Dropped -= HandleInventoryItemReleased;
             item.DoubleClicked -= HandleInventoryItemDoubleClicked;
-            item.Dragged -= HandleInventoryItemDragged;
-            item.DragEnded -= HandleInventoryItemDragEnded;
+            item.Dragged -= HandleItemDragged;
+            item.DragEnded -= HandleItemDragEnded;
         }
 
         eventsBound = false;
@@ -713,31 +766,25 @@ public sealed class FacilityWindowView : MonoBehaviour, IPointerClickHandler, IC
     }
 
     /// <summary>
-    /// Forwards inventory-item drag movement.
+    /// Forwards facility item drag movement.
     /// </summary>
-    /// <param name="item">The dragged inventory item.</param>
+    /// <param name="item">The dragged card or inventory item.</param>
     /// <param name="eventData">The pointer event.</param>
-    private void HandleInventoryItemDragged(
-        FacilityInventoryItemView item,
-        PointerEventData eventData
-    )
+    private void HandleItemDragged(Component item, PointerEventData eventData)
     {
         if (item != null && eventData != null)
-            InventoryItemDragged?.Invoke(this, eventData);
+            ItemDragged?.Invoke(this, eventData);
     }
 
     /// <summary>
-    /// Forwards the end of an inventory-item drag.
+    /// Forwards the end of a facility item drag.
     /// </summary>
-    /// <param name="item">The dragged inventory item.</param>
+    /// <param name="item">The dragged card or inventory item.</param>
     /// <param name="eventData">The pointer event.</param>
-    private void HandleInventoryItemDragEnded(
-        FacilityInventoryItemView item,
-        PointerEventData eventData
-    )
+    private void HandleItemDragEnded(Component item, PointerEventData eventData)
     {
         if (item != null && eventData != null)
-            InventoryItemDragEnded?.Invoke(this, eventData);
+            ItemDragEnded?.Invoke(this, eventData);
     }
 
     /// <summary>
@@ -912,8 +959,8 @@ public sealed class FacilityWindowView : MonoBehaviour, IPointerClickHandler, IC
             view.Released += HandleInventoryItemReleased;
             view.Dropped += HandleInventoryItemReleased;
             view.DoubleClicked += HandleInventoryItemDoubleClicked;
-            view.Dragged += HandleInventoryItemDragged;
-            view.DragEnded += HandleInventoryItemDragEnded;
+            view.Dragged += HandleItemDragged;
+            view.DragEnded += HandleItemDragEnded;
             inventoryItemViews.Add(view);
         }
 

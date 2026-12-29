@@ -481,6 +481,7 @@ namespace Rebellion.Tests.Game.Galaxy
             _planet.SetManufacturingReserved(ManufacturingType.Troop, true);
             _planet.AddChild(new Fleet { OwnerInstanceID = "FNALL1" });
 
+            _planet.SetManufacturingDestinationID(ManufacturingType.Troop, "fleet");
             string serialized = SerializationHelper.Serialize(_planet);
             Planet deserialized = SerializationHelper.Deserialize<Planet>(serialized);
 
@@ -493,6 +494,10 @@ namespace Rebellion.Tests.Game.Galaxy
                 _planet.GetPopularSupport("FNALL1"),
                 deserialized.GetPopularSupport("FNALL1"),
                 "Deserialized planet should retain popular support."
+            );
+            Assert.AreEqual(
+                "fleet",
+                deserialized.GetManufacturingDestinationID(ManufacturingType.Troop)
             );
             Assert.IsTrue(deserialized.IsManufacturingReserved(ManufacturingType.Ship));
             Assert.IsTrue(deserialized.IsManufacturingReserved(ManufacturingType.Building));

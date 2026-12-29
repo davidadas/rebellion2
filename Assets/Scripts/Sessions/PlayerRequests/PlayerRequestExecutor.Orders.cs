@@ -326,13 +326,20 @@ namespace Rebellion.PlayerRequests
             RetargetManufacturingRequest request
         )
         {
+            if (request.AdditionalTypes is { Length: > 2 })
+                return Reject("Invalid manufacturing selection.");
+
+            List<ManufacturingType> types = new() { request.ManufacturingType };
+            if (request.AdditionalTypes != null)
+                types.AddRange(request.AdditionalTypes);
+
             return Complete(
-                IsManufacturingType(request.ManufacturingType)
+                types.All(IsManufacturingType)
                     && _session
                         .GetService<ManufacturingCommands>()
-                        .RetargetManufacturingDestination(
+                        .RetargetManufacturingDestinations(
                             FindNode<Planet>(request.ProducerPlanetID),
-                            request.ManufacturingType,
+                            types,
                             FindNode<ContainerNode>(request.DestinationID),
                             actor.InstanceID
                         )

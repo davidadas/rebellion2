@@ -788,12 +788,14 @@ namespace Rebellion.Gameplay
         /// <param name="destination">The shared requested destination.</param>
         /// <param name="resolvedDestinations">The accepted destination for each unit in order.</param>
         /// <param name="rejectionReason">The reason placement was rejected, or null when accepted.</param>
+        /// <param name="deliveryFleet">Optional fleet for capital ships being delivered to a system.</param>
         /// <returns>True when every unit has an accepted destination.</returns>
         internal bool TryResolvePlacementGroupDestinations(
             IReadOnlyList<IMovable> units,
             ContainerNode destination,
             out List<ContainerNode> resolvedDestinations,
-            out string rejectionReason
+            out string rejectionReason,
+            Fleet deliveryFleet = null
         )
         {
             rejectionReason = null;
@@ -810,7 +812,7 @@ namespace Rebellion.Gameplay
                 if (
                     !TryResolveAcceptedDestination(
                         unit,
-                        destination,
+                        unit is CapitalShip && deliveryFleet != null ? deliveryFleet : destination,
                         reservedChildren,
                         out ContainerNode resolvedDestination,
                         out rejectionReason

@@ -170,6 +170,7 @@ namespace Rebellion.Gameplay
             if (liveFleet?.GetParent() == null || liveFleet.GetChildren<CapitalShip>().Any())
                 return false;
 
+            ManufacturingObserver.ResetIdleTargets(_game, liveFleet);
             _game.DetachNode(liveFleet);
             return true;
         }

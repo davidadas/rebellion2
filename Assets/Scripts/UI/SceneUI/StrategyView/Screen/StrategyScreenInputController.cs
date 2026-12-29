@@ -356,13 +356,34 @@ public sealed class StrategyScreenInputController : ICancelable
     /// <param name="eventData">The originating pointer press.</param>
     public void StartItemDrag(UIWindow sourceWindow, PointerEventData eventData)
     {
+        StartItemDrag(sourceWindow, eventData, null);
+    }
+
+    /// <summary>
+    /// Captures a window command for use if the pointer crosses the drag threshold.
+    /// </summary>
+    /// <param name="sourceWindow">The window that owns the command.</param>
+    /// <param name="eventData">The originating pointer press.</param>
+    /// <param name="request">The targeting request, or null for an ordinary move.</param>
+    public void StartItemDrag(
+        UIWindow sourceWindow,
+        PointerEventData eventData,
+        TargetingRequest request
+    )
+    {
         if (
             sourceWindow != null
             && eventData?.button == PointerEventData.InputButton.Left
             && tryGetSourcePosition(eventData, eventData.position, out int sourceX, out int sourceY)
         )
         {
-            strategyDragController.StartItemCandidate(sourceWindow, eventData, sourceX, sourceY);
+            strategyDragController.StartItemCandidate(
+                sourceWindow,
+                eventData,
+                sourceX,
+                sourceY,
+                request
+            );
         }
     }
 
