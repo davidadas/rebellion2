@@ -1116,13 +1116,10 @@ namespace Rebellion.Game.FogOfWar
             if (
                 string.IsNullOrEmpty(entityID)
                 || !faction.Fog.EntityLastSeenAt.TryGetValue(entityID, out string planetID)
-                || !faction.Fog.PlanetToSector.TryGetValue(planetID, out string sectorID)
-                || !faction.Fog.Snapshots.TryGetValue(sectorID, out PlanetSectorSnapshot sector)
-                || !sector.Planets.TryGetValue(planetID, out PlanetSnapshot snapshot)
             )
                 return null;
 
-            return snapshot;
+            return faction.Fog.GetPlanetSnapshot(planetID);
         }
 
         /// <summary>
@@ -2096,17 +2093,8 @@ namespace Rebellion.Game.FogOfWar
             string entityId
         )
         {
-            if (
-                !faction.Fog.PlanetToSector.TryGetValue(planetId, out string sectorId)
-                || !faction.Fog.Snapshots.TryGetValue(
-                    sectorId,
-                    out PlanetSectorSnapshot sectorSnapshot
-                )
-                || !sectorSnapshot.Planets.TryGetValue(planetId, out PlanetSnapshot planetSnapshot)
-            )
-                return false;
-
-            return GetSnapshotEntityIDs(planetSnapshot).Contains(entityId);
+            PlanetSnapshot snapshot = faction.Fog.GetPlanetSnapshot(planetId);
+            return snapshot != null && GetSnapshotEntityIDs(snapshot).Contains(entityId);
         }
 
         /// <summary>
@@ -3015,20 +3003,9 @@ namespace Rebellion.Game.FogOfWar
             string oldPlanetId
         )
         {
-            if (
-                !faction.Fog.PlanetToSector.TryGetValue(oldPlanetId, out string oldSectorId)
-                || !faction.Fog.Snapshots.TryGetValue(
-                    oldSectorId,
-                    out PlanetSectorSnapshot sectorSnapshot
-                )
-                || !sectorSnapshot.Planets.TryGetValue(
-                    oldPlanetId,
-                    out PlanetSnapshot oldPlanetSnapshot
-                )
-            )
-                return;
-
-            RemoveEntityFromSnapshot(oldPlanetSnapshot, entityId);
+            PlanetSnapshot snapshot = faction.Fog.GetPlanetSnapshot(oldPlanetId);
+            if (snapshot != null)
+                RemoveEntityFromSnapshot(snapshot, entityId);
         }
 
         /// <summary>

@@ -3645,6 +3645,66 @@ namespace Rebellion.Tests.AI
             );
         }
 
+        [TestCase(PlanetIntelligenceCategory.Fleets, 14)]
+        [TestCase(PlanetIntelligenceCategory.Fleets, 15)]
+        [TestCase(PlanetIntelligenceCategory.CapitalShips, 16)]
+        public void GetReachableHostileFleetStrength_PartialReport_CountsReinforcementsAcrossArrival(
+            PlanetIntelligenceCategory category,
+            int tick
+        )
+        {
+            GameRoot game = AITestSceneBuilder.CreateFleetPlanningGame(
+                out Faction empire,
+                out Faction rebels
+            );
+            PlanetSector sector = AITestSceneBuilder.AddSector(game, "sector");
+            Planet origin = AITestSceneBuilder.AddPlanet(game, sector, "origin", rebels.InstanceID);
+            Planet target = AITestSceneBuilder.AddPlanet(
+                game,
+                sector,
+                "neighbor",
+                rebels.InstanceID,
+                10
+            );
+            Fleet fleet = EntityFactory.CreateFleet("reinforcements", rebels.InstanceID);
+            fleet.Movement = TestMovement.Create(
+                transitTicks: 5,
+                destinationPlanetInstanceID: origin.InstanceID
+            );
+            game.AttachNode(fleet, origin);
+            game.AttachNode(AITestSceneBuilder.CreateCapitalShip("ship", rebels.InstanceID), fleet);
+            new FogOfWarRecorder().RecordIntelligenceSnapshot(empire, origin, sector, 10, category);
+            int strength = SpaceCombatStrengthCalculator.GetFleetCombatValueAgainstCapitalShips(
+                fleet,
+                game.Config.Combat.SpaceCombat
+            );
+            Assert.Greater(strength, 0);
+            game.AttachNode(
+                AITestSceneBuilder.CreateCapitalShip(
+                    "unseen",
+                    rebels.InstanceID,
+                    combatStrength: 300
+                ),
+                fleet
+            );
+            game.CurrentTick = tick;
+            GalaxyMap view = new FogOfWarQueries(game).BuildFactionView(empire);
+            AIAssessment assessment = new(game, empire, view);
+            MovementQueries movement = new(game);
+            int travel = movement.CalculateTransitTicks(fleet, origin, target);
+            int response = travel + (tick < 15 ? 1 : 0);
+
+            Assert.AreEqual(int.MaxValue, assessment.GetPlanetOrbitalIntelAge(origin));
+            Assert.AreEqual(
+                0,
+                assessment.GetReachableHostileFleetStrength(target, response - 1, movement)
+            );
+            Assert.AreEqual(
+                strength,
+                assessment.GetReachableHostileFleetStrength(target, response, movement)
+            );
+        }
+
         [Test]
         public void GetKnownIncomingHostileFleetStrength_StaleSnapshot_DoesNotPolluteFleetCombatCache()
         {

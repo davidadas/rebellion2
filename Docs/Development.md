@@ -67,9 +67,13 @@ original observation time, not a later unrelated planet report.
 The projection leaves the stored report and live units unchanged. Undated
 observations stay in transit until refreshed. A new fleet scan before the
 expected arrival keeps the incoming report. A scan on or after that day
-replaces it, so a missing fleet stays gone when the scout leaves.
+replaces it, so a missing fleet stays gone when the scout leaves. The AI can
+count a reported fleet as a possible reinforcement after arrival even when
+the report covered only fleets or capital ships.
 
 Abduction, assassination, rescue and sabotage teams check the actual target
 when they arrive. A target that returns in time is eligible. A missing or
-unavailable target fails the mission. Losing the team or the destination
-planet can still end the mission during travel.
+unavailable target fails the mission. If a newer report predicts that the
+target or its carrier will arrive later, the faction keeps that report.
+Losing the team or the destination planet can still end the mission during
+travel.

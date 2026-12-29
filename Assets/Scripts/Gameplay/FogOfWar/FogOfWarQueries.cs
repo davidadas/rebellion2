@@ -56,6 +56,51 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
+        /// Checks whether the last report still puts a unit or its carrier en route.
+        /// </summary>
+        /// <param name="faction">The faction holding the report.</param>
+        /// <param name="planet">The location checked by the mission.</param>
+        /// <param name="entityId">The selected target's instance ID.</param>
+        /// <returns>True if the report predicts an arrival after the current tick.</returns>
+        internal bool HasPendingArrival(Faction faction, Planet planet, string entityId)
+        {
+            PlanetSnapshot snapshot = faction?.Fog.GetPlanetSnapshot(planet.InstanceID);
+            if (snapshot == null)
+                return false;
+
+            // Stored reports have child lists but no parent links after a save is loaded.
+            bool ContainsIncomingTarget(ISceneNode node, bool inTransit)
+            {
+                if (
+                    node is IMovable
+                    {
+                        Movement: { IsObservation: true, ObservedAtTick: not null } movement
+                    }
+                )
+                    inTransit |= !movement.HasObservedArrival(_game.CurrentTick);
+
+                if (node.InstanceID == entityId)
+                    return inTransit;
+                if (node is ContainerNode)
+                {
+                    foreach (ISceneNode child in node.GetChildren(includeDisabled: true))
+                        if (ContainsIncomingTarget(child, inTransit))
+                            return true;
+                }
+                return false;
+            }
+
+            bool IsIncoming(ISceneNode node) => ContainsIncomingTarget(node, false);
+            return snapshot.Officers.Exists(IsIncoming)
+                || snapshot.Regiments.Exists(IsIncoming)
+                || snapshot.SpecialForces.Exists(IsIncoming)
+                || snapshot.Starfighters.Exists(IsIncoming)
+                || snapshot.Buildings.Exists(IsIncoming)
+                || snapshot.Missions.Exists(IsIncoming)
+                || snapshot.Fleets.Exists(IsIncoming);
+        }
+
+        /// <summary>
         /// Determines whether a faction can observe current political changes on a planet.
         /// Core politics are public. Other planets require current ownership or fleet visibility.
         /// </summary>

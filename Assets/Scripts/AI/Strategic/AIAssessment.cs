@@ -582,25 +582,7 @@ namespace Rebellion.AI
                 return cached;
 
             _knownHostileFleetLocations ??= FactionViewPlanets
-                .SelectMany(location =>
-                    location
-                        .GetChildren<Fleet>()
-                        .Where(fleet =>
-                            !string.IsNullOrEmpty(fleet.GetOwnerInstanceID())
-                            && fleet.GetOwnerInstanceID() != _faction.InstanceID
-                        )
-                        .Select(fleet =>
-                            (
-                                Fleet: fleet,
-                                Planet: location,
-                                Age: fleet.Movement
-                                    is { IsObservation: true, ObservedAtTick: int observedAtTick }
-                                    ? Math.Max(0, _game.CurrentTick - observedAtTick)
-                                    : GetPlanetOrbitalIntelAge(location)
-                            )
-                        )
-                )
-                .Where(observation => observation.Age < int.MaxValue)
+                .SelectMany(GetHostileFleetSightings)
                 .OrderBy(observation => observation.Age)
                 .ThenBy(observation => observation.Planet.InstanceID, StringComparer.Ordinal)
                 .GroupBy(observation => observation.Fleet.InstanceID, StringComparer.Ordinal)
@@ -636,6 +618,57 @@ namespace Rebellion.AI
             }
             _reachableHostileStrengths.Add(key, strongest);
             return strongest;
+        }
+
+        /// <summary>
+        /// Dates individual fleet sightings even when a partial report did not survey the whole orbit.
+        /// </summary>
+        /// <param name="planet">The projected location of the hostile fleets.</param>
+        /// <returns>Known fleets and the ages of the observations used to plan their response.</returns>
+        private IEnumerable<(Fleet Fleet, Planet Planet, int Age)> GetHostileFleetSightings(
+            Planet planet
+        )
+        {
+            IReadOnlyList<Fleet> fleets = planet.DirectOrbitalFleets;
+            if (fleets.Count == 0)
+                yield break;
+
+            int orbitalAge = GetPlanetOrbitalIntelAge(planet);
+            Dictionary<string, int> arrivalAges = null;
+            if (
+                orbitalAge == int.MaxValue
+                && _faction.Fog?.GetPlanetSnapshot(planet.InstanceID) is PlanetSnapshot snapshot
+            )
+            {
+                // The projected fleet no longer carries movement once its reported journey ends.
+                foreach (Fleet report in snapshot.Fleets)
+                {
+                    if (report.Movement?.HasObservedArrival(_game.CurrentTick) == true)
+                        (arrivalAges ??= new(StringComparer.Ordinal))[report.InstanceID] =
+                            _game.CurrentTick - report.Movement.ObservedAtTick.Value;
+                }
+            }
+
+            foreach (Fleet fleet in fleets)
+            {
+                if (
+                    !fleet.IsActive()
+                    || string.IsNullOrEmpty(fleet.OwnerInstanceID)
+                    || fleet.OwnerInstanceID == _faction.InstanceID
+                )
+                    continue;
+
+                if (fleet.Movement is { IsObservation: true, ObservedAtTick: int tick })
+                    yield return (fleet, planet, Math.Max(0, _game.CurrentTick - tick));
+                else if (orbitalAge != int.MaxValue)
+                    yield return (fleet, planet, orbitalAge);
+                else if (
+                    fleet.Movement == null
+                    && arrivalAges != null
+                    && arrivalAges.TryGetValue(fleet.InstanceID, out int age)
+                )
+                    yield return (fleet, planet, age);
+            }
         }
 
         /// <summary>
@@ -1169,20 +1202,8 @@ namespace Rebellion.AI
             )
                 return 0;
 
-            if (
-                !_faction.Fog.PlanetToSector.TryGetValue(planet.InstanceID, out string sectorId)
-                || !_faction.Fog.Snapshots.TryGetValue(
-                    sectorId,
-                    out PlanetSectorSnapshot sectorSnapshot
-                )
-                || !sectorSnapshot.Planets.TryGetValue(
-                    planet.InstanceID,
-                    out PlanetSnapshot snapshot
-                )
-            )
-                return int.MaxValue;
-
-            return snapshot.FullyObservedAtTick < 0
+            PlanetSnapshot snapshot = _faction.Fog.GetPlanetSnapshot(planet.InstanceID);
+            return snapshot == null || snapshot.FullyObservedAtTick < 0
                 ? int.MaxValue
                 : Math.Max(0, _game.CurrentTick - snapshot.FullyObservedAtTick);
         }
@@ -1202,12 +1223,8 @@ namespace Rebellion.AI
                     .Any(fleet => fleet.Movement == null && fleet.HasOperationalCapitalShips())
             )
                 return 0;
-            if (
-                !_faction.Fog.PlanetToSector.TryGetValue(planet.InstanceID, out string sectorId)
-                || !_faction.Fog.Snapshots.TryGetValue(sectorId, out PlanetSectorSnapshot sector)
-                || !sector.Planets.TryGetValue(planet.InstanceID, out PlanetSnapshot snapshot)
-                || snapshot.FleetsObservedAtTick < 0
-            )
+            PlanetSnapshot snapshot = _faction.Fog.GetPlanetSnapshot(planet.InstanceID);
+            if (snapshot == null || snapshot.FleetsObservedAtTick < 0)
                 return int.MaxValue;
             return Math.Max(0, _game.CurrentTick - snapshot.FleetsObservedAtTick);
         }
@@ -1270,16 +1287,8 @@ namespace Rebellion.AI
             )
                 return true;
 
-            return _faction.Fog.PlanetToSector.TryGetValue(planet.InstanceID, out string sectorId)
-                && _faction.Fog.Snapshots.TryGetValue(
-                    sectorId,
-                    out PlanetSectorSnapshot sectorSnapshot
-                )
-                && sectorSnapshot.Planets.TryGetValue(
-                    planet.InstanceID,
-                    out PlanetSnapshot snapshot
-                )
-                && snapshot.HasIntelligence(categories);
+            return _faction.Fog.GetPlanetSnapshot(planet.InstanceID)?.HasIntelligence(categories)
+                == true;
         }
 
         /// <summary>
@@ -4667,9 +4676,7 @@ namespace Rebellion.AI
             if (
                 useReport
                 && planet != null
-                && _faction.Fog.PlanetToSector.TryGetValue(planet.InstanceID, out string sectorId)
-                && _faction.Fog.Snapshots.TryGetValue(sectorId, out PlanetSectorSnapshot sector)
-                && sector.Planets.TryGetValue(planet.InstanceID, out PlanetSnapshot snapshot)
+                && _faction.Fog.GetPlanetSnapshot(planet.InstanceID) is PlanetSnapshot snapshot
             )
             {
                 string missionId = mission.InstanceID;

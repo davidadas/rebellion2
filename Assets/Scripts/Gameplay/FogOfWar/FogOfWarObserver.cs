@@ -426,6 +426,16 @@ namespace Rebellion.Gameplay
                 return;
 
             Faction owner = FindFaction(result.Mission.OwnerInstanceID);
+            // Finding no target today is consistent with a report that predicts a later arrival.
+            if (
+                _queries.HasPendingArrival(
+                    owner,
+                    result.Location,
+                    targetedMission.TargetEntityInstanceID
+                )
+            )
+                return;
+
             _commands.ForgetEntityAt(
                 owner,
                 targetedMission.TargetEntityInstanceID,

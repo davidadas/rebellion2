@@ -352,6 +352,46 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsTrue(observer.Fog.EntityLastSeenAt.ContainsKey(target.InstanceID));
         }
 
+        [TestCase(56, true)]
+        [TestCase(65, false)]
+        [TestCase(66, false)]
+        public void ProcessResults_AbductionTargetUnavailable_PreservesOnlyPendingArrival(
+            int tick,
+            bool pending
+        )
+        {
+            Officer target = CreateOfficer("TARGET", _empire);
+            _game.AttachNode(target, _coruscant);
+            AbductionMission mission = AbductionMission.TryCreate(
+                CreateTargetingMissionContext(target)
+            );
+            target.Movement = TestMovement.Create(
+                transitTicks: 24,
+                destinationPlanetInstanceID: _coruscant.InstanceID
+            );
+            new FogOfWarRecorder().RecordEspionageSnapshot(_alliance, _coruscant, _coreSector, 41);
+            _game.CurrentTick = tick;
+
+            ProcessUnavailableTarget(mission);
+
+            if (!pending)
+            {
+                AssertTargetForgotten(target.InstanceID);
+                return;
+            }
+            Assert.AreEqual(
+                _coruscant.InstanceID,
+                _alliance.Fog.EntityLastSeenAt[target.InstanceID]
+            );
+            _game.CurrentTick = 65;
+            Officer arrived = new FogOfWarQueries(_game)
+                .BuildFactionView(_alliance)
+                .GetChildren<Officer>(recursive: true)
+                .Single(officer => officer.InstanceID == target.InstanceID);
+            Assert.IsNull(arrived.Movement);
+            Assert.IsNotNull(target.Movement);
+        }
+
         [Test]
         public void ProcessResults_AbductionTargetUnavailableAtLocation_PreservesOwnersSighting()
         {
@@ -491,6 +531,38 @@ namespace Rebellion.Tests.Gameplay
                     .Planets[_coruscant.InstanceID]
                     .Starfighters.Any(starfighter => starfighter.InstanceID == target.InstanceID)
             );
+        }
+
+        [TestCase(SabotageTargetKind.CapitalShip, false)]
+        [TestCase(SabotageTargetKind.CapitalShip, true)]
+        [TestCase(SabotageTargetKind.Starfighter, false)]
+        [TestCase(SabotageTargetKind.Starfighter, true)]
+        public void ProcessResults_SabotageTargetAboardReportedIncomingFleet_PreservesPendingArrival(
+            SabotageTargetKind kind,
+            bool reload
+        )
+        {
+            ISceneNode target = CreateFleetSabotageTarget(kind);
+            SabotageMission mission = SabotageMission.TryCreate(
+                CreateTargetingMissionContext(target)
+            );
+            target.GetParentOfType<Fleet>().Movement = TestMovement.Create(transitTicks: 5);
+            new FogOfWarRecorder().RecordEspionageSnapshot(_alliance, _coruscant, _coreSector, 10);
+            if (reload)
+                _alliance.Fog = SerializationHelper.Deserialize<FogState>(
+                    SerializationHelper.Serialize(_alliance.Fog)
+                );
+            _game.CurrentTick = 14;
+
+            ProcessUnavailableTarget(mission);
+
+            Assert.AreEqual(
+                _coruscant.InstanceID,
+                _alliance.Fog.EntityLastSeenAt[target.InstanceID]
+            );
+            _game.CurrentTick = 15;
+            ProcessUnavailableTarget(mission);
+            AssertTargetForgotten(target.InstanceID);
         }
 
         [Test]
@@ -1452,6 +1524,7 @@ namespace Rebellion.Tests.Gameplay
                 {
                     new MissionCompletedResult
                     {
+                        Tick = _game.CurrentTick,
                         Mission = mission,
                         Location = _coruscant,
                         Outcome = MissionOutcome.Failed,
