@@ -380,6 +380,13 @@ namespace Rebellion.Game.Results
         public ISceneNode CapturingUnit { get; set; }
 
         /// <summary>
+        /// Gets the ship that intercepted a returning officer. The defender can leave it
+        /// during the encounter, before custody is established.
+        /// </summary>
+        [PersistableIgnore]
+        internal CapitalShip InterceptingShip { get; set; }
+
+        /// <summary>
         /// Gets or sets whether a co-located capturing officer can hold the captive in place.
         /// </summary>
         public bool AllowCustodyWithCapturingUnit { get; set; }
@@ -424,6 +431,14 @@ namespace Rebellion.Game.Results
         public string MissionInstanceID { get; set; }
         public Officer Officer { get; set; }
         public ISceneNode ParentAtInjury { get; set; }
+
+        /// <summary>
+        /// Gets the injury total immediately before an encounter hit, when recorded.
+        /// The officer may have taken further damage by the time the batch is reported.
+        /// </summary>
+        [PersistableIgnore]
+        internal int? PreviousInjuryPoints { get; set; }
+
         public int Severity { get; set; }
         public int Detail { get; set; }
     }

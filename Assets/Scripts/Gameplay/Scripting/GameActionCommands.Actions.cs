@@ -1144,6 +1144,8 @@ namespace Rebellion.Gameplay.Scripting
                     );
 
                 officer.ApplyInjury(injury, game.Config.Recovery.MaxInjuryPoints);
+                if (officer.InjuryPoints > 0)
+                    PersonnelCommands.RelieveCommand(officer, game.CurrentTick, results);
                 results.Add(
                     new OfficerInjuredResult
                     {

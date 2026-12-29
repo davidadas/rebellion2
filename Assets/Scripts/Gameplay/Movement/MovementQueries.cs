@@ -159,15 +159,15 @@ namespace Rebellion.Gameplay
         /// <summary>
         /// Keeps existing custody during a transfer, otherwise identifies the occupier or sole opponent.
         /// </summary>
-        /// <param name="origin">The system where the ship was lost.</param>
+        /// <param name="ownerID">The system's controller after the loss, or null for a neutral system.</param>
         /// <param name="officer">A member of the stranded party.</param>
         /// <returns>The captor, or null if no single faction can be identified.</returns>
-        internal Faction FindStrandedCaptor(Planet origin, Officer officer)
+        internal Faction FindStrandedCaptor(string ownerID, Officer officer)
         {
             if (officer.IsCaptured && !string.IsNullOrEmpty(officer.CaptorInstanceID))
                 return _game.GetFactionByOwnerInstanceID(officer.CaptorInstanceID);
-            if (!string.IsNullOrEmpty(origin.OwnerInstanceID))
-                return _game.GetFactionByOwnerInstanceID(origin.OwnerInstanceID);
+            if (!string.IsNullOrEmpty(ownerID))
+                return _game.GetFactionByOwnerInstanceID(ownerID);
 
             Faction opponent = null;
             foreach (Faction faction in _game.GetFactions())
@@ -219,7 +219,7 @@ namespace Rebellion.Gameplay
         /// Distance orders the candidates within each group.
         /// </summary>
         /// <param name="ownerID">The survivors' faction.</param>
-        /// <param name="origin">The wreck system, or null for a return from prison.</param>
+        /// <param name="origin">The departure system, or null for a return from prison.</param>
         /// <param name="planets">The live systems shared by the recovery parties.</param>
         /// <param name="traveler">A traveler who must be accepted by the receiving planet.</param>
         /// <returns>A receiving world or ship, or null when no route exists.</returns>
@@ -418,7 +418,7 @@ namespace Rebellion.Gameplay
             int maxTransitTicks = 0;
             foreach (IMovable liveUnit in liveUnits)
             {
-                if (!CanReceiveMoveOrder(liveUnit, out _))
+                if (!CanReceivePlayerMoveOrder(liveUnit, out _))
                     return false;
 
                 Planet origin = liveUnit.GetParentOfType<Planet>();
@@ -866,7 +866,7 @@ namespace Rebellion.Gameplay
                         ownerInstanceId,
                         StringComparison.Ordinal
                     )
-                    || !CanReceiveMoveOrder(movable, out rejectionReason)
+                    || !CanReceivePlayerMoveOrder(movable, out rejectionReason)
                 )
                     return false;
 
@@ -1134,6 +1134,24 @@ namespace Rebellion.Gameplay
             }
 
             return movables.Count > 0;
+        }
+
+        /// <summary>
+        /// Reserves displaced officers for the compulsory departure after the battle.
+        /// Scripted transfers and recovery use the underlying movement checks directly.
+        /// </summary>
+        /// <param name="unit">The live unit selected for a voluntary move.</param>
+        /// <param name="rejectionReason">The reason the order was rejected, if any.</param>
+        /// <returns>Whether the unit can accept the order.</returns>
+        private bool CanReceivePlayerMoveOrder(IMovable unit, out string rejectionReason)
+        {
+            if (unit is Officer { PendingEvacuationPlanetInstanceID: not null })
+            {
+                rejectionReason = $"{unit.GetDisplayName()} is awaiting evacuation.";
+                return false;
+            }
+
+            return CanReceiveMoveOrder(unit, out rejectionReason);
         }
 
         /// <summary>
@@ -2573,7 +2591,7 @@ namespace Rebellion.Gameplay
                     detector,
                     commander,
                     GetPersonnelDetectionProbability(team, detector, commander),
-                    participants.ToDictionary(
+                    team.ToDictionary(
                         participant => participant,
                         participant => GetPersonnelEvasionProbability(participant, commander)
                     )
@@ -2786,7 +2804,7 @@ namespace Rebellion.Gameplay
         /// <param name="participant">The participant attempting to evade.</param>
         /// <param name="commander">The eligible officer supporting the detector.</param>
         /// <returns>The evasion percentage.</returns>
-        private double GetPersonnelEvasionProbability(
+        internal double GetPersonnelEvasionProbability(
             IMissionParticipant participant,
             Officer commander
         )

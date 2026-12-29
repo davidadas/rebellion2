@@ -984,12 +984,14 @@ namespace Rebellion.Game.Missions
                 game.Config.DuelResolution.InjuryBase
                 + provider.NextInt(0, injuryChance + 1)
                 + provider.NextInt(0, game.Config.DuelResolution.InjurySecondaryRollMaximum + 1);
+            int previousInjury = officer.InjuryPoints;
             officer.ApplyInjury(injury, game.Config.Recovery.MaxInjuryPoints);
             results.Add(
                 new OfficerInjuredResult
                 {
                     Officer = officer,
                     ParentAtInjury = officer.GetParent(),
+                    PreviousInjuryPoints = previousInjury,
                     Severity = injury,
                     Tick = game.CurrentTick,
                 }
