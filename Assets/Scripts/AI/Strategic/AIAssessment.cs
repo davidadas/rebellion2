@@ -4605,6 +4605,7 @@ namespace Rebellion.AI
             )
                 return ComputeOfficerMissionWindow(
                     officer,
+                    useReport: false,
                     out arrivalTicks,
                     out remainingTicks,
                     out reportAge
@@ -4614,6 +4615,7 @@ namespace Rebellion.AI
             {
                 bool available = ComputeOfficerMissionWindow(
                     officer,
+                    useReport: true,
                     out arrivalTicks,
                     out remainingTicks,
                     out reportAge
@@ -4635,12 +4637,14 @@ namespace Rebellion.AI
         /// Calculates the mission window from the officer's current observed or authoritative state.
         /// </summary>
         /// <param name="officer">The officer whose mission and dated movement are inspected.</param>
+        /// <param name="useReport">Whether to read transit timing from the faction's original observation.</param>
         /// <param name="arrivalTicks">Ticks until the officer is expected to arrive, or zero after arrival.</param>
         /// <param name="remainingTicks">Ticks until the observed mission is expected to finish.</param>
         /// <param name="reportAge">Ticks since the dated mission observation.</param>
         /// <returns>True when dated transit and unfinished mission progress define a usable window.</returns>
         private bool ComputeOfficerMissionWindow(
             Officer officer,
+            bool useReport,
             out int arrivalTicks,
             out int remainingTicks,
             out int reportAge
@@ -4650,13 +4654,28 @@ namespace Rebellion.AI
             remainingTicks = 0;
             reportAge = 0;
             Mission mission = officer?.GetParentOfType<Mission>();
+            Planet planet = mission?.GetParentOfType<Planet>();
             if (
                 mission?.HasInitiated != true
                 || mission.GetOwnerInstanceID() == _faction.InstanceID
-                || IsOwnedPlanet(mission.GetParentOfType<Planet>())
-                    && !IsHostileMissionAtOwnedPlanet(mission.GetParentOfType<Planet>(), officer)
+                || IsOwnedPlanet(planet) && !IsHostileMissionAtOwnedPlanet(planet, officer)
             )
                 return false;
+
+            // Arrived participants lose their movement in the view. The original report
+            // still dates the team's arrival and the start of its mission progress.
+            if (
+                useReport
+                && planet != null
+                && _faction.Fog.PlanetToSector.TryGetValue(planet.InstanceID, out string sectorId)
+                && _faction.Fog.Snapshots.TryGetValue(sectorId, out PlanetSectorSnapshot sector)
+                && sector.Planets.TryGetValue(planet.InstanceID, out PlanetSnapshot snapshot)
+            )
+            {
+                string missionId = mission.InstanceID;
+                mission = snapshot.Missions.Find(m => m.InstanceID == missionId) ?? mission;
+            }
+
             MovementState[] movements = mission
                 .GetAllParticipants()
                 .Select(participant => participant.Movement)
