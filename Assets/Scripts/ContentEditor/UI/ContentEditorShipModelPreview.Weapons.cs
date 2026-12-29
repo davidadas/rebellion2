@@ -217,6 +217,8 @@ public sealed partial class ContentEditorShipModelPreview
     /// </summary>
     private void LateUpdate()
     {
+        if (authoredCamera != null)
+            UpdateAuthoredCamera();
         if (weaponPreview == null)
             return;
         weaponPreview.Advance(Time.unscaledDeltaTime);
@@ -227,7 +229,15 @@ public sealed partial class ContentEditorShipModelPreview
     /// <summary>
     /// Ends playback when the viewer is hidden.
     /// </summary>
-    private void OnDisable() => StopWeaponPreview();
+    private void OnDisable()
+    {
+        StopWeaponPreview();
+        if (clipDropdown != null && clipDropdown.value != 0)
+        {
+            clipDropdown.SetValueWithoutNotify(0);
+            SelectClip(0);
+        }
+    }
 
     /// <summary>
     /// Cancels effect loading and releases the displayed discharge.

@@ -9,6 +9,7 @@ public enum UserGameplayOption
     PauseAfterEnemyBombardment,
     PauseWhenSpaceBattleBegins,
     AutosaveEnabled,
+    RunInBackground,
 }
 
 /// <summary>
@@ -43,6 +44,7 @@ public sealed class UserGameplaySettings
     public bool PauseAfterEnemyBombardment = true;
     public bool PauseWhenSpaceBattleBegins = true;
     public bool ShowMissionOdds = true;
+    public bool RunInBackground;
     public GameLaunchSpeed GameLaunchSpeed = GameLaunchSpeed.Unchanged;
 
     /// <summary>
@@ -58,6 +60,7 @@ public sealed class UserGameplaySettings
             UserGameplayOption.PauseAfterEnemyBombardment => PauseAfterEnemyBombardment,
             UserGameplayOption.PauseWhenSpaceBattleBegins => PauseWhenSpaceBattleBegins,
             UserGameplayOption.AutosaveEnabled => AutosaveEnabled,
+            UserGameplayOption.RunInBackground => RunInBackground,
             _ => throw new ArgumentOutOfRangeException(nameof(option), option, null),
         };
     }
@@ -82,6 +85,9 @@ public sealed class UserGameplaySettings
                 break;
             case UserGameplayOption.AutosaveEnabled:
                 AutosaveEnabled = enabled;
+                break;
+            case UserGameplayOption.RunInBackground:
+                RunInBackground = enabled;
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(option), option, null);
@@ -134,6 +140,7 @@ public sealed class UserGameplaySettings
         PauseAfterEnemyBombardment = true;
         PauseWhenSpaceBattleBegins = true;
         ShowMissionOdds = true;
+        RunInBackground = false;
         GameLaunchSpeed = GameLaunchSpeed.Unchanged;
     }
 }

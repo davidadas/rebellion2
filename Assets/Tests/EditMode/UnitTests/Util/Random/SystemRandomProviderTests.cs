@@ -91,6 +91,58 @@ namespace Rebellion.Tests.Util.Random
         }
 
         [Test]
+        public void Checkpoint_MixedRangesAndPartialReplay_MatchesSeededStream()
+        {
+            for (int seed = 0; seed < 32; seed++)
+            {
+                SystemRandomProvider live = new(seed);
+                System.Random expected = new(seed);
+                live.BeginCheckpoint();
+                for (int i = 0; i < 16; i++)
+                {
+                    Assert.That(live.NextDouble(), Is.EqualTo(expected.NextDouble()));
+                    Assert.That(live.NextInt(-75, 76), Is.EqualTo(expected.Next(-75, 76)));
+                    Assert.That(
+                        live.NextInt(int.MinValue, int.MaxValue),
+                        Is.EqualTo(expected.Next(int.MinValue, int.MaxValue))
+                    );
+                }
+                live.EndCheckpoint(rollback: true);
+                Assert.That(live.CallCount, Is.Zero);
+                expected = new System.Random(seed);
+                Assert.That(live.NextInt(5, 5), Is.EqualTo(expected.Next(5, 5)));
+                live.BeginCheckpoint();
+                Assert.Throws<ArgumentOutOfRangeException>(() => live.NextInt(5, 1));
+                live.NextInt(0, 100);
+                live.EndCheckpoint(rollback: true);
+                Assert.That(live.CallCount, Is.EqualTo(1));
+                live.BeginCheckpoint();
+                Assert.That(live.NextInt(0, 100), Is.EqualTo(expected.Next(0, 100)));
+                live.EndCheckpoint(rollback: false);
+                SystemRandomProvider restored = new(seed, live.CallCount);
+                for (int i = 0; i < 70; i++)
+                {
+                    double value = live.NextDouble();
+                    Assert.That(value, Is.EqualTo(restored.NextDouble()));
+                    Assert.That(value, Is.EqualTo(expected.NextDouble()));
+                }
+            }
+        }
+
+        [Test]
+        public void Checkpoint_WideDrawStraddlesReplayBoundary_PreservesPosition()
+        {
+            SystemRandomProvider live = new(13);
+            live.BeginCheckpoint();
+            live.NextDouble();
+            live.EndCheckpoint(rollback: true);
+            System.Random expected = new(13);
+            Assert.That(live.NextInt(int.MinValue, 0), Is.EqualTo(expected.Next(int.MinValue, 0)));
+            Assert.That(live.CallCount, Is.EqualTo(2));
+            Assert.That(live.NextDouble(), Is.EqualTo(expected.NextDouble()));
+        }
+
+        [Test]
         public void NextInt_InvalidBounds_PreservesSavedStreamPosition()
         {
             SystemRandomProvider live = new(42);

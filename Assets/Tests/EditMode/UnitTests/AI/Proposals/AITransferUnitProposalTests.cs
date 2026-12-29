@@ -73,8 +73,18 @@ namespace Rebellion.Tests.AI.Fleets
             Assert.AreSame(donor, proposal.Unit.GetParent());
         }
 
-        [Test]
-        public void Execute_WithSamePlanetCapitalShipTransfer_ReparentsUnitToTargetFleet()
+        [TestCase(false, false, false, true)]
+        [TestCase(false, true, false, false)]
+        [TestCase(false, false, true, false)]
+        [TestCase(true, false, false, true)]
+        [TestCase(true, true, false, false)]
+        [TestCase(true, false, true, false)]
+        public void Execute_RemoteAttackReinforcement_RequiresWorkingDrive(
+            bool remote,
+            bool disabled,
+            bool noInstalledDrive,
+            bool allowed
+        )
         {
             GameRoot game = AITestSceneBuilder.CreateFleetPlanningGame(
                 out Faction empire,
@@ -105,7 +115,16 @@ namespace Rebellion.Tests.AI.Fleets
             CapitalShip ship = AITestSceneBuilder.CreateCapitalShip("ship", empire.InstanceID);
             game.AttachNode(sourceFleet, staging);
             game.AttachNode(ship, sourceFleet);
-            game.AttachNode(targetFleet, staging);
+            Planet receiver = remote
+                ? AITestSceneBuilder.AddPlanet(game, planetSector, "receiver", empire.InstanceID)
+                : staging;
+            game.AttachNode(targetFleet, receiver);
+            if (disabled)
+                foreach (var drive in ship.Hyperdrives)
+                    drive.CurrentHealth = 0;
+            if (noInstalledDrive)
+                ship.Hyperdrive = 0;
+            Assert.AreEqual(!disabled && !noInstalledDrive, ship.GetOperationalHyperdrive() > 0);
             game.AttachNode(
                 AITestSceneBuilder.CreateCapitalShip("anchor", empire.InstanceID, 1),
                 sourceFleet
@@ -119,14 +138,20 @@ namespace Rebellion.Tests.AI.Fleets
                 target
             );
 
+            Assert.AreEqual(allowed, proposal.CanSelect(context));
+            Assert.AreEqual(allowed, proposal.CanExecute(context));
             proposal.Execute(context);
 
-            Assert.AreEqual(targetFleet, ship.GetParent());
-            Assert.IsNull(ship.Movement);
+            Assert.AreSame(allowed ? targetFleet : sourceFleet, ship.GetParent());
+            if (!remote || !allowed)
+                Assert.IsNull(ship.Movement);
         }
 
-        [Test]
-        public void Execute_WithHeadquartersDefenseTransfer_ReparentsUnitToDefenseFleet()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Execute_WithHeadquartersDefenseTransfer_ReparentsUnitToDefenseFleet(
+            bool disabled
+        )
         {
             GameRoot game = AITestSceneBuilder.CreateFleetPlanningGame(
                 out Faction empire,
@@ -157,9 +182,13 @@ namespace Rebellion.Tests.AI.Fleets
                 TargetPlanetId = headquarters.InstanceID,
             };
             CapitalShip ship = AITestSceneBuilder.CreateCapitalShip("ship", empire.InstanceID);
-            game.AttachNode(sourceFleet, staging);
+            Planet assemblyPlanet = disabled ? headquarters : staging;
+            game.AttachNode(sourceFleet, assemblyPlanet);
             game.AttachNode(ship, sourceFleet);
-            game.AttachNode(targetFleet, staging);
+            game.AttachNode(targetFleet, assemblyPlanet);
+            if (disabled)
+                foreach (var drive in ship.Hyperdrives)
+                    drive.CurrentHealth = 0;
             game.AttachNode(
                 AITestSceneBuilder.CreateCapitalShip("anchor", empire.InstanceID, 1),
                 sourceFleet

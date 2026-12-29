@@ -94,7 +94,12 @@ namespace Rebellion.AI.Proposals
                 return;
             }
 
-            if (EntryPlanet == null)
+            if (
+                EntryPlanet == null
+                || context.RequiresSplitDeparture(Fleet, EntryPlanet)
+                    && !context.CanCarryColonists(Fleet, EntryPlanet, refresh: true)
+                || !AIFleetMovement.PrepareDeparture(context, Fleet, EntryPlanet)
+            )
                 return;
 
             bool accepted =
@@ -143,10 +148,17 @@ namespace Rebellion.AI.Proposals
                 return false;
 
             if (UnexploredPlanets.Count > 0)
-                return UnexploredPlanets.All(planet => planet?.IsUnexploredView == true);
+                return EntryPlanet != null
+                    && context.CanPlanFleetTravel(Fleet, EntryPlanet)
+                    && (
+                        !context.RequiresSplitDeparture(Fleet, EntryPlanet)
+                        || context.CanCarryColonists(Fleet, EntryPlanet)
+                    )
+                    && UnexploredPlanets.All(planet => planet?.IsUnexploredView == true);
 
             return ColonyTarget == null
                 || !ColonyTarget.IsUnexploredView
+                    && context.CanPlanFleetTravel(Fleet, ColonyTarget)
                     && !ColonyTarget.IsColonized
                     && !ColonyTarget.IsDestroyed
                     && string.IsNullOrEmpty(ColonyTarget.GetOwnerInstanceID());

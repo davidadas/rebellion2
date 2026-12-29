@@ -10,6 +10,7 @@ using Rebellion.Game.Units;
 using Rebellion.SceneGraph;
 using Rebellion.UI;
 using UnityEngine;
+using UnityEngine.Rendering.Universal;
 using ShadowCastingMode = global::UnityEngine.Rendering.ShadowCastingMode;
 
 namespace Rebellion.Tactical.Rendering
@@ -63,18 +64,18 @@ namespace Rebellion.Tactical.Rendering
                     )
                         return (participant, path);
 
-                    if (participant is not Starfighter)
+                    if (model?.LevelOfDetails is not { Count: > 0 })
                     {
                         if (!hasModel)
                             return (participant, null);
                         continue;
                     }
 
-                    var details = ShipModelArtwork.SelectDetails(model, allowSprites: true);
+                    bool fighter = participant is Starfighter;
+                    IReadOnlyList<string> names = null;
+                    int? defaultScene = null;
                     if (hasModel)
                     {
-                        if (details[0].Sprites == null)
-                            continue;
                         if (!modelScenes.TryGetValue(path, out var metadata))
                         {
                             metadata = models.ReadSceneMetadata(path);
@@ -83,15 +84,17 @@ namespace Rebellion.Tactical.Rendering
                         // Report unreadable models through the import and recovery path on click.
                         if (metadata is not { } scenes)
                             continue;
-                        details = ShipModelArtwork.SelectDetails(
-                            model,
-                            true,
-                            scenes.Names,
-                            scenes.DefaultIndex
-                        );
+                        (names, defaultScene) = scenes;
                     }
 
-                    foreach (var detail in details)
+                    foreach (
+                        var detail in ShipModelArtwork.SelectDetails(
+                            model,
+                            fighter,
+                            names,
+                            defaultScene
+                        )
+                    )
                     {
                         if (detail.SceneIndex.HasValue)
                             continue;
@@ -168,7 +171,7 @@ namespace Rebellion.Tactical.Rendering
                             path = model.ModelPath;
                             if (
                                 checkedScenes.Add((path, scene))
-                                && !await models.HasGeometryAsync(path, scene, cancellationToken)
+                                && !await models.PreloadSceneAsync(path, scene, cancellationToken)
                             )
                                 throw new InvalidDataException(
                                     $"Scene {scene} has no mesh geometry."
@@ -280,8 +283,6 @@ namespace Rebellion.Tactical.Rendering
         /// </summary>
         private void UpdateFieldOfView()
         {
-            if (_detailProjection?.Field.Equals(_field) != true)
-                _detailProjection = new TacticalCombatDetailProjection(_field);
             float vertical = _field / Mathf.Max(_battleCamera.aspect, 1);
             _battleCamera.fieldOfView = 2 * Mathf.Atan(vertical) * Mathf.Rad2Deg;
         }
@@ -312,6 +313,7 @@ namespace Rebellion.Tactical.Rendering
             if (details[0] is (null, null))
                 return false;
 
+            visual.Levels = model.LevelOfDetails;
             visual.ModelDetails = new Transform[details.Length];
             Transform[] modelRoots = new Transform[details.Length];
             if (fighterArt)
@@ -347,6 +349,7 @@ namespace Rebellion.Tactical.Rendering
 
                 GameObject root = new GameObject("Detail " + level);
                 root.transform.SetParent(visual.Root.transform, false);
+                root.transform.localScale = Vector3.one * model.Scale;
                 ContentModelInstance instance;
                 try
                 {
@@ -366,10 +369,88 @@ namespace Rebellion.Tactical.Rendering
                     );
                 }
                 _instances.Add(instance);
-                instance.ModelRoot.localScale = Vector3.one * model.Scale;
+                if (!_highDetail)
+                    LimitNativeDetail(instance);
+                _needsHdrTarget |= instance.NeedsHdrTarget;
+                if (instance.UsesTransmission)
+                    _battleCamera.GetUniversalAdditionalCameraData().requiresColorOption =
+                        CameraOverrideOption.On;
+                if (!string.IsNullOrWhiteSpace(model.MaterialVariant))
+                    for (int index = 0; index < instance.MaterialVariants.Count; index++)
+                        if (instance.MaterialVariants[index] == model.MaterialVariant)
+                        {
+                            instance.ApplyMaterialVariant(index);
+                            break;
+                        }
+                if (!string.IsNullOrWhiteSpace(model.AnimationClip))
+                    foreach (Animation player in instance.GetAnimations())
+                        if (player[model.AnimationClip] is { } state)
+                        {
+                            player.clip = state.clip;
+                            player.playAutomatically = true;
+                            state.wrapMode = WrapMode.Loop;
+                            state.speed = 0f;
+                            player.Play(model.AnimationClip);
+                            visual.ModelAnimations ??= new List<AnimationState>();
+                            visual.ModelAnimations.Add(state);
+                        }
                 visual.ModelDetails[level] = root.transform;
                 modelRoots[level] = instance.ModelRoot;
                 BindTurrets(visual, level, instance.ModelRoot);
+            }
+            if (
+                details.Length > 1
+                && ModelRendererBounds.TryGetBounds(
+                    visual.ModelDetails[0] ?? visual.Billboard,
+                    out Bounds bounds
+                )
+            )
+            {
+                Vector3 size = bounds.size;
+                visual.DetailSize = Mathf.Max(size.x, Mathf.Max(size.y, size.z));
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// Excludes the highest native LOD while retaining the remaining screen-size transitions.
+        /// </summary>
+        /// <param name="model">The loaded battle model.</param>
+        private static void LimitNativeDetail(ContentModelInstance model)
+        {
+            foreach (LODGroup group in model.GetDetailGroups())
+            {
+                LOD[] levels = group.GetLODs();
+                if (levels.Length < 2)
+                    continue;
+                LOD[] reduced = levels[1..];
+                HashSet<Renderer> retained = new(reduced.SelectMany(level => level.renderers));
+                group.SetLODs(reduced);
+                foreach (Renderer renderer in levels[0].renderers)
+                    if (!retained.Contains(renderer))
+                        renderer.forceRenderingOff = true;
+            }
+        }
+
+        /// <summary>
+        /// Draws the background inside the HDR battle target for transmissive and emissive artwork.
+        /// </summary>
+        /// <param name="texture">The selected battle starfield, if enabled.</param>
+        /// <returns>Whether the battle camera owns the background.</returns>
+        public bool TrySetShipBackdrop(Texture2D texture)
+        {
+            if (!_needsHdrTarget)
+                return false;
+
+            _battleCamera.clearFlags = CameraClearFlags.SolidColor;
+            _battleCamera.backgroundColor = Color.black;
+            if (texture != null)
+            {
+                _backdropMaterial ??= new Material(_backdrop.material);
+                _backdropMaterial.mainTexture = texture;
+                _backdrop.material = _backdropMaterial;
+                _backdrop.enabled = true;
+                _battleCamera.clearFlags = CameraClearFlags.Skybox;
             }
             return true;
         }

@@ -21,6 +21,7 @@ namespace Rebellion.Tests.UserSettings
             settings.UserInterface.QuickOpenMapItems = true;
             settings.Gameplay.GameLaunchSpeed = GameLaunchSpeed.Fast;
             settings.Gameplay.ShowMissionOdds = false;
+            settings.Gameplay.RunInBackground = true;
 
             string json = JsonUtility.ToJson(settings);
             global::UserSettings restored = JsonUtility.FromJson<global::UserSettings>(json);
@@ -37,6 +38,7 @@ namespace Rebellion.Tests.UserSettings
             Assert.IsTrue(restored.UserInterface.QuickOpenMapItems);
             Assert.AreEqual(GameLaunchSpeed.Fast, restored.Gameplay.GameLaunchSpeed);
             Assert.IsFalse(restored.Gameplay.ShowMissionOdds);
+            Assert.IsTrue(restored.Gameplay.RunInBackground);
         }
 
         [Test]
@@ -80,6 +82,7 @@ namespace Rebellion.Tests.UserSettings
             UserGameplaySettings settings = JsonUtility.FromJson<UserGameplaySettings>("{}");
 
             Assert.IsTrue(settings.ShowMissionOdds);
+            Assert.IsFalse(settings.RunInBackground);
         }
 
         [Test]

@@ -103,6 +103,26 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Shared
         }
 
         [Test]
+        public void Apply_EntityAndTravelOnly_PreservesConfiguredOrder()
+        {
+            Object.DestroyImmediate(images[2].gameObject);
+            Object.DestroyImmediate(images[4].gameObject);
+            Object.DestroyImmediate(images[5].gameObject);
+
+            GameplayArtworkLayout.Apply(
+                GameplayArtworkOrder.OfficerDefault,
+                images[1],
+                images[3],
+                null
+            );
+
+            CollectionAssert.AreEqual(
+                new[] { "Background", "Travel", "Entity", "Selection" },
+                root.transform.Cast<Transform>().Select(image => image.name)
+            );
+        }
+
+        [Test]
         public void Apply_PooledCardReturnsToDefault_RemovesPreviousUnitsOrder()
         {
             GameplayArtworkLayout.Apply(

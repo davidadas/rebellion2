@@ -136,7 +136,16 @@ public sealed partial class ContentEventEditorView
                 )
                 : default,
             section: true,
-            content: content
+            content: content,
+            guidance: slot.Name switch
+            {
+                "BodySections" =>
+                    "Add a paragraph, then choose when it appears. For example, add a capture report only if an officer is captured. Matching paragraphs appear in order after the message.",
+                "Conditionals" when owner.Name == "Section" => entries.Length == 0
+                    ? "This paragraph always appears. Add a condition to limit when it appears."
+                    : "This paragraph appears when all the conditions below are true.",
+                _ => null,
+            }
         );
 
         if (slot.Repeats && entries.Length > 1)

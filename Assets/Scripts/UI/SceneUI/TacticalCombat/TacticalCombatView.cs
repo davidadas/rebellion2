@@ -600,7 +600,12 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             }
             if (_assets != null)
             {
-                SetObjectPreview(PreviewTexture("unit-preview-", data.PreviewTypeID));
+                SetPreview(
+                    _objectPreview,
+                    TacticalCombatHudLayout.ObjectPreview,
+                    "unit-preview-",
+                    data.PreviewTypeID
+                );
                 SetSystemIcon(0, "shield", data.Shields);
                 SetSystemIcon(1, "weapon", data.Weapons);
                 SetSystemIcon(2, "tractor", data.Tractor);
@@ -609,31 +614,6 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             }
             SetInspectionGauge(_hullBar, unit.HullFraction);
             SetInspectionGauge(_shieldBar, unit.GetShieldFraction());
-        }
-
-        /// <summary>
-        /// Displays the authored tactical portrait within its original pixel slot.
-        /// </summary>
-        /// <param name="image">The tactical portrait from the active content pack.</param>
-        private void SetObjectPreview(Texture2D image)
-        {
-            UILayout.SetImageTexture(_objectPreview, image);
-            if (image == null)
-                return;
-            RectInt slot = TacticalCombatHudLayout.ObjectPreview;
-            float scale = Mathf.Min(
-                slot.width / (float)image.width,
-                slot.height / (float)image.height
-            );
-            int width = Mathf.Max(1, Mathf.RoundToInt(image.width * scale));
-            int height = Mathf.Max(1, Mathf.RoundToInt(image.height * scale));
-            UILayout.SetSourceRect(
-                _objectPreview.rectTransform,
-                slot.x + (slot.width - width) / 2,
-                slot.y + (slot.height - height) / 2,
-                width,
-                height
-            );
         }
 
         /// <summary>
@@ -662,11 +642,12 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             if (data.FighterCounts != null)
                 _fighterCounts.text = data.FighterCounts;
             if (data.PreviewTypeID != null && _assets != null)
-            {
-                _fighterPreview.texture = PreviewTexture("fighter-preview-", data.PreviewTypeID);
-                _fighterPreview.enabled = _fighterPreview.texture != null;
-                _fighterPreview.gameObject.SetActive(_fighterPreview.enabled);
-            }
+                SetPreview(
+                    _fighterPreview,
+                    TacticalCombatHudLayout.FighterPreview,
+                    "fighter-preview-",
+                    data.PreviewTypeID
+                );
         }
 
         /// <summary>
@@ -770,18 +751,23 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                 : null;
 
         /// <summary>
-        /// Loads the portrait for the selected unit type or the HUD fallback.
+        /// Fits the unit portrait or panel fallback between the inspection panel's text rows.
         /// </summary>
+        /// <param name="preview">The ship or fighter image to update.</param>
+        /// <param name="slot">The available area in panel coordinates.</param>
         /// <param name="prefix">The panel-specific artwork key prefix.</param>
         /// <param name="typeID">The selected unit type.</param>
-        /// <returns>The selected preview texture, when available.</returns>
-        private Texture2D PreviewTexture(string prefix, string typeID)
+        private void SetPreview(RawImage preview, RectInt slot, string prefix, string typeID)
         {
-            if (_images.TryGetValue(prefix + typeID, out TacticalCombatHudImage image))
-                return _assets.GetTexture(image.Path);
-            return _images.TryGetValue(prefix + "default", out image)
-                ? _assets.GetTexture(image.Path)
-                : null;
+            if (!_images.TryGetValue(prefix + typeID, out TacticalCombatHudImage image))
+                _images.TryGetValue(prefix + "default", out image);
+            Texture2D texture = image == null ? null : _assets.GetSmoothTexture(image.Path);
+            UILayout.SetCroppedImage(
+                preview,
+                texture,
+                _assets.GetTextureContentBounds(texture),
+                slot
+            );
         }
 
         /// <summary>

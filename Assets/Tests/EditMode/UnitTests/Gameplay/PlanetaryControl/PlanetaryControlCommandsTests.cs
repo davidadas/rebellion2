@@ -332,7 +332,9 @@ namespace Rebellion.Tests.Gameplay
 
         [TestCase(false)]
         [TestCase(true)]
-        public void TransferPlanet_CoreWorld_OnlyNotifiesThirdFactionAfterExploration(bool explored)
+        public void TransferPlanet_CoreWorld_NotifiesThirdFactionRegardlessOfExploration(
+            bool explored
+        )
         {
             Faction spectator = new() { InstanceID = "spectator" };
             _game.GetFactions().Add(spectator);
@@ -341,21 +343,8 @@ namespace Rebellion.Tests.Gameplay
                 _targetPlanet.AddVisitor(spectator.InstanceID);
 
             PlanetOwnershipChangedResult result = _commands.TransferPlanet(_targetPlanet, _empire);
-            FogOfWarRecorder recorder = new();
-            FogOfWarObserver observer = new(
-                _game,
-                new FogOfWarCommands(_game, recorder),
-                new FogOfWarQueries(_game),
-                recorder
-            );
-            observer.ProcessResults(new GameResult[] { result });
 
-            Assert.AreEqual(
-                explored,
-                result.ObserverFactionInstanceIDs.Contains(spectator.InstanceID)
-            );
-            Assert.AreEqual(explored, spectator.Fog.Snapshots.Count > 0);
-            Assert.AreEqual(explored, _targetPlanet.WasVisitedBy(spectator.InstanceID));
+            CollectionAssert.Contains(result.ObserverFactionInstanceIDs, spectator.InstanceID);
         }
 
         [Test]
@@ -668,9 +657,14 @@ namespace Rebellion.Tests.Gameplay
             );
         }
 
-        [Test]
-        public void TransferPlanet_EnemyOfficerWithNoReachableDestination_OfficerCaptured()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void TransferPlanet_EnemyOfficerWithNoReachableDestination_CapturesOnlySurvivors(
+            bool killed
+        )
         {
+            _game.Config.DuelResolution.MinimumInjuryChance = 100;
+            _game.Config.Assassination.KillProbability = killed ? 100 : 0;
             _game.ChangeOwnership(_targetPlanet, "empire");
             _game.ChangeOwnership(_empirePlanet, "rebels");
             Officer officer = EntityFactory.CreateOfficer("o-stranded", "empire");
@@ -678,10 +672,15 @@ namespace Rebellion.Tests.Gameplay
 
             TransferPlanet(_targetPlanet, _rebels);
 
-            Assert.IsTrue(
-                officer.IsCaptured,
-                "Officer with nowhere to evacuate should be captured by the new owner"
-            );
+            Assert.IsTrue(officer.InjuryPoints > 0);
+            Assert.AreEqual(killed, officer.IsKilled);
+            Assert.AreEqual(!killed, officer.IsCaptured);
+            if (killed)
+            {
+                Assert.IsNull(officer.CaptorInstanceID);
+                Assert.AreEqual(0, officer.NextEscapeAttemptTick);
+                return;
+            }
             Assert.AreEqual("rebels", officer.CaptorInstanceID);
             Assert.AreEqual(
                 _targetPlanet,

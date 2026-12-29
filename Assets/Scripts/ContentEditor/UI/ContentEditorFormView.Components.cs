@@ -511,7 +511,6 @@ public sealed partial class ContentEditorFormView
             ? pane.width - settingsInset.x
             : fieldScroll.ScrollArea.ViewportWidth;
 
-        int cardIndex = 0;
         int fieldIndex = 0;
         int labelIndex = 0;
         ShipComponent[] installed = parts.Select(part => part.Component).ToArray();
@@ -522,7 +521,6 @@ public sealed partial class ContentEditorFormView
             selectedRow,
             listHeight,
             pinPartsList ? settingsInset.x : 0,
-            ref cardIndex,
             ref labelIndex
         );
 
@@ -630,7 +628,6 @@ public sealed partial class ContentEditorFormView
                 top,
                 width,
                 framedSettings,
-                ref cardIndex,
                 ref fieldIndex,
                 ref labelIndex
             );
@@ -641,8 +638,6 @@ public sealed partial class ContentEditorFormView
         }
         foreach (ContentEditorFieldView field in fieldViews.Skip(fieldIndex))
             field.Clear();
-        foreach (ContentEditorCardView card in inspectorCards.Skip(cardIndex))
-            card.gameObject.SetActive(false);
         fieldScroll.SetContentHeight(top, resetScroll && !reflowingFields);
     }
 
@@ -753,7 +748,6 @@ public sealed partial class ContentEditorFormView
     /// <param name="selected">The selected row index, or minus one.</param>
     /// <param name="listHeight">The height of the list viewport.</param>
     /// <param name="fixedLeft">The inset for a list pinned beside the viewer, or zero.</param>
-    /// <param name="cardIndex">The next reusable card slot.</param>
     /// <param name="labelIndex">The next reusable heading slot.</param>
     /// <returns>The position below the list card.</returns>
     private int RenderInstalledComponents(
@@ -763,12 +757,10 @@ public sealed partial class ContentEditorFormView
         int selected,
         int listHeight,
         float fixedLeft,
-        ref int cardIndex,
         ref int labelIndex
     )
     {
-        int y = BeginInspectorCard(
-            ref cardIndex,
+        int y = BeginInsetCard(
             "InstalledComponentsCard",
             top,
             width,
@@ -837,7 +829,7 @@ public sealed partial class ContentEditorFormView
             );
         }
         RectTransform card = activeInspectorCard.RectTransform;
-        int bottom = CompleteInspectorCard(top, y + listHeight);
+        int bottom = CompleteInspectorCard(y + listHeight);
         if (fixedLeft <= 0)
             return bottom;
 
@@ -862,7 +854,6 @@ public sealed partial class ContentEditorFormView
     /// <param name="top">The top of the settings.</param>
     /// <param name="width">The available width.</param>
     /// <param name="framedSettings">Whether a fixed card already frames the settings viewport.</param>
-    /// <param name="cardIndex">The next reusable card slot.</param>
     /// <param name="fieldIndex">The next reusable field slot.</param>
     /// <param name="labelIndex">The next reusable heading slot.</param>
     /// <returns>The position below the settings.</returns>
@@ -874,14 +865,11 @@ public sealed partial class ContentEditorFormView
         int top,
         float width,
         bool framedSettings,
-        ref int cardIndex,
         ref int fieldIndex,
         ref int labelIndex
     )
     {
-        int y = framedSettings
-            ? top
-            : BeginInspectorCard(ref cardIndex, "SelectedComponentCard", top, width);
+        int y = framedSettings ? top : BeginInsetCard("SelectedComponentCard", top, width);
         GetInspectorContentBounds(width, out float left, out float contentWidth);
         const int gap = 8;
         int removeWidth =
@@ -1125,7 +1113,7 @@ public sealed partial class ContentEditorFormView
         return FinishSettings(bottom);
 
         int FinishSettings(int contentBottom) =>
-            framedSettings ? contentBottom : CompleteInspectorCard(top, contentBottom);
+            framedSettings ? contentBottom : CompleteInspectorCard(contentBottom);
 
         string GetAttachmentLabel(string node)
         {

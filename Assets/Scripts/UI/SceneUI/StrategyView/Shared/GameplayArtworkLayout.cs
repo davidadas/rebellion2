@@ -31,8 +31,8 @@ internal static class GameplayArtworkLayout
     /// </summary>
     /// <param name="order">The resolved back-to-front order.</param>
     /// <param name="entity">The unit image.</param>
-    /// <param name="travel">The movement image.</param>
-    /// <param name="damage">The damage or injury image.</param>
+    /// <param name="travel">The optional movement image.</param>
+    /// <param name="damage">The optional damage or injury image.</param>
     /// <param name="captured">The capture image.</param>
     /// <param name="stats">The optional statistics drawn immediately above the unit.</param>
     internal static void Apply(
@@ -44,13 +44,13 @@ internal static class GameplayArtworkLayout
         Transform stats = null
     )
     {
-        int first = Mathf.Min(
-            Mathf.Min(entity.GetSiblingIndex(), travel.GetSiblingIndex()),
-            Mathf.Min(
-                damage.GetSiblingIndex(),
-                captured != null ? captured.GetSiblingIndex() : int.MaxValue
-            )
-        );
+        int first = entity.GetSiblingIndex();
+        if (travel != null)
+            first = Mathf.Min(first, travel.GetSiblingIndex());
+        if (damage != null)
+            first = Mathf.Min(first, damage.GetSiblingIndex());
+        if (captured != null)
+            first = Mathf.Min(first, captured.GetSiblingIndex());
         int next = first;
         bool needsOrder = false;
         foreach (GameplayArtworkLayer layer in order)

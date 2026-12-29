@@ -230,6 +230,16 @@ public sealed class AppBootstrap : MonoBehaviour
         _userSettingsManager.Load();
         if (startupContent != null && ContentRecoveryMessage == null)
             RememberStartupModOrder(startupContent);
+        else if (
+            startupContent?.GetPackVersion(_contentPack.Definition.ID) is { Length: > 0 } requested
+            && requested != _contentPack.Definition.Version
+        )
+        {
+            UserContentSettings preferences = _userSettingsManager.Settings.Content;
+            preferences.SetPackVersion(_contentPack.Definition.ID, _contentPack.Definition.Version);
+            if (preferences.ActivePackID == _contentPack.Definition.ID)
+                preferences.ActiveScenarioID = _contentPack.Scenario.ID;
+        }
         FrameRateMonitor.EnsureExists(
             transform,
             () => _userSettingsManager?.Settings?.UserInterface?.ShowFrameRate == true
@@ -604,7 +614,7 @@ public sealed class AppBootstrap : MonoBehaviour
         _sessionManager?.EndGame();
         if (_analyticsManager is IAnalyticsEventSink analyticsSink)
             analyticsSink.Flush();
-        _userSettingsManager?.Save();
+        _userSettingsManager?.SaveActiveSettings();
     }
 
     /// <summary>
@@ -676,7 +686,8 @@ public sealed class AppBootstrap : MonoBehaviour
                 GetAnalyticsEventSink,
                 () => LoadingScreenController.IsLoadInProgress,
                 StartMultiplayerGame,
-                RecoverInterruptedMultiplayerLoad
+                RecoverInterruptedMultiplayerLoad,
+                () => Instance.GetUserSettingsManager().Settings.Content
             );
         }
         return _multiplayerCoordinator;

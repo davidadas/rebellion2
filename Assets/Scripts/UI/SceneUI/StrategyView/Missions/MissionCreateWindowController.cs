@@ -106,7 +106,7 @@ public sealed class MissionCreateWindowController
             getUIContext,
             request =>
                 this.services.GetService<MissionQueries>()
-                    .GetMissionOdds(request, includePersonnelLoss: false),
+                    .GetMissionOdds(request, getObservedPlanet, includePersonnelLoss: false),
             getObservedPlanet
         );
     }
@@ -284,6 +284,26 @@ public sealed class MissionCreateWindowController
             if (windowManager.TryGetWindowView(window, out MissionCreateWindowView view))
                 RenderWindow(view, window);
         }
+    }
+
+    /// <summary>
+    /// Submits the active Mission Create window as if its OK button was pressed.
+    /// </summary>
+    /// <returns>True when the active window is a Mission Create window and the key was consumed.</returns>
+    public bool TrySubmitActiveWindow()
+    {
+        UIWindow window = windowManager.ActiveWindow;
+        if (
+            window == null
+            || !windowManager.CanInteractWithWindow(window)
+            || !windowManager.TryGetWindowView(window, out MissionCreateWindowView view)
+            || !sessions.TryGetValue(view, out MissionCreateWindowSession session)
+        )
+            return false;
+
+        if (session.Agents.Count > 0)
+            HandleConfirmRequested(view);
+        return true;
     }
 
     /// <summary>
@@ -674,32 +694,36 @@ public sealed class MissionCreateWindowController
             return false;
 
         if (windowLayer != null && ReferenceEquals(requestGame, getUIContext()?.Game))
-            PlayMissionStartVoice(context.MainParticipants, context.DecoyParticipants);
+            PlayMissionStartVoice(context);
         return true;
     }
 
     /// <summary>
     /// Plays the first available participant order acknowledgment after mission creation.
     /// </summary>
-    /// <param name="agents">The mission's primary participants.</param>
-    /// <param name="decoys">The mission's decoy participants.</param>
-    private void PlayMissionStartVoice(
-        IReadOnlyList<IMissionParticipant> agents,
-        IReadOnlyList<IMissionParticipant> decoys
-    )
+    /// <param name="context">The accepted mission and its participants.</param>
+    private void PlayMissionStartVoice(MissionContext context)
     {
         IEnumerable<IMissionParticipant> participants =
-            agents ?? Enumerable.Empty<IMissionParticipant>();
-        if (decoys != null)
-            participants = participants.Concat(decoys);
+            context.MainParticipants ?? Enumerable.Empty<IMissionParticipant>();
+        if (context.DecoyParticipants != null)
+            participants = participants.Concat(context.DecoyParticipants);
 
+        bool rescue = context.MissionTypeID == RescueMission.MissionTypeID;
         Officer officer = participants
             .OfType<Officer>()
-            .FirstOrDefault(participant => participant.HasVoicePath(OfficerVoiceLineType.Order));
+            .FirstOrDefault(participant =>
+                participant.HasVoicePath(OfficerVoiceLineType.Order)
+                || (rescue && participant.HasVoicePath(OfficerVoiceLineType.RescueOrder))
+            );
         if (officer == null)
             return;
 
-        string voicePath = officer.GetVoicePath(OfficerVoiceLineType.Order, presentationRandom);
+        OfficerVoiceLineType cue =
+            rescue && officer.HasVoicePath(OfficerVoiceLineType.RescueOrder)
+                ? OfficerVoiceLineType.RescueOrder
+                : OfficerVoiceLineType.Order;
+        string voicePath = officer.GetVoicePath(cue, presentationRandom);
         if (!string.IsNullOrEmpty(voicePath))
             playSfx(voicePath);
     }

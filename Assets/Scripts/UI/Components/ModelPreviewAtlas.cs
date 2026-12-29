@@ -41,8 +41,33 @@ public sealed class ModelPreviewAtlas : MonoBehaviour
         foreach (Preview preview in previews)
             RenderPreview(preview, atlas, pixelsPerUnit);
 
+        Display(atlas);
         atlasCamera.enabled = true;
         initialized = true;
+    }
+
+    /// <summary>
+    /// Displays the same regions for both the authored still and the live camera output.
+    /// </summary>
+    /// <param name="sheet">The image containing the icon atlas.</param>
+    public void Display(Texture sheet)
+    {
+        RenderTexture atlas = atlasCamera.targetTexture;
+        foreach (Preview preview in previews)
+        {
+            RenderTexture target = preview.SourceCamera.targetTexture;
+            Rect uv = new Rect(
+                (preview.Center.x - target.width * 0.5f) / atlas.width,
+                (preview.Center.y - target.height * 0.5f) / atlas.height,
+                (float)target.width / atlas.width,
+                (float)target.height / atlas.height
+            );
+            foreach (RawImage image in preview.Images)
+            {
+                image.texture = sheet;
+                image.uvRect = uv;
+            }
+        }
     }
 
     /// <summary>
@@ -90,18 +115,6 @@ public sealed class ModelPreviewAtlas : MonoBehaviour
             light.intensity *= scale * scale;
             light.range *= scale;
             light.shapeRadius *= scale;
-        }
-
-        Rect uv = new Rect(
-            (preview.Center.x - target.width * 0.5f) / atlas.width,
-            (preview.Center.y - target.height * 0.5f) / atlas.height,
-            (float)target.width / atlas.width,
-            (float)target.height / atlas.height
-        );
-        foreach (RawImage image in preview.Images)
-        {
-            image.texture = atlas;
-            image.uvRect = uv;
         }
     }
 

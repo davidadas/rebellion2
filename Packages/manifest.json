@@ -2,7 +2,6 @@
   "dependencies": {
     "com.playeveryware.eos": "https://github.com/EOS-Contrib/eos_plugin_for_unity_upm.git#v6.2.0",
     "com.unity.ai.navigation": "2.0.11",
-    "com.unity.cloud.gltfast": "6.19.0",
     "com.unity.collab-proxy": "2.11.4",
     "com.unity.ext.nunit": "2.0.5",
     "com.unity.ide.rider": "3.0.39",
@@ -52,6 +51,7 @@
     "com.unity.modules.vr": "1.0.0",
     "com.unity.modules.wind": "1.0.0",
     "com.unity.modules.xr": "1.0.0",
-    "com.unity.render-pipelines.universal": "17.4.0"
+    "com.unity.render-pipelines.universal": "17.4.0",
+    "org.khronos.unitygltf": "https://github.com/KhronosGroup/UnityGLTF.git#83f59f16035fc4c45343b16ca65088573a12f671"
   }
 }

@@ -2,8 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Xml.Linq;
 using NUnit.Framework;
 using Rebellion.Content;
+using Rebellion.Game.GameEvents;
+using Rebellion.Game.Scripting;
 using Rebellion.Game.Units;
 using Rebellion.Util.Serialization;
 
@@ -538,6 +541,99 @@ namespace Rebellion.Tests.Content
         }
 
         [Test]
+        public void Constructor_AlternativeArrivals_ShareBindingButBothReceiveTraits()
+        {
+            Officer template = new()
+            {
+                InstanceID = "pilot",
+                TypeID = "T",
+                Traits = { "command" },
+            };
+            Officer alternative = (Officer)template.CreateCopy();
+            GameDataCatalog data = CreateArrivalCatalog(template, alternative);
+            Assert.That(data.OfficerDefinitions.Count, Is.EqualTo(1));
+            Assert.That(alternative.GetEffectiveRating(SkillRating.Leadership), Is.EqualTo(5));
+            data.BindOfficerDefinitions(
+                new[]
+                {
+                    new Officer { InstanceID = "pilot", TypeID = "T" },
+                }
+            );
+        }
+
+        [Test]
+        public void AlternativeArrivals_ConflictingTemplate_ReportsOfficer()
+        {
+            Officer template = new() { InstanceID = "pilot", TypeID = "T" };
+            Officer alternative = (Officer)template.CreateCopy();
+            alternative.IsKnownJedi = true;
+            Assert.That(
+                () => CreateArrivalCatalog(template, alternative),
+                Throws.TypeOf<InvalidDataException>().With.Message.Contains("pilot")
+            );
+        }
+
+        [Test]
+        public void Constructor_NestedArrival_BindsTraitsOutsideTheStartingRoster()
+        {
+            Officer template = new Officer
+            {
+                InstanceID = "agent",
+                TypeID = "OFF1",
+                Traits = { "command" },
+            };
+            GameDataCatalog data = CreateArrivalCatalog(template);
+
+            Assert.That(data.Officers, Is.Empty);
+            Officer arrival = (Officer)template.CreateCopy();
+            Assert.That(arrival.GetEffectiveRating(SkillRating.Leadership), Is.EqualTo(5));
+        }
+
+        [TestCase(null, "original")]
+        [TestCase("saved", "saved")]
+        public void BindOfficerDefinitions_TransferredArrival_PreservesDiscovery(
+            string saved,
+            string expected
+        )
+        {
+            GameDataCatalog data = CreateArrivalCatalog(
+                new Officer
+                {
+                    InstanceID = "pilot",
+                    TypeID = "T",
+                    OwnerInstanceID = "original",
+                }
+            );
+            Officer loaded = new()
+            {
+                InstanceID = "pilot",
+                TypeID = "T",
+                OwnerInstanceID = "other",
+                ArrivalFactionInstanceID = saved,
+            };
+            data.BindOfficerDefinitions(new[] { loaded });
+            Assert.That(loaded.ArrivalFactionInstanceID, Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void BindOfficerDefinitions_ReloadedArrival_RestoresForceSettings()
+        {
+            GameDataCatalog data = CreateArrivalCatalog(
+                new Officer
+                {
+                    InstanceID = "agent",
+                    TypeID = "OFF1",
+                    IsKnownJedi = true,
+                }
+            );
+            Officer loaded = new Officer { InstanceID = "agent", TypeID = "OFF1" };
+
+            data.BindOfficerDefinitions(new[] { loaded });
+
+            Assert.That(loaded.IsKnownJedi, Is.True);
+        }
+
+        [Test]
         public void Constructor_SharedShipTemplates_DoesNotMutateRuntimeEquipmentBindings()
         {
             GameDataCatalog source = TacticalTestData.CreateCatalog(TestConfig.Create());
@@ -595,9 +691,9 @@ namespace Rebellion.Tests.Content
                     + "<BurningEffect><ModelPath>Pack/Models/fighter-fire</ModelPath></BurningEffect>"
                     + "<BreakupModelPaths><Path>Pack/Models/fighter-breakup</Path><Path>Pack/Models/fighter-breakup-alt</Path></BreakupModelPaths>"
                     + "<DestructionEffect><FramePaths><Path>Pack/Effects/fighter-explosion</Path></FramePaths></DestructionEffect>"
-                    + "<HighDetailSpritePaths><Path>Pack/Sprites/near</Path></HighDetailSpritePaths>"
-                    + "<MediumDetailSpritePaths><Path>Pack/Sprites/middle</Path></MediumDetailSpritePaths>"
-                    + "<LowDetailSpritePaths><Path>Pack/Sprites/far</Path></LowDetailSpritePaths></Model>"
+                    + "<LevelOfDetails><LevelOfDetail><SpritePaths><Path>Pack/Sprites/near</Path></SpritePaths></LevelOfDetail>"
+                    + "<LevelOfDetail><MaxScreenHeight>0.5</MaxScreenHeight><SpritePaths><Path>Pack/Sprites/middle</Path></SpritePaths></LevelOfDetail>"
+                    + "<LevelOfDetail><MaxScreenHeight>0.25</MaxScreenHeight><SpritePaths><Path>Pack/Sprites/far</Path></SpritePaths></LevelOfDetail></LevelOfDetails></Model>"
                     + "</Starfighter>"
             );
             Starfighter loaded = new()
@@ -629,20 +725,30 @@ namespace Rebellion.Tests.Content
             Assert.AreNotSame(template.Model.DestructionEffect, loaded.Model.DestructionEffect);
             CollectionAssert.AreEqual(
                 new[] { "Pack/Sprites/near" },
-                loaded.Model.HighDetailSpritePaths
+                loaded.Model.LevelOfDetails[0].SpritePaths
             );
             CollectionAssert.AreEqual(
                 new[] { "Pack/Sprites/middle" },
-                loaded.Model.MediumDetailSpritePaths
+                loaded.Model.LevelOfDetails[1].SpritePaths
             );
             CollectionAssert.AreEqual(
                 new[] { "Pack/Sprites/far" },
-                loaded.Model.LowDetailSpritePaths
+                loaded.Model.LevelOfDetails[2].SpritePaths
             );
             Assert.AreNotSame(template.Model, loaded.Model);
             Assert.AreNotSame(
-                template.Model.LowDetailSpritePaths,
-                loaded.Model.LowDetailSpritePaths
+                template.Model.LevelOfDetails[2].SpritePaths,
+                loaded.Model.LevelOfDetails[2].SpritePaths
+            );
+            XElement modelXml = XElement.Parse(SerializationHelper.Serialize(loaded.Model));
+            CollectionAssert.AreEqual(
+                new[] { "Pack/Sprites/near", "Pack/Sprites/middle", "Pack/Sprites/far" },
+                modelXml
+                    .Element("LevelOfDetails")
+                    .Elements("LevelOfDetail")
+                    .SelectMany(level =>
+                        level.Element("SpritePaths").Elements("Path").Select(path => path.Value)
+                    )
             );
             string saved = SerializationHelper.Serialize(loaded);
             StringAssert.Contains("<FormationOrder>1</FormationOrder>", saved);
@@ -697,6 +803,53 @@ namespace Rebellion.Tests.Content
                             )
                         )
                 );
+        }
+
+        /// <summary>
+        /// Creates a catalog with one officer nested in an event branch.
+        /// </summary>
+        /// <param name="officer">The officer to introduce.</param>
+        /// <param name="alternative">Optional second definition in the opposite branch.</param>
+        /// <returns>The catalog with the command trait available.</returns>
+        private static GameDataCatalog CreateArrivalCatalog(
+            Officer officer,
+            Officer alternative = null
+        )
+        {
+            GameDataCatalog source = TacticalTestData.CreateCatalog(TestConfig.Create());
+            GameEvent arrival = new GameEvent
+            {
+                InstanceID = "arrival",
+                Actions =
+                {
+                    new IfAction { Else = { new AddOfficerAction { Officer = officer } } },
+                },
+            };
+            if (alternative != null)
+                ((IfAction)arrival.Actions.Single()).Actions.Add(
+                    new AddOfficerAction { Officer = alternative, PlanetInstanceID = "other" }
+                );
+            OfficerTraitDefinition trait = CreateTrait("command");
+            trait.Modifiers.Add(
+                new OfficerTraitModifier { Stat = OfficerTraitStat.Leadership, Amount = 5 }
+            );
+            return new GameDataCatalog(
+                source.GameConfig,
+                source.GenerationConfig,
+                source.Factions,
+                source.PlanetSectors,
+                source.Buildings,
+                source.CapitalShips,
+                source.Starfighters,
+                source.Regiments,
+                source.SpecialForces,
+                Array.Empty<Officer>(),
+                new[] { arrival },
+                source.MessageDefinitions,
+                source.EncyclopediaEntries,
+                source.FactionThemes,
+                new[] { trait }
+            );
         }
 
         /// <summary>

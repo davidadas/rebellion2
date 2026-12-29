@@ -193,7 +193,7 @@ namespace Rebellion.Tests.ContentEditor
         }
 
         [Test]
-        public void AddCollectionEntry_OmittedStartingIntelligence_CreatesDifficultyProfile()
+        public void AddCollectionEntry_OmittedStartingIntelligence_CreatesProfilesInDifficultyOrder()
         {
             var record = Setup;
             var collection = project.GetCollection(
@@ -204,30 +204,29 @@ namespace Rebellion.Tests.ContentEditor
             Assert.IsEmpty(collection.Entries);
 
             project.AddCollectionEntry(collection);
+            project.AddCollectionEntry(collection);
+            project.AddCollectionEntry(collection);
 
-            XElement profile = collection.Entries.Single();
-            Assert.AreEqual(nameof(StartingIntelligenceProfile), profile.Name.LocalName);
-            Assert.AreEqual(
-                GameDifficulty.Easy.ToString(),
-                (string)profile.Element(nameof(StartingIntelligenceProfile.Difficulty))
+            Assert.IsTrue(
+                collection.Entries.All(profile =>
+                    profile.Name.LocalName == nameof(StartingIntelligenceProfile)
+                )
             );
-            Assert.AreEqual(
-                "true",
-                (string)profile.Element(nameof(StartingIntelligenceProfile.RevealAgents))
+            CollectionAssert.AreEqual(
+                new[]
+                {
+                    GameDifficulty.Easy.ToString(),
+                    GameDifficulty.Medium.ToString(),
+                    GameDifficulty.Hard.ToString(),
+                },
+                collection
+                    .Entries.Select(profile =>
+                        (string)profile.Element(nameof(StartingIntelligenceProfile.Difficulty))
+                    )
+                    .ToArray()
             );
-            Assert.AreEqual(
-                "true",
-                (string)profile.Element(nameof(StartingIntelligenceProfile.RevealFleets))
-            );
-            Assert.AreEqual(
-                "true",
-                (string)profile.Element(nameof(StartingIntelligenceProfile.RevealBuildings))
-            );
-            Assert.AreEqual(
-                "false",
-                (string)
-                    profile.Element(nameof(StartingIntelligenceProfile.StartWithUnexploredPlanets))
-            );
+            Assert.Throws<InvalidOperationException>(() => project.AddCollectionEntry(collection));
+            Assert.AreEqual(3, collection.Entries.Count);
         }
 
         [Test]

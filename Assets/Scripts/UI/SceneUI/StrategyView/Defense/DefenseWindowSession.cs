@@ -20,6 +20,8 @@ internal sealed class DefenseWindowSession
 
     public DefenseWindowTab ActiveTab { get; private set; } = DefenseWindowTab.Personnel;
 
+    internal bool AwaitingRender { get; set; }
+
     public int ContextItemIndex { get; private set; } = -1;
 
     public GalaxyMapPlanet Planet { get; private set; }
@@ -65,10 +67,12 @@ internal sealed class DefenseWindowSession
     /// </summary>
     public void Reconcile()
     {
+        IReadOnlyList<ISceneNode> displayed = GetItems(ActiveTab);
         foreach (DefenseWindowTab tab in DefenseWindowRenderData.OrderedTabs)
             itemsByTab[tab] = GetPlanetItems(Planet?.Planet, tab);
 
         IReadOnlyList<ISceneNode> activeItems = GetItems(ActiveTab);
+        AwaitingRender |= !displayed.SequenceEqual(activeItems);
         ReconcileSelection(activeItems);
         contextItem = ResolveNode(activeItems, contextItem);
         ContextItemIndex = FindNodeIndex(activeItems, contextItem);
@@ -84,6 +88,22 @@ internal sealed class DefenseWindowSession
         return itemsByTab.TryGetValue(tab, out List<ISceneNode> items)
             ? items
             : Array.Empty<ISceneNode>();
+    }
+
+    /// <summary>
+    /// Matches the displayed cards to the current roster without changing their indices before a redraw.
+    /// </summary>
+    /// <param name="hovered">The unit shown under the pointer, or null for the selection.</param>
+    /// <returns>The remaining units in display order.</returns>
+    internal List<ISceneNode> GetShortcutItems(ISceneNode hovered)
+    {
+        List<ISceneNode> current = GetPlanetItems(Planet.Planet, ActiveTab);
+        IEnumerable<ISceneNode> displayed =
+            hovered == null ? GetSelectedItems() : new[] { hovered };
+        return displayed
+            .Select(item => ResolveNode(current, item))
+            .Where(item => item != null)
+            .ToList();
     }
 
     /// <summary>
@@ -130,6 +150,7 @@ internal sealed class DefenseWindowSession
             return false;
 
         ActiveTab = tab;
+        AwaitingRender = true;
         ClearSelection();
         return true;
     }

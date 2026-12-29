@@ -83,6 +83,7 @@ public sealed class ContentTextureBinding : MonoBehaviour
             authoredBackgroundPosition ??= image.rectTransform.anchoredPosition;
             image.rectTransform.anchoredPosition =
                 authoredBackgroundPosition.Value + new Vector2(offset?.X ?? 0, -(offset?.Y ?? 0));
+            UILayout.ApplyPointSize(image.rectTransform, offset);
         }
     }
 

@@ -73,6 +73,7 @@ public sealed class CollectionEditorView : MonoBehaviour
     /// <param name="emptyCaption">The text displayed when the collection has no entries.</param>
     /// <param name="removeCaption">The optional label for the removal action.</param>
     /// <param name="helpText">Optional guidance for the collection picker.</param>
+    /// <param name="canAdd">Whether the creation action is currently available.</param>
     public void Render(
         string title,
         IReadOnlyList<string> names,
@@ -81,12 +82,14 @@ public sealed class CollectionEditorView : MonoBehaviour
         bool compact = false,
         string emptyCaption = "No entries",
         string removeCaption = null,
-        string helpText = null
+        string helpText = null,
+        bool canAdd = true
     )
     {
         Bind();
         heading.text = title;
         add.gameObject.SetActive(addCaption != null);
+        add.interactable = canAdd;
         remove.gameObject.SetActive(addCaption != null);
         TMP_Text addLabel = add.GetComponentInChildren<TMP_Text>(true);
         TMP_Text removeLabel = remove.GetComponentInChildren<TMP_Text>(true);

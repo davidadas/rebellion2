@@ -197,6 +197,54 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Missions
             Assert.AreSame(_firstAgent, target.Item);
         }
 
+        [TestCase(MissionParticipantRole.Agent)]
+        [TestCase(MissionParticipantRole.Decoy)]
+        public void ParticipantDropped_ActiveTargeting_SelectsVisibleParticipant(
+            MissionParticipantRole role
+        )
+        {
+            MissionsWindowView view = OpenWindow(out UIWindow window);
+            Officer expected = role == MissionParticipantRole.Agent ? _firstAgent : _decoy;
+            _controller.SelectTarget(view, expected);
+            _controller.RenderWindow(view, window, true);
+            MissionParticipantRowView participant =
+                view.GetComponentsInChildren<MissionParticipantRowView>(true)
+                    .Single(row => row.gameObject.activeSelf);
+            UIComponentTestHelper.InvokeLifecycle(participant, "Awake");
+            RecordingTargetingReceiver receiver = new RecordingTargetingReceiver();
+            _targetingController.Begin(new TargetingRequest("Select target", null, receiver));
+
+            participant
+                .GetComponent<UIPointerGestureRelay>()
+                .OnDrop(new PointerEventData(null) { button = PointerEventData.InputButton.Left });
+
+            StrategyMissionTarget target = receiver.Target as StrategyMissionTarget;
+            Assert.IsNotNull(target);
+            Assert.AreSame(_planet, target.Planet);
+            Assert.AreSame(expected, target.Item);
+            Assert.IsFalse(_targetingController.IsTargeting);
+        }
+
+        [Test]
+        public void ParticipantDropped_SecondaryButton_DoesNotSelectTarget()
+        {
+            MissionsWindowView view = OpenWindow(out UIWindow window);
+            _controller.RenderWindow(view, window, true);
+            MissionParticipantRowView participant =
+                view.GetComponentsInChildren<MissionParticipantRowView>(true)
+                    .Single(row => row.gameObject.activeSelf);
+            UIComponentTestHelper.InvokeLifecycle(participant, "Awake");
+            RecordingTargetingReceiver receiver = new RecordingTargetingReceiver();
+            _targetingController.Begin(new TargetingRequest("Select target", null, receiver));
+
+            participant
+                .GetComponent<UIPointerGestureRelay>()
+                .OnDrop(new PointerEventData(null) { button = PointerEventData.InputButton.Right });
+
+            Assert.IsNull(receiver.Target);
+            Assert.IsTrue(_targetingController.IsTargeting);
+        }
+
         [Test]
         public void SelectTarget_DecoyParticipant_SelectsMissionAndDecoyRole()
         {

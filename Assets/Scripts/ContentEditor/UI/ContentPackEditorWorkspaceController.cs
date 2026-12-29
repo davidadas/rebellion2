@@ -114,6 +114,32 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
     }
 
     /// <summary>
+    /// Opens a selected image for framing and updates the publishing draft only on confirmation.
+    /// </summary>
+    /// <param name="selection">The pending image path, or null on dismissal.</param>
+    /// <param name="rememberSource">Records the import location after the icon is saved.</param>
+    /// <returns>Completion of the picker and presentation of any selected image.</returns>
+    internal async Task CropPublishingIconAsync(
+        Task<string> selection,
+        Action<string> rememberSource
+    )
+    {
+        string path = await selection;
+        if (string.IsNullOrEmpty(path))
+            return;
+        view.Publishing.ShowIconCrop(
+            path,
+            bytes =>
+            {
+                string iconPath = ContentEditorPublishingStorage.SaveIcon(Project, bytes);
+                view.Publishing.SetIcon(iconPath, bytes);
+                view.Publishing.ShowStatus(string.Empty);
+                rememberSource(path);
+            }
+        );
+    }
+
+    /// <summary>
     /// Computes an integer layout off-thread and commits only a complete result as one undoable edit.
     /// </summary>
     /// <param name="layout">The captured record positions and rendered footprints.</param>

@@ -173,7 +173,24 @@ namespace Rebellion.Util.Serialization
             }
 
             if (targetType.IsEnum)
+            {
+                if (Enum.TryParse(targetType, content, out object value))
+                    return value;
+
+                foreach (string name in Enum.GetNames(targetType))
+                {
+                    if (
+                        ReflectionHelper
+                            .GetReadAliases(targetType.GetField(name))
+                            .Any(alias => alias.Name == content)
+                    )
+                    {
+                        return Enum.Parse(targetType, name);
+                    }
+                }
+
                 return Enum.Parse(targetType, content);
+            }
             if (targetType == typeof(string))
                 return content;
             if (targetType == typeof(bool))

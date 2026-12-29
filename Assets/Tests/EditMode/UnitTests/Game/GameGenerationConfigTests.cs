@@ -28,6 +28,26 @@ namespace Rebellion.Tests.Game
         }
 
         [Test]
+        public void GetStartingIntelligence_DuplicateAndNullProfiles_ReturnsFirstMatchingProfile()
+        {
+            GameGenerationConfig config = new()
+            {
+                StartingIntelligence = new List<StartingIntelligenceProfile>
+                {
+                    null,
+                    new() { Difficulty = GameDifficulty.Hard, RevealAgents = false },
+                    new() { Difficulty = GameDifficulty.Hard, RevealAgents = true },
+                },
+            };
+
+            StartingIntelligenceProfile profile = config.GetStartingIntelligence(
+                GameDifficulty.Hard
+            );
+
+            Assert.IsFalse(profile.RevealAgents);
+        }
+
+        [Test]
         public void CreateCopy_StartingIntelligence_PreservesIndependentSerializableProfiles()
         {
             GameGenerationConfig source = new()

@@ -928,6 +928,7 @@ namespace Rebellion.Tests.AI.Demands
                 AITestSceneBuilder.CreateCapitalShip("hostile-ship", "rebels"),
                 hostile
             );
+            AITestSceneBuilder.RevealPlanet(game, faction, planet);
 
             List<AIProductionDemand> demands = new AIProductionDemandGenerator().BuildDemands(
                 AITestSceneBuilder.CreateContext(game, faction)
@@ -1280,6 +1281,7 @@ namespace Rebellion.Tests.AI.Demands
                 AITestSceneBuilder.CreateCapitalShip("hostile-ship", rebels.InstanceID),
                 hostileFleet
             );
+            AITestSceneBuilder.RevealPlanet(game, empire, threatenedPlanet);
             AITurnContext context = AITestSceneBuilder.CreateContext(game, empire);
 
             List<AIProductionDemand> demands = new AIProductionDemandGenerator().BuildDemands(
@@ -2277,6 +2279,50 @@ namespace Rebellion.Tests.AI.Demands
                 );
 
             Assert.AreEqual(expectedDeficit, demand.QuantityNeeded);
+        }
+
+        [Test]
+        public void BuildDemands_OnlyStrandedTransportHasTroops_RequestsDepartingCapacity()
+        {
+            GameRoot game = AITestSceneBuilder.CreateGame(out Faction empire, out Faction rebels);
+            game.Config.AI.FleetDeployment.MinimumAttackStrength = 0;
+            game.Config.AI.FleetDeployment.MinimumPlanetaryAssaultRegimentCount = 3;
+            game.Config.Combat.PlanetaryAssault.CaptureGarrisonCount = 3;
+            game.Config.AI.Infrastructure.AssaultRegimentLoadPercent = 0;
+            PlanetSector sector = AITestSceneBuilder.AddSector(game, "sector");
+            Planet owned = AITestSceneBuilder.AddPlanet(game, sector, "owned", empire.InstanceID);
+            Planet enemy = AITestSceneBuilder.AddPlanet(
+                game,
+                sector,
+                "enemy",
+                rebels.InstanceID,
+                positionX: 10
+            );
+            AITestSceneBuilder.RevealPlanet(game, empire, enemy);
+            Fleet fleet = AddAttackFleet(game, owned, enemy, empire.InstanceID, 0);
+            CapitalShip transport = AITestSceneBuilder.CreateCapitalShip(
+                "stranded",
+                empire.InstanceID,
+                regimentCapacity: 3
+            );
+            transport.Hyperdrives.Single().CurrentHealth = 0;
+            game.AttachNode(transport, fleet);
+            for (int i = 0; i < 3; i++)
+                game.AttachNode(
+                    AITestSceneBuilder.CreateRegiment("troop" + i, empire.InstanceID),
+                    transport
+                );
+            AITurnContext context = AITestSceneBuilder.CreateContext(game, empire);
+            var ready = context.GetAttackCapabilities(fleet, enemy);
+            Assert.That(ready.Capacity || ready.Regiments || ready.Strength, Is.False);
+            Assert.That(context.StrategicPlan.CanLeaveLocalDefense(fleet, context), Is.True);
+            var demand = new AIProductionDemandGenerator()
+                .BuildDemands(context)
+                .Single(item =>
+                    item.Kind == AIProductionDemandKind.FleetCapitalShip
+                    && item.DestinationFleet == fleet
+                );
+            Assert.That(demand.RegimentCapacityDeficit, Is.EqualTo(3));
         }
 
         [Test]

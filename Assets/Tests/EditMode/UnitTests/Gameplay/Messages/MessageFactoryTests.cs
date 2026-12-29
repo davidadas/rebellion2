@@ -1174,12 +1174,7 @@ namespace Rebellion.Tests.Gameplay
                             imageKey: "capital_ship_repaired"
                         ),
                     },
-                    new ShipHullDamageResult
-                    {
-                        Ship = ship,
-                        OldHull = 50,
-                        NewHull = 100,
-                    }
+                    new CapitalShipRepairedResult { Ship = ship }
                 ),
                 alliance
             );
@@ -1229,15 +1224,7 @@ namespace Rebellion.Tests.Gameplay
 
             Message message = FirstMessageFor(
                 factory.CreateMessages(
-                    new GameResult[]
-                    {
-                        new ShipHullDamageResult
-                        {
-                            Ship = ship,
-                            OldHull = 50,
-                            NewHull = 100,
-                        },
-                    },
+                    new GameResult[] { new CapitalShipRepairedResult { Ship = ship } },
                     game
                 ),
                 alliance
@@ -2162,14 +2149,32 @@ namespace Rebellion.Tests.Gameplay
 
         [TestCase(
             false,
-            TestName = "CreateMessages_MissionReport_MainCharacterLaterInMainTeam_UsesMatchingImageAndVoice"
+            true,
+            true,
+            TestName = "CreateMessages_MissionReport_MainCharacterFirst_UsesMainCharacter"
+        )]
+        [TestCase(
+            false,
+            false,
+            true,
+            TestName = "CreateMessages_MissionReport_VoicedOfficerBeforeMainCharacter_UsesVoicedOfficer"
         )]
         [TestCase(
             true,
-            TestName = "CreateMessages_MissionReport_MainCharacterInDecoyTeam_UsesMatchingImageAndVoice"
+            false,
+            true,
+            TestName = "CreateMessages_MissionReport_VoicedMainTeamOfficerBeforeMainCharacterDecoy_UsesVoicedOfficer"
         )]
-        public void CreateMessages_MissionReport_PrefersMainCharacterReporter(
-            bool mainCharacterIsDecoy
+        [TestCase(
+            false,
+            false,
+            false,
+            TestName = "CreateMessages_MissionReport_UnvoicedOfficerBeforeMainCharacter_UsesMainCharacter"
+        )]
+        public void CreateMessages_MissionReport_EligibleReporters_UsesFirstParticipant(
+            bool mainCharacterIsDecoy,
+            bool mainCharacterFirst,
+            bool supportingOfficerHasAudio
         )
         {
             GameRoot game = TestGame.Create(new GameConfig());
@@ -2195,7 +2200,9 @@ namespace Rebellion.Tests.Gameplay
                 MessageImagePath = "supporting-officer-card",
                 VoiceSet = new OfficerVoiceSet
                 {
-                    MissionSuccessPaths = new List<string> { "supporting-officer-success" },
+                    MissionSuccessPaths = supportingOfficerHasAudio
+                        ? new List<string> { "supporting-officer-success" }
+                        : new List<string>(),
                 },
             };
             Officer mainCharacter = new Officer
@@ -2216,10 +2223,22 @@ namespace Rebellion.Tests.Gameplay
                 OwnerInstanceID = alliance.InstanceID,
             };
             game.AttachNode(mission, target);
-            game.AttachNode(supportingOfficer, mission);
             if (mainCharacterIsDecoy)
+            {
+                game.AttachNode(supportingOfficer, mission);
                 mission.AddDecoyParticipant(mainCharacter);
-            game.AttachNode(mainCharacter, mission);
+                game.AttachNode(mainCharacter, mission);
+            }
+            else if (mainCharacterFirst)
+            {
+                game.AttachNode(mainCharacter, mission);
+                game.AttachNode(supportingOfficer, mission);
+            }
+            else
+            {
+                game.AttachNode(supportingOfficer, mission);
+                game.AttachNode(mainCharacter, mission);
+            }
             Assert.AreEqual(
                 mainCharacterIsDecoy,
                 mission.GetDecoyParticipants().Contains(mainCharacter)
@@ -2254,10 +2273,17 @@ namespace Rebellion.Tests.Gameplay
                 alliance
             );
 
-            Assert.AreEqual("report:Main Character", message.Title);
-            Assert.AreEqual("main-character-card", message.OverlayImagePath);
-            Assert.AreEqual("main-character-success", message.OfficerVoicePath);
-            Assert.AreEqual(mainCharacter.TypeID, DeliveryFor(message).AdvisorSubjectTypeID);
+            Officer expectedReporter =
+                mainCharacterFirst || !supportingOfficerHasAudio
+                    ? mainCharacter
+                    : supportingOfficer;
+            Assert.AreEqual($"report:{expectedReporter.DisplayName}", message.Title);
+            Assert.AreEqual(expectedReporter.MessageImagePath, message.OverlayImagePath);
+            Assert.AreEqual(
+                expectedReporter.VoiceSet.MissionSuccessPaths[0],
+                message.OfficerVoicePath
+            );
+            Assert.AreEqual(expectedReporter.TypeID, DeliveryFor(message).AdvisorSubjectTypeID);
         }
 
         [Test]
@@ -3834,8 +3860,9 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsNull(message.OverlayImagePath);
         }
 
-        [Test]
-        public void CreateMessages_OfficerCapture_NotifiesOwnerAndCaptor()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void CreateMessages_OfficerCapture_NotifiesOwnerAndCaptor(bool alreadyReleased)
         {
             (GameRoot game, Faction alliance, Faction empire, Planet origin, _) =
                 BuildTwoFactionMessageScene();
@@ -3844,7 +3871,7 @@ namespace Rebellion.Tests.Gameplay
                 TypeID = "OFAL001",
                 DisplayName = "Target",
                 OwnerInstanceID = alliance.InstanceID,
-                CaptorInstanceID = empire.InstanceID,
+                CaptorInstanceID = alreadyReleased ? null : empire.InstanceID,
                 MessageImagePath = "target-card",
             };
             game.AttachNode(target, origin);
@@ -3872,6 +3899,7 @@ namespace Rebellion.Tests.Gameplay
                 {
                     TargetOfficer = target,
                     IsCaptured = true,
+                    CaptorInstanceID = alreadyReleased ? empire.InstanceID : null,
                     Context = origin,
                 }
             );
@@ -4524,6 +4552,47 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
+        public void CreateMessages_ForceDiscoveryReport_UsesDiscovererVoice()
+        {
+            (GameRoot game, Faction alliance, Planet origin, _) = BuildMessageScene();
+            Officer discoverer = new Officer
+            {
+                OwnerInstanceID = alliance.InstanceID,
+                VoiceSet = new OfficerVoiceSet
+                {
+                    ForceDiscoveryReportPaths = new List<string> { "discovery" },
+                },
+            };
+            Officer candidate = new Officer { OwnerInstanceID = alliance.InstanceID };
+            game.AttachNode(discoverer, origin);
+            game.AttachNode(candidate, origin);
+
+            Message message = FirstMessageFor(
+                CreateMessages(
+                    game,
+                    new[]
+                    {
+                        Definition(
+                            MessageResultType.ForceUserDiscoveredByStudent,
+                            MessageType.Mission,
+                            "discovery",
+                            "discovered:{officer}"
+                        ),
+                    },
+                    new ForceDiscoveryResult
+                    {
+                        EventType = ForceEventType.ForceUserDiscovered,
+                        Officer = candidate,
+                        Discoverer = discoverer,
+                    }
+                ),
+                alliance
+            );
+
+            Assert.That(message.OfficerVoicePath, Is.EqualTo("discovery"));
+        }
+
+        [Test]
         public void CreateMessages_ForceUserDiscovered_DoesNotUseDialog()
         {
             (GameRoot game, Faction alliance, Planet origin, _) = BuildMessageScene();
@@ -4922,7 +4991,7 @@ namespace Rebellion.Tests.Gameplay
         [TestCase(false, true)]
         [TestCase(true, false)]
         [TestCase(true, true)]
-        public void CreateMessages_UprisingEndedOnCorePlanet_NotifiesOnlyInformedFactions(
+        public void CreateMessages_UprisingEndedOnCorePlanet_NotifiesBothFactions(
             bool allianceControlsPlanet,
             bool opponentKnowsPlanet
         )
@@ -4955,14 +5024,12 @@ namespace Rebellion.Tests.Gameplay
                 new PlanetUprisingEndedResult { Planet = target, Faction = controller }
             );
 
-            Assert.AreEqual(opponentKnowsPlanet ? 2 : 1, deliveries.Count);
+            Assert.AreEqual(2, deliveries.Count);
             MessageDelivery friendly = deliveries.Single(item => item.Recipient == controller);
             Assert.AreEqual(
                 AdvisorNotificationType.PositivePopularSupport,
                 friendly.NotificationType
             );
-            if (!opponentKnowsPlanet)
-                return;
             MessageDelivery enemy = deliveries.Single(item => item.Recipient == opponent);
             Assert.AreEqual(AdvisorNotificationType.NegativePopularSupport, enemy.NotificationType);
             Assert.AreEqual($"ended:{controller.DisplayName}:Yavin", enemy.Message.Title);
@@ -5061,7 +5128,6 @@ namespace Rebellion.Tests.Gameplay
         {
             (GameRoot game, Faction alliance, Faction empire, _, Planet target) =
                 BuildTwoFactionMessageScene();
-            target.AddVisitor(empire.InstanceID);
             target.OwnerInstanceID = alliance.InstanceID;
             IReadOnlyList<MessageDelivery> deliveries = CreateMessages(
                 game,
@@ -5396,6 +5462,33 @@ namespace Rebellion.Tests.Gameplay
             );
 
             Assert.IsEmpty(deliveries);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        [Category("RequiresMedia")]
+        public void CreateMessages_AllianceTakesCoruscant_ReportsCapture(bool wasNeutral)
+        {
+            var (game, alliance, empire, capital, _) = BuildTwoFactionMessageScene();
+
+            List<MessageDelivery> deliveries = CreateMessages(
+                game,
+                TestContent.Data.MessageDefinitions,
+                new PlanetOwnershipChangedResult
+                {
+                    Planet = capital,
+                    PreviousOwner = wasNeutral ? null : empire,
+                    NewOwner = alliance,
+                }
+            );
+
+            Assert.That(
+                deliveries.Count(delivery =>
+                    delivery.Recipient == alliance
+                    && delivery.Message.ResultType == MessageResultType.PlanetCaptured
+                ),
+                Is.EqualTo(1)
+            );
         }
 
         [Test]

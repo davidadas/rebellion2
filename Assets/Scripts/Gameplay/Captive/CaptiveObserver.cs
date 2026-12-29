@@ -78,16 +78,18 @@ namespace Rebellion.Gameplay
             if (results == null)
                 return reactions;
 
-            HashSet<string> handledOfficerIds = new HashSet<string>(StringComparer.Ordinal);
+            var currentCaptures = CaptiveStateTransition.GetCurrentCaptures(results);
             foreach (OfficerCaptureStateResult result in results)
             {
                 Officer officer = result?.TargetOfficer;
                 if (officer == null)
                     continue;
 
-                if (result.IsCaptured == false)
+                if (!result.IsCaptured)
                 {
-                    officer.NextEscapeAttemptTick = 0;
+                    // A later capture in the same batch may already have scheduled the next attempt.
+                    if (!officer.IsCaptured)
+                        officer.NextEscapeAttemptTick = 0;
                     continue;
                 }
 
@@ -95,9 +97,26 @@ namespace Rebellion.Gameplay
                     officer.IsCaptured != true
                     || officer.IsKilled
                     || string.IsNullOrEmpty(officer.CaptorInstanceID)
-                    || !handledOfficerIds.Add(officer.InstanceID)
+                    || currentCaptures.GetValueOrDefault(officer.InstanceID) != result
                 )
                     continue;
+
+                currentCaptures.Remove(officer.InstanceID);
+                PersonnelCommands.RelieveCommand(
+                    officer,
+                    result.Tick,
+                    reactions,
+                    sourceEventInstanceID: result.SourceEventInstanceID
+                );
+
+                if (
+                    officer.GetParent() is OffMapLocation { IsPrison: true } prison
+                    && prison.CanAcceptChild(officer)
+                )
+                {
+                    AddCustodyObservations(officer, result.Tick, reactions);
+                    continue;
+                }
 
                 if (
                     result.AllowCustodyWithCapturingUnit
@@ -108,6 +127,37 @@ namespace Rebellion.Gameplay
                 {
                     AddCustodyObservations(officer, result.Tick, reactions);
                     continue;
+                }
+
+                if (
+                    result.InterceptingShip is CapitalShip ship
+                    && officer.GetParent() == result.ParentAtCapture
+                    && officer.Movement == null
+                    && _game.GetSceneNodeByInstanceID<CapitalShip>(
+                        ship.InstanceID,
+                        includeDisabled: true
+                    ) == ship
+                )
+                {
+                    // A completion action can bring the prisoner and patrol onto the same side.
+                    if (ship.OwnerInstanceID == officer.OwnerInstanceID)
+                    {
+                        _game.MoveNode(officer, ship);
+                        reactions.Add(
+                            CaptiveStateTransition.Release(
+                                officer,
+                                result.Context,
+                                result.Tick,
+                                officer.CaptorInstanceID
+                            )
+                        );
+                        continue;
+                    }
+                    if (TransferToCustody(officer, ship, escort: null, reactions))
+                    {
+                        AddCustodyObservations(officer, result.Tick, reactions);
+                        continue;
+                    }
                 }
 
                 EstablishCustody(

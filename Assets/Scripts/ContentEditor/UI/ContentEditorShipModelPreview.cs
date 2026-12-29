@@ -11,6 +11,7 @@ using Rebellion.Gameplay;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.Rendering.Universal;
 using UnityEngine.UI;
 using ArcHandle = ContentEditorHardpointMarkers.ArcHandle;
 using ArcVolume = ContentEditorHardpointMarkers.ArcVolume;
@@ -44,10 +45,6 @@ public sealed partial class ContentEditorShipModelPreview
     [SerializeField]
     private TMP_Text rangeReadout;
 
-    [SerializeField]
-    private Shader previewShader;
-
-    private readonly Dictionary<Material, Material> previewMaterials = new();
     private Vector3 modelCenter;
     private Vector3 modelCenterInMount;
     private float modelRadius;
@@ -60,6 +57,7 @@ public sealed partial class ContentEditorShipModelPreview
     private ContentAssets source;
     private ShipModel artwork;
     private int detailLevel;
+    internal int NativeDetailCount { get; private set; }
     private bool allowSprites;
     private string billboardAddress;
     private bool renderSprite;
@@ -181,6 +179,7 @@ public sealed partial class ContentEditorShipModelPreview
     {
         if (
             modelMount == null
+            || authoredCamera != null
             || previewBillboard != null
             || eventData.button != PointerEventData.InputButton.Left
             || eventData.pointerId == cancelledPointer
@@ -244,7 +243,7 @@ public sealed partial class ContentEditorShipModelPreview
     /// <param name="eventData">The wheel movement over the preview.</param>
     public void OnScroll(PointerEventData eventData)
     {
-        if (modelMount == null || DrawingArc || HasPreviewDrag)
+        if (modelMount == null || authoredCamera != null || DrawingArc || HasPreviewDrag)
             return;
 
         float steps = Mathf.Clamp(eventData.scrollDelta.y, -1f, 1f);
@@ -261,6 +260,11 @@ public sealed partial class ContentEditorShipModelPreview
             return;
 
         CancelArcDrawing();
+        if (authoredCamera != null)
+        {
+            cameraDropdown.SetValueWithoutNotify(0);
+            SelectAuthoredCamera(0);
+        }
         RestoreShipView(new ViewState(_initialViewAngles, 1f, false));
     }
 
@@ -421,21 +425,42 @@ public sealed partial class ContentEditorShipModelPreview
         viewport = next;
         if (modelMount != null)
         {
-            CreateTexture();
+            CreateTexture(instance?.NeedsHdrTarget == true);
             UpdateMarkers();
         }
     }
 
     /// <summary>
+    /// Includes the preview backdrop in the HDR target so bloom extends beyond the hull.
+    /// </summary>
+    /// <param name="color">The inspector's viewport surface color.</param>
+    internal void SetViewportBackground(Color color)
+    {
+        if (camera != null && instance?.NeedsHdrTarget == true)
+            camera.backgroundColor = color;
+    }
+
+    /// <summary>
     /// Replaces the camera target for the current viewport.
     /// </summary>
-    private void CreateTexture()
+    /// <param name="hdr">Whether the model requires an HDR target for its authored materials.</param>
+    private void CreateTexture(bool hdr = false)
     {
         ReleaseTexture(camera, ref texture);
-        texture = new RenderTexture(viewport.x, viewport.y, 24) { name = "Content model preview" };
+        RenderTextureFormat format =
+            hdr && SystemInfo.SupportsRenderTextureFormat(RenderTextureFormat.ARGBHalf)
+                ? RenderTextureFormat.ARGBHalf
+                : RenderTextureFormat.ARGB32;
+        texture = new RenderTexture(viewport.x, viewport.y, 24, format)
+        {
+            name = "Content model preview",
+        };
         camera.targetTexture = texture;
         camera.aspect = (float)viewport.x / viewport.y;
-        UpdateCameraZoom();
+        if (authoredCamera == null)
+            UpdateCameraZoom();
+        else
+            UpdateAuthoredCamera();
     }
 
     /// <summary>
@@ -513,7 +538,7 @@ public sealed partial class ContentEditorShipModelPreview
             && appliedModelScale == modelScale
             && billboardAddress == billboard
             && renderSprite == renderSpriteInScene
-            && (!useSprites || SameSprites(artwork, model))
+            && SameLevels(artwork, model)
         )
             return;
 
@@ -522,6 +547,8 @@ public sealed partial class ContentEditorShipModelPreview
         if (retainedCache != null)
             cache = null;
         Clear();
+        if (!sameFile)
+            NativeDetailCount = 0;
         if (assets == null || model == null)
         {
             retainedCache?.Dispose();
@@ -543,16 +570,26 @@ public sealed partial class ContentEditorShipModelPreview
     }
 
     /// <summary>
-    /// Checks whether two preview requests use the same authored sprite paths.
+    /// Compares all authored detail entries used by the model preview.
     /// </summary>
-    /// <param name="first">The previous preview artwork.</param>
-    /// <param name="second">The requested preview artwork.</param>
-    /// <returns>Whether the sprite lists agree at all three levels.</returns>
-    private static bool SameSprites(ShipModel first, ShipModel second) =>
-        Paths(first?.HighDetailSpritePaths).SequenceEqual(Paths(second?.HighDetailSpritePaths))
-        && Paths(first?.MediumDetailSpritePaths)
-            .SequenceEqual(Paths(second?.MediumDetailSpritePaths))
-        && Paths(first?.LowDetailSpritePaths).SequenceEqual(Paths(second?.LowDetailSpritePaths));
+    /// <param name="first">The displayed artwork.</param>
+    /// <param name="second">The requested artwork.</param>
+    /// <returns>Whether both describe the same ordered levels.</returns>
+    private static bool SameLevels(ShipModel first, ShipModel second)
+    {
+        var before = first?.LevelOfDetails;
+        var after = second?.LevelOfDetails;
+        if ((before?.Count ?? 0) != (after?.Count ?? 0))
+            return false;
+        for (int index = 0; index < (before?.Count ?? 0); index++)
+            if (
+                before[index].Scene != after[index].Scene
+                || !before[index].MaxScreenHeight.Equals(after[index].MaxScreenHeight)
+                || !Paths(before[index].SpritePaths).SequenceEqual(Paths(after[index].SpritePaths))
+            )
+                return false;
+        return true;
+    }
 
     /// <summary>
     /// Reads a detail level's ordered sprite paths.
@@ -584,22 +621,21 @@ public sealed partial class ContentEditorShipModelPreview
         appliedModelScale = null;
         if (TryGetComponent(out RawImage preview))
             preview.raycastTarget = false;
+        ClearNativeControls();
         if (camera != null)
+            camera.backgroundColor = Color.clear;
+        if (camera != null)
+        {
             camera.enabled = false;
+            camera.GetUniversalAdditionalCameraData().requiresColorOption =
+                CameraOverrideOption.Off;
+        }
         ReleaseTexture(camera, ref texture);
         instance?.Dispose();
         instance = null;
         modelNodePaths = Array.Empty<string>();
         DestroyMount(modelMount);
         modelMount = null;
-        foreach (Material material in previewMaterials.Values)
-        {
-            if (Application.isPlaying)
-                Object.Destroy(material);
-            else
-                Object.DestroyImmediate(material);
-        }
-        previewMaterials.Clear();
         cache?.Dispose();
         cache = null;
         source = null;
@@ -650,7 +686,7 @@ public sealed partial class ContentEditorShipModelPreview
                 cancellation
             );
             cancellation.ThrowIfCancellationRequested();
-            var detail = details[level];
+            var detail = details[Math.Min(level, details.Length - 1)];
             if (detail.SceneIndex is not int sceneIndex)
             {
                 SpriteAddress = detail.Sprites?.FirstOrDefault(path =>
@@ -667,9 +703,11 @@ public sealed partial class ContentEditorShipModelPreview
 
             mount = new GameObject("Preview model");
             mount.transform.SetParent(camera.transform.parent, false);
-            // Keep the preview pivot separate from a scene root reused by glTFast.
+            // Rotate the preview mount independently of the authored scene root.
             Transform geometry = new GameObject("Geometry").transform;
             geometry.SetParent(mount.transform, false);
+            if (scale is float authoredScale)
+                geometry.localScale = Vector3.one * authoredScale;
             loaded = await loading.InstantiateAsync(
                 model.ModelPath,
                 geometry,
@@ -677,16 +715,25 @@ public sealed partial class ContentEditorShipModelPreview
                 sceneIndex
             );
             cancellation.ThrowIfCancellationRequested();
-            if (scale is float authoredScale)
-                loaded.ModelRoot.localScale = Vector3.one * authoredScale;
             if (!Frame(loaded.ModelRoot, mount.transform))
                 throw new InvalidOperationException("The GLB has no renderable model.");
 
-            CreateTexture();
+            camera.orthographic = true;
+            camera.GetUniversalAdditionalCameraData().requiresColorOption = loaded.UsesTransmission
+                ? CameraOverrideOption.On
+                : CameraOverrideOption.Off;
+            CreateTexture(loaded.NeedsHdrTarget);
             camera.enabled = true;
             GetComponent<RawImage>().raycastTarget = true;
             instance = loaded;
             modelMount = mount;
+            LoadNativeControls(loaded);
+            NativeDetailCount = loaded
+                .GetDetailGroups()
+                .Select(group => group.lodCount)
+                .DefaultIfEmpty(1)
+                .Max();
+            ApplyPreviewDetail(loaded);
             modelNodePaths = GetModelNodePaths(loaded.ModelRoot, "")
                 .Distinct(StringComparer.Ordinal)
                 .OrderBy(path => path, StringComparer.Ordinal)
@@ -901,8 +948,6 @@ public sealed partial class ContentEditorShipModelPreview
             cancellation.ThrowIfCancellationRequested();
             foreach (Transform node in loaded.ModelRoot.GetComponentsInChildren<Transform>(true))
                 node.gameObject.layer = camera.gameObject.layer;
-            foreach (Renderer renderer in loaded.ModelRoot.GetComponentsInChildren<Renderer>(true))
-                UsePreviewMaterials(renderer);
             UpdateComponentModelPose(index, mount.transform);
             componentModels.Add(index, (mount.transform, loaded));
             loaded = null;
@@ -2157,7 +2202,6 @@ public sealed partial class ContentEditorShipModelPreview
         Bounds? combinedBounds = null;
         foreach (Renderer renderer in renderers)
         {
-            UsePreviewMaterials(renderer);
             Bounds bounds = combinedBounds ?? renderer.bounds;
             bounds.Encapsulate(renderer.bounds);
             combinedBounds = bounds;
@@ -2189,55 +2233,6 @@ public sealed partial class ContentEditorShipModelPreview
                 );
             }
         return true;
-    }
-
-    /// <summary>
-    /// Displays the imported base color with consistent visibility from every angle.
-    /// </summary>
-    /// <param name="renderer">The renderer owned by this preview's model cache.</param>
-    private void UsePreviewMaterials(Renderer renderer)
-    {
-        if (previewShader == null)
-            return;
-
-        Material[] materials = renderer.sharedMaterials;
-        for (int i = 0; i < materials.Length; i++)
-        {
-            Material sourceMaterial = materials[i];
-            if (sourceMaterial == null || sourceMaterial.shader == previewShader)
-                continue;
-            if (!previewMaterials.TryGetValue(sourceMaterial, out Material material))
-            {
-                material = new Material(sourceMaterial);
-                previewMaterials.Add(sourceMaterial, material);
-                material.shader = previewShader;
-                if (sourceMaterial.HasProperty("diffuseFactor"))
-                {
-                    material.SetVector(
-                        "baseColorFactor",
-                        sourceMaterial.GetVector("diffuseFactor")
-                    );
-                    material.SetTexture(
-                        "baseColorTexture",
-                        sourceMaterial.GetTexture("diffuseTexture")
-                    );
-                    material.SetVector(
-                        "baseColorTexture_ST",
-                        sourceMaterial.GetVector("diffuseTexture_ST")
-                    );
-                    material.SetFloat(
-                        "baseColorTexture_Rotation",
-                        sourceMaterial.GetFloat("diffuseTexture_Rotation")
-                    );
-                    material.SetFloat(
-                        "baseColorTexture_texCoord",
-                        sourceMaterial.GetFloat("diffuseTexture_texCoord")
-                    );
-                }
-            }
-            materials[i] = material;
-        }
-        renderer.sharedMaterials = materials;
     }
 
     /// <summary>

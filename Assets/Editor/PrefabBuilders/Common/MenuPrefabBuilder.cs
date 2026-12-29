@@ -33,6 +33,14 @@ public static class MenuPrefabBuilder
     internal static readonly Color32 _buttonSurfaceColor = new Color32(35, 56, 80, 255);
 
     /// <summary>
+    /// Loads the information glyph shared by the options menu and content pack editor.
+    /// </summary>
+    /// <returns>The shared tooltip sprite.</returns>
+    internal static Sprite LoadInformationIcon() =>
+        AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Art/UI/Information.png")
+        ?? throw new FileNotFoundException("The information icon is missing.");
+
+    /// <summary>
     /// Builds the reusable window shell and button prefabs consumed by application menus.
     /// </summary>
     internal static void RebuildSharedPrefabs()

@@ -402,6 +402,26 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Construction
         }
 
         [Test]
+        public void TrySubmitActiveWindow_ValidOrder_QueuesOrderAndClosesWindow()
+        {
+            SetBuildTemplates();
+            OpenAdvisorWindow(out UIWindow window);
+
+            Assert.IsTrue(_controller.TrySubmitActiveWindow());
+
+            Assert.IsNotNull(
+                ManufacturingQueries.GetManufacturingOrder(_planet.Planet, ManufacturingType.Ship)
+            );
+            Assert.AreSame(window, _closedWindow);
+        }
+
+        [Test]
+        public void TrySubmitActiveWindow_NoConstructionWindow_ReturnsFalse()
+        {
+            Assert.IsFalse(_controller.TrySubmitActiveWindow());
+        }
+
+        [Test]
         public void OpenFromAdvisor_AfterSuccessfulOrder_RemembersProductAcrossPlanets()
         {
             CapitalShip[] templates = SetBuildTemplates();

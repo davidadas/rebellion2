@@ -28,7 +28,12 @@ namespace Rebellion.Tactical.Rendering
             )
                 return;
             ReleaseTarget();
-            _renderTarget = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32)
+            RenderTextureFormat format =
+                _needsHdrTarget
+                && SystemInfo.SupportsRenderTextureFormat(RenderTextureFormat.ARGBHalf)
+                    ? RenderTextureFormat.ARGBHalf
+                    : RenderTextureFormat.ARGB32;
+            _renderTarget = new RenderTexture(width, height, 24, format)
             {
                 name = "Tactical combat",
                 antiAliasing = 1,
@@ -49,9 +54,15 @@ namespace Rebellion.Tactical.Rendering
             RefreshSelectionBoxes();
             if (_planet != null)
                 _planet.rotation = _battleCamera.transform.rotation;
-            float turretSeconds = _session.IsPaused || IsPresentingArrival ? 0 : elapsedSeconds;
+            bool animating = !_session.IsPaused && !IsPresentingArrival;
+            float turretSeconds = animating ? elapsedSeconds : 0;
             foreach (Visual visual in _visuals)
+            {
                 RefreshVisual(visual);
+                if (visual.ModelAnimations != null)
+                    foreach (AnimationState state in visual.ModelAnimations)
+                        state.speed = animating ? 1f : 0f;
+            }
             if (turretSeconds > 0)
                 foreach (Visual visual in _visuals)
                     if (visual.Root.activeSelf && visual.Turrets != null)
@@ -374,18 +385,12 @@ namespace Rebellion.Tactical.Rendering
         }
 
         /// <summary>
-        /// Selects capital geometry from the camera-scaled depth thresholds while retaining its current level on exact boundaries.
+        /// Selects capital geometry from its projected size in the active viewport.
         /// </summary>
         /// <param name="visual">The active capital visual.</param>
         private void UpdateModelDetail(Visual visual)
         {
-            float distance = GetDetailDistance(visual);
-            int selected = TacticalCombatDetailLevels.SelectCapital(
-                distance,
-                _field,
-                _highDetail,
-                visual.DetailLevel
-            );
+            int selected = SelectDetail(visual);
             int previous = visual.DetailLevel;
             visual.DetailLevel = Mathf.Min(selected, visual.ModelDetails.Length - 1);
             if (previous != visual.DetailLevel)
@@ -399,11 +404,7 @@ namespace Rebellion.Tactical.Rendering
         /// <param name="visual">The active fighter visual.</param>
         private void UpdateFighterArt(Visual visual)
         {
-            int lod = _detailProjection.SelectFighter(
-                GetDetailDistance(visual),
-                _highDetail,
-                visual.DetailLevel
-            );
+            int lod = SelectDetail(visual);
             visual.DetailLevel = lod;
             SetModelDetail(visual.ModelDetails, lod);
             Texture2D texture = visual.FighterTextures[lod];
@@ -435,22 +436,22 @@ namespace Rebellion.Tactical.Rendering
         }
 
         /// <summary>
-        /// Projects the camera-relative position onto the camera's direction in the battle frame.
+        /// Selects the authored level from the apparent size of the hull or fighter contact.
         /// </summary>
-        /// <param name="visual">The participant's owned presentation.</param>
-        /// <returns>The rounded nonnegative detail distance, retaining unordered values.</returns>
-        private float GetDetailDistance(Visual visual)
+        /// <param name="visual">The participant whose representation is being selected.</param>
+        /// <returns>The index in the near-to-far artwork list.</returns>
+        private int SelectDetail(Visual visual)
         {
-            Vector3 position = _battleCamera.transform.InverseTransformPoint(
-                visual.Root.transform.position
+            if (visual.Levels is not { Count: > 1 })
+                return 0;
+            float depth = Mathf.Abs(
+                _battleCamera.WorldToViewportPoint(visual.Root.transform.position).z
             );
-            Vector3 direction = _modelRoot.InverseTransformDirection(
-                _battleCamera.transform.forward
-            );
-            double dot = (double)position.z * direction.z + (double)position.y * direction.y;
-            dot += (double)position.x * direction.x;
-            float distance = (float)dot;
-            return !(dot >= 0) ? -distance : distance;
+            float height =
+                depth > 0
+                    ? visual.DetailSize * _battleCamera.projectionMatrix.m11 / (2 * depth)
+                    : float.PositiveInfinity;
+            return TacticalCombatDetailLevels.Select(visual.Levels, height, _highDetail);
         }
     }
 }

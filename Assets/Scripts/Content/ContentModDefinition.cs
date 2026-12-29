@@ -86,28 +86,49 @@ public sealed class ContentModDefinition
     public bool ClientOnly => _clientOnly;
 
     /// <summary>
+    /// Only presentation mods may omit both parts of the pack requirement.
+    /// </summary>
+    public bool SupportsAllPacks => ClientOnly && BasePackID == null && BasePackVersion == null;
+
+    /// <summary>
+    /// Checks the selected release without binding a universal mod to its preview pack.
+    /// </summary>
+    /// <param name="id">The selected game pack ID.</param>
+    /// <param name="version">The selected game pack release.</param>
+    /// <returns>Whether this mod supports the selected release.</returns>
+    public bool SupportsPack(string id, string version) =>
+        SupportsAllPacks || (BasePackID == id && BasePackVersion == version);
+
+    /// <summary>
     /// Creates the manifest for a mod authored against an installed pack.
     /// </summary>
     /// <param name="id">The stable identifier for the new mod.</param>
     /// <param name="version">Its initial version.</param>
     /// <param name="displayName">Its name in the editor and game.</param>
-    /// <param name="basePack">The installed baseline.</param>
+    /// <param name="basePack">The required release, or null for all game packs.</param>
+    /// <param name="clientOnly">Whether this mod only changes local presentation.</param>
     /// <returns>The new manifest.</returns>
     public static ContentModDefinition Create(
         string id,
         string version,
         string displayName,
-        ContentPackDefinition basePack
-    ) =>
-        new ContentModDefinition
+        ContentPackDefinition basePack,
+        bool clientOnly = false
+    )
+    {
+        if (basePack == null && !clientOnly)
+            throw new ArgumentNullException(nameof(basePack));
+        return new ContentModDefinition
         {
             _id = id,
             _version = version,
             _displayName = displayName,
-            _basePackId = basePack.ID,
-            _basePackVersion = basePack.Version,
-            _extendsPack = true,
+            _basePackId = basePack?.ID,
+            _basePackVersion = basePack?.Version,
+            _clientOnly = clientOnly,
+            _extendsPack = !clientOnly,
         };
+    }
 }
 
 /// <summary>

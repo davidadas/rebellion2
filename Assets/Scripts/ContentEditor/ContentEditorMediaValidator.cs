@@ -11,18 +11,43 @@ using UnityEngine.Video;
 internal static class ContentEditorMediaValidator
 {
     /// <summary>
+    /// Checks the selected file against the exit control's animation grid before it is used.
+    /// </summary>
+    /// <param name="path">The local path of the animation sheet.</param>
+    internal static void ValidateExitAnimation(string path)
+    {
+        var sheet = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+        try
+        {
+            if (!ImageConversion.LoadImage(sheet, File.ReadAllBytes(path), true))
+                throw new ArgumentException("The exit animation sheet could not be decoded.");
+            MainMenuExitPresentation.ValidateAnimationSheet(sheet);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            throw new ArgumentException("The exit animation sheet could not be read.", exception);
+        }
+        finally
+        {
+            DestroyTemporary(sheet);
+        }
+    }
+
+    /// <summary>
     /// Loads one referenced asset and releases all temporary decoder resources.
     /// </summary>
     /// <param name="resolver">The project's content layers.</param>
     /// <param name="address">The scoped media address.</param>
     /// <param name="type">The field's declared media category.</param>
     /// <param name="cancellationToken">The requested cancellation.</param>
+    /// <param name="validateScenes">Checks any ship-specific scenes in the loaded GLB.</param>
     /// <returns>The completion of decoding or a descriptive validation failure.</returns>
     internal static async Task ValidateAsync(
         ContentFileResolver resolver,
         string address,
         ContentPackEditorMediaType type,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        Func<ContentModelCache, Task> validateScenes = null
     )
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -39,7 +64,7 @@ internal static class ContentEditorMediaValidator
                     await ValidateAudioAsync(assets, address, cancellationToken);
                     break;
                 case ContentPackEditorMediaType.Model:
-                    await ValidateModelAsync(assets, address, cancellationToken);
+                    await ValidateModelAsync(assets, address, cancellationToken, validateScenes);
                     break;
                 case ContentPackEditorMediaType.Video:
                     await ValidateVideoAsync(assets.GetVideoUrl(address), cancellationToken);
@@ -96,11 +121,13 @@ internal static class ContentEditorMediaValidator
     /// <param name="assets">The isolated asset store owned by this validation.</param>
     /// <param name="address">The scoped model address.</param>
     /// <param name="cancellationToken">The requested cancellation.</param>
+    /// <param name="validateScenes">Checks any ship-specific scenes using the same model cache.</param>
     /// <returns>The completion of parsing and scene validation.</returns>
     private static async Task ValidateModelAsync(
         ContentAssets assets,
         string address,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        Func<ContentModelCache, Task> validateScenes
     )
     {
         GameObject host = new GameObject("Content validation model")
@@ -119,10 +146,12 @@ internal static class ContentEditorMediaValidator
                 host.transform,
                 cancellationToken
             );
+            if (validateScenes != null)
+                await validateScenes(models);
         }
         finally
         {
-            DestroyHost(host);
+            DestroyTemporary(host);
         }
     }
 
@@ -164,19 +193,19 @@ internal static class ContentEditorMediaValidator
         }
         finally
         {
-            DestroyHost(host);
+            DestroyTemporary(host);
         }
     }
 
     /// <summary>
-    /// Releases a temporary decoder host in either the running tool or Unity's edit-mode tests.
+    /// Releases a temporary decoder or texture in the running tool and in edit mode.
     /// </summary>
-    /// <param name="host">The exclusively owned temporary hierarchy.</param>
-    private static void DestroyHost(GameObject host)
+    /// <param name="resource">The temporary object owned by the validator.</param>
+    private static void DestroyTemporary(UnityEngine.Object resource)
     {
         if (Application.isPlaying)
-            UnityEngine.Object.Destroy(host);
+            UnityEngine.Object.Destroy(resource);
         else
-            UnityEngine.Object.DestroyImmediate(host);
+            UnityEngine.Object.DestroyImmediate(resource);
     }
 }

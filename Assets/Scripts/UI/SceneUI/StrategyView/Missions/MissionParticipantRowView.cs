@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using Rebellion.SceneGraph;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -25,8 +27,15 @@ public sealed class MissionParticipantRowView : MonoBehaviour
     [SerializeField]
     private TextMeshProUGUI nameTextField;
 
+    private float? nameRightInset;
+
     private RectInt entitySlotRect;
     private bool hasEntitySlotRect;
+
+    /// <summary>
+    /// Occurs when a pointer drop is received by the participant.
+    /// </summary>
+    internal event Action<MissionParticipantRowView, PointerEventData> Dropped;
 
     /// <summary>
     /// Occurs when the control is released.
@@ -75,6 +84,7 @@ public sealed class MissionParticipantRowView : MonoBehaviour
     /// </summary>
     private void BindPointerGestures()
     {
+        pointerGestures.Dropped += HandleDropped;
         pointerGestures.Pressed += HandlePressed;
         pointerGestures.Released += HandleReleased;
     }
@@ -87,8 +97,18 @@ public sealed class MissionParticipantRowView : MonoBehaviour
         if (pointerGestures == null)
             return;
 
+        pointerGestures.Dropped -= HandleDropped;
         pointerGestures.Pressed -= HandlePressed;
         pointerGestures.Released -= HandleReleased;
+    }
+
+    /// <summary>
+    /// Forwards a pointer drop with the owning mission participant row.
+    /// </summary>
+    /// <param name="eventData">The pointer event.</param>
+    private void HandleDropped(PointerEventData eventData)
+    {
+        Dropped?.Invoke(this, eventData);
     }
 
     /// <summary>
@@ -113,17 +133,13 @@ public sealed class MissionParticipantRowView : MonoBehaviour
     /// Fits the row's name and pointer area to its containing list.
     /// </summary>
     /// <param name="width">The available viewport width.</param>
-    internal void SetAvailableWidth(float width)
-    {
-        RectTransform root = (RectTransform)transform;
-        RectInt label = UILayout.GetSourceRect(nameTextField.rectTransform);
-        float rightInset = root.rect.width - label.xMax;
-        root.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, Mathf.Max(1, width));
-        nameTextField.rectTransform.SetSizeWithCurrentAnchors(
-            RectTransform.Axis.Horizontal,
-            Mathf.Max(1, width - label.x - rightInset)
+    internal void SetAvailableWidth(float width) =>
+        UILayout.FitRowWidth(
+            (RectTransform)transform,
+            nameTextField.rectTransform,
+            width,
+            ref nameRightInset
         );
-    }
 
     /// <summary>
     /// Applies one complete participant-row presentation snapshot.
@@ -138,6 +154,12 @@ public sealed class MissionParticipantRowView : MonoBehaviour
         UILayout.SetInteractiveImageTexture(backgroundImage, data.BackgroundTexture);
         UILayout.SetCenteredImage(entityImage, data.EntityTexture, entitySlotRect);
         UILayout.SetCenteredImage(statusOverlayImage, data.StatusOverlayTexture, entitySlotRect);
+        GameplayArtworkLayout.Apply(
+            GameplayArtworkOrder.Resolve(data.ArtworkLayerOrder),
+            entityImage.transform,
+            statusOverlayImage.transform,
+            null
+        );
         UILayout.SetTextContent(nameTextField, data.Name, data.NameColor);
         gameObject.SetActive(true);
     }
@@ -180,6 +202,8 @@ public sealed class MissionParticipantRowRenderData
 
     public Texture StatusOverlayTexture { get; }
 
+    public IReadOnlyList<GameplayArtworkLayer> ArtworkLayerOrder { get; }
+
     /// <summary>
     /// Creates one complete participant-row presentation snapshot.
     /// </summary>
@@ -188,12 +212,14 @@ public sealed class MissionParticipantRowRenderData
     /// <param name="backgroundTexture">The optional state background.</param>
     /// <param name="entityTexture">The displayed participant image.</param>
     /// <param name="statusOverlayTexture">The optional movement-state overlay.</param>
+    /// <param name="artworkLayerOrder">The optional drawing order for the participant artwork.</param>
     public MissionParticipantRowRenderData(
         string name,
         Color32 nameColor,
         Texture backgroundTexture,
         Texture entityTexture,
-        Texture statusOverlayTexture = null
+        Texture statusOverlayTexture = null,
+        IReadOnlyList<GameplayArtworkLayer> artworkLayerOrder = null
     )
     {
         Name = name ?? string.Empty;
@@ -201,5 +227,6 @@ public sealed class MissionParticipantRowRenderData
         BackgroundTexture = backgroundTexture;
         EntityTexture = entityTexture;
         StatusOverlayTexture = statusOverlayTexture;
+        ArtworkLayerOrder = artworkLayerOrder;
     }
 }

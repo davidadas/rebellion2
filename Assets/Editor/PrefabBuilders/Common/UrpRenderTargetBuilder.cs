@@ -69,6 +69,54 @@ public static class UrpRenderTargetBuilder
     }
 
     /// <summary>
+    /// Configures the existing Mod Kit model camera with isolated lighting and HDR bloom.
+    /// </summary>
+    /// <param name="camera">The model preview camera.</param>
+    public static void ConfigureShipPreviewCamera(Camera camera)
+    {
+        ConfigureCamera(camera, ambientColor: new Color(0.35f, 0.35f, 0.35f).linear);
+        int layer = PresentationLayers.ShipPreview;
+        camera.gameObject.layer = layer;
+        camera.cullingMask = 1 << layer;
+        UniversalAdditionalCameraData data = camera.GetUniversalAdditionalCameraData();
+        data.volumeLayerMask = 1 << layer;
+        data.renderPostProcessing = true;
+
+        GameObject lightObject = new GameObject("Ship preview light", typeof(Light));
+        lightObject.transform.SetParent(camera.transform.parent, false);
+        lightObject.transform.localRotation = Quaternion.Euler(35f, -30f, 0f);
+        Light light = lightObject.GetComponent<Light>();
+        light.type = LightType.Directional;
+        light.cullingMask = 1 << layer;
+        light.shadows = LightShadows.None;
+        ConfigureLight(light, 0.9f);
+
+        const string path = "Assets/Settings/Rendering/ShipPreviewVolumeProfile.asset";
+        VolumeProfile profile = AssetDatabase.LoadAssetAtPath<VolumeProfile>(path);
+        if (profile == null)
+        {
+            profile = ScriptableObject.CreateInstance<VolumeProfile>();
+            AssetDatabase.CreateAsset(profile, path);
+        }
+        if (!profile.TryGet(out Bloom bloom))
+        {
+            bloom = profile.Add<Bloom>();
+            AssetDatabase.AddObjectToAsset(bloom, profile);
+        }
+        bloom.threshold.Override(1f);
+        bloom.intensity.Override(0.25f);
+        EditorUtility.SetDirty(bloom);
+        EditorUtility.SetDirty(profile);
+
+        GameObject volumeObject = new GameObject("Ship preview bloom", typeof(Volume));
+        volumeObject.transform.SetParent(camera.transform.parent, false);
+        volumeObject.layer = layer;
+        Volume volume = volumeObject.GetComponent<Volume>();
+        volume.isGlobal = true;
+        volume.sharedProfile = profile;
+    }
+
+    /// <summary>
     /// Loads the planet profile and restores its authored color and bloom overrides.
     /// </summary>
     /// <returns>The planet camera's isolated post-processing profile.</returns>

@@ -68,7 +68,7 @@ namespace Rebellion.Tactical.Rendering
                 return false;
             Ray ray = _battleCamera.ViewportPointToRay(point);
             float distance = _battleCamera.farClipPlane;
-            unit = _picker.Pick(ray, ref distance);
+            unit = _picker.Pick(ray, ref distance, _battleCamera);
             if (_navigation.TryPick(ray, distance, out waypoint))
             {
                 unit = null;

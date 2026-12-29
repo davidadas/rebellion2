@@ -150,6 +150,66 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
+        public async Task Show_UnchangedInvalidCutoff_ReportsOnceAndReloadsAfterRepairAsync()
+        {
+            GameObject viewport = new("Preview", typeof(RawImage));
+            using ContentAssets assets = new(
+                new ContentFileResolver(Path.GetTempPath(), Path.GetTempPath())
+            );
+            try
+            {
+                var preview = viewport.AddComponent<ContentEditorShipModelPreview>();
+                int errors = 0;
+                int ready = 0;
+                string cutoff = "NaN";
+                void Redraw()
+                {
+                    XElement xml = XElement.Parse(
+                        "<Model><LevelOfDetails><LevelOfDetail><SpritePaths><Path>Pack/hull</Path></SpritePaths></LevelOfDetail>"
+                            + $"<LevelOfDetail><MaxScreenHeight>{cutoff}</MaxScreenHeight><SpritePaths><Path>Pack/far</Path></SpritePaths></LevelOfDetail></LevelOfDetails></Model>"
+                    );
+                    var model = (ShipModel)
+                        ContentPackEditorRecord.ReadPreviewValue(
+                            xml,
+                            typeof(ShipModel),
+                            out string error
+                        );
+                    Assert.That(error, Is.Null);
+                    preview.Show(
+                        assets,
+                        model,
+                        1,
+                        true,
+                        () => ready++,
+                        _ =>
+                        {
+                            if (++errors < 4)
+                                Redraw();
+                        }
+                    );
+                }
+
+                Redraw();
+                for (int frame = 0; frame < 8; frame++)
+                    await Task.Yield();
+                Assert.That(errors, Is.EqualTo(1));
+                Assert.That(ready, Is.Zero);
+
+                cutoff = "0.15";
+                Redraw();
+                for (int frame = 0; frame < 8 && ready == 0; frame++)
+                    await Task.Yield();
+                Assert.That(ready, Is.EqualTo(1));
+                Assert.That(errors, Is.EqualTo(1));
+                Assert.That(preview.SpriteAddress, Is.EqualTo("Pack/far"));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(viewport);
+            }
+        }
+
+        [Test]
         public async Task Show_SingleRootModels_TiltKeepsCameraFixedAcrossFileSwitchesAsync()
         {
             string folder = Path.Combine(Path.GetTempPath(), "model-preview-" + Guid.NewGuid());
@@ -1059,14 +1119,18 @@ namespace Rebellion.Tests.ContentEditor.UI
         /// <param name="assets">The fixture's resolved content.</param>
         /// <param name="address">The model to load.</param>
         /// <param name="scale">The optional model scale to preview.</param>
+        /// <param name="viewport">The optional viewport dimensions.</param>
         /// <returns>A task that completes once the preview is ready.</returns>
-        private static async Task ShowAsync(
+        public static async Task ShowAsync(
             ContentEditorShipModelPreview preview,
             ContentAssets assets,
             string address,
-            float? scale = null
+            float? scale = null,
+            Vector2Int? viewport = null
         )
         {
+            if (viewport is { } size)
+                preview.ResizeViewport(size.x, size.y);
             TaskCompletionSource<bool> ready = new();
             using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(8));
             using CancellationTokenRegistration registration = timeout.Token.Register(() =>

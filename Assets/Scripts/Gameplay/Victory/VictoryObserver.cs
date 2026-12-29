@@ -80,10 +80,15 @@ namespace Rebellion.Gameplay
         /// <returns>The affected victory candidate, or null for unrelated or ambiguous results.</returns>
         private Faction ResolveCandidate(GameResult result)
         {
+            if (result is HeadquartersNeutralizedResult)
+                return null;
+
             if (result is HeadquartersLostResult headquarters)
             {
-                return _queries.GetFaction(headquarters.Attacker?.InstanceID)
-                    ?? _queries.GetSoleOpponent(headquarters.Defender);
+                Faction attacker = _queries.GetFaction(headquarters.Attacker?.InstanceID);
+                return attacker != null && attacker != headquarters.Defender
+                    ? attacker
+                    : _queries.GetSoleOpponent(headquarters.Defender);
             }
 
             if (result is not OfficerCaptureStateResult { IsCaptured: true } capture)

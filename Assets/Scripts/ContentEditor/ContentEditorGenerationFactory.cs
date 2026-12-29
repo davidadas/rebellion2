@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Xml.Linq;
@@ -12,11 +13,22 @@ using Rebellion.Util.Serialization;
 internal static class ContentEditorGenerationFactory
 {
     /// <summary>
+    /// Returns whether another entry can be created for a collection.
+    /// </summary>
+    /// <param name="type">The declared collection item type.</param>
+    /// <param name="existingEntries">The entries already present in the collection.</param>
+    /// <returns>True when the factory can create another valid entry.</returns>
+    internal static bool CanCreate(Type type, IReadOnlyList<XElement> existingEntries) =>
+        type != typeof(StartingIntelligenceProfile)
+        || GetNextStartingIntelligenceDifficulty(existingEntries).HasValue;
+
+    /// <summary>
     /// Creates an empty entry, retaining model defaults and usable creation quantities.
     /// </summary>
     /// <param name="type">The declared collection item type.</param>
+    /// <param name="existingEntries">The entries already present in the collection.</param>
     /// <returns>The detached serialized entry.</returns>
-    internal static XElement Create(Type type)
+    internal static XElement Create(Type type, IReadOnlyList<XElement> existingEntries = null)
     {
         object value = type.Name switch
         {
@@ -41,7 +53,9 @@ internal static class ContentEditorGenerationFactory
                 PlanetTypeID = null,
                 VisibleToFactionIDs = null,
             },
-            nameof(StartingIntelligenceProfile) => new StartingIntelligenceProfile(),
+            nameof(StartingIntelligenceProfile) => CreateStartingIntelligenceProfile(
+                existingEntries
+            ),
             nameof(FactionBucketConfig) => new FactionBucketConfig
             {
                 FactionID = string.Empty,
@@ -110,6 +124,48 @@ internal static class ContentEditorGenerationFactory
                 member.SetValue(bool.Parse(member.Value));
         }
         return entry;
+    }
+
+    /// <summary>
+    /// Creates the next unused difficulty profile so consecutive additions remain valid.
+    /// </summary>
+    /// <param name="existingEntries">The profiles already present in the collection.</param>
+    /// <returns>A profile for the first difficulty not already represented.</returns>
+    private static StartingIntelligenceProfile CreateStartingIntelligenceProfile(
+        IReadOnlyList<XElement> existingEntries
+    )
+    {
+        GameDifficulty difficulty =
+            GetNextStartingIntelligenceDifficulty(existingEntries)
+            ?? throw new InvalidOperationException(
+                "Every starting-intelligence difficulty is already configured."
+            );
+        return new StartingIntelligenceProfile { Difficulty = difficulty };
+    }
+
+    /// <summary>
+    /// Finds the first difficulty not represented by an existing profile.
+    /// </summary>
+    /// <param name="existingEntries">The profiles already present in the collection.</param>
+    /// <returns>The next available difficulty, or null when every difficulty is configured.</returns>
+    private static GameDifficulty? GetNextStartingIntelligenceDifficulty(
+        IReadOnlyList<XElement> existingEntries
+    )
+    {
+        HashSet<GameDifficulty> configured = (existingEntries ?? Array.Empty<XElement>())
+            .Select(entry => entry.Element(nameof(StartingIntelligenceProfile.Difficulty))?.Value)
+            .Select(value =>
+                Enum.TryParse(value, out GameDifficulty difficulty)
+                    ? (GameDifficulty?)difficulty
+                    : null
+            )
+            .Where(difficulty => difficulty.HasValue)
+            .Select(difficulty => difficulty.Value)
+            .ToHashSet();
+        foreach (GameDifficulty difficulty in Enum.GetValues(typeof(GameDifficulty)))
+            if (!configured.Contains(difficulty))
+                return difficulty;
+        return null;
     }
 
     /// <summary>

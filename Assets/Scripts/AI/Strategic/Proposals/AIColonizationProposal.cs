@@ -1,4 +1,3 @@
-using System;
 using System.Linq;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Units;
@@ -86,11 +85,7 @@ namespace Rebellion.AI.Proposals
 
             if (
                 Fleet.GetParentOfType<Planet>()?.InstanceID != TargetPlanet.InstanceID
-                && context.Assessment.GetReadyFleetRegimentCount(Fleet)
-                    < Math.Max(
-                        1,
-                        context.Game.Config.AI.FleetDeployment.ColonizationFleetMinimumRegimentCount
-                    )
+                && !context.CanCarryColonists(Fleet, TargetPlanet, refresh: true)
             )
             {
                 Fleet.Order.Status = FleetOrderStatus.Staging;
@@ -105,14 +100,19 @@ namespace Rebellion.AI.Proposals
                     return;
                 }
 
-                Fleet.Order.Status = FleetOrderStatus.Readying;
                 if (context.Movement == null)
                 {
                     Fleet.Order.Status = FleetOrderStatus.Staging;
                     return;
                 }
 
-                context.Movement.RequestMove(Fleet, TargetPlanet);
+                if (!AIFleetMovement.PrepareDeparture(context, Fleet, TargetPlanet))
+                    return;
+
+                if (context.Movement.TryRequestMove(Fleet, TargetPlanet))
+                    Fleet.Order.Status = FleetOrderStatus.Readying;
+                else
+                    ClearOrder();
                 return;
             }
 
@@ -166,7 +166,13 @@ namespace Rebellion.AI.Proposals
         /// <returns>True when colonization remains valid.</returns>
         private bool IsStillValid(AITurnContext context)
         {
-            if (!IsOwnedBy(context, Fleet) || TargetPlanet == null)
+            if (
+                !IsOwnedBy(context, Fleet)
+                || TargetPlanet == null
+                || !context.CanPlanFleetTravel(Fleet, TargetPlanet)
+                || context.RequiresSplitDeparture(Fleet, TargetPlanet)
+                    && !context.CanCarryColonists(Fleet, TargetPlanet)
+            )
                 return false;
 
             if (
@@ -198,8 +204,7 @@ namespace Rebellion.AI.Proposals
             return fleet
                 ?.GetChildren<CapitalShip>()
                 .Where(ship =>
-                    ship.ManufacturingStatus == ManufacturingStatus.Complete
-                    && ship.Movement == null
+                    ship.IsAtAssignedContainer()
                     && ship.GetChildren<Regiment>().Any(IsReadyRegiment)
                 )
                 .OrderByDescending(ship => ship.HasRole(CapitalShipRole.Transport))
@@ -251,8 +256,7 @@ namespace Rebellion.AI.Proposals
         /// <returns>True when the regiment is ready.</returns>
         private static bool IsReadyRegiment(Regiment regiment)
         {
-            return regiment.ManufacturingStatus == ManufacturingStatus.Complete
-                && regiment.Movement == null;
+            return regiment.IsAtAssignedContainer();
         }
 
         /// <summary>

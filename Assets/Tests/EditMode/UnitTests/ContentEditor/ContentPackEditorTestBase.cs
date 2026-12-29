@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using System.Xml.Linq;
 using NUnit.Framework;
 
 namespace Rebellion.Tests.ContentEditor
@@ -66,6 +67,56 @@ namespace Rebellion.Tests.ContentEditor
         protected ContentPackEditorProject CreateLoadableProject()
         {
             return ContentEditorTestData.CreateLoadableProject(contentRoot);
+        }
+
+        /// <summary>
+        /// Sets the pack's exit control to the supplied XML and returns the updated manifest.
+        /// </summary>
+        /// <param name="project">The test project to edit.</param>
+        /// <param name="settings">The settings to include on the exit control.</param>
+        /// <returns>The refreshed pack manifest record.</returns>
+        protected static ContentPackEditorRecord SetExitLayout(
+            ContentPackEditorProject project,
+            params XElement[] settings
+        )
+        {
+            ContentPackEditorDocument manifest = project
+                .GetCatalogs()
+                .Single(catalog => catalog.Document.Address == "Pack/pack.xml")
+                .Document;
+            XElement pack = XElement.Parse(manifest.Text);
+            pack.Element("MainMenuLayout")?.Remove();
+            pack.Add(
+                new XElement(
+                    "MainMenuLayout",
+                    new XElement("Control", new XAttribute("ID", "ExitButton"), settings)
+                )
+            );
+            project.SetDocumentText(manifest, pack.ToString());
+            return project
+                .GetCatalogs()
+                .Single(catalog => catalog.Document == manifest)
+                .DocumentRecord;
+        }
+
+        /// <summary>
+        /// Writes a decodable test image with the requested pixel dimensions.
+        /// </summary>
+        /// <param name="path">The PNG file to create.</param>
+        /// <param name="width">The image width in pixels.</param>
+        /// <param name="height">The image height in pixels.</param>
+        protected static void WriteTestPng(string path, int width, int height)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            var image = new UnityEngine.Texture2D(width, height);
+            try
+            {
+                File.WriteAllBytes(path, UnityEngine.ImageConversion.EncodeToPNG(image));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(image);
+            }
         }
 
         /// <summary>

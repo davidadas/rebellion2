@@ -383,22 +383,28 @@ public static class ContentPackLoader
     /// <param name="contentRootPath">The installed application content.</param>
     /// <param name="modRootPath">The directory containing mod.xml.</param>
     /// <param name="mod">The manifest from that directory.</param>
+    /// <param name="previewPackID">The pack to preview when the mod supports every pack.</param>
+    /// <param name="previewPackVersion">The optional preview release.</param>
     /// <returns>The isolated mod and base pack resolver.</returns>
     public static ContentFileResolver CreateModFolderResolver(
         string contentRootPath,
         string modRootPath,
-        ContentModDefinition mod
+        ContentModDefinition mod,
+        string previewPackID = null,
+        string previewPackVersion = null
     )
     {
         ContentFileResolver baseline = CreatePackResolver(
             contentRootPath,
-            mod.BasePackID,
-            mod.BasePackVersion
+            mod.SupportsAllPacks
+                ? previewPackID ?? GetDefaultPackID(contentRootPath)
+                : mod.BasePackID,
+            mod.SupportsAllPacks ? previewPackVersion : mod.BasePackVersion
         );
         ContentPackDefinition pack = ContentDefinitionSerializer.Deserialize<ContentPackDefinition>(
             Path.Combine(baseline.PackRootPath, _packFileName)
         );
-        if (pack.Version != mod.BasePackVersion)
+        if (!mod.SupportsPack(pack.ID, pack.Version))
             throw new InvalidOperationException(
                 $"{mod.DisplayName} requires {mod.BasePackID} version {mod.BasePackVersion}, but {pack.Version} is installed."
             );
@@ -446,12 +452,12 @@ public static class ContentPackLoader
         var root = System.Xml.Linq.XElement.Parse(text);
         if (root.Name == ContentPackageManifest.RootName)
             text = ContentPackageManifest.AsCampaignRoot(root).ToString();
-        foreach (string path in resolver.ResolveModPackOverlays())
+        foreach (var (path, clientOnly) in resolver.ResolveModPackOverlays())
         {
             if (string.Equals(path, excludedOverlay, StringComparison.Ordinal))
                 continue;
             string overlay = File.ReadAllText(path);
-            ValidateModPackOverlay(overlay);
+            ValidateModPackOverlay(overlay, clientOnly);
             text = ContentXmlOverrides.Merge(text, overlay);
         }
         return text;
@@ -461,15 +467,43 @@ public static class ContentPackLoader
     /// Checks that a mod's campaign overrides preserve the base manifest's identity.
     /// </summary>
     /// <param name="overlay">The authored sparse pack manifest.</param>
-    public static void ValidateModPackOverlay(string overlay)
+    /// <param name="clientOnly">Restricts the override to local interface and media settings.</param>
+    public static void ValidateModPackOverlay(string overlay, bool clientOnly = false)
     {
-        var root = System.Xml.Linq.XElement.Parse(overlay);
+        System.Xml.Linq.XElement root;
+        try
+        {
+            root = System.Xml.Linq.XElement.Parse(overlay);
+        }
+        catch (XmlException exception) when (clientOnly)
+        {
+            throw new InvalidDataException(
+                "Invalid visuals and audio override in Content/Pack/pack.xml.",
+                exception
+            );
+        }
         if (root.Name != "ContentPack" || !ContentXmlOverrides.IsOverlay(overlay))
             throw new InvalidDataException("A mod's pack.xml must inherit from its base pack.");
         if (root.Attribute("RemoveAttributes") != null)
             throw new InvalidDataException(
                 "Remove the RemoveAttributes instruction from the mod's Content/Pack/pack.xml."
             );
+        if (clientOnly)
+        {
+            var unsupported = root.Elements()
+                .FirstOrDefault(element => !IsPresentationSetting(element.Name.LocalName));
+            if (
+                unsupported != null
+                || root.Attributes().Any(attribute => attribute.Name != "Inherit")
+                || root.Nodes()
+                    .OfType<System.Xml.Linq.XText>()
+                    .Any(text => !string.IsNullOrWhiteSpace(text.Value))
+            )
+                throw new InvalidDataException(
+                    $"Visuals and audio mods cannot change {unsupported?.Name.LocalName ?? "campaign settings"} in Content/Pack/pack.xml."
+                );
+            return;
+        }
         var identity = root.Elements()
             .FirstOrDefault(element => IsModPackIdentityField(element.Name.LocalName));
         if (identity != null)
@@ -487,16 +521,40 @@ public static class ContentPackLoader
         member is "ID" or "Version" or "BasePackID" or "DisplayName" or "InheritedPacks";
 
     /// <summary>
+    /// Limits local overrides of the shared pack manifest to presentation settings.
+    /// </summary>
+    /// <param name="member">The direct child name in the pack manifest.</param>
+    /// <returns>Whether the setting controls only presentation.</returns>
+    private static bool IsPresentationSetting(string member) =>
+        member
+            is nameof(ContentPackDefinition.MainMenuMusicPath)
+                or nameof(ContentPackDefinition.StartupIntroVideoPath)
+                or nameof(ContentPackDefinition.OpeningCrawlVideoPath)
+                or nameof(ContentPackDefinition.MainMenuLayout)
+                or nameof(ContentPackDefinition.PlanetSectorWindowLayout)
+                or nameof(ContentPackDefinition.PlanetWindowHeaderLayout)
+                or nameof(ContentPackDefinition.EncyclopediaWindowLayout)
+                or nameof(ContentPackDefinition.WindowBackgrounds)
+                or nameof(ContentPackDefinition.ButtonArtwork)
+                or nameof(ContentPackDefinition.InterfaceLayers)
+                or nameof(ContentPackDefinition.ConfirmationMessageArea)
+                or nameof(ContentPackDefinition.ConfirmationWindowArtwork);
+
+    /// <summary>
     /// Loads an exact content-pack folder without registering it or changing saved preferences.
     /// </summary>
     /// <param name="contentRootPath">The installed application and base-pack content.</param>
     /// <param name="packRootPath">The folder containing the requested pack.xml.</param>
     /// <param name="scenarioID">The scenario, or null to use the authored default.</param>
+    /// <param name="previewPackID">The game pack for an all-packs mod preview.</param>
+    /// <param name="previewPackVersion">The game pack release used for the preview.</param>
     /// <returns>The loaded content and scenario.</returns>
     public static ContentPack OpenFolder(
         string contentRootPath,
         string packRootPath,
-        string scenarioID = null
+        string scenarioID = null,
+        string previewPackID = null,
+        string previewPackVersion = null
     )
     {
         string manifest = ContentPackageManifest.Find(packRootPath, ContentPackageType.GamePack);
@@ -506,7 +564,9 @@ public static class ContentPackLoader
             ContentFileResolver resolver = CreateModFolderResolver(
                 contentRootPath,
                 packRootPath,
-                mod
+                mod,
+                previewPackID,
+                previewPackVersion
             );
             return LoadPack(resolver, ReadModPackDefinition(resolver), scenarioID);
         }
@@ -618,7 +678,8 @@ public static class ContentPackLoader
                 getModLoadOrder?.Invoke(packID),
                 getModVersions?.Invoke(packID),
                 reportRecovery,
-                getPackVersion?.Invoke(packID)
+                getPackVersion?.Invoke(packID),
+                isCatalogDefault: !usingOverride
             );
         }
         catch (Exception) when (usingOverride && !string.IsNullOrWhiteSpace(catalog.ActivePackID))
@@ -633,7 +694,8 @@ public static class ContentPackLoader
                 getModLoadOrder?.Invoke(catalog.ActivePackID),
                 getModVersions?.Invoke(catalog.ActivePackID),
                 reportRecovery,
-                getPackVersion?.Invoke(catalog.ActivePackID)
+                getPackVersion?.Invoke(catalog.ActivePackID),
+                isCatalogDefault: true
             );
         }
     }
@@ -650,6 +712,7 @@ public static class ContentPackLoader
     /// <param name="appliedModVersions">The last applied mod releases, when recorded.</param>
     /// <param name="reportRecovery">The startup recovery callback, when recovery is enabled.</param>
     /// <param name="packVersion">The remembered pack release, if recorded.</param>
+    /// <param name="isCatalogDefault">Whether startup is opening the bundled default pack.</param>
     /// <returns>The requested selection or the clean pack after recovery.</returns>
     private static ContentPack OpenStartupSelection(
         string contentRootPath,
@@ -660,7 +723,8 @@ public static class ContentPackLoader
         IReadOnlyList<string> appliedModIDs,
         IReadOnlyList<string> appliedModVersions,
         Action<string> reportRecovery,
-        string packVersion
+        string packVersion,
+        bool isCatalogDefault
     )
     {
         try
@@ -685,13 +749,25 @@ public static class ContentPackLoader
         catch (Exception exception)
             when (reportRecovery != null && IsContentDiscoveryException(exception))
         {
+            bool hasRememberedDefault = isCatalogDefault && !string.IsNullOrEmpty(packVersion);
+            bool replacedDefault =
+                hasRememberedDefault
+                && exception is ContentPackNotFoundException missing
+                && missing.PackID == packID
+                && missing.RequiredVersion == packVersion;
+            BundledPackSelection bundledSelection = BundledPackSelection.Any;
+            if (replacedDefault)
+                bundledSelection = BundledPackSelection.Only;
+            else if (hasRememberedDefault)
+                bundledSelection = BundledPackSelection.OnDuplicate;
             ContentPack clean = OpenPack(
                 contentRootPath,
                 packID,
                 null,
                 disabledModIDs,
                 preferredModOrder: Array.Empty<string>(),
-                packVersion: packVersion
+                packVersion: replacedDefault ? null : packVersion,
+                bundledSelection: bundledSelection
             );
             reportRecovery(
                 $"Opened {clean.Definition.DisplayName} with mods off. {GetContentErrorMessage(exception)}"
@@ -802,6 +878,7 @@ public static class ContentPackLoader
     /// <param name="appliedModVersions">The exact releases when opening an applied stack.</param>
     /// <param name="clientMods">The player's local presentation selection when restoring gameplay.</param>
     /// <param name="packVersion">The selected pack release when opening a new campaign.</param>
+    /// <param name="bundledSelection">When startup recovery prefers a bundled release for the selected pack.</param>
     /// <returns>The loaded content pack.</returns>
     private static ContentPack OpenPack(
         string absoluteContentRoot,
@@ -814,13 +891,15 @@ public static class ContentPackLoader
         bool requireValidSelection = false,
         IReadOnlyList<string> appliedModVersions = null,
         IReadOnlyList<ContentModDefinition> clientMods = null,
-        string packVersion = null
+        string packVersion = null,
+        BundledPackSelection bundledSelection = BundledPackSelection.Any
     )
     {
         IReadOnlyList<string> packRoots = ResolvePackRoots(
             absoluteContentRoot,
             packID,
-            saved?.PackVersion ?? (string.IsNullOrEmpty(packVersion) ? null : packVersion)
+            saved?.PackVersion ?? (string.IsNullOrEmpty(packVersion) ? null : packVersion),
+            bundledSelection: bundledSelection
         );
         string packRoot = packRoots[0];
         ContentPackDefinition pack = ContentDefinitionSerializer.Deserialize<ContentPackDefinition>(
@@ -858,7 +937,9 @@ public static class ContentPackLoader
         }
 
         fileResolver.ValidateArtworkAliases();
-        ContentPackDefinition effective = fileResolver.Mods.Any(mod => mod.ExtendsPack)
+        ContentPackDefinition effective = fileResolver.Mods.Any(mod =>
+            mod.ExtendsPack || mod.ClientOnly
+        )
             ? ReadModPackDefinition(fileResolver)
             : pack;
         return LoadPack(
@@ -1721,6 +1802,7 @@ public static class ContentPackLoader
     /// <param name="preparedRoots">Optional validated pack folders staged by an installation.</param>
     /// <param name="parentBindings">Optional parent selections prepared by the installation.</param>
     /// <param name="requiredVersions">Optional native requirements supplied by exact package dependencies.</param>
+    /// <param name="bundledSelection">When startup recovery prefers a bundled release for the selected pack.</param>
     /// <returns>The absolute pack roots from the selected pack through its furthest ancestor.</returns>
     private static IReadOnlyList<string> ResolvePackRoots(
         string contentRootPath,
@@ -1730,7 +1812,8 @@ public static class ContentPackLoader
         IReadOnlyList<string> preparedRoots = null,
         IReadOnlyDictionary<(string ID, string Version), ContentPackDependency[]> parentBindings =
             null,
-        IReadOnlyDictionary<string, string> requiredVersions = null
+        IReadOnlyDictionary<string, string> requiredVersions = null,
+        BundledPackSelection bundledSelection = BundledPackSelection.Any
     )
     {
         Dictionary<string, List<(string Root, ContentPackDefinition Definition)>> packs =
@@ -1738,6 +1821,7 @@ public static class ContentPackLoader
                 StringComparer.Ordinal
             );
         List<string> definitionIssues = new List<string>();
+        string bundledRoot = Path.Combine(Path.GetFullPath(contentRootPath), _packsDirectoryName);
         foreach (
             var (definitionPath, candidate) in ReadPackDefinitions(
                 contentRootPath,
@@ -1746,6 +1830,12 @@ public static class ContentPackLoader
         )
         {
             string candidateRoot = Path.GetDirectoryName(definitionPath);
+            if (
+                bundledSelection == BundledPackSelection.Only
+                && candidate.ID == packID
+                && Path.GetDirectoryName(candidateRoot) != bundledRoot
+            )
+                continue;
             if (string.IsNullOrWhiteSpace(candidate.ID))
             {
                 definitionIssues.Add($"'{definitionPath}' is missing its content-pack ID.");
@@ -1843,9 +1933,16 @@ public static class ContentPackLoader
                         .GroupBy(entry => entry.Definition.Version, StringComparer.Ordinal)
                         .Any(group => group.Count() > 1)
                 )
-                    throw new InvalidDataException(
-                        $"Multiple game packs declare ID '{currentPackID}' with the same version."
-                    );
+                {
+                    if (bundledSelection == BundledPackSelection.OnDuplicate && roots.Count == 0)
+                        matches = matches
+                            .Where(entry => Path.GetDirectoryName(entry.Root) == bundledRoot)
+                            .ToList();
+                    if (matches.Count != 1)
+                        throw new InvalidDataException(
+                            $"Multiple game packs declare ID '{currentPackID}' with the same version."
+                        );
+                }
                 matches = matches
                     .OrderByDescending(
                         entry => entry.Definition.Version,
@@ -2144,5 +2241,15 @@ public static class ContentPackLoader
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Controls whether startup recovery may choose the installed default pack.
+    /// </summary>
+    private enum BundledPackSelection
+    {
+        Any,
+        Only,
+        OnDuplicate,
     }
 }

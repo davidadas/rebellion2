@@ -102,6 +102,8 @@ public sealed class AudioManager : MonoBehaviour
     /// </summary>
     public float AmbienceVolume => ambienceVolume;
 
+    private bool CanPlayMusic => _applicationHasFocus || Application.runInBackground;
+
     /// <summary>
     /// Binds this manager to the application-owned external content assets.
     /// </summary>
@@ -178,14 +180,13 @@ public sealed class AudioManager : MonoBehaviour
     }
 
     /// <summary>
-    /// Suspends active music when the application loses focus and schedules its restoration after
-    /// focus returns.
+    /// Suspends music on focus loss only when the application is not running in the background.
     /// </summary>
     /// <param name="hasFocus">Whether the application currently has focus.</param>
     private void OnApplicationFocus(bool hasFocus)
     {
         _applicationHasFocus = hasFocus;
-        if (!hasFocus)
+        if (!CanPlayMusic)
         {
             _resumeMusicOnNextUpdate = false;
             SuspendMusicForInterruption(false);
@@ -201,6 +202,14 @@ public sealed class AudioManager : MonoBehaviour
     /// </summary>
     private void Update()
     {
+        if (!CanPlayMusic && !_musicInterruption.IsSuspended)
+        {
+            _resumeMusicOnNextUpdate = false;
+            SuspendMusicForInterruption(false);
+        }
+        else if (!_applicationHasFocus && CanPlayMusic && _musicInterruption.IsSuspended)
+            _resumeMusicOnNextUpdate = true;
+
         if (_resumeMusicOnNextUpdate)
         {
             _resumeMusicOnNextUpdate = false;
@@ -212,6 +221,7 @@ public sealed class AudioManager : MonoBehaviour
             if (
                 playback.LoadCoroutine != null
                 || playback.Paused
+                || AudioListener.pause
                 || playback.Source?.isPlaying == true
             )
                 continue;
@@ -263,7 +273,7 @@ public sealed class AudioManager : MonoBehaviour
     {
         _ = deviceWasChanged;
         SuspendMusicForInterruption(true);
-        if (_applicationHasFocus && _musicInterruption.IsSuspended)
+        if (CanPlayMusic && _musicInterruption.IsSuspended)
             _resumeMusicOnNextUpdate = true;
     }
 
@@ -526,11 +536,11 @@ public sealed class AudioManager : MonoBehaviour
         sfxSource.Pause();
         foreach (AudioPlaybackHandle playback in _activeSfxPlaybacks)
         {
-            if (playback.Source?.isPlaying != true)
+            if (playback.LoadCoroutine == null && playback.Source?.isPlaying != true)
                 continue;
 
             playback.Paused = true;
-            playback.Source.Pause();
+            playback.Source?.Pause();
         }
     }
 
@@ -543,10 +553,10 @@ public sealed class AudioManager : MonoBehaviour
         sfxSource.UnPause();
         foreach (AudioPlaybackHandle playback in _activeSfxPlaybacks)
         {
-            if (!playback.Paused || playback.Source == null)
+            if (!playback.Paused)
                 continue;
 
-            playback.Source.UnPause();
+            playback.Source?.UnPause();
             playback.Paused = false;
         }
     }
@@ -758,7 +768,7 @@ public sealed class AudioManager : MonoBehaviour
     private void ResumeMusicAfterInterruption()
     {
         if (
-            !_applicationHasFocus
+            !CanPlayMusic
             || musicSource == null
             || !_musicInterruption.TryConsume(musicSource.clip, out int resumeTimeSamples)
         )
@@ -923,8 +933,21 @@ public sealed class AudioManager : MonoBehaviour
     /// <returns>The playback coroutine.</returns>
     private IEnumerator LoadAndPlaySfxInstance(AudioPlaybackHandle playback, string path)
     {
-        Task<AudioClip> load = GetContentAssets().LoadAudioAsync(path);
+        Task<AudioClip> load;
+        try
+        {
+            load = GetContentAssets().LoadAudioAsync(path);
+        }
+        catch (ArgumentException exception)
+        {
+            // Address validation happens synchronously. Release the handle as for a missing file.
+            load = Task.FromException<AudioClip>(exception);
+        }
         while (!load.IsCompleted)
+            yield return null;
+
+        // A pause can arrive before the clip has a source. Only a playable clip waits for resume.
+        while (playback.Paused && load.IsCompletedSuccessfully && load.Result != null)
             yield return null;
 
         playback.LoadCoroutine = null;

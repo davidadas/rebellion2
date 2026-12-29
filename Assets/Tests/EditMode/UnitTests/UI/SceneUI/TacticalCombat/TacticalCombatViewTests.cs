@@ -79,8 +79,9 @@ namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
         {
             Transform panel = _prefab.transform.Find("Canvas/Frame/Right panel");
             RectTransform preview = (RectTransform)panel.Find("Object preview");
-            Assert.AreEqual(new Vector2(26, -17), preview.anchoredPosition);
-            Assert.AreEqual(new Vector2(96, 39), preview.sizeDelta);
+            Assert.AreEqual(new RectInt(26, 20, 96, 32), UILayout.GetSourceRect(preview));
+            RectTransform fighter = (RectTransform)panel.Find("Fighter preview");
+            Assert.AreEqual(new RectInt(23, 59, 102, 87), UILayout.GetSourceRect(fighter));
             foreach (string gauge in new[] { "Hull", "Shields" })
             {
                 Transform track = panel.Find(gauge);

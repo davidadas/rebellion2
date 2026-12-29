@@ -1108,6 +1108,7 @@ internal sealed class OptionsBindingSession : IDisposable
             "CancelOrSettings" => "Cancel",
             "MultiSelectModifier" => "Toggle Selection Modifier",
             "RangeSelectModifier" => "Range Selection Modifier",
+            "PanBoost" => "Pan & Orbit Boost",
             "AdvisorBuildShips" => "Build Ships",
             "AdvisorBuildTroops" => "Build Troops",
             "AdvisorBuildFacilities" => "Build Facilities",

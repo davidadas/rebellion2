@@ -88,14 +88,6 @@ namespace Rebellion.Tactical.Rendering
             if (!_visualsByIndex.TryGetValue(station.Index, out Visual visual))
                 return;
             Superlaser settings = (station.Unit as CapitalShip)?.Superlaser;
-            if (settings == null)
-            {
-                float depth = _session.BattleDepth;
-                Vector3 stationPosition = visual.StationPosition ?? ToUnity(station.Position);
-                Vector3 muzzle = stationPosition + new Vector3(0, depth * 0.11f, -depth * 0.09f);
-                _effects.ShowDefaultSuperlaser(muzzle, target, depth);
-                return;
-            }
 
             _effects.ShowBeam(
                 () =>
@@ -107,7 +99,7 @@ namespace Rebellion.Tactical.Rendering
                         settings
                     ),
                 target,
-                settings.Beam,
+                settings?.Beam,
                 TacticalCombatSession.SuperlaserTravelSeconds,
                 _battleCamera,
                 visual.Billboard?.localScale.x ?? 1

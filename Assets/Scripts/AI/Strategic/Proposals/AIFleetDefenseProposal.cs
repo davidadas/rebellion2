@@ -1,5 +1,6 @@
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Units;
+using Rebellion.Gameplay;
 using Rebellion.Util.Mathematics;
 
 namespace Rebellion.AI.Proposals
@@ -59,6 +60,8 @@ namespace Rebellion.AI.Proposals
         /// <param name="context">The current AI turn context.</param>
         public override void Execute(AITurnContext context)
         {
+            if (Fleet != null && TargetPlanet != null)
+                context?.GetFleetDeparture(Fleet, TargetPlanet, refresh: true);
             if (!CanExecute(context))
             {
                 ClearOrder();
@@ -79,11 +82,31 @@ namespace Rebellion.AI.Proposals
             if (context.Movement == null)
                 return;
 
-            if (!context.StrategicPlan.CanFleetDepart(Fleet))
+            if (!context.StrategicPlan.CanPrepareFleetDeparture(Fleet, context))
             {
                 Fleet.Order.Status = FleetOrderStatus.Staging;
                 return;
             }
+
+            if (
+                context.Assessment.IsFactionHeadquarters(TargetPlanet)
+                && BlockadeQueries.IsBlockadedFor(
+                    context.Game,
+                    TargetPlanet,
+                    context.Faction.InstanceID
+                )
+            )
+                return;
+
+            if (
+                !AIFleetMovement.PrepareDeparture(
+                    context,
+                    Fleet,
+                    TargetPlanet,
+                    departAfterSplit: true
+                )
+            )
+                return;
 
             Fleet.Order.Status = FleetOrderStatus.Readying;
             context.Movement.RequestMove(Fleet, TargetPlanet);
@@ -131,7 +154,7 @@ namespace Rebellion.AI.Proposals
             if (
                 Fleet.Order?.Status == FleetOrderStatus.Staging
                 && context.Assessment.GetFleetPlanet(Fleet)?.InstanceID != TargetPlanet.InstanceID
-                && !context.StrategicPlan.CanFleetDepart(Fleet)
+                && !context.StrategicPlan.CanPrepareFleetDeparture(Fleet, context)
             )
                 return false;
 
@@ -162,7 +185,8 @@ namespace Rebellion.AI.Proposals
             )
                 return true;
 
-            if (!context.StrategicPlan.CanDefend(Fleet, TargetPlanet))
+            AIFleetDeparture departure = context.GetFleetDeparture(Fleet, TargetPlanet);
+            if (!context.StrategicPlan.CanDefend(Fleet, TargetPlanet, departure?.GetCombatValue()))
                 return false;
 
             int arrivalTicks = context.GetAttackArrivalTicks(Fleet, TargetPlanet);
@@ -176,8 +200,10 @@ namespace Rebellion.AI.Proposals
                 hostileStrength,
                 context.Game.Config.AI.FleetDeployment.AttackStrengthPercentOfStrongestHostileFleet
             );
-            return context.Assessment.GetReadyFleetCombatValueAgainstCapitalShips(Fleet)
-                >= requiredStrength;
+            return (
+                    departure?.CombatStrength
+                    ?? context.Assessment.GetReadyFleetCombatValueAgainstCapitalShips(Fleet)
+                ) >= requiredStrength;
         }
 
         /// <summary>

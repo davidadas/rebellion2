@@ -598,13 +598,16 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Facility
             Assert.AreEqual(ship.InstanceID, destinationItemId);
         }
 
-        [TestCase(FacilityWindowTab.Training, false)]
-        [TestCase(FacilityWindowTab.Training, true)]
-        [TestCase(FacilityWindowTab.Shipyards, false)]
-        [TestCase(FacilityWindowTab.Shipyards, true)]
-        public void TryGetConstructionDestinationIDs_QueuedUnit_UsesSelectedDestination(
+        [TestCase(FacilityWindowTab.Training, false, false)]
+        [TestCase(FacilityWindowTab.Training, true, false)]
+        [TestCase(FacilityWindowTab.Shipyards, false, false)]
+        [TestCase(FacilityWindowTab.Shipyards, true, false)]
+        [TestCase(FacilityWindowTab.Training, false, true)]
+        [TestCase(FacilityWindowTab.Shipyards, false, true)]
+        public void TryGetConstructionDestinationIDs_QueuedUnit_UsesCurrentDestination(
             FacilityWindowTab tab,
-            bool retargetToShip
+            bool retargetToShip,
+            bool splitCarrier
         )
         {
             bool training = tab == FacilityWindowTab.Training;
@@ -655,6 +658,23 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Facility
                 commands.SetManufacturingOrder(producer, template, fleet, 1, _playerFactionId)
             );
 
+            CapitalShip carrier = (CapitalShip)
+                producer.ManufacturingQueue[type].Single().GetParent();
+            if (splitCarrier)
+            {
+                GameFleet split = new()
+                {
+                    InstanceID = "split",
+                    OwnerInstanceID = _playerFactionId,
+                };
+                _game.AttachNode(split, producer);
+                Assert.IsTrue(
+                    _session
+                        .GetService<MovementCommands>()
+                        .TryRequestMove(new ISceneNode[] { carrier }, split, _playerFactionId)
+                );
+                Assert.AreSame(split, carrier.GetParent());
+            }
             if (retargetToShip)
             {
                 Assert.IsTrue(
@@ -677,16 +697,25 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Facility
 
             Assert.IsTrue(found);
             Assert.AreEqual(producer.InstanceID, planetId);
-            Assert.AreEqual(retargetToShip ? secondCarrier.InstanceID : fleet.InstanceID, itemId);
+            string expected =
+                splitCarrier ? carrier.InstanceID
+                : retargetToShip ? secondCarrier.InstanceID
+                : fleet.InstanceID;
+            Assert.AreEqual(expected, itemId);
+            int quantity = splitCarrier ? 2 : 4;
             bool expanded = commands.SetManufacturingOrder(
                 producer,
                 template,
                 _game.GetSceneNodeByInstanceID<ISceneNode>(itemId),
-                4,
+                quantity,
                 _playerFactionId
             );
             Assert.AreEqual(!retargetToShip, expanded);
-            Assert.AreEqual(retargetToShip ? 1 : 4, producer.ManufacturingQueue[type].Count);
+            Assert.AreEqual(retargetToShip ? 1 : quantity, producer.ManufacturingQueue[type].Count);
+            if (splitCarrier)
+                Assert.IsTrue(
+                    producer.ManufacturingQueue[type].All(item => item.GetParent() == carrier)
+                );
         }
 
         [TestCase(false)]

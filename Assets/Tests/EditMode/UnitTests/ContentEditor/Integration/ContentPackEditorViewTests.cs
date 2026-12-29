@@ -383,9 +383,19 @@ namespace Rebellion.Tests.ContentEditor.Integration
             navigation.Render(project.GetCatalogs());
             SelectPage(navigation.Find("factions/Empire"));
 
-            view.GetComponentsInChildren<Button>()
-                .Single(button => button.name == "MissionsTab")
-                .onClick.Invoke();
+            Button missions = view.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "MissionsTab");
+            Button[] tabs = missions
+                .transform.parent.GetComponentsInChildren<Button>()
+                .OrderByDescending(button => ((RectTransform)button.transform).anchoredPosition.y)
+                .ThenBy(button => ((RectTransform)button.transform).anchoredPosition.x)
+                .ToArray();
+            Assert.That(
+                tabs.Skip(tabs.Length - 3)
+                    .Select(tab => tab.GetComponentInChildren<TMP_Text>().text),
+                Is.EqualTo(new[] { "Interfaces", "Missions", "Advanced" })
+            );
+            missions.onClick.Invoke();
 
             ContentEditorRecordRowView selected =
                 view.GetComponentsInChildren<ContentEditorRecordRowView>()
@@ -760,6 +770,21 @@ namespace Rebellion.Tests.ContentEditor.Integration
                 .onClick.Invoke();
             TMP_Dropdown outcomes = view.GetComponentsInChildren<TMP_Dropdown>()
                 .Single(dropdown => dropdown.name == "CollectionSelection");
+            var scroll = outcomes.GetComponentInParent<ScrollAreaLayout>().ScrollArea;
+            RectInt[] panels = scroll
+                .ContentRoot.GetComponentsInChildren<ContentEditorCardView>()
+                .Where(card => card.transform.parent == scroll.ContentRoot)
+                .Select(card => UILayout.GetSourceRect(card.RectTransform))
+                .OrderBy(panel => panel.y)
+                .ToArray();
+            Assert.That(panels.Length, Is.EqualTo(2));
+            Assert.That(
+                panels.All(panel =>
+                    panel.x == 0 && panel.width == Mathf.FloorToInt(scroll.ViewportWidth)
+                ),
+                Is.True
+            );
+            Assert.That(panels[1].y - panels[0].yMax, Is.EqualTo(12));
             outcomes.value = outcomes.options.FindIndex(option => option.text == "Failed");
             view.GetComponentsInChildren<Button>()
                 .Single(button => button.name == "CustomizeEspionageReport")
@@ -1935,11 +1960,27 @@ namespace Rebellion.Tests.ContentEditor.Integration
                     .Count(rect => rect.name == "InterfaceWorkspace"),
                 Is.EqualTo(1)
             );
-            Assert.That(
-                view.GetComponentsInChildren<ContentEditorFieldView>()
-                    .All(field => field.Field.Record.Key == themeKey),
-                Is.True
+            var fields = view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Select(row => row.Field)
+                .ToArray();
+            Assert.That(fields.Select(field => field.Record.Key), Is.All.EqualTo(themeKey));
+
+            ContentPackEditorField x = fields.Single(field =>
+                field.MemberName == nameof(InterfaceLayer.X)
             );
+            var manifest = project
+                .GetCatalogs()
+                .First(catalog => catalog.Document.Address == "Pack/pack.xml")
+                .DocumentRecord;
+            var original = new XElement(manifest.Element);
+            project.SetField(x, "97");
+
+            Assert.That(
+                x.Container.Parent,
+                Is.SameAs(x.Record.Element.Element(nameof(FactionTheme.InterfaceLayers)))
+            );
+            Assert.That(x.Container.Element(nameof(InterfaceLayer.X))?.Value, Is.EqualTo("97"));
+            Assert.That(XNode.DeepEquals(original, manifest.Element), Is.True);
         }
 
         [Test]

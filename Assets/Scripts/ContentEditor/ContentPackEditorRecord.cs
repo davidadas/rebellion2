@@ -30,6 +30,7 @@ public sealed class ContentPackEditorRecord
             return string.IsNullOrWhiteSpace(displayName) ? null : displayName;
         }
     }
+    internal bool IsEventOfficer => Kind == "Officer" && Element.Parent?.Name == "AddOfficer";
     public string Name => AuthoredDisplayName ?? Element.Element("Name")?.Value ?? ID;
     public string ID =>
         Element.Element("TypeID")?.Value
@@ -45,9 +46,29 @@ public sealed class ContentPackEditorRecord
         Catalog.Document.Address
         + "#"
         + (
-            ContentPackEditorCatalog.GetIdentityValues(Element).Any()
-                ? ID
-                : Kind + "[" + Element.ElementsBeforeSelf(Element.Name).Count() + "]"
+            IsEventOfficer ? EventOfficerKey
+            : ContentPackEditorCatalog.GetIdentityValues(Element).Any() ? ID
+            : Kind + "[" + Element.ElementsBeforeSelf(Element.Name).Count() + "]"
+        );
+
+    // Mutually exclusive actions can introduce the same officer at different destinations.
+    private string EventOfficerKey =>
+        "event-officer/"
+        + string.Join(
+            "/",
+            Element
+                .Ancestors()
+                .Reverse()
+                .Select(node =>
+                    node.Name.LocalName == "GameEvent" && node.Element("InstanceID") is XElement id
+                        ? Uri.EscapeDataString(id.Value)
+                        : node.Name.LocalName
+                            + "["
+                            + node.ElementsBeforeSelf(node.Name)
+                                .Count()
+                                .ToString(CultureInfo.InvariantCulture)
+                            + "]"
+                )
         );
     public string ImageAddress =>
         new[]
@@ -116,22 +137,35 @@ public sealed class ContentPackEditorRecord
     /// Gets the ship's GLB address and creates its XML parent when edited.
     /// </summary>
     /// <returns>The editable model path.</returns>
-    internal ContentPackEditorField GetShipModelPath()
+    internal ContentPackEditorField GetShipModelPath() =>
+        GetShipModelTextField(nameof(ShipModel.ModelPath), "Ship model");
+
+    /// <summary>
+    /// Provides an editable model setting that attaches to the record on its first edit.
+    /// </summary>
+    /// <param name="member">The serialized model member.</param>
+    /// <param name="label">The field label.</param>
+    /// <returns>The editable model setting.</returns>
+    internal ContentPackEditorField GetShipModelTextField(string member, string label)
     {
         XElement model =
             Element.Element(nameof(CapitalShip.Model)) ?? new XElement(nameof(CapitalShip.Model));
-        XElement path =
-            model.Element(nameof(ShipModel.ModelPath)) ?? new XElement(nameof(ShipModel.ModelPath));
+        XElement field = model.Element(member) ?? new XElement(member);
         return new ContentPackEditorField(
             this,
-            path,
-            "Ship model",
+            field,
+            label,
             attach: () =>
             {
                 if (model.Parent == null)
-                    Element.Add(model);
-                if (path.Parent == null)
-                    model.AddFirst(path);
+                {
+                    if (Element.Element(nameof(CapitalShip.Model)) is { } current)
+                        model = current;
+                    else
+                        Element.Add(model);
+                }
+                if (field.Parent == null)
+                    model.AddFirst(field);
             },
             valueTypeOverride: typeof(string),
             groupOverride: nameof(CapitalShip.Model),
@@ -143,29 +177,27 @@ public sealed class ContentPackEditorRecord
     /// <summary>
     /// Gets the ordered fighter images for an explicit detail level.
     /// </summary>
-    /// <param name="level">The serialized detail level.</param>
+    /// <param name="level">The selected LOD element.</param>
     /// <returns>The editable list of sprite paths.</returns>
-    internal ContentPackEditorField GetShipSpritePaths(string level)
+    internal ContentPackEditorField GetShipSpritePaths(XElement level)
     {
-        XElement model =
-            Element.Element(nameof(CapitalShip.Model)) ?? new XElement(nameof(CapitalShip.Model));
-        XElement paths = model.Element(level) ?? new XElement(level);
+        XElement paths =
+            level.Element(nameof(LevelOfDetail.SpritePaths))
+            ?? new XElement(nameof(LevelOfDetail.SpritePaths));
         return new ContentPackEditorField(
             this,
             paths,
             "Squadron sprites",
             attach: () =>
             {
-                if (model.Parent == null)
-                    Element.Add(model);
                 if (paths.Parent == null)
-                    model.Add(paths);
+                    level.Add(paths);
             },
             valueTypeOverride: typeof(List<string>),
             itemNameOverride: "Path",
             groupOverride: nameof(CapitalShip.Model),
-            parentOverride: model,
-            containerTypeOverride: typeof(ShipModel)
+            parentOverride: level,
+            containerTypeOverride: typeof(LevelOfDetail)
         );
     }
 

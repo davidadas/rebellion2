@@ -156,7 +156,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 () => { },
                 store,
                 view.ShowMissingPack,
-                selectArchive: () => chosen
+                selectArchive: () => Task.FromResult(chosen)
             );
             controller.Show(false, refresh: false);
             controller.Cancel();
@@ -827,6 +827,137 @@ namespace Rebellion.Tests.ContentEditor.UI
             );
         }
 
+        [TestCase(false, false)]
+        [TestCase(true, false)]
+        [TestCase(true, true)]
+        public async Task Cleanup_LibraryPreview_RemovesCacheOnlyAfterConfirmationAsync(
+            bool approve,
+            bool switchTabs
+        )
+        {
+            string root = Path.Combine(folder, "cleanup", "Content");
+            ContentPack pack = TestPackFixture.Install(root);
+            ModPackageStore store = new(root, new ThunderstoreClient());
+            InstalledModPackage receipt = await InstallSelectionFixtureAsync(
+                store,
+                pack.Definition,
+                "1.0.0",
+                "1.0.0",
+                false
+            );
+            string archive = Directory
+                .GetFiles(
+                    Path.Combine(ContentInstallationRegistry.GetStateRoot(root), "archives"),
+                    "*.zip"
+                )
+                .Single();
+            OpenSelectionLibrary(root, store);
+            Button cleanup = view
+                .ModManager.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "cleanupButton");
+
+            cleanup.onClick.Invoke();
+            if (switchTabs)
+                controller.Show(false, refresh: false);
+            await WaitForIdleAsync();
+
+            Assert.That(File.Exists(archive), Is.True);
+            ActionDialogView prompt = view.GetComponentsInChildren<ActionDialogView>()
+                .Single(dialog => dialog.name == "Confirmation");
+            Assert.That(
+                prompt
+                    .GetComponentsInChildren<TMP_Text>()
+                    .Any(label =>
+                        label.text.Contains("Free up ") && label.text.Contains("1 cached ZIP")
+                    ),
+                Is.True
+            );
+            ClickDialog(approve ? "Clean up" : "Cancel");
+            if (switchTabs)
+                controller.Show(true, refresh: false);
+            await WaitForIdleAsync();
+
+            Assert.That(File.Exists(archive), Is.EqualTo(!approve));
+            Assert.That(store.GetInstalled().Single().ReleaseID, Is.EqualTo(receipt.ReleaseID));
+            Assert.That(store.GetCompatibilityIssue(receipt), Is.Null.Or.Empty);
+            Assert.That(cleanup.interactable, Is.True);
+            if (approve)
+                Assert.That(
+                    view.ModManager.GetComponentsInChildren<TMP_Text>()
+                        .Single(text => text.name == "ManagerStatus")
+                        .text,
+                    Does.StartWith("Freed ")
+                );
+        }
+
+        [Test]
+        public async Task Cleanup_ArchiveChangedBeforeConfirmation_ReportsSkippedDownloadAsync()
+        {
+            string archive = StartCleanupPreview();
+            await WaitForIdleAsync();
+            File.AppendAllText(archive, "new download");
+
+            ClickDialog("Clean up");
+            await WaitForIdleAsync();
+
+            Assert.That(File.Exists(archive), Is.True);
+            Assert.That(
+                view.ModManager.GetComponentsInChildren<TMP_Text>()
+                    .Single(text => text.name == "ManagerStatus")
+                    .text,
+                Does.StartWith("Freed 0 B").And.Contain("Some files changed")
+            );
+        }
+
+        [Test]
+        public async Task Cleanup_PreviewCanceled_DoesNotOfferDeletionAsync()
+        {
+            string archive = StartCleanupPreview();
+            controller.Cancel();
+            await WaitForIdleAsync();
+
+            Assert.That(File.Exists(archive), Is.True);
+            Assert.That(
+                view.GetComponentsInChildren<ActionDialogView>()
+                    .Any(dialog => dialog.name == "Confirmation"),
+                Is.False
+            );
+            Assert.That(
+                view.ModManager.GetComponentsInChildren<TMP_Text>()
+                    .Single(text => text.name == "ManagerStatus")
+                    .text,
+                Does.Contain("canceled")
+            );
+        }
+
+        [Test]
+        public async Task Cleanup_EmptyLibrary_ShowsStatusWithoutPromptAsync()
+        {
+            string root = Path.Combine(folder, "empty-cleanup", "Content");
+            TestPackFixture.Install(root);
+            OpenSelectionLibrary(root, new ModPackageStore(root, new ThunderstoreClient()));
+            Button cleanup = view
+                .ModManager.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "cleanupButton");
+
+            cleanup.onClick.Invoke();
+            await WaitForIdleAsync();
+
+            Assert.That(
+                view.GetComponentsInChildren<ActionDialogView>()
+                    .Any(dialog => dialog.name == "Confirmation"),
+                Is.False
+            );
+            Assert.That(
+                view.ModManager.GetComponentsInChildren<TMP_Text>()
+                    .Single(text => text.name == "ManagerStatus")
+                    .text,
+                Does.Contain("No cached ZIPs")
+            );
+            controller.Show(false, refresh: false);
+            Assert.That(cleanup.gameObject.activeSelf, Is.False);
+        }
+
         [TestCase("1.0.0", "2.0.0")]
         [TestCase("2.0.0", "1.0.0")]
         public async Task Uninstall_UnusedModRelease_PreservesTheAppliedReleaseAsync(
@@ -1272,6 +1403,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             controller.Dispose();
             string archive = Path.Combine(folder, "chosen.zip");
             File.WriteAllBytes(archive, transport.Archive);
+            TaskCompletionSource<string> selection = new();
             int requests = 0;
             controller = new ContentEditorModManagerController(
                 view.ModManager,
@@ -1284,7 +1416,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 selectArchive: () =>
                     ++requests == 1
                         ? throw new IOException("The file picker could not open.")
-                        : archive
+                        : selection.Task
             );
             controller.Show(false, refresh: false);
             bool resumed = false;
@@ -1297,6 +1429,9 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(requests, Is.EqualTo(1));
 
             ClickDialog("Import from file");
+            Assert.That(controller.IsBusy, Is.True);
+            Assert.That(store.GetInstalled(), Is.Empty);
+            selection.SetResult(archive);
             await WaitForIdleAsync();
 
             Assert.That(requests, Is.EqualTo(2));
@@ -1304,8 +1439,12 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(store.GetInstalled().Count, Is.EqualTo(expectedResume ? 1 : 0));
         }
 
-        [Test]
-        public async Task Install_ConflictingCopyRemovalConfirmed_ContinuesOriginalInstallAsync()
+        [TestCase(null)]
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task Install_ConflictingCopyRemovalConfirmed_ContinuesOriginalInstallAsync(
+            bool? showLibrary
+        )
         {
             var (store, _) = await OpenDownloadFixtureAsync();
             string copy = Path.Combine(folder, "downloads", "Content", "Packs", "Existing");
@@ -1320,6 +1459,8 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(Directory.Exists(copy), Is.True);
 
             ClickDialog("Delete existing copy");
+            if (showLibrary.HasValue)
+                controller.Show(showLibrary.Value, refresh: false);
             await WaitForIdleAsync();
 
             Assert.That(Directory.Exists(copy), Is.False);
@@ -1883,6 +2024,47 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [UnityTest]
+        public IEnumerator Activate_InactivePack_EnablesUniversalDependencyOnlyForItsParent()
+        {
+            yield return PrepareLibrary(universalDependency: true);
+            string root = Path.Combine(folder, "library", "Content");
+            var store = new ModPackageStore(root, new ThunderstoreClient());
+            var alternate = InstallSelectionFixtureAsync(
+                store,
+                null,
+                "1.0.0",
+                "1.0.0",
+                gamePack: true
+            );
+            while (!alternate.IsCompleted)
+                yield return null;
+            var pack = alternate.GetAwaiter().GetResult().Content.Single();
+            var preferences = UnityEngine.JsonUtility.FromJson<UserSettingsModel>(
+                File.ReadAllText(settingsPath)
+            );
+            preferences.Content.SetActivePack(pack.ID, pack.Version, string.Empty);
+            preferences.Content.SetModLoadOrder(
+                pack.ID,
+                Array.Empty<string>(),
+                packVersion: pack.Version
+            );
+            File.WriteAllText(settingsPath, UnityEngine.JsonUtility.ToJson(preferences));
+
+            string failure = null;
+            view.ModManager.FailureRequested += (message, _, _, _) => failure = message;
+            yield return Toggle("Parent");
+
+            Assert.That(failure, Is.Null);
+            var saved = UserSettingsManager.ReadContentSelection();
+            Assert.That(saved.ActivePackID, Is.EqualTo(pack.ID));
+            Assert.That(saved.GetModLoadOrder(pack.ID, pack.Version), Is.Empty);
+            Assert.That(
+                saved.GetModLoadOrder(_eraId, "1.0.0"),
+                Is.EqualTo(new[] { "Dependency", "Parent" })
+            );
+        }
+
+        [UnityTest]
         public IEnumerator Activate_EnabledDependent_RejectsDisablingItsDependency()
         {
             yield return PrepareLibrary();
@@ -2122,6 +2304,29 @@ namespace Rebellion.Tests.ContentEditor.UI
                 File.ReadAllText(Path.Combine(existing, "pack.xml")),
                 Is.EqualTo(_duplicateDefinition.Replace("0.9.0", "1.0.0"))
             );
+        }
+
+        /// <summary>
+        /// Starts reviewing an isolated cache through the Library button.
+        /// </summary>
+        /// <returns>The cache file under review.</returns>
+        private string StartCleanupPreview()
+        {
+            string root = Path.Combine(folder, "review-cleanup", "Content");
+            TestPackFixture.Install(root);
+            string archives = Path.Combine(
+                ContentInstallationRegistry.GetStateRoot(root),
+                "archives"
+            );
+            Directory.CreateDirectory(archives);
+            string archive = Path.Combine(archives, new string('A', 64) + ".zip");
+            using (FileStream stream = File.Create(archive))
+                stream.SetLength(1024 * 1024);
+            OpenSelectionLibrary(root, new ModPackageStore(root, new ThunderstoreClient()));
+            view.ModManager.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "cleanupButton")
+                .onClick.Invoke();
+            return archive;
         }
 
         /// <summary>
@@ -2621,15 +2826,16 @@ namespace Rebellion.Tests.ContentEditor.UI
         /// <summary>
         /// Installs a dependent add-on pair in an isolated content root and opens its library.
         /// </summary>
+        /// <param name="universalDependency">Uses a pack-specific visual mod requiring an all-packs visual mod.</param>
         /// <returns>The asynchronous fixture preparation.</returns>
-        private IEnumerator PrepareLibrary()
+        private IEnumerator PrepareLibrary(bool universalDependency = false)
         {
             string root = Path.Combine(folder, "library", "Content");
             ContentPack fixture = TestPackFixture.Install(root);
             Directory.CreateDirectory(Path.GetDirectoryName(settingsPath));
             File.WriteAllText(settingsPath, "{\"Content\":{\"HasModLoadOrderPreferences\":true}}");
             ModPackageStore store = new(root, new ThunderstoreClient());
-            Task install = InstallAddOnsAsync(store, fixture.Definition);
+            Task install = InstallAddOnsAsync(store, fixture.Definition, universalDependency);
             while (!install.IsCompleted)
                 yield return null;
             install.GetAwaiter().GetResult();
@@ -2711,8 +2917,13 @@ namespace Rebellion.Tests.ContentEditor.UI
         /// </summary>
         /// <param name="store">The fixture-owned package store.</param>
         /// <param name="gamePack">The compatible game pack for the test add-ons.</param>
+        /// <param name="universalDependency">Whether to include a shared visual dependency in the package and native manifest.</param>
         /// <returns>The installation completion.</returns>
-        private async Task InstallAddOnsAsync(ModPackageStore store, ContentPackDefinition gamePack)
+        private async Task InstallAddOnsAsync(
+            ModPackageStore store,
+            ContentPackDefinition gamePack,
+            bool universalDependency = false
+        )
         {
             ThunderstorePackage[] listings = new ThunderstorePackage[2];
             string[] names = { "Dependency", "Parent" };
@@ -2728,7 +2939,17 @@ namespace Rebellion.Tests.ContentEditor.UI
                         + "</ID><DisplayName>"
                         + name
                         + "</DisplayName><Version>1.0.0</Version>"
-                        + $"<BasePackID>{gamePack.ID}</BasePackID><BasePackVersion>{gamePack.Version}</BasePackVersion></ContentModDefinition>"
+                        + (
+                            universalDependency && index == 0
+                                ? "<ClientOnly>true</ClientOnly>"
+                                : $"<BasePackID>{gamePack.ID}</BasePackID><BasePackVersion>{gamePack.Version}</BasePackVersion>"
+                        )
+                        + (
+                            universalDependency && index == 1
+                                ? "<ClientOnly>true</ClientOnly><Requires><Mod><ID>Dependency</ID></Mod></Requires>"
+                                : string.Empty
+                        )
+                        + "</ContentModDefinition>"
                 );
                 File.WriteAllText(
                     Path.Combine(source, "manifest.json"),

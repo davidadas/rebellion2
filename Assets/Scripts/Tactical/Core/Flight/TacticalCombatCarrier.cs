@@ -18,9 +18,13 @@ namespace Rebellion.Tactical
 
         public CombatUnit Unit { get; }
         public int Occupied => _bays.Sum(bay => bay.Occupied);
-        public int Reserved => _bays.Sum(bay => bay.Reserved);
+        internal int CampaignReservations { get; set; }
+        public int Reserved => CampaignReservations + _bays.Sum(bay => bay.Reserved);
+        private bool HasFreeBerth =>
+            CampaignReservations == 0 || Reserved < ((CapitalShip)Unit.Unit).StarfighterCapacity;
         public bool IsFullAndLaunched =>
-            _bays.All(bay => !bay.HasSpace && bay.LaunchQueue.Count == 0);
+            _bays.All(bay => bay.LaunchQueue.Count == 0)
+            && (!HasFreeBerth || _bays.All(bay => !bay.HasSpace));
         public IReadOnlyList<CombatUnit> Docked =>
             _bays.SelectMany(bay => bay.LaunchQueue).ToArray();
         public IReadOnlyList<CombatUnit> Recovered =>
@@ -51,6 +55,13 @@ namespace Rebellion.Tactical
         }
 
         /// <summary>
+        /// Leaves room for squadrons already assigned to this carrier outside the battle.
+        /// </summary>
+        /// <returns>An operational bay with an unreserved berth, if one exists.</returns>
+        private Bay FindFreeBay() =>
+            HasFreeBerth ? Array.Find(_bays, candidate => candidate.HasSpace) : null;
+
+        /// <summary>
         /// Reserves an initial berth and schedules the first launch when a squadron enters the carrier.
         /// </summary>
         /// <param name="fighter">The initially docked squadron.</param>
@@ -59,7 +70,7 @@ namespace Rebellion.Tactical
         /// <returns>Whether the carrier has capacity for the squadron.</returns>
         public bool AddDocked(CombatUnit fighter, float systemTime, IRandomNumberProvider random)
         {
-            Bay bay = Array.Find(_bays, candidate => candidate.HasSpace);
+            Bay bay = FindFreeBay();
             if (bay == null)
                 return false;
 
@@ -158,7 +169,7 @@ namespace Rebellion.Tactical
                 if (candidate.Approaching.TryGetValue(fighter, out Recovery existing))
                     return existing;
 
-            Bay bay = Array.Find(_bays, candidate => candidate.HasSpace);
+            Bay bay = FindFreeBay();
             if (bay == null)
                 return null;
 
@@ -214,7 +225,7 @@ namespace Rebellion.Tactical
                         candidate.LaunchQueue.Contains(fighter)
                         || candidate.Recovered.Contains(fighter)
                         || candidate.Approaching.ContainsKey(fighter)
-                ) ?? Array.Find(_bays, candidate => candidate.HasSpace);
+                ) ?? FindFreeBay();
             if (bay == null)
                 return false;
 

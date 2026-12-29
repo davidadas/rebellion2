@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using Rebellion.Game.Units;
@@ -11,21 +12,8 @@ namespace Rebellion.Content
     /// </summary>
     public static class ShipModelArtwork
     {
-        private static readonly (string SpriteMemberName, string SceneName)[] _detailLevels =
-        {
-            (nameof(ShipModel.HighDetailSpritePaths), "Near"),
-            (nameof(ShipModel.MediumDetailSpritePaths), "Middle"),
-            (nameof(ShipModel.LowDetailSpritePaths), "Far"),
-        };
-
         /// <summary>
-        /// Lists the serialized fighter sprite fields from highest to lowest detail.
-        /// </summary>
-        public static IReadOnlyList<string> SpriteDetailNames { get; } =
-            Array.AsReadOnly(Array.ConvertAll(_detailLevels, level => level.SpriteMemberName));
-
-        /// <summary>
-        /// Selects the authored scene or sprites for each distance level, filling any missing levels.
+        /// Resolves the mesh scene or fighter sprites for each authored level.
         /// </summary>
         /// <param name="model">The ship model and any authored sprites.</param>
         /// <param name="models">The shared source of parsed GLB scenes.</param>
@@ -58,74 +46,67 @@ namespace Rebellion.Content
         /// <param name="names">The optional model's scene names in index order.</param>
         /// <param name="defaultIndex">The model's default scene index, if declared.</param>
         /// <returns>The chosen artwork in near-to-far order.</returns>
-        internal static (int? SceneIndex, IReadOnlyList<string> Sprites)[] SelectDetails(
+        public static (int? SceneIndex, IReadOnlyList<string> Sprites)[] SelectDetails(
             ShipModel model,
             bool allowSprites,
             IReadOnlyList<string> names = null,
             int? defaultIndex = null
         )
         {
-            int?[] scenes = new int?[_detailLevels.Length];
-            if (names != null)
-            {
-                if (names.Count == 0)
-                    throw new InvalidOperationException(
-                        $"The ship model has no scenes: {model.ModelPath}"
-                    );
+            if (names is { Count: 0 })
+                throw new InvalidOperationException(
+                    $"The ship model has no scenes: {model.ModelPath}"
+                );
+            if (model?.LevelOfDetails is not { Count: > 0 } levels)
+                return new (int?, IReadOnlyList<string>)[]
+                {
+                    (names == null ? null : defaultIndex ?? 0, null),
+                };
 
-                bool hasNamedDetails = false;
-                for (int level = 0; level < scenes.Length; level++)
+            var result = new (int? SceneIndex, IReadOnlyList<string> Sprites)[levels.Count];
+            float previous = float.PositiveInfinity;
+            for (int index = 0; index < levels.Count; index++)
+            {
+                LevelOfDetail level = levels[index];
+                if (level == null || !float.IsFinite(level.MaxScreenHeight))
+                    throw new InvalidDataException(
+                        $"LOD {index} needs a finite maximum screen height."
+                    );
+                if (index > 0 && (level.MaxScreenHeight <= 0 || level.MaxScreenHeight >= previous))
+                    throw new InvalidDataException(
+                        $"LOD {index} needs a positive maximum screen height below the preceding level."
+                    );
+                if (index > 0)
+                    previous = level.MaxScreenHeight;
+                if (names != null && !string.IsNullOrWhiteSpace(level.Scene))
                 {
                     for (int scene = 0; scene < names.Count; scene++)
                     {
                         if (
                             !string.Equals(
                                 names[scene],
-                                _detailLevels[level].SceneName,
+                                level.Scene,
                                 StringComparison.OrdinalIgnoreCase
                             )
                         )
                             continue;
-                        scenes[level] = scene;
-                        hasNamedDetails = true;
+                        result[index].SceneIndex = scene;
                         break;
                     }
                 }
-                if (!hasNamedDetails)
-                    scenes[0] = defaultIndex ?? 0;
+                if (result[index].SceneIndex == null)
+                {
+                    if (allowSprites && level.SpritePaths is { Count: > 0 })
+                        result[index].Sprites = level.SpritePaths;
+                    else if (names != null && string.IsNullOrWhiteSpace(level.Scene))
+                        result[index].SceneIndex = defaultIndex ?? 0;
+                    else
+                        throw new InvalidDataException(
+                            $"LOD {index} has no usable artwork in {model.ModelPath} (scene '{level.Scene}')."
+                        );
+                }
             }
-
-            var high = (SceneIndex: scenes[0], Sprites: SpritesFor(model?.HighDetailSpritePaths));
-            var medium = (
-                SceneIndex: scenes[1],
-                Sprites: SpritesFor(model?.MediumDetailSpritePaths)
-            );
-            var low = (SceneIndex: scenes[2], Sprites: SpritesFor(model?.LowDetailSpritePaths));
-            return new[]
-            {
-                Choose(high, medium, low),
-                Choose(medium, high, low),
-                Choose(low, medium, high),
-            };
-
-            IReadOnlyList<string> SpritesFor(IReadOnlyList<string> detail) =>
-                allowSprites && detail is { Count: > 0 } ? detail : null;
+            return result;
         }
-
-        /// <summary>
-        /// Picks the preferred available scene or sprite level from the ordered choices.
-        /// </summary>
-        /// <param name="first">The requested level.</param>
-        /// <param name="second">The nearest fallback.</param>
-        /// <param name="third">The remaining fallback.</param>
-        /// <returns>The selected scene or sprites, or an empty choice when no artwork is authored.</returns>
-        private static (int? SceneIndex, IReadOnlyList<string> Sprites) Choose(
-            (int? SceneIndex, IReadOnlyList<string> Sprites) first,
-            (int? SceneIndex, IReadOnlyList<string> Sprites) second,
-            (int? SceneIndex, IReadOnlyList<string> Sprites) third
-        ) =>
-            first.SceneIndex.HasValue || first.Sprites != null ? first
-            : second.SceneIndex.HasValue || second.Sprites != null ? second
-            : third;
     }
 }

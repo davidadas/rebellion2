@@ -52,6 +52,7 @@ internal static class EventScriptNaming
             "ForceDiscoveryChanged" => "Force discovery changes",
             "PlanetOwnershipChanged" => "Planet changes owner",
             "PlanetStatChanged" => "Planet stat changes",
+            "HeadquartersLost" => "Headquarters is lost",
             "All" => "All of these conditions",
             "Any" => "Any of these conditions",
             "Not" => "None of these conditions",
@@ -77,6 +78,8 @@ internal static class EventScriptNaming
             "SendUnits" => "Send units",
             "CreateOffMapLocation" => "Create off-map location",
             "ChangeOwner" => "Change ownership",
+            "RevealToFaction" => "Reveal intelligence to a faction",
+            "TriggerDuel" => "Start a duel",
             _ => Humanize(name),
         };
 
@@ -215,57 +218,77 @@ internal static class EventScriptNaming
             "Triggers" => name switch
             {
                 "PlanetOwnershipChanged"
-                or "PlanetStatChanged"
-                or "BlockadeChanged"
-                or "UprisingStarted"
-                or "UprisingEnded" => "Planets",
+                or "UnitOwnershipChanged"
+                or "IntelligenceRevealed"
+                or "HeadquartersLost" => "Factions",
+                "PlanetStatChanged" or "BlockadeChanged" or "UprisingStarted" or "UprisingEnded" =>
+                    "Planets",
                 "OfficerCaptureChanged"
                 or "OfficerKilled"
                 or "OfficerInjured"
-                or "OfficerRecruited"
-                or "ForceDiscoveryChanged" => "Officers",
+                or "OfficerRecruited" => "Officers",
+                "ForceDiscoveryChanged" => "The Force",
                 "SpaceCombatCompleted"
                 or "BombardmentCompleted"
                 or "PlanetaryAssaultCompleted"
                 or "DuelCompleted" => "Combat",
                 "MissionStarted" or "MissionCompleted" => "Missions",
-                "UnitOwnershipChanged" or "UnitCreated" or "UnitDestroyed" or "UnitArrived" =>
-                    "Units",
-                _ => "Intelligence, research & production",
+                "UnitCreated" or "UnitDestroyed" or "UnitArrived" => "Units",
+                "MaintenanceRequired" => "Maintenance",
+                "ResearchAdvanced" => "Research",
+                "ManufacturingCompleted" => "Manufacturing",
+                _ => "Other triggers",
             },
             "Conditionals" or "Until" or "All" or "Any" or "Not" or "Xor" => name switch
             {
                 "All" or "Any" or "Not" or "Xor" => "Combine conditions",
-                "IsCaptured" or "IsKilled" or "IsInjured" or "HasForceRank" or "IsForceEligible" =>
-                    "Officers",
+                "IsCaptured" or "IsKilled" or "IsInjured" or "HasOfficerTrait" => "Officers",
+                "IsForceSensitive" or "HasForceRank" or "IsForceEligible" => "The Force",
                 "TickCount"
                 or "HasEventActivated"
                 or "IsEventComplete"
-                or "EvaluateEventVariable" => "Time & event state",
+                or "EvaluateEventVariable" => "Event logic",
                 "EvaluateBinding" or "BindingIncludesUnit" => "Bindings",
-                "HasBuildingType" or "IsOwned" or "RollAgainstPopularSupport" => "Planets",
-                _ => "Units & locations",
+                "HasBuildingType" or "RollAgainstPopularSupport" => "Planets",
+                "IsOwned" or "AreOnOpposingFactions" => "Factions",
+                "ShareParent" or "ShareAncestor" or "IsAtLocation" or "HasParent" => "Locations",
+                "IsActive" or "IsInTransit" => "Units",
+                "IsOnMission" => "Missions",
+                _ => "Other conditions",
             },
             "Actions" or "Else" or "OnSuccess" or "OnFailure" => name switch
             {
-                "If" or "RollOutcome" or "RollChance" or "PerformSkillCheck" => "Control flow",
-                "SetEventVariable" => "Event state",
-                "SendMessage" or "SetDisplayName" or "SetDisplayStatus" or "ClearDisplayStatus" =>
-                    "Messages & display",
-                "RevealToFaction"
-                or "ChangeRawResourceNodes"
+                "If"
+                or "RollOutcome"
+                or "RollChance"
+                or "PerformSkillCheck"
+                or "SetEventVariable" => "Event logic",
+                "SendMessage"
+                or "PlayVideo"
+                or "SetDisplayName"
+                or "SetDisplayStatus"
+                or "ClearDisplayStatus" => "Presentation",
+                "RevealToFaction" or "ChangeOwner" => "Factions",
+                "ChangeRawResourceNodes"
                 or "ChangeEnergyCapacity"
                 or "ChangePopularSupport"
                 or "SetPopularSupport"
                 or "DamagePlanetResources"
-                or "ChangeOwner" => "Planets, ownership & intel",
-                "DestroyUnits"
-                or "PlaceUnits"
-                or "SendUnits"
-                or "CreateOffMapLocation"
+                or "CreateOffMapLocation" => "Planets",
+                "DestroyUnits" or "PlaceUnits" or "SendUnits" or "SetNodeState" => "Units",
+                "IncreaseForceRank" or "SetForceSensitive" or "SetForceEligible" => "The Force",
+                "SetOfficerImages"
+                or "SetOfficerVoiceSet"
                 or "EscortCaptives"
-                or "SetNodeState" => "Units & locations",
-                _ => "Officers",
+                or "ChangeOfficerRating"
+                or "ApplyOfficerTrait"
+                or "RemoveOfficerTrait"
+                or "ApplyOfficerInjury"
+                or "HealOfficer"
+                or "SetCaptureStatus"
+                or "ReserveOfficers"
+                or "TriggerDuel" => "Officers",
+                _ => "Other actions",
             },
             _ => null,
         };

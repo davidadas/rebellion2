@@ -15,7 +15,7 @@ using UnityEngine;
 public static class StandalonePlayerBuild
 {
     private const string _developmentContentAssetPrefix = "Assets/Content/";
-    private const string _developmentModelAssetPrefix = "Assets/Art/Models/MainMenu/";
+    private const string _gameIconPath = "Assets/Art/Branding/rebellion2_icon.png";
     private const string _bootScenePath = "Assets/Scenes/BootScene.unity";
     private const string _mainMenuScenePath = "Assets/Scenes/MainMenu.unity";
     private const string _strategyScenePath = "Assets/Scenes/StrategyView.unity";
@@ -230,10 +230,11 @@ public static class StandalonePlayerBuild
         outputPath = NormalizeOutputPath(target, outputPath);
         ContentPackEditorBuild.PrepareGameBuild(target, outputPath);
         UIBuilderMenu.BuildRuntimeUI();
-        string builtPlayerPath = BuildGeneratedPlayer(
+        string builtPlayerPath = BuildBrandedPlayer(
             target,
             outputPath,
             enableDiagnostics,
+            _gameIconPath,
             new[] { _bootScenePath, _mainMenuScenePath, _strategyScenePath },
             (enableAnalytics ? new[] { _analyticsScriptingDefine } : Array.Empty<string>())
                 .Concat(
@@ -245,6 +246,63 @@ public static class StandalonePlayerBuild
         );
         Rebellion.Util.IO.EosBuildConfiguration.ValidateBuiltPlayer(target, builtPlayerPath);
         return builtPlayerPath;
+    }
+
+    /// <summary>
+    /// Builds a desktop application with its own icon and restores the project icon settings.
+    /// </summary>
+    /// <param name="target">The desktop platform to build.</param>
+    /// <param name="outputPath">The normalized player artifact path.</param>
+    /// <param name="enableDiagnostics">Whether the built player may report engine diagnostics.</param>
+    /// <param name="iconPath">The Unity texture to embed as the desktop application icon.</param>
+    /// <param name="scenes">The generated scenes to include in the player.</param>
+    /// <param name="extraScriptingDefines">Build-only symbols that select companion assemblies.</param>
+    /// <returns>The platform-correct player artifact path.</returns>
+    internal static string BuildBrandedPlayer(
+        BuildTarget target,
+        string outputPath,
+        bool enableDiagnostics,
+        string iconPath,
+        string[] scenes,
+        string[] extraScriptingDefines
+    )
+    {
+        Texture2D icon =
+            AssetDatabase.LoadAssetAtPath<Texture2D>(iconPath)
+            ?? throw new FileNotFoundException("Desktop application icon not found.", iconPath);
+        Texture2D[] originalDefaultIcons = PlayerSettings.GetIcons(
+            NamedBuildTarget.Unknown,
+            IconKind.Any
+        );
+        Texture2D[] originalStandaloneIcons = PlayerSettings.GetIcons(
+            NamedBuildTarget.Standalone,
+            IconKind.Any
+        );
+        try
+        {
+            PlayerSettings.SetIcons(NamedBuildTarget.Unknown, new[] { icon }, IconKind.Any);
+            PlayerSettings.SetIcons(
+                NamedBuildTarget.Standalone,
+                Array.Empty<Texture2D>(),
+                IconKind.Any
+            );
+            return BuildGeneratedPlayer(
+                target,
+                outputPath,
+                enableDiagnostics,
+                scenes,
+                extraScriptingDefines
+            );
+        }
+        finally
+        {
+            PlayerSettings.SetIcons(NamedBuildTarget.Unknown, originalDefaultIcons, IconKind.Any);
+            PlayerSettings.SetIcons(
+                NamedBuildTarget.Standalone,
+                originalStandaloneIcons,
+                IconKind.Any
+            );
+        }
     }
 
     /// <summary>
@@ -489,7 +547,9 @@ public static class StandalonePlayerBuild
         string[] packedDevelopmentAssets = report
             .packedAssets.SelectMany(packed => packed.contents)
             .Select(info => info.sourceAssetPath)
-            .Where(IsStrippedDevelopmentAsset)
+            .Where(path =>
+                path.StartsWith(_developmentContentAssetPrefix, StringComparison.Ordinal)
+            )
             .Distinct(StringComparer.Ordinal)
             .OrderBy(path => path, StringComparer.Ordinal)
             .ToArray();
@@ -500,22 +560,6 @@ public static class StandalonePlayerBuild
             "Development content was packed into the player:\n"
                 + string.Join("\n", packedDevelopmentAssets.Take(20))
         );
-    }
-
-    /// <summary>
-    /// Determines whether a packed asset is development content that must never ship in the player.
-    /// </summary>
-    /// <param name="path">The packed source asset path.</param>
-    /// <returns>True when the asset is stripped development content.</returns>
-    private static bool IsStrippedDevelopmentAsset(string path)
-    {
-        if (path.StartsWith(_developmentContentAssetPrefix, StringComparison.Ordinal))
-            return true;
-
-        // Main-menu 3D models ship as GLB in the content pack; only their runtime-rendered
-        // RenderTextures may remain baked in the player.
-        return path.StartsWith(_developmentModelAssetPrefix, StringComparison.Ordinal)
-            && !path.EndsWith(".renderTexture", StringComparison.Ordinal);
     }
 
     /// <summary>

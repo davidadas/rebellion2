@@ -181,9 +181,11 @@ namespace Rebellion.Gameplay
             if (result?.Success != true)
                 return;
 
-            _commands.ObserveEntities(
+            _recorder.RecordAssaultLanding(
                 FindFaction(result.DefenderOwnerInstanceID),
-                result.AttackingFleets.Cast<ISceneNode>().Concat(result.LandedRegiments),
+                result.Planet,
+                result.AttackingFleets,
+                result.LandedRegiments,
                 result.Tick
             );
         }
@@ -243,27 +245,43 @@ namespace Rebellion.Gameplay
         /// </summary>
         internal void RefreshVisibleKnowledge()
         {
+            Dictionary<Planet, IReadOnlyList<ISceneNode>> activeChildren = new();
+
+            // Recording observations changes remembered intelligence and visitors, leaving live occupancy fixed.
+            Func<Planet, IReadOnlyList<ISceneNode>> getActiveChildren = planet =>
+            {
+                if (!activeChildren.TryGetValue(planet, out var children))
+                {
+                    children = planet.GetChildren();
+                    activeChildren.Add(planet, children);
+                }
+                return children;
+            };
+
             foreach (Faction faction in _game.GetFactions())
-                _commands.ObservePlanets(faction, EnumerateVisiblePlanets(faction));
+                _commands.ObservePlanets(
+                    faction,
+                    EnumerateVisiblePlanets(faction, getActiveChildren),
+                    activeChildren: getActiveChildren
+                );
         }
 
         /// <summary>
         /// Evaluates each planet's existing visibility rule only when its observation is requested.
         /// </summary>
         /// <param name="faction">The faction whose visible planets are enumerated.</param>
+        /// <param name="activeChildren">Looks up the active children shared by this refresh.</param>
         /// <returns>The visible planets in their existing sector and child order.</returns>
-        private IEnumerable<Planet> EnumerateVisiblePlanets(Faction faction)
+        private IEnumerable<Planet> EnumerateVisiblePlanets(
+            Faction faction,
+            Func<Planet, IReadOnlyList<ISceneNode>> activeChildren
+        )
         {
             foreach (PlanetSector sector in _game.Galaxy.GetChildren<PlanetSector>())
             {
-                foreach (
-                    Planet planet in sector
-                        .GetChildren<Planet>()
-                        .Where(planet => _queries.IsPlanetVisible(planet, faction))
-                )
-                {
-                    yield return planet;
-                }
+                foreach (Planet planet in sector.GetChildren<Planet>())
+                    if (_queries.IsPlanetVisible(planet, faction, activeChildren(planet)))
+                        yield return planet;
             }
         }
 
@@ -452,11 +470,7 @@ namespace Rebellion.Gameplay
             if (planet.GetParentOfType<PlanetSector>()?.SectorType != PlanetSectorType.Core)
                 return;
 
-            foreach (
-                Faction faction in _game
-                    .GetFactions()
-                    .Where(faction => _queries.IsPlanetControlVisible(planet, faction))
-            )
+            foreach (Faction faction in _game.GetFactions())
                 _commands.ObservePlanetIntelligence(
                     faction,
                     planet,

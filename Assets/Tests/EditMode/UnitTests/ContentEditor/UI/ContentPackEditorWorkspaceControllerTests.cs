@@ -11,6 +11,7 @@ using TMPro;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.Rendering;
 using UnityEngine.TestTools;
 using UnityEngine.UI;
 
@@ -20,6 +21,111 @@ namespace Rebellion.Tests.ContentEditor.UI
     [Category("RequiresMedia")]
     public sealed class ContentPackEditorWorkspaceControllerTests : ContentEditorViewTestBase
     {
+        [Test]
+        public async Task CropPublishingIconAsync_DismissedPicker_LeavesCropClosed()
+        {
+            view.Publishing.Show(project, new ContentEditorPublishingSettings());
+            TaskCompletionSource<string> selection = new();
+            Task browsing = workspace.CropPublishingIconAsync(selection.Task, _ => Assert.Fail());
+
+            Assert.That(browsing.IsCompleted, Is.False);
+            selection.SetResult(null);
+            await browsing;
+
+            Assert.That(view.Publishing.ImageCrop.IsOpen, Is.False);
+        }
+
+        [Test]
+        public async Task CropPublishingIconAsync_SelectedImage_SavesOnlyAfterConfirmation()
+        {
+            string source = Path.Combine(folder, "source.png");
+            Texture2D image = new(128, 64);
+            try
+            {
+                File.WriteAllBytes(source, image.EncodeToPNG());
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(image);
+            }
+            view.Publishing.Show(project, new ContentEditorPublishingSettings());
+            string remembered = null;
+            TaskCompletionSource<string> selection = new();
+            Task browsing = workspace.CropPublishingIconAsync(
+                selection.Task,
+                path => remembered = path
+            );
+            Assert.That(view.Publishing.ImageCrop.IsOpen, Is.False);
+
+            selection.SetResult(source);
+            await browsing;
+
+            Assert.That(view.Publishing.ImageCrop.IsOpen, Is.True);
+            Assert.That(remembered, Is.Null);
+            string icon = Path.Combine(
+                project.ProjectRootPath,
+                ContentEditorPublishingStorage.DirectoryName,
+                "icon.png"
+            );
+            Assert.That(File.Exists(icon), Is.False);
+            view.Publishing.ImageCrop.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "ApplyCrop")
+                .onClick.Invoke();
+
+            Assert.That(view.Publishing.ImageCrop.IsOpen, Is.False);
+            Assert.That(view.Publishing.ReadSettings().IconPath, Is.EqualTo(icon));
+            Assert.That(ContentEditorPublishingStorage.ReadIcon(icon), Is.Not.Empty);
+            Assert.That(remembered, Is.EqualTo(source));
+        }
+
+        [Test]
+        public void RemoveLevel_SecondShipLevel_ConfirmsAndRemovesTheSelectedLevel()
+        {
+            var ship = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .First(record => record.Kind == "Starfighter");
+            XElement replacement = new(ship.Element);
+            replacement.Element("Model")?.Remove();
+            replacement.Add(
+                XElement.Parse(
+                    "<Model><LevelOfDetails><LevelOfDetail><Scene>Near</Scene></LevelOfDetail><LevelOfDetail><Scene>Far</Scene>"
+                        + "<MaxScreenHeight>0.15</MaxScreenHeight></LevelOfDetail></LevelOfDetails></Model>"
+                )
+            );
+            ship = project.SetXml(
+                new ContentEditorXmlScope(ship, ship.Element, ship.Name),
+                replacement.ToString()
+            );
+            workspace.RenderProject(project, assets);
+            SelectRecord(ship);
+            view.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "ModelTab")
+                .onClick.Invoke();
+            var picker = view.GetComponentInChildren<CollectionEditorView>();
+            picker.GetComponentInChildren<TMP_Dropdown>().value = 1;
+            picker
+                .GetComponentsInChildren<Button>()
+                .Single(button => button.GetComponentInChildren<TMP_Text>()?.text == "Remove level")
+                .onClick.Invoke();
+
+            var dialog = view.GetComponentInChildren<ActionDialogView>();
+            Assert.That(
+                dialog.GetComponentsInChildren<TMP_Text>().Select(label => label.text),
+                Does.Contain("Remove LOD 1?")
+            );
+            Assert.That(ship.Element.Descendants("LevelOfDetail").Count(), Is.EqualTo(2));
+            dialog
+                .GetComponentsInChildren<Button>()
+                .Single(button => button.GetComponentInChildren<TMP_Text>().text == "Remove level")
+                .onClick.Invoke();
+            Assert.That(
+                ship.Element.Descendants("LevelOfDetail")
+                    .Select(level => (string)level.Element("Scene")),
+                Is.EqualTo(new[] { "Near" })
+            );
+        }
+
         [TestCase("CapitalShip", "Hardpoint", "Damage")]
         [TestCase("Starfighter", "Hardpoint", "Damage")]
         [TestCase("CapitalShip", "ShieldGenerator", "Capacity")]
@@ -527,10 +633,10 @@ namespace Rebellion.Tests.ContentEditor.UI
             {
                 SerializedProperty reference = serialized.FindProperty("camera");
                 var original = (Camera)reference.objectReferenceValue;
-                reference.objectReferenceValue = UnityEngine.Object.Instantiate(
-                    original,
-                    view.transform
-                );
+                Camera camera = UnityEngine.Object.Instantiate(original, view.transform);
+                if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
+                    camera.gameObject.SetActive(false);
+                reference.objectReferenceValue = camera;
                 serialized.ApplyModifiedPropertiesWithoutUndo();
             }
             ButtonNamed("ModelTab").onClick.Invoke();

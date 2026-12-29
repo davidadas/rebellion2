@@ -19,6 +19,7 @@ using Rebellion.SceneGraph;
 using Rebellion.Tactical;
 using Rebellion.Tactical.Rendering;
 using Rebellion.Tactical.Synchronization;
+using Rebellion.Tests.Multiplayer.Tactical;
 using Rebellion.Tests.UI.Input;
 using Rebellion.UI;
 using Rebellion.UI.SceneUI.TacticalCombat;
@@ -121,7 +122,7 @@ namespace Rebellion.Tests.Tactical.Rendering
             Starfighter fighter = (Starfighter)
                 _pack
                     .GameData.Starfighters.First(unit =>
-                        unit.Model?.HighDetailSpritePaths?.Count > 0
+                        unit.Model?.LevelOfDetails?.FirstOrDefault()?.SpritePaths?.Count > 0
                     )
                     .CreateCopy();
             fighter.Model.ModelPath = null;
@@ -134,13 +135,13 @@ namespace Rebellion.Tests.Tactical.Rendering
                 TacticalCombatRenderer.FindMissingParticipantArtwork(participants, models, assets)
             );
 
-            string fighterSprite = fighter.Model.HighDetailSpritePaths[0];
-            fighter.Model.HighDetailSpritePaths[0] = "Pack/missing-fighter-sprite";
+            string fighterSprite = fighter.Model.LevelOfDetails[0].SpritePaths[0];
+            fighter.Model.LevelOfDetails[0].SpritePaths[0] = "Pack/missing-fighter-sprite";
             Assert.That(
                 TacticalCombatRenderer.FindMissingParticipantArtwork(participants, models, assets),
                 Is.EqualTo(((BaseSceneNode)fighter, "Pack/missing-fighter-sprite"))
             );
-            fighter.Model.HighDetailSpritePaths[0] = fighterSprite;
+            fighter.Model.LevelOfDetails[0].SpritePaths[0] = fighterSprite;
             defender.Model.ModelPath = "Pack/missing-combat-model";
             Assert.That(
                 TacticalCombatRenderer.FindMissingParticipantArtwork(participants, models, assets),
@@ -205,7 +206,16 @@ namespace Rebellion.Tests.Tactical.Rendering
                     Model = new ShipModel
                     {
                         ModelPath = "Pack/fighter",
-                        MediumDetailSpritePaths = new() { "Pack/missing-sprite" },
+                        LevelOfDetails = new()
+                        {
+                            new() { Scene = "Near" },
+                            new()
+                            {
+                                Scene = "Middle",
+                                MaxScreenHeight = 0.2f,
+                                SpritePaths = new() { "Pack/missing-sprite" },
+                            },
+                        },
                     },
                 };
 
@@ -803,7 +813,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                     "Each deployed capital ship must have one visible detail level."
                 );
                 Mesh[] meshes = Enumerable
-                    .Range(0, ShipModelArtwork.SpriteDetailNames.Count)
+                    .Range(0, ((CapitalShip)unit.Unit).Model.LevelOfDetails.Count)
                     .Select(level =>
                         model
                             .Find($"Detail {level}")
@@ -894,6 +904,111 @@ namespace Rebellion.Tests.Tactical.Rendering
                     .Any(child => child.name == "Planet"),
                 Is.False
             );
+        }
+
+        [UnityTest]
+        public IEnumerator PrepareAsync_MorphOnlyCapital_PresentsSelectableHull(
+            [Values(false, true)] bool replica
+        )
+        {
+            string root = Path.Combine(Path.GetTempPath(), $"morph-capital-{Guid.NewGuid():N}");
+            Directory.CreateDirectory(root);
+            try
+            {
+                Rebellion.Tests.Content.ContentModelCacheTests.WriteTriangle(root, morph: true);
+                var resolver = new ContentFileResolver(
+                    _pack.FileResolver.ContentRootPath,
+                    root,
+                    fallbackPackRootPaths: _pack.FileResolver.PackRootPaths
+                );
+                TacticalCombatSession encounter = CreateEncounter(_pack.GameData);
+                if (replica)
+                    encounter.ConfigureSynchronizedReplica();
+                CombatUnit unit = encounter.GetUnit("ALCS008");
+                var ship = (CapitalShip)unit.Unit;
+                ship.Model = new ShipModel { ModelPath = "Pack/triangle" };
+                ship.Components.Hardpoints.Clear();
+                PresentationDriver driver = new(encounter);
+                yield return PrepareController(encounter, driver, resolver: resolver);
+
+                Assert.That(driver.PreparationCount, Is.EqualTo(1));
+                Transform rootTransform = view
+                    .Renderer.GetComponentsInChildren<Transform>(true)
+                    .Single(item => item.name == unit.InstanceID);
+                SkinnedMeshRenderer hull =
+                    rootTransform.GetComponentInChildren<SkinnedMeshRenderer>();
+                Assert.That(hull, Is.Not.Null);
+                Camera camera = view.Renderer.Camera;
+                camera.transform.SetPositionAndRotation(
+                    hull.transform.position - hull.transform.forward * 5f,
+                    hull.transform.rotation
+                );
+                Assert.That(
+                    view.Renderer.TryPickNeighborhood(
+                        new Vector2(.5f, .5f),
+                        false,
+                        out CombatUnit hit,
+                        out _
+                    ),
+                    Is.True
+                );
+                Assert.That(hit, Is.SameAs(unit));
+            }
+            finally
+            {
+                Directory.Delete(root, true);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator Begin_MorphOnlyShips_BothPeersAdvanceAfterGuestRendererPrepares()
+        {
+            string root = Path.Combine(Path.GetTempPath(), $"morph-battle-{Guid.NewGuid():N}");
+            Directory.CreateDirectory(root);
+            try
+            {
+                Rebellion.Tests.Content.ContentModelCacheTests.WriteTriangle(root, morph: true);
+                var resolver = new ContentFileResolver(
+                    _pack.FileResolver.ContentRootPath,
+                    root,
+                    fallbackPackRootPaths: _pack.FileResolver.PackRootPaths
+                );
+                using var peers = new MultiplayerTacticalDriverTests.PeerPair("FNEMP1")
+                {
+                    UseGuestRenderer = true,
+                };
+                foreach (var simulation in peers.Simulations)
+                foreach (var node in simulation.Game.NodesByInstanceID.Values)
+                {
+                    if (node is CapitalShip ship)
+                        ship.Model = new ShipModel { ModelPath = "Pack/triangle" };
+                    else if (node is Starfighter fighter)
+                        fighter.Model = new ShipModel { ModelPath = "Pack/triangle" };
+                }
+                peers.StartDay();
+                peers.Begin(MultiplayerRole.Guest);
+                yield return PrepareController(
+                    peers.GuestDriver.Session,
+                    peers.GuestDriver,
+                    resolver: resolver
+                );
+                int guestStart = peers.GuestDriver.Session.SystemTime;
+                int hostStart = peers.HostDriver.Session.SystemTime;
+                for (int frame = 0; frame < 1200; frame++)
+                {
+                    peers.Step(0.05f);
+                    if (peers.GuestDriver.Session.SystemTime > guestStart)
+                        break;
+                }
+                Assert.That(peers.Host.Failure, Is.Null);
+                Assert.That(peers.Guest.Failure, Is.Null);
+                Assert.That(peers.HostDriver.Session.SystemTime, Is.GreaterThan(hostStart));
+                Assert.That(peers.GuestDriver.Session.SystemTime, Is.GreaterThan(guestStart));
+            }
+            finally
+            {
+                Directory.Delete(root, true);
+            }
         }
 
         [UnityTest]
@@ -1373,11 +1488,59 @@ namespace Rebellion.Tests.Tactical.Rendering
         }
 
         [UnityTest]
+        public IEnumerator RenderUnits_FourthFighterLevel_DisplaysItsAuthoredSprite()
+        {
+            TacticalCombatSession encounter = CreateEncounter(_pack.GameData);
+            CombatUnit fighter = encounter.Units.Single(unit => unit.IsFighter);
+            ShipModel artwork = ((Starfighter)fighter.Unit).Model;
+            // Reuse a distinct installed image so selecting the last level is observable.
+            string sprite = artwork.LevelOfDetails[0].SpritePaths[0];
+            artwork.LevelOfDetails.Add(
+                new LevelOfDetail
+                {
+                    MaxScreenHeight = artwork.LevelOfDetails[2].MaxScreenHeight / 2,
+                    SpritePaths = new() { sprite },
+                }
+            );
+            yield return PrepareRenderer(encounter);
+            var root = view
+                .Renderer.GetComponentsInChildren<Transform>(true)
+                .Single(item => item.name == fighter.InstanceID);
+            Camera camera = view.Renderer.Camera;
+            Vector3 distant = root.parent.InverseTransformPoint(
+                camera.transform.position + camera.transform.forward * 10000
+            );
+            fighter.Position = new Vector3N(distant.x, distant.y, distant.z);
+            view.Renderer.RenderUnits();
+            Assert.AreSame(
+                assets.GetTexture(sprite),
+                root.GetComponentInChildren<MeshRenderer>().sharedMaterial.mainTexture
+            );
+            Vector3 close = root.parent.InverseTransformPoint(
+                camera.transform.position + camera.transform.forward
+            );
+            fighter.Position = new Vector3N(close.x, close.y, close.z);
+            view.Renderer.RenderUnits();
+            if (string.IsNullOrEmpty(artwork.ModelPath))
+                Assert.AreSame(
+                    assets.GetTexture(
+                        artwork.LevelOfDetails[0].SpritePaths[
+                            encounter.GetRequestedGroup(fighter).FighterCategory
+                        ]
+                    ),
+                    root.GetComponentInChildren<MeshRenderer>().sharedMaterial.mainTexture
+                );
+            else
+                Assert.IsTrue(root.Find("Detail 0").gameObject.activeSelf);
+        }
+
+        [UnityTest]
         public IEnumerator PrepareAsync_ReducedDetail_NeverDisplaysNearFighterSprite()
         {
             TacticalCombatSession encounter = CreateEncounter(_pack.GameData);
-            yield return PrepareRenderer(encounter, new UserVideoSettings { HighDetail = false });
             CombatUnit fighter = encounter.Units.Single(item => item.IsFighter);
+            ((Starfighter)fighter.Unit).Model.ModelPath = null;
+            yield return PrepareRenderer(encounter, new UserVideoSettings { HighDetail = false });
             Transform root = view
                 .Renderer.GetComponentsInChildren<Transform>(true)
                 .Single(item => item.name == fighter.InstanceID);
@@ -1391,7 +1554,7 @@ namespace Rebellion.Tests.Tactical.Rendering
 
             Assert.AreSame(
                 assets.GetTexture(
-                    ((Starfighter)fighter.Unit).Model.MediumDetailSpritePaths[
+                    ((Starfighter)fighter.Unit).Model.LevelOfDetails[1].SpritePaths[
                         encounter.GetRequestedGroup(fighter).FighterCategory
                     ]
                 ),
@@ -1536,7 +1699,7 @@ namespace Rebellion.Tests.Tactical.Rendering
         }
 
         [UnityTest]
-        public IEnumerator ShowSuperlaser_NoAuthoredSettings_UsesTheStockDishAndGreenBeam()
+        public IEnumerator ShowSuperlaser_NoAuthoredSettings_UsesTheStandardBeamAtTheStationCenter()
         {
             TacticalCombatSession encounter = CreateEncounter(_pack.GameData);
             CombatUnit station = encounter.BattleStation.Unit;
@@ -1551,21 +1714,14 @@ namespace Rebellion.Tests.Tactical.Rendering
             view.Renderer.AdvanceEffects(0.5f);
 
             Transform[] objects = view.Renderer.GetComponentsInChildren<Transform>();
-            Transform stationRoot = objects.Single(item => item.name == station.InstanceID);
+            Transform billboard = objects
+                .Single(item => item.name == station.InstanceID)
+                .Find("Billboard");
             Transform beam = objects.Single(item => item.name == "Weapon beam");
-            Transform emitter = beam.Find("Focusing emitter");
-            float depth = encounter.BattleDepth;
-            Vector3 muzzle =
-                stationRoot.localPosition + new Vector3(0, depth * 0.11f, -depth * 0.09f);
-            Assert.That(Vector3.Distance(beam.localPosition, muzzle), Is.LessThan(0.0001f));
+            Assert.That(Vector3.Distance(beam.position, billboard.position), Is.LessThan(0.001f));
             Assert.That(
                 beam.GetChild(0).GetComponent<MeshRenderer>().sharedMaterial.color,
-                Is.EqualTo(Color.green)
-            );
-            Assert.That(emitter.gameObject.activeInHierarchy, Is.True);
-            Assert.That(
-                emitter.GetComponent<MeshRenderer>().sharedMaterial.color,
-                Is.EqualTo(Color.green)
+                Is.EqualTo(Color.white)
             );
         }
 
@@ -2013,7 +2169,7 @@ namespace Rebellion.Tests.Tactical.Rendering
         }
 
         [UnityTest]
-        public IEnumerator SetInspection_CapitalPreview_UsesTacticalPortraitAndSourceBounds()
+        public IEnumerator SetInspection_CapitalPreview_FitsDisplayArtworkAboveAssignment()
         {
             TacticalCombatSession encounter = CreateEncounter(_pack.GameData);
             yield return PrepareController(encounter);
@@ -2027,15 +2183,14 @@ namespace Rebellion.Tests.Tactical.Rendering
 
             Transform panel = view.transform.Find("Canvas/Frame/Right panel");
             RawImage preview = panel.Find("Object preview").GetComponent<RawImage>();
-            string imageKey = "unit-preview-" + details.PreviewTypeID;
-            string imagePath = _themes
-                .GetTheme(null)
-                .SpaceCombat.Hud.Single(image => image.Key == imageKey)
-                .Path;
-            Assert.AreSame(assets.GetTexture(imagePath), preview.texture);
-            Assert.AreEqual(
-                new RectInt(26, 17, 96, 39),
-                UILayout.GetSourceRect(preview.rectTransform)
+            AssertPortrait(
+                preview,
+                ((CapitalShip)unit.Unit).DisplayImagePath,
+                TacticalCombatHudLayout.ObjectPreview
+            );
+            Assert.LessOrEqual(
+                UILayout.GetSourceRect(preview.rectTransform).yMax,
+                UILayout.GetSourceRect((RectTransform)panel.Find("Assignment")).yMin
             );
             Assert.AreEqual(
                 new RectInt(26, 52, 97, 9),
@@ -2063,6 +2218,30 @@ namespace Rebellion.Tests.Tactical.Rendering
         }
 
         [UnityTest]
+        public IEnumerator SetFighterInspection_Squadron_FitsDisplayArtworkAboveCounts()
+        {
+            TacticalCombatSession encounter = CreateEncounter(_pack.GameData, fighterCategory: 0);
+            yield return PrepareController(encounter);
+            TacticalCombatGroup group = encounter.GetFighterGroup(encounter.PlayerSide, 0);
+            Starfighter fighter = (Starfighter)group.RequestedMembers.Single().Unit;
+            TacticalCombatInspection inspection = new(encounter);
+            view.SetPanel(TacticalCombatHudPanel.FighterGroup);
+            view.SetFighterInspection(inspection.ReadFighters(group, 0));
+
+            Transform panel = view.transform.Find("Canvas/Frame/Right panel");
+            RawImage preview = panel.Find("Fighter preview").GetComponent<RawImage>();
+            AssertPortrait(
+                preview,
+                fighter.DisplayImagePath,
+                TacticalCombatHudLayout.FighterPreview
+            );
+            Assert.LessOrEqual(
+                UILayout.GetSourceRect(preview.rectTransform).yMax,
+                UILayout.GetSourceRect((RectTransform)panel.Find("Fighter counts")).yMin
+            );
+        }
+
+        [UnityTest]
         public IEnumerator SetInspection_FactionPortrait_KeepsAspectRatioWithinOriginalSlot()
         {
             TacticalCombatSession encounter = CreateEncounter(_pack.GameData);
@@ -2071,7 +2250,7 @@ namespace Rebellion.Tests.Tactical.Rendering
             TacticalCombatInspectionData details = new TacticalCombatInspection(encounter).ReadUnit(
                 unit
             );
-            CapitalShip ship = (CapitalShip)unit.Unit;
+            CapitalShip alternate = (CapitalShip)encounter.GetUnit("CSEM015").Unit;
             view.PrepareArtwork(
                 _themes.GetTheme(null),
                 new FactionTheme
@@ -2083,7 +2262,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                             new()
                             {
                                 Key = "unit-preview-" + details.PreviewTypeID,
-                                Path = ship.DisplayImagePath,
+                                Path = alternate.DisplayImagePath,
                             },
                         },
                     },
@@ -2095,16 +2274,10 @@ namespace Rebellion.Tests.Tactical.Rendering
             RawImage preview = view
                 .transform.Find("Canvas/Frame/Right panel/Object preview")
                 .GetComponent<RawImage>();
-            Assert.AreSame(assets.GetTexture(ship.DisplayImagePath), preview.texture);
-            RectInt bounds = UILayout.GetSourceRect(preview.rectTransform);
-            RectInt slot = TacticalCombatHudLayout.ObjectPreview;
-            Assert.GreaterOrEqual(bounds.xMin, slot.xMin);
-            Assert.GreaterOrEqual(bounds.yMin, slot.yMin);
-            Assert.LessOrEqual(bounds.xMax, slot.xMax);
-            Assert.LessOrEqual(bounds.yMax, slot.yMax);
-            Assert.That(
-                bounds.width / (float)bounds.height,
-                Is.EqualTo(preview.texture.width / (float)preview.texture.height).Within(0.04f)
+            AssertPortrait(
+                preview,
+                alternate.DisplayImagePath,
+                TacticalCombatHudLayout.ObjectPreview
             );
         }
 
@@ -2206,6 +2379,55 @@ namespace Rebellion.Tests.Tactical.Rendering
                     Quaternion released = camera.rotation;
                     controller.Advance(1f / 60);
                     Assert.AreEqual(released, camera.rotation);
+                }
+            }
+            finally
+            {
+                input.TearDown();
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator Advance_HeldOrbitKeys_RespondImmediatelyToBothShiftKeys()
+        {
+            InputTestFixture input = new();
+            input.Setup();
+            try
+            {
+                Keyboard keyboard = InputSystem.AddDevice<Keyboard>();
+                TacticalCombatSession encounter = CreateEncounter(_pack.GameData);
+                encounter.IsPaused = true;
+                UserInputSettings settings = new();
+                yield return PrepareController(encounter, inputSettings: settings);
+                Transform camera = view.Renderer.Camera.transform;
+
+                foreach ((Key turn, int sign) in new[] { (Key.Q, -1), (Key.E, 1) })
+                {
+                    CheckYaw(sign, turn);
+                    CheckYaw(sign * 2, turn, Key.LeftShift);
+                    CheckYaw(sign, turn);
+                    CheckYaw(sign * 2, turn, Key.RightShift);
+                    CheckYaw(0, Key.RightShift);
+                }
+
+                settings.TacticalOrbitSpeed = 1.5f;
+                settings.TacticalPanBoost = 3f;
+                InputAction boost = view.GetComponent<InputManager>()
+                    .Asset.FindAction("Tactical/PanBoost", true);
+                boost.ApplyBindingOverride(0, "<Keyboard>/leftAlt");
+                CheckYaw(1.5f, Key.E, Key.LeftShift);
+                CheckYaw(4.5f, Key.E, Key.LeftAlt);
+
+                void CheckYaw(float multiplier, params Key[] keys)
+                {
+                    SendKeys(keyboard, keys);
+                    float before = camera.eulerAngles.y;
+                    controller.Advance(1f / 60);
+                    Assert.That(
+                        Mathf.DeltaAngle(before, camera.eulerAngles.y),
+                        Is.EqualTo(multiplier * 25f / 60).Within(0.001f),
+                        string.Join(" + ", keys)
+                    );
                 }
             }
             finally
@@ -3148,6 +3370,44 @@ namespace Rebellion.Tests.Tactical.Rendering
         }
 
         /// <summary>
+        /// Verifies the displayed artwork, visible texture region, and placement in the panel.
+        /// </summary>
+        /// <param name="preview">The active portrait.</param>
+        /// <param name="path">The expected artwork address.</param>
+        /// <param name="slot">The available space in the panel.</param>
+        private void AssertPortrait(RawImage preview, string path, RectInt slot)
+        {
+            Texture2D texture = assets.GetSmoothTexture(path);
+            Assert.IsNotNull(texture, path);
+            Assert.AreSame(texture, preview.texture);
+            Assert.IsTrue(preview.isActiveAndEnabled);
+            RectInt crop = assets.GetTextureContentBounds(texture);
+            Assert.AreEqual(
+                new Rect(
+                    crop.x / (float)texture.width,
+                    crop.y / (float)texture.height,
+                    crop.width / (float)texture.width,
+                    crop.height / (float)texture.height
+                ),
+                preview.uvRect
+            );
+            RectInt bounds = UILayout.GetSourceRect(preview.rectTransform);
+            Assert.GreaterOrEqual(bounds.xMin, slot.xMin);
+            Assert.GreaterOrEqual(bounds.yMin, slot.yMin);
+            Assert.LessOrEqual(bounds.xMax, slot.xMax);
+            Assert.LessOrEqual(bounds.yMax, slot.yMax);
+            Assert.IsTrue(bounds.width == slot.width || bounds.height == slot.height);
+            Assert.That(bounds.center.x, Is.EqualTo(slot.center.x).Within(0.5f));
+            Assert.That(bounds.center.y, Is.EqualTo(slot.center.y).Within(0.5f));
+            float scale = Mathf.Min(
+                slot.width / (float)crop.width,
+                slot.height / (float)crop.height
+            );
+            Assert.That(bounds.width, Is.EqualTo(crop.width * scale).Within(0.5f));
+            Assert.That(bounds.height, Is.EqualTo(crop.height * scale).Within(0.5f));
+        }
+
+        /// <summary>
         /// Activates one currently presented HUD control through its click event.
         /// </summary>
         /// <param name="control">The visible semantic control to press.</param>
@@ -3459,16 +3719,18 @@ namespace Rebellion.Tests.Tactical.Rendering
         /// <param name="complete">The callback for battle completion.</param>
         /// <param name="inputSettings">The settings used by the camera.</param>
         /// <param name="planetImagePath">The encounter's optional planet image.</param>
+        /// <param name="resolver">An optional resolver with test artwork overrides.</param>
         /// <returns>The asynchronous preparation sequence.</returns>
         private IEnumerator PrepareController(
             TacticalCombatSession encounter,
             ITacticalCombatPresentationDriver driver = null,
             Action<TacticalCombatSession> complete = null,
             UserInputSettings inputSettings = null,
-            string planetImagePath = _planetImagePath
+            string planetImagePath = _planetImagePath,
+            ContentFileResolver resolver = null
         )
         {
-            assets = new ContentAssets(_pack.FileResolver);
+            assets = new ContentAssets(resolver ?? _pack.FileResolver);
             models = new ContentModelCache(assets);
             GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(
                 "Assets/Prefabs/UI/StrategyView/TacticalCombat.prefab"

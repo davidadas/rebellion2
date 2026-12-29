@@ -59,6 +59,8 @@ namespace Rebellion.Tests.App
                     );
                 if (loadingController != null)
                     Object.DestroyImmediate(loadingController.gameObject);
+                if (_bootstrap != null)
+                    UIComponentTestHelper.InvokeLifecycle(_bootstrap, "ReleaseRuntimeServices");
                 Object.DestroyImmediate(_gameObject);
                 DestroyAudioManagers();
                 if (_packDirectory != null && Directory.Exists(_packDirectory))
@@ -107,6 +109,64 @@ namespace Rebellion.Tests.App
             Assert.AreEqual(active.Scenario.ID, operation.Pack.Scenario.ID);
             Assert.AreSame(active, _bootstrap.GetContentPack());
             Assert.IsFalse(LoadingScreenController.IsLoadInProgress);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void InitializeRuntimeCore_ReplacedDefault_UpdatesNewGameAndKeepsSavesStrict(
+            bool explicitChoice
+        )
+        {
+            var pack = TestContent.Pack;
+            string id = pack.Definition.ID;
+            string current = pack.Definition.Version;
+            const string missing = "0.0.0";
+            Assert.AreNotEqual(missing, current);
+            _modDirectory = Path.Combine(
+                ContentFileResolver.ResolveModsRootPath(pack.ContentRootPath),
+                "incomplete-release-" + Guid.NewGuid().ToString("N")
+            );
+            Directory.CreateDirectory(_modDirectory);
+            var shadow = XDocument.Load(Path.Combine(pack.PackRootPath, "pack.xml"));
+            shadow.Root.Element("Version").Value = "99.0.0";
+            shadow.Save(Path.Combine(_modDirectory, "pack.xml"));
+            var content = new UserContentSettings();
+            content.SetModLoadOrder(id, Array.Empty<string>(), packVersion: missing);
+            if (explicitChoice)
+            {
+                content.SetActivePack(id, missing, pack.Scenario.ID);
+            }
+            File.WriteAllText(
+                _settingsPath,
+                JsonUtility.ToJson(new global::UserSettings { Content = content })
+            );
+            Assert.AreEqual(missing, UserSettingsManager.ReadContentSelection().GetPackVersion(id));
+            UIComponentTestHelper.InvokeLifecycle(_bootstrap, "InitializeRuntimeCore");
+            ContentPack active = _bootstrap.GetContentPack();
+            Assert.AreEqual(id, active.Definition.ID);
+            Assert.AreEqual(current, active.Definition.Version);
+            Assert.AreEqual(pack.PackRootPath, active.PackRootPath);
+            Assert.IsNotEmpty(_bootstrap.ContentRecoveryMessage);
+            var manager = _bootstrap.GetUserSettingsManager();
+            var settings = manager.Settings.Content;
+            Assert.AreEqual(current, settings.GetPackVersion(id));
+            var open = GameLaunchContext.PrepareDefaultScenarioLoad(active, id, settings);
+            Assert.AreEqual(current, open().Definition.Version);
+            manager.Save();
+            Assert.AreEqual(current, UserSettingsManager.ReadContentSelection().GetPackVersion(id));
+            Assert.Throws<ContentPackNotFoundException>(() =>
+                ContentPackLoader.OpenSaved(
+                    active.ContentRootPath,
+                    new GameMetadata
+                    {
+                        PackID = id,
+                        PackVersion = missing,
+                        ScenarioID = pack.Scenario.ID,
+                        ModIDs = Array.Empty<string>(),
+                        ModVersions = Array.Empty<string>(),
+                    }
+                )
+            );
         }
 
         [TestCase("main-menu")]

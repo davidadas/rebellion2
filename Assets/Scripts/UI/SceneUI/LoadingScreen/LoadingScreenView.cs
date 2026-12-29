@@ -645,11 +645,11 @@ public sealed class LoadingScreenView : MonoBehaviour
     /// <returns>A task representing the asynchronous model load.</returns>
     private async Task LoadShuttleAsync(string filePath, CancellationToken cancellationToken)
     {
-        ContentModelResource resource = null;
+        ContentModelLoader resource = null;
         ContentModelInstance loadedInstance = null;
         try
         {
-            resource = await ContentModelLoader.LoadResourceAsync(filePath, cancellationToken);
+            resource = await ContentModelLoader.LoadAsync(filePath, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             if (shuttleModelRoot == null)
                 return;

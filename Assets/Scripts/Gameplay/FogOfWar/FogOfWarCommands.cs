@@ -62,17 +62,20 @@ namespace Rebellion.Gameplay
         /// <param name="faction">The registered faction receiving the observations.</param>
         /// <param name="planets">The planets selected by the caller's existing visibility rules.</param>
         /// <param name="observedAtTick">The observation tick, or the current game tick.</param>
+        /// <param name="activeChildren">The optional occupancy lookup for a synchronous visibility refresh.</param>
         internal void ObservePlanets(
             Faction faction,
             IEnumerable<Planet> planets,
-            int? observedAtTick = null
+            int? observedAtTick = null,
+            Func<Planet, IReadOnlyList<ISceneNode>> activeChildren = null
         )
         {
             if (planets == null)
                 return;
 
             _recorder.RecordPlanetSnapshots(
-                ResolvePlanetObservations(faction, planets, observedAtTick)
+                ResolvePlanetObservations(faction, planets, observedAtTick),
+                activeChildren
             );
         }
 
@@ -318,9 +321,11 @@ namespace Rebellion.Gameplay
         /// <returns>The matching faction, or null.</returns>
         private Faction FindFaction(string factionId)
         {
-            return string.IsNullOrEmpty(factionId)
-                ? null
-                : _game.GetFactions().FirstOrDefault(faction => faction.InstanceID == factionId);
+            if (!string.IsNullOrEmpty(factionId))
+                foreach (Faction faction in _game.GetFactions())
+                    if (faction.InstanceID == factionId)
+                        return faction;
+            return null;
         }
     }
 }

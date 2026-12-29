@@ -892,6 +892,19 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         }
 
         [Test]
+        public void Rebuild_TacticalBoost_IdentifiesBothCameraControls()
+        {
+            using OptionsBindingSession session = new(_inputManager);
+            session.Rebuild();
+
+            Assert.IsTrue(
+                session.Rows.Any(row =>
+                    row.MapName == "Tactical" && row.Action == "Pan & Orbit Boost"
+                )
+            );
+        }
+
+        [Test]
         public void Rebuild_SelectionModifiers_ExposeToggleAndRangeOnly()
         {
             using OptionsBindingSession session = new OptionsBindingSession(_inputManager);

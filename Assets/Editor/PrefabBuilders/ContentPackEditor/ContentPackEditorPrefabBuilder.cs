@@ -17,15 +17,6 @@ public static class ContentPackEditorPrefabBuilder
         "Assets/Content/Application/Strategy/UI/Windows/ui_strategyview_open_location_button.png";
     private const string _locationLinkIconAddress =
         "Application/Strategy/UI/Windows/ui_strategyview_open_location_button";
-    private const string _modelShaderDirectory = "Packages/com.unity.cloud.gltfast/Runtime/Shader/";
-    private const string _shipPreviewShaderFile = "glTF-unlit.shadergraph";
-    private static readonly string[] _modelShaderFiles =
-    {
-        _shipPreviewShaderFile,
-        "glTF-pbrMetallicRoughness.shadergraph",
-        "glTF-pbrSpecularGlossiness.shadergraph",
-        "URP/glTF-pbrMetallicRoughness-Clearcoat.shadergraph",
-    };
     internal const string ScenePath = "Assets/Scenes/ContentPackEditor.unity";
     internal const string PrefabPath =
         "Assets/Prefabs/UI/ContentPackEditor/ContentPackEditorRoot.prefab";
@@ -99,12 +90,6 @@ public static class ContentPackEditorPrefabBuilder
         Assign(controller, "view", view);
         SerializedObject controllerSettings = new(controller);
         controllerSettings.FindProperty("gameProductName").stringValue = PlayerSettings.productName;
-        SerializedProperty modelShaders = controllerSettings.FindProperty("modelShaders");
-        modelShaders.arraySize = _modelShaderFiles.Length;
-        for (int index = 0; index < _modelShaderFiles.Length; index++)
-            modelShaders.GetArrayElementAtIndex(index).objectReferenceValue = LoadModelShader(
-                _modelShaderFiles[index]
-            );
         controllerSettings.ApplyModifiedPropertiesWithoutUndo();
 
         AudioSource previewAudio = canvasRoot.gameObject.AddComponent<AudioSource>();
@@ -654,11 +639,7 @@ public static class ContentPackEditorPrefabBuilder
         presentationScope.gameObject.SetActive(false);
         Assign(form, "presentationScopeRow", presentationScope.gameObject);
         Assign(form, "presentationScopeDropdown", scope);
-        Button missionReports = Button(
-            "MissionReportsToggle",
-            fields.ScrollArea.ContentRoot,
-            "Show reports"
-        );
+        Button missionReports = Button("MissionReportsToggle", fields.transform, "Show reports");
         missionReports.gameObject.SetActive(false);
         Assign(form, "missionReportsToggle", missionReports);
         Button removeMessage = PlainButton(
@@ -882,7 +863,6 @@ public static class ContentPackEditorPrefabBuilder
         Rect(range.rectTransform, 12, 8, 278, 24);
         range.gameObject.SetActive(false);
         Assign(modelPreview, "rangeReadout", range);
-        Assign(modelPreview, "previewShader", LoadModelShader(_shipPreviewShaderFile));
         Assign(modelPreview, "weaponPreviewShader", Shader.Find("Rebellion/Tactical fighter"));
         Assign(form, "modelPreview", modelPreview);
         Assign(form, "modelImage", image);
@@ -917,6 +897,15 @@ public static class ContentPackEditorPrefabBuilder
 
         RectTransform actions = Layer("ModelActions", card.transform);
         Assign(form, "modelActions", actions);
+        TMP_Dropdown variants = Dropdown("MaterialVariant", actions);
+        TMP_Dropdown clips = Dropdown("ModelAnimation", actions);
+        TMP_Dropdown cameras = Dropdown("ModelCamera", actions);
+        Assign(modelPreview, "variantDropdown", variants);
+        Assign(modelPreview, "clipDropdown", clips);
+        Assign(modelPreview, "cameraDropdown", cameras);
+        variants.gameObject.SetActive(false);
+        clips.gameObject.SetActive(false);
+        cameras.gameObject.SetActive(false);
         Button resetView = Button("ResetModelView", actions, "Reset view");
         Assign(form, "resetModelViewButton", resetView);
         Assign(form, "resetModelViewLabel", resetView.GetComponentInChildren<TMP_Text>());
@@ -1067,20 +1056,8 @@ public static class ContentPackEditorPrefabBuilder
         camera.backgroundColor = Color.clear;
         camera.clearFlags = CameraClearFlags.SolidColor;
         camera.nearClipPlane = 0.01f;
-        UrpRenderTargetBuilder.ConfigureCamera(camera);
+        UrpRenderTargetBuilder.ConfigureShipPreviewCamera(camera);
         return camera;
-    }
-
-    /// <summary>
-    /// Loads a glTFast shader so the generated scene retains the actual asset reference.
-    /// </summary>
-    /// <param name="fileName">The shader path relative to glTFast's shader directory.</param>
-    /// <returns>The shader shipped with the editor.</returns>
-    private static Shader LoadModelShader(string fileName)
-    {
-        string path = _modelShaderDirectory + fileName;
-        return AssetDatabase.LoadAssetAtPath<Shader>(path)
-            ?? throw new FileNotFoundException("A required glTF shader is missing.", path);
     }
 
     /// <summary>
@@ -1445,7 +1422,7 @@ public static class ContentPackEditorPrefabBuilder
         ((RectTransform)import.transform).anchorMin = ((RectTransform)import.transform).anchorMax =
             Vector2.one;
         ((RectTransform)import.transform).anchoredPosition = new Vector2(-100, -8);
-        Button preview = PlainButton("Preview", root, "Preview");
+        Button preview = Button("Preview", root, "Preview");
         Rect((RectTransform)preview.transform, 0, 8, 80, 34);
         ((RectTransform)preview.transform).anchorMin = (
             (RectTransform)preview.transform
@@ -1455,6 +1432,7 @@ public static class ContentPackEditorPrefabBuilder
         Stretch((RectTransform)choice.transform, 244, 8, 14, 22);
         UICheckboxView checkbox = Checkbox(root);
         Rect((RectTransform)checkbox.transform, 244, 12, 160, 28);
+        Stretch(checkbox.GetComponentInChildren<TMP_Text>(true).rectTransform, 32);
         TextMeshProUGUI error = Label("Error", root, string.Empty, 12);
         Button revert = PlainButton("Revert", root, "Revert");
         revert
@@ -1971,18 +1949,36 @@ public static class ContentPackEditorPrefabBuilder
         rect.sizeDelta = new Vector2(640, 600);
         TextMeshProUGUI title = Label("Heading", rect, "New game pack", 24);
         Rect(title.rectTransform, 28, 24, 584, 40);
-        TMP_InputField id = Input("PackID", rect, "my-game-pack");
+        RectTransform identity = Layer("Identity", rect);
+        Rect(identity, 0, 0, 640, 220);
+        TMP_InputField id = Input("PackID", identity, "my-game-pack");
         Rect((RectTransform)id.transform, 28, 176, 380, 36);
-        TMP_InputField name = Input("DisplayName", rect, "Display name");
+        TMP_InputField name = Input("DisplayName", identity, "Display name");
         Rect((RectTransform)name.transform, 28, 102, 584, 36);
-        TMP_InputField version = Input("Version", rect, "1.0.0");
+        TMP_InputField version = Input("Version", identity, "1.0.0");
         Rect((RectTransform)version.transform, 428, 176, 184, 36);
-        TMP_Dropdown pack = Dropdown("PackChoice", rect);
-        Rect((RectTransform)pack.transform, 28, 250, 584, 36);
-        TMP_InputField folder = Input("Location", rect, "Parent folder");
-        Rect((RectTransform)folder.transform, 28, 326, 482, 36);
-        Button browse = Button("BrowseFolder", rect, "Browse...");
-        Rect((RectTransform)browse.transform, 522, 326, 90, 36);
+        RectTransform compatibility = Layer("Compatibility", rect);
+        Rect(compatibility, 28, 226, 584, 60);
+        TextMeshProUGUI typeLabel = Label("TypeLabel", compatibility, "Mod type", 14);
+        Rect(typeLabel.rectTransform, 0, 0, 212, 20);
+        TMP_Dropdown type = Dropdown("ModType", compatibility);
+        Rect((RectTransform)type.transform, 0, 24, 212, 36);
+        TextMeshProUGUI baseLabel = Label("BaseLabel", compatibility, "Base game pack *", 14);
+        TMP_Dropdown pack = Dropdown("PackChoice", compatibility);
+        TextMeshProUGUI previewLabel = Label("PreviewLabel", compatibility, "Preview using", 14);
+        Rect(previewLabel.rectTransform, 0, 74, 584, 20);
+        BuildCaptionHelp(typeLabel);
+        BuildCaptionHelp(baseLabel);
+        BuildCaptionHelp(previewLabel);
+        TMP_Dropdown preview = Dropdown("PreviewPack", compatibility);
+        Rect((RectTransform)preview.transform, 0, 98, 584, 36);
+        RectTransform location = Layer("Destination", rect);
+        Rect(location, 28, 302, 584, 60);
+        Rect(Label("FolderLabel", location, "Location *", 14).rectTransform, 0, 0, 584, 20);
+        TMP_InputField folder = Input("Location", location, "Parent folder");
+        Rect((RectTransform)folder.transform, 0, 24, 482, 36);
+        Button browse = Button("BrowseFolder", location, "Browse...");
+        Rect((RectTransform)browse.transform, 494, 24, 90, 36);
         TextMeshProUGUI help = Label("Help", rect, string.Empty, 14, true);
         TextMeshProUGUI destination = Label("PackFolder", rect, string.Empty, 14, true);
         Rect(destination.rectTransform, 28, 370, 584, 48);
@@ -1999,14 +1995,18 @@ public static class ContentPackEditorPrefabBuilder
         Button cancel = Button("Cancel", rect, "Cancel");
         Rect((RectTransform)cancel.transform, 322, 536, 110, 36);
         Assign(view, "packDialog", dialog);
-        TextMeshProUGUI nameLabel = Label("NameLabel", rect, "Game pack name *", 14);
+        TextMeshProUGUI nameLabel = Label("NameLabel", identity, "Game pack name *", 14);
         Rect(nameLabel.rectTransform, 28, 78, 584, 20);
-        TextMeshProUGUI idLabel = Label("IDLabel", rect, "Game pack ID *", 14);
+        TextMeshProUGUI idLabel = Label("IDLabel", identity, "Game pack ID *", 14);
         Rect(idLabel.rectTransform, 28, 152, 380, 20);
-        Rect(Label("VersionLabel", rect, "Version *", 14).rectTransform, 428, 152, 184, 20);
-        TextMeshProUGUI baseLabel = Label("BaseLabel", rect, "Base game pack *", 14);
-        Rect(baseLabel.rectTransform, 28, 226, 584, 20);
-        Rect(Label("FolderLabel", rect, "Location *", 14).rectTransform, 28, 302, 584, 20);
+        Rect(Label("VersionLabel", identity, "Version *", 14).rectTransform, 428, 152, 184, 20);
+        Assign(dialog, "identity", identity);
+        Assign(dialog, "location", location);
+        Assign(dialog, "compatibility", compatibility);
+        Assign(dialog, "typeLabel", typeLabel);
+        Assign(dialog, "modType", type);
+        Assign(dialog, "previewLabel", previewLabel);
+        Assign(dialog, "previewPack", preview);
         Assign(dialog, "newIDInput", id);
         Assign(dialog, "newNameInput", name);
         Assign(dialog, "newVersionInput", version);
@@ -2517,6 +2517,7 @@ public static class ContentPackEditorPrefabBuilder
         title.fontStyle = FontStyles.Bold;
         Assign(view, "pageTitle", title);
         RectTransform actions = ActionRow(rect, 32, 48);
+        ActionButton(view, actions, "_cleanupButton", "Clean up…", 0, 0, 128, true);
         ActionButton(view, actions, "refreshButton", "Refresh", 0, 0, 128, true);
 
         ActionButton(view, actions, "importButton", "Install from file…", 0, 0, 208);
@@ -3036,7 +3037,8 @@ public static class ContentPackEditorPrefabBuilder
         bool plain = false
     )
     {
-        Button button = plain ? PlainButton(field, parent, label) : Button(field, parent, label);
+        string name = field.TrimStart('_');
+        Button button = plain ? PlainButton(name, parent, label) : Button(name, parent, label);
         Rect((RectTransform)button.transform, left, top, width, 44);
         Assign(view, field, button);
         return button;

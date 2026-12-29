@@ -2,9 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Rebellion.Game;
+using Rebellion.Game.Combat;
+using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Messages;
 using Rebellion.Game.Results;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.SceneGraph;
 using Rebellion.Util.Logging;
@@ -128,7 +131,7 @@ namespace Rebellion.Gameplay
                         result.BombardmentStrength - result.ShieldStrength
                     );
 
-                    ResolveStrikes(targetPlanet, defenderId, type, result);
+                    ResolveStrikes(result);
                 }
 
                 if (result.DestroyedRegiments.Count > 0)
@@ -192,23 +195,21 @@ namespace Rebellion.Gameplay
         /// <param name="result">The completed bombardment result.</param>
         private static void RecordUnitOutcomes(BombardmentResult result)
         {
+            IEnumerable<ISceneNode> losses = result
+                .Events.OfType<GameObjectDestroyedResult>()
+                .Select(destruction => destruction.DestroyedObject)
+                .OfType<ISceneNode>();
             CombatUnitSnapshot.RecordOutcomes(
                 result.AttackingUnits,
                 result.AttackerShipDamage.Select(damage => damage.Ship),
-                result.DestroyedCapitalShips
+                losses
             );
             CombatUnitSnapshot.RecordOutcomes(
                 result.DefendingUnits,
                 null,
-                result
-                    .DestroyedBuildings.Cast<ISceneNode>()
-                    .Concat(result.DestroyedRegiments.Cast<ISceneNode>())
-                    .Concat(
-                        result
-                            .Events.OfType<GameObjectDestroyedResult>()
-                            .Select(destruction => destruction.DestroyedObject)
-                            .OfType<ISceneNode>()
-                    )
+                losses
+                    .Concat(result.DestroyedBuildings)
+                    .Concat(result.DestroyedRegiments)
                     .Concat(
                         result
                             .Events.OfType<OfficerKilledResult>()
@@ -288,21 +289,26 @@ namespace Rebellion.Gameplay
                 if (damage <= 0)
                     continue;
 
-                bool wasDamaged = ship.IsDamaged();
+                bool hadHullDamage = ship.HasHullDamage;
                 int hullBefore = ship.CurrentHullStrength;
                 ship.CurrentHullStrength = Math.Max(0, hullBefore - damage);
+                ComponentDamageResult[] componentDamage =
+                    ship.CurrentHullStrength > 0
+                        ? ApplyBombardmentComponentDamage(ship, damage)
+                        : null;
                 result.AttackerShipDamage.Add(
                     new ShipDamageResult
                     {
                         Ship = ship,
                         HullBefore = hullBefore,
                         HullAfter = ship.CurrentHullStrength,
+                        ComponentDamage = componentDamage,
                     }
                 );
 
                 if (ship.CurrentHullStrength > 0)
                 {
-                    if (!wasDamaged && ship.IsDamaged())
+                    if (!hadHullDamage && ship.HasHullDamage)
                     {
                         shipyardLocations ??= RecoveryLocationRules.BuildShipyardIndex(_game);
                         ship.ScheduleRepair(
@@ -330,6 +336,55 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
+        /// Applies the system-damage roll produced by nonlethal planetary defense fire.
+        /// </summary>
+        /// <param name="ship">The surviving ship receiving the damage.</param>
+        /// <param name="hullDamage">The hull damage delivered by the defense weapons.</param>
+        /// <returns>The changed installed-component states, or null when no system changed.</returns>
+        private ComponentDamageResult[] ApplyBombardmentComponentDamage(
+            CapitalShip ship,
+            int hullDamage
+        )
+        {
+            int hullBefore = hullDamage + ship.CurrentHullStrength;
+            int damagePercent = hullBefore > 0 ? (int)((long)100 * hullDamage / hullBefore) : 0;
+            if (_provider.NextInt(0, 50) + damagePercent < 50)
+                return null;
+
+            ship.Components.AssignMissingComponentIDs();
+            ShipComponent[] parts = ship.Components.EnumerateComponents().ToArray();
+            double?[] previousHealth = parts.Select(part => part.CurrentHealth).ToArray();
+            var damage = new SpaceCombatComponentDamage(ship.Components, detached: false);
+            int outcome = _provider.NextInt(0, 50);
+            if (outcome < 16)
+                damage.ApplySystemHit(TacticalShipSystem.Shields);
+            else if (outcome < 31)
+                damage.ApplySystemHit(TacticalShipSystem.Weapons);
+            else if (outcome < 41)
+                damage.ApplySystemHit(TacticalShipSystem.TractorBeam);
+            else if (outcome < 46)
+                damage.ApplySystemHit(TacticalShipSystem.Engines);
+            else
+                damage.DisableNextDrive();
+
+            List<ComponentDamageResult> changes = null;
+            for (int index = 0; index < parts.Length; index++)
+            {
+                ShipComponent part = parts[index];
+                if (part.CurrentHealth == previousHealth[index])
+                    continue;
+                (changes ??= new()).Add(
+                    new ComponentDamageResult
+                    {
+                        ComponentID = part.ComponentID,
+                        CurrentHealth = part.CurrentHealth ?? part.Health,
+                    }
+                );
+            }
+            return changes?.ToArray();
+        }
+
+        /// <summary>
         /// Records embarked starfighters, regiments, and special-forces units that are destroyed
         /// with a carrier by planetary defense fire. Officers remain eligible for
         /// post-destruction relocation.
@@ -343,12 +398,12 @@ namespace Rebellion.Gameplay
             ICollection<GameResult> events
         )
         {
-            IEnumerable<IGameEntity> destroyedUnits = ship.GetChildren<Starfighter>(
+            IEnumerable<IMovable> destroyedUnits = ship.GetEmbarkedUnits<Starfighter>(
                     includeDisabled: true
                 )
-                .Cast<IGameEntity>()
-                .Concat(ship.GetChildren<Regiment>(includeDisabled: true))
-                .Concat(ship.GetChildren<SpecialForces>(includeDisabled: true));
+                .Cast<IMovable>()
+                .Concat(ship.GetEmbarkedUnits<Regiment>(includeDisabled: true))
+                .Concat(ship.GetEmbarkedUnits<SpecialForces>(includeDisabled: true));
             foreach (IGameEntity unit in destroyedUnits)
             {
                 events.Add(
@@ -366,27 +421,20 @@ namespace Rebellion.Gameplay
         /// <summary>
         /// Resolves the available bombardment strike attempts against eligible targets.
         /// </summary>
-        /// <param name="planet">Planet containing the targets.</param>
-        /// <param name="defenderId">Defending faction instance ID.</param>
-        /// <param name="type">Bombardment mode controlling eligible target lanes.</param>
-        /// <param name="result">Bombardment result receiving successful strikes.</param>
-        private void ResolveStrikes(
-            Planet planet,
-            string defenderId,
-            BombardmentType type,
-            BombardmentResult result
-        )
+        /// <param name="result">The bombardment in progress.</param>
+        private void ResolveStrikes(BombardmentResult result)
         {
-            if (type == BombardmentType.Military && result.StrikeAttempts > 0)
+            Planet planet = result.Planet;
+            if (result.Type == BombardmentType.Military && result.StrikeAttempts > 0)
             {
-                int militaryTargetCount = BuildTargets(planet, defenderId, type).Count;
+                int militaryTargetCount = BuildTargets(result).Count;
                 if (_provider.NextInt(0, militaryTargetCount + 1) == 0)
                     TryStrikeCivilianTarget(planet, result);
             }
 
             for (int attempt = 0; attempt < result.StrikeAttempts; attempt++)
             {
-                List<BombardmentTarget> targets = BuildTargets(planet, defenderId, type);
+                List<BombardmentTarget> targets = BuildTargets(result);
                 if (targets.Count == 0)
                     break;
 
@@ -419,16 +467,12 @@ namespace Rebellion.Gameplay
         /// <summary>
         /// Builds the currently eligible target list for a bombardment mode.
         /// </summary>
-        /// <param name="planet">Planet containing potential targets.</param>
-        /// <param name="defenderId">Defending faction instance ID.</param>
-        /// <param name="type">Bombardment mode controlling eligible target lanes.</param>
+        /// <param name="result">The bombardment in progress.</param>
         /// <returns>The ordered list of eligible targets.</returns>
-        private List<BombardmentTarget> BuildTargets(
-            Planet planet,
-            string defenderId,
-            BombardmentType type
-        )
+        private List<BombardmentTarget> BuildTargets(BombardmentResult result)
         {
+            Planet planet = result.Planet;
+            BombardmentType type = result.Type;
             List<BombardmentTarget> targets = new List<BombardmentTarget>();
             if (
                 type
@@ -437,7 +481,7 @@ namespace Rebellion.Gameplay
                     or BombardmentType.DestroyPlanet
             )
             {
-                targets.AddRange(BuildMilitaryTargets(planet, defenderId));
+                targets.AddRange(BuildMilitaryTargets(result));
             }
 
             if (
@@ -459,16 +503,16 @@ namespace Rebellion.Gameplay
         /// <summary>
         /// Builds the active military targets on a planet.
         /// </summary>
-        /// <param name="planet">Planet containing potential targets.</param>
-        /// <param name="defenderId">Defending faction instance ID.</param>
+        /// <param name="result">The bombardment in progress.</param>
         /// <returns>Defending regiments, defense facilities, and an eligible headquarters.</returns>
-        private List<BombardmentTarget> BuildMilitaryTargets(Planet planet, string defenderId)
+        private List<BombardmentTarget> BuildMilitaryTargets(BombardmentResult result)
         {
+            Planet planet = result.Planet;
+            string defenderId = result.DefenderOwnerInstanceID;
             List<BombardmentTarget> targets = planet
                 .GetAllRegiments()
                 .Where(regiment =>
-                    BombardmentQueries.IsActiveBombardmentUnit(regiment)
-                    && regiment.GetOwnerInstanceID() == defenderId
+                    regiment.IsAtAssignedContainer() && regiment.GetOwnerInstanceID() == defenderId
                 )
                 .Select(regiment => new BombardmentTarget
                 {
@@ -482,7 +526,7 @@ namespace Rebellion.Gameplay
                 planet
                     .GetAllBuildings()
                     .Where(building =>
-                        BombardmentQueries.IsActiveBombardmentUnit(building)
+                        building.IsAtAssignedContainer()
                         && BombardmentQueries.IsBombardmentDefenseFacility(building)
                     )
                     .Select(building => new BombardmentTarget
@@ -493,12 +537,16 @@ namespace Rebellion.Gameplay
                     })
             );
 
-            if (CanBombardHeadquarters(planet, defenderId))
+            if (
+                !result.HeadquartersDestroyed
+                && TryGetHeadquartersTarget(planet, defenderId, out Building headquarters)
+            )
             {
                 targets.Add(
                     new BombardmentTarget
                     {
                         Type = BombardmentTargetType.Headquarters,
+                        Entity = headquarters,
                         Resistance = _game.Config.Combat.Bombardment.HeadquartersResistance,
                     }
                 );
@@ -517,7 +565,7 @@ namespace Rebellion.Gameplay
             return planet
                 .GetAllBuildings()
                 .Where(building =>
-                    BombardmentQueries.IsActiveBombardmentUnit(building)
+                    building.IsAtAssignedContainer()
                     && BombardmentQueries.IsCivilianTarget(building)
                 )
                 .Select(building => new BombardmentTarget
@@ -586,8 +634,13 @@ namespace Rebellion.Gameplay
                     result.DestroyedRegiments.Add(regiment);
                     _game.DeleteNode(regiment);
                     break;
+                case BombardmentTargetType.Headquarters:
                 case BombardmentTargetType.Building:
-                    Building building = (Building)target.Entity;
+                    if (target.Type == BombardmentTargetType.Headquarters)
+                        result.HeadquartersDestroyed = true;
+                    if (target.Entity is not Building building)
+                        break;
+
                     result.DestroyedBuildings.Add(building);
                     if (string.IsNullOrEmpty(building.OwnerInstanceID))
                     {
@@ -597,9 +650,6 @@ namespace Rebellion.Gameplay
                     {
                         _game.DeleteNode(building);
                     }
-                    break;
-                case BombardmentTargetType.Headquarters:
-                    result.HeadquartersDestroyed = true;
                     break;
                 case BombardmentTargetType.EnergyCapacity:
                     planet.EnergyCapacity--;
@@ -619,14 +669,34 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="planet">Planet containing the headquarters.</param>
         /// <param name="defenderId">Defending faction instance ID.</param>
-        /// <returns>True when the headquarters exists and its faction permits bombardment.</returns>
-        private bool CanBombardHeadquarters(Planet planet, string defenderId)
+        /// <param name="headquarters">The defending mobile facility, or null for a fixed headquarters.</param>
+        /// <returns>True when the headquarters is present and vulnerable to bombardment.</returns>
+        private bool TryGetHeadquartersTarget(
+            Planet planet,
+            string defenderId,
+            out Building headquarters
+        )
         {
-            return planet.IsHeadquarters
-                && !string.IsNullOrEmpty(defenderId)
-                && _game
-                    .GetFactionByOwnerInstanceID(defenderId)
-                    .Settings.Headquarters?.IsBombardable == true;
+            headquarters = null;
+            if (string.IsNullOrEmpty(defenderId))
+                return false;
+
+            Faction defender = _game.GetFactionByOwnerInstanceID(defenderId);
+            HeadquartersSettings settings = defender.Settings.Headquarters;
+            if (!settings.IsBombardable || defender.HasLostHeadquarters)
+                return false;
+            if (!settings.IsMobile)
+                return planet.IsHeadquarters;
+
+            headquarters = planet
+                .GetChildren<Building>()
+                .FirstOrDefault(building =>
+                    building.InstanceID == defender.HeadquartersUnitInstanceID
+                    && building.BuildingType == BuildingType.Headquarters
+                    && building.OwnerInstanceID == defenderId
+                    && building.IsAtAssignedContainer()
+                );
+            return headquarters != null;
         }
 
         /// <summary>
@@ -649,8 +719,12 @@ namespace Rebellion.Gameplay
 
             foreach (
                 IManufacturable unit in planet
-                    .GetChildren<IManufacturable>()
-                    .Where(BombardmentQueries.IsActiveBombardmentUnit)
+                    .GetChildren<IManufacturable>(includeDisabled: true)
+                    .Where(unit =>
+                        unit.IsActive()
+                        || unit is Building { BuildingType: BuildingType.Headquarters }
+                    )
+                    .Where(unit => unit.IsAtAssignedContainer())
                     .ToList()
             )
             {
@@ -678,8 +752,12 @@ namespace Rebellion.Gameplay
                     _game.DeleteNode(unit);
             }
 
-            if (planet.IsHeadquarters)
-                result.HeadquartersDestroyed = true;
+            result.HeadquartersDestroyed =
+                planet.IsHeadquarters
+                || (
+                    string.IsNullOrEmpty(result.DefenderOwnerInstanceID)
+                    && HeadquartersQueries.GetFixedHeadquartersFaction(_game, planet) != null
+                );
 
             _game.NeutralizeDestroyedPlanet(planet);
 

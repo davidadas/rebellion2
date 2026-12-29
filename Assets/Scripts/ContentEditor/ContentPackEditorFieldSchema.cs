@@ -170,6 +170,8 @@ internal static class ContentPackEditorFieldSchema
     private static Type GetChildType(Type parentType, XElement element)
     {
         parentType = Nullable.GetUnderlyingType(parentType) ?? parentType;
+        if (parentType == typeof(MainMenuLayout) && element.Name == "Control")
+            return typeof(MainMenuControlLayout);
         if (TypeHelper.IsDictionary(parentType))
             return typeof(KeyValuePair<,>).MakeGenericType(parentType.GetGenericArguments());
         if (

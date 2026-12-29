@@ -239,7 +239,6 @@ namespace Rebellion.Tactical
             unit.Unit switch
             {
                 CapitalShip ship => ship.GetInstalledComponents(),
-                Starfighter fighter => fighter.Components.EnumerateComponents(),
                 _ => Enumerable.Empty<ShipComponent>(),
             };
 

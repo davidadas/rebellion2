@@ -131,7 +131,13 @@ public static class CombatLabBatch
                 );
             else
             {
-                var encounter = CreateEncounter(pack, first, second, runSeed);
+                (
+                    GameRoot Game,
+                    Planet Planet,
+                    SpaceCombatDecision Decision,
+                    ActiveBattle Battle,
+                    TacticalCombatSession Session
+                ) encounter = CreateEncounter(pack, first, second, runSeed);
                 encounter.Session.AttackRunMovieRequested += movie => movie.Complete();
                 encounter.Session.SetAutomated(CombatSide.Attacker, true);
                 encounter.Session.SetAutomated(CombatSide.Defender, true);
@@ -437,9 +443,9 @@ public static class CombatLabBatch
             localClock: () => DateTimeOffset.FromUnixTimeSeconds(seed),
             starfighterTypes: pack.GameData.Starfighters
         );
-        if (!factory.TryPrepare(decision, out var roster))
+        if (!factory.TryPrepare(decision, out TacticalCombatFactory.EncounterRoster roster))
             throw new InvalidOperationException("The selected forces could not be deployed.");
-        var encounter = factory.Create(roster);
+        (ActiveBattle Battle, TacticalCombatSession Session) encounter = factory.Create(roster);
         session = encounter.Session;
         return (game, planet, decision, encounter.Battle, encounter.Session);
 
@@ -468,7 +474,13 @@ public static class CombatLabBatch
         string directory
     )
     {
-        var encounter = CreateEncounter(pack, attacker, defender, seed);
+        (
+            GameRoot Game,
+            Planet Planet,
+            SpaceCombatDecision Decision,
+            ActiveBattle Battle,
+            TacticalCombatSession Session
+        ) encounter = CreateEncounter(pack, attacker, defender, seed);
         encounter.Session.IsPaused = true;
         encounter.Session.CaptureForSave();
         encounter.Battle.Resume.AttackerFleetIDs.AddRange(
