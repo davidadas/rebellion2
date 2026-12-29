@@ -2557,7 +2557,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         int left = 4
     )
     {
-        Texture2D texture = ResolveArtworkTexture(field);
+        Texture2D texture = ResolveArtworkPreviewTexture(field);
         if (texture == null)
             return 0;
         artworkTheme = ResolveUnitFactionTheme();
@@ -3297,7 +3297,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         var outputs = fields
             .Select(field =>
             {
-                Texture2D texture = ResolveArtworkTexture(field);
+                Texture2D texture = ResolveArtworkPreviewTexture(field);
                 bool found = TryGetArtworkDimensions(field, out Vector2Int dimensions);
                 if (useSourceDimensions)
                 {
@@ -3420,7 +3420,12 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 if (ContentEditorUnitArtworkLayout.IsIllustration(field))
                 {
                     var peer = outputs.FirstOrDefault(output => output.Field != field);
-                    if (peer?.Texture != null && peer.Field.Value != field.Value)
+                    if (
+                        peer != null
+                        && !string.IsNullOrWhiteSpace(peer.Field.Value)
+                        && ResolveArtworkTexture(peer.Field) != null
+                        && peer.Field.Value != field.Value
+                    )
                     {
                         const int importWidth = 120;
                         const int actionGap = 8;
@@ -3701,7 +3706,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             field.MemberName == members.Normal
         );
         ContentPackEditorField baseField =
-            preferredBase != null && ResolveArtworkTexture(preferredBase) != null
+            preferredBase != null && ResolveArtworkPreviewTexture(preferredBase) != null
                 ? preferredBase
                 : normalFields.FirstOrDefault(field => field.MemberName == "DisplayImagePath")
                     ?? normalFields.FirstOrDefault();
@@ -3743,17 +3748,17 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         Texture2D officerTravelArtwork = null;
         if (officer)
         {
-            ContentPackEditorField travelSource = transit;
-            if (string.IsNullOrEmpty(travelSource?.Value))
+            officerTravelArtwork = ResolveArtworkPreviewTexture(transit);
+            if (officerTravelArtwork == null)
             {
                 string fallbackMember = largeOfficerCard
                     ? "InTransitSmallImagePath"
                     : "InTransitImagePath";
-                travelSource = stateFields.FirstOrDefault(field =>
+                ContentPackEditorField fallbackTravel = stateFields.FirstOrDefault(field =>
                     field.MemberName == fallbackMember
                 );
+                officerTravelArtwork = ResolveArtworkPreviewTexture(fallbackTravel);
             }
-            officerTravelArtwork = ResolveArtworkTexture(travelSource);
         }
 
         bool regiment = selectedRecord.Kind == "Regiment";
@@ -3807,7 +3812,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         if (damage == null && transit != null)
             states.Add(("Combined", new[] { transit }, null, true));
 
-        Texture2D baseTexture = ResolveArtworkTexture(baseField);
+        Texture2D baseTexture = ResolveArtworkPreviewTexture(baseField);
         var gameplayBackground = showStateArtworkBackground
             ? GetGameplayArtworkBackground(artworkFrame)
             : default;
@@ -3852,7 +3857,9 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 officerTransit && !largeOfficerCard ? officerTravelArtwork : null;
             Texture2D[] overlays = layers
                 .Where(field => !officerTransit || field != transit)
-                .Select(field => ResolveArtworkTexture(field == transit ? transitArtwork : field))
+                .Select(field =>
+                    ResolveArtworkPreviewTexture(field == transit ? transitArtwork : field)
+                )
                 .Where(texture => texture != null)
                 .ToArray();
             bool hasStateArtwork = overlays.Length > 0;
@@ -3910,7 +3917,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             var overlayRoles = layers
                 .Where(field =>
                     (!officerTransit || field != transit)
-                    && ResolveArtworkTexture(field == transit ? transitArtwork : field) != null
+                    && ResolveArtworkPreviewTexture(field == transit ? transitArtwork : field)
+                        != null
                 )
                 .Select(field =>
                     field == captured ? GameplayArtworkLayer.Captured
@@ -4519,6 +4527,30 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     }
 
     /// <summary>
+    /// Resolves an artwork field for preview, falling back to the officer's default slot when a
+    /// trained artwork override is unset.
+    /// </summary>
+    /// <param name="field">The optional image field.</param>
+    /// <param name="readable">Whether a CPU-readable copy is required for software compositing.</param>
+    /// <returns>The authored texture, the officer's default preview texture, or null.</returns>
+    private Texture2D ResolveArtworkPreviewTexture(
+        ContentPackEditorField field,
+        bool readable = false
+    )
+    {
+        Texture2D authored = ResolveArtworkTexture(field, readable);
+        if (
+            authored != null
+            || field?.Record?.Kind != nameof(Officer)
+            || field.Container?.Name.LocalName
+                != ContentEditorInspectorLayout.JediImageSetElementName
+            || !string.IsNullOrWhiteSpace(field.Value)
+        )
+            return authored;
+        return ResolveArtworkTexture(field.Record.GetField(field.MemberName), readable);
+    }
+
+    /// <summary>
     /// Resolves a unit override first and then the matching faction theme background.
     /// </summary>
     /// <param name="overrideField">The unit's optional background field.</param>
@@ -4531,6 +4563,18 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     {
         if (!string.IsNullOrWhiteSpace(overrideField?.Value))
             return ResolveArtworkTexture(overrideField, readable);
+        if (
+            overrideField?.Record?.Kind == nameof(Officer)
+            && overrideField.Container?.Name.LocalName
+                == ContentEditorInspectorLayout.JediImageSetElementName
+        )
+        {
+            ContentPackEditorField defaultOverride = overrideField.Record.GetField(
+                overrideField.MemberName
+            );
+            if (!string.IsNullOrWhiteSpace(defaultOverride?.Value))
+                return ResolveArtworkTexture(defaultOverride, readable);
+        }
         FactionTheme theme = ResolveUnitFactionTheme();
         string address = theme?.ArtworkDefaults?.GetBackgroundImagePath(selectedRecord.Kind);
         if (string.IsNullOrWhiteSpace(address))

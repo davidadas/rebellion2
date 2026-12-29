@@ -9614,6 +9614,42 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
+        public void Render_UnsetJediArtworkSlots_ShowsDefaultOfficerPreviewWithoutMutatingXml()
+        {
+            ContentPackEditorRecord officer = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .First(record => record.Kind == "Officer" && record.Catalog.Faction == "Alliance");
+            project.SetField(officer.GetField("JediProbability"), "50");
+            officer.Element.Element("JediImageSet")?.Remove();
+
+            SelectRecord(officer);
+            RenderSection("Artwork");
+            Texture defaultDisplay = view.GetComponentsInChildren<RawImage>(true)
+                .Single(image => image.name == "Output-DisplayImagePath")
+                .texture;
+            Assert.IsNotNull(defaultDisplay);
+
+            TMP_Dropdown selector = view.GetComponentsInChildren<TMP_Dropdown>(true)
+                .Single(dropdown => dropdown.name == "OfficerArtworkSetSelector");
+            selector.value = 1;
+
+            Texture jediDisplay = view.GetComponentsInChildren<RawImage>(true)
+                .Single(image => image.name == "Output-DisplayImagePath")
+                .texture;
+            Assert.AreSame(defaultDisplay, jediDisplay);
+            Assert.IsNull(officer.Element.Element("JediImageSet"));
+            Assert.IsEmpty(
+                view.GetComponentsInChildren<Button>()
+                    .Where(button => button.name == "GenerateArtworkCuts")
+            );
+            Assert.IsEmpty(
+                view.GetComponentsInChildren<Button>()
+                    .Where(button => button.name.StartsWith("ReuseIllustration-", StringComparison.Ordinal))
+            );
+        }
+
+        [Test]
         public void Render_UnitArtworkWithLargeImage_OffersGenerationForOrdinaryOutputs()
         {
             ContentPackEditorRecord unit = project
