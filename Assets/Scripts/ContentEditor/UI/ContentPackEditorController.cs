@@ -151,6 +151,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
             view.ApplySettings(settings);
             view.ColorModeChanged += RememberColorMode;
             view.EditingModeChanged += RememberEditingMode;
+            view.CodeNoticeAcknowledged += AcknowledgeCodeNotice;
             view.LayoutChanged += RememberLayout;
             applicationAssets = new ContentAssets(
                 new ContentFileResolver(contentRootPath, contentRootPath)
@@ -229,6 +230,12 @@ public sealed class ContentPackEditorController : MonoBehaviour
     {
         RunOperation(() => settingsManager.AcknowledgeAlphaNotice());
     }
+
+    /// <summary>
+    /// Saves the editor's C# compatibility acknowledgement independently of code approvals.
+    /// </summary>
+    private void AcknowledgeCodeNotice() =>
+        RunOperation(() => settingsManager.AcknowledgeCodeNotice());
 
     /// <summary>
     /// Routes native key events without losing repeated shortcuts between rendered frames.
@@ -328,6 +335,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
             view.ExitRequested -= RequestQuit;
             view.ColorModeChanged -= RememberColorMode;
             view.EditingModeChanged -= RememberEditingMode;
+            view.CodeNoticeAcknowledged -= AcknowledgeCodeNotice;
             view.LayoutChanged -= RememberLayout;
             view.PlayRequested -= PlayGame;
             view.BuildRequested -= Build;

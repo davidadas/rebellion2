@@ -81,6 +81,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     private CanvasGroup projectInteraction;
     private bool editingProject;
     private bool advancedEditing;
+    private bool codeNoticeAcknowledged;
     private bool packageOperationActive;
 
     [SerializeField]
@@ -392,6 +393,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     public event Action<ContentEditorPlayOptions> PlayRequested;
 
     internal event Action BuildRequested;
+    internal event Action CodeNoticeAcknowledged;
     internal event Action CreateCodeRequested;
     internal event Action CleanCodeRequested;
     internal event Action<string, bool> OpenCodeRequested;
@@ -653,7 +655,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         thunderstoreConnectionButton.onClick.AddListener(RequestThunderstoreConnection);
         editButton.onClick.AddListener(ShowEditMenu);
         viewButton.onClick.AddListener(ShowViewMenu);
-        codeButton.onClick.AddListener(ShowCodeMenu);
+        codeButton.onClick.AddListener(() => UseCode(ShowCodeMenu));
         testButton.onClick.AddListener(ShowTestMenu);
         RefreshCodeMenu();
         foreach (MenuBarHeadingView heading in menuHeadings)
@@ -2176,6 +2178,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <param name="settings">The saved application preferences.</param>
     public void ApplySettings(ContentEditorSettings settings)
     {
+        codeNoticeAcknowledged = settings.CodeNoticeAcknowledged;
         SetColorMode(settings.ColorMode);
         SetEditingMode(settings.AdvancedEditing);
         workbenchLayout.SetZoom(settings.Zoom);
@@ -2482,13 +2485,18 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// </summary>
     /// <param name="confirmed">Persists the user's acknowledgement.</param>
     public void ShowAlphaNotice(Action confirmed) =>
-        confirmation.Show(
+        ShowCompatibilityNotice(
             "This editor is in alpha.\n\nProjects may require updates between releases.",
-            "Confirm",
-            confirmed,
-            allowCancel: false,
-            title: "WARNING"
+            confirmed
         );
+
+    /// <summary>
+    /// Requires explicit confirmation before continuing past a compatibility warning.
+    /// </summary>
+    /// <param name="message">The warning to display.</param>
+    /// <param name="confirmed">The operation to resume on confirmation.</param>
+    private void ShowCompatibilityNotice(string message, Action confirmed) =>
+        confirmation.Show(message, "Confirm", confirmed, allowCancel: false, title: "WARNING");
 
     /// <summary>
     /// Displays successful validation or export with reviewable, non-blocking warnings.
@@ -2671,7 +2679,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             KeyCode.B
                 when codeButton.gameObject.activeSelf
                     && new ContentEditorCodeProject(project).Exists => () =>
-                BuildRequested?.Invoke(),
+                UseCode(() => BuildRequested?.Invoke()),
             KeyCode.S => () => SaveRequested?.Invoke(),
             KeyCode.V when key.shift && project != null => () => ValidateRequested?.Invoke(),
             KeyCode.O => RequestOpenPack,
@@ -2775,6 +2783,31 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                     : Vector2.zero
             );
         codeButton.gameObject.SetActive(visible);
+    }
+
+    /// <summary>
+    /// Warns on the first intentional use of C# tools, leaving menu hover navigation uninterrupted.
+    /// </summary>
+    /// <param name="action">The menu or command the author requested.</param>
+    private void UseCode(Action action)
+    {
+        if (codeNoticeAcknowledged)
+        {
+            action();
+            return;
+        }
+
+        menu.Reset();
+        ShowCompatibilityNotice(
+            "C# modding is experimental. The modding API and underlying game code are likely to change between releases."
+                + "\n\nKeep a copy of your source code. Future updates may require you to modify and rebuild your mod.",
+            () =>
+            {
+                codeNoticeAcknowledged = true;
+                CodeNoticeAcknowledged?.Invoke();
+                action();
+            }
+        );
     }
 
     /// <summary>
@@ -4648,7 +4681,12 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             command is ContentEditorMenuCommand action
             && (action.IsApplicationCommand || TryUseProjects())
         )
-            action.Execute();
+        {
+            if (menuAnchor == codeButton)
+                UseCode(action.Execute);
+            else
+                action.Execute();
+        }
     }
 
     /// <summary>
