@@ -246,6 +246,71 @@ namespace Rebellion.Tests.ContentEditor
             StringAssert.DoesNotContain("Parameter name", error.Message);
         }
 
+        [TestCase("ImagePath")]
+        [TestCase("AnimationImagePath")]
+        [TestCase("PressedImagePath")]
+        public void GetFieldErrors_OnlyExitSettingIsMissingArtwork_IdentifiesImage(string member)
+        {
+            using ContentPackEditorProject project = CreateLoadableProject();
+            SetExitLayout(project, new XElement(member, "Pack/Assets/missing.png"));
+
+            var issue = ContentEditorPackValidator.GetFieldErrors(project).Single();
+
+            Assert.AreEqual(member, issue.Field.MemberName);
+            Assert.AreEqual("ExitButton", (string)issue.Field.Container.Attribute("ID"));
+            StringAssert.Contains("File not found", issue.Message);
+        }
+
+        [TestCase(121, 100)]
+        [TestCase(120, 101)]
+        public void GetFieldErrors_MisalignedExitSheet_ReportsRequiredGrid(int width, int height)
+        {
+            using ContentPackEditorProject project = CreateLoadableProject();
+            WriteTestPng(Path.Combine(project.PackRootPath, "Assets", "exit.png"), width, height);
+            SetExitLayout(
+                project,
+                new XElement("X", 25),
+                new XElement("AnimationImagePath", "Pack/Assets/exit.png")
+            );
+
+            var issue = ContentEditorPackValidator.GetFieldErrors(project).Single();
+
+            Assert.AreEqual("AnimationImagePath", issue.Field.MemberName);
+            StringAssert.Contains("6 columns and 5 rows", issue.Message);
+        }
+
+        [Test]
+        public void GetFieldErrors_ExitImageAndAnimation_ReportsConflictingArtwork()
+        {
+            using ContentPackEditorProject project = CreateLoadableProject();
+            WriteTestPng(Path.Combine(project.PackRootPath, "Assets", "exit.png"), 120, 100);
+            SetExitLayout(
+                project,
+                new XElement("ImagePath", "Pack/Assets/exit.png"),
+                new XElement("AnimationImagePath", "Pack/Assets/exit.png")
+            );
+
+            var issue = ContentEditorPackValidator.GetFieldErrors(project).Single();
+
+            Assert.AreEqual("AnimationImagePath", issue.Field.MemberName);
+            StringAssert.Contains("static image", issue.Message);
+        }
+
+        [Test]
+        public void GetFieldErrors_ExitSheetAndPressedImage_AcceptsBoth()
+        {
+            using ContentPackEditorProject project = CreateLoadableProject();
+            WriteTestPng(Path.Combine(project.PackRootPath, "Assets", "exit.png"), 120, 100);
+            WriteTestPng(Path.Combine(project.PackRootPath, "Assets", "pressed.png"), 19, 19);
+            SetExitLayout(
+                project,
+                new XElement("AnimationImagePath", "Pack/Assets/exit.png"),
+                new XElement("PressedImagePath", "Pack/Assets/pressed.png")
+            );
+
+            Assert.IsEmpty(ContentEditorPackValidator.GetFieldErrors(project));
+        }
+
         [Test]
         public void GetFieldErrors_MultipleInvalidSavedFields_ReturnsEveryFailure()
         {

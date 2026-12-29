@@ -23,6 +23,7 @@ public sealed class StrategyDropdownItemView : MonoBehaviour
     [SerializeField]
     private bool preserveAuthoredImageRect;
 
+    private float? nameRightInset;
     private RectInt imageSlot;
     private bool hasImageSlot;
 
@@ -64,6 +65,18 @@ public sealed class StrategyDropdownItemView : MonoBehaviour
     {
         Index = index;
     }
+
+    /// <summary>
+    /// Fits the label and button to the list viewport.
+    /// </summary>
+    /// <param name="width">The available viewport width.</param>
+    internal void SetAvailableWidth(float width) =>
+        UILayout.FitRowWidth(
+            (RectTransform)transform,
+            itemTextField.rectTransform,
+            width,
+            ref nameRightInset
+        );
 
     /// <summary>
     /// Applies one complete dropdown-row presentation snapshot.

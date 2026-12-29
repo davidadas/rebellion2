@@ -351,7 +351,10 @@ public static class UIBuilderMenu
                 continue;
 
             string assetPath = AssetDatabase.GetAssetPath(value);
-            if (!assetPath.StartsWith("Assets/Content/", StringComparison.Ordinal))
+            if (
+                !assetPath.StartsWith("Assets/Content/", StringComparison.Ordinal)
+                && assetPath != MainMenuPrefabBuilder.IconPreviewPath
+            )
                 continue;
 
             property.objectReferenceValue = null;

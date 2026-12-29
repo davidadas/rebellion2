@@ -27,6 +27,8 @@ public sealed class MissionParticipantRowView : MonoBehaviour
     [SerializeField]
     private TextMeshProUGUI nameTextField;
 
+    private float? nameRightInset;
+
     private RectInt entitySlotRect;
     private bool hasEntitySlotRect;
 
@@ -131,17 +133,13 @@ public sealed class MissionParticipantRowView : MonoBehaviour
     /// Fits the row's name and pointer area to its containing list.
     /// </summary>
     /// <param name="width">The available viewport width.</param>
-    internal void SetAvailableWidth(float width)
-    {
-        RectTransform root = (RectTransform)transform;
-        RectInt label = UILayout.GetSourceRect(nameTextField.rectTransform);
-        float rightInset = root.rect.width - label.xMax;
-        root.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, Mathf.Max(1, width));
-        nameTextField.rectTransform.SetSizeWithCurrentAnchors(
-            RectTransform.Axis.Horizontal,
-            Mathf.Max(1, width - label.x - rightInset)
+    internal void SetAvailableWidth(float width) =>
+        UILayout.FitRowWidth(
+            (RectTransform)transform,
+            nameTextField.rectTransform,
+            width,
+            ref nameRightInset
         );
-    }
 
     /// <summary>
     /// Applies one complete participant-row presentation snapshot.

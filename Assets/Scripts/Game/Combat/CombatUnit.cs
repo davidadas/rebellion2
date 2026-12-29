@@ -111,13 +111,6 @@ namespace Rebellion.Game.Combat
 
         public CombatSide Side { get; internal set; }
         public bool IsFighter => Unit is Starfighter;
-        internal int DriveSlotCount =>
-            Unit switch
-            {
-                CapitalShip ship => ship.HyperdriveSlotCount,
-                Starfighter fighter => fighter.HyperdriveSlotCount,
-                _ => 0,
-            };
         public bool IsBattleStation => Unit is CapitalShip { CanDestroyPlanets: true };
         public int InitialSquadronSize => (Unit as Starfighter)?.CurrentSquadronSize ?? 0;
         public float InitialHull =>
@@ -927,22 +920,6 @@ namespace Rebellion.Game.Combat
             _turnBonus = maneuverability;
             _tractorBudget = tractorPower;
             _damageControl = damageControlRating;
-        }
-
-        /// <summary>
-        /// Checks whether the captured unit has a drive at the given position.
-        /// </summary>
-        /// <param name="index">The drive index.</param>
-        /// <returns>Whether that drive participates in tactical combat.</returns>
-        internal bool HasHyperdriveAt(int index)
-        {
-            int rating = Unit switch
-            {
-                CapitalShip ship => ship.GetHyperdriveRating(index),
-                Starfighter fighter => fighter.GetHyperdrive(index)?.Rating ?? 0,
-                _ => 0,
-            };
-            return index == 0 ? rating != 0 : rating > 0;
         }
 
         /// <summary>

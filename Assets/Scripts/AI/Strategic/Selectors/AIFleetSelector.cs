@@ -30,7 +30,7 @@ namespace Rebellion.AI.Selectors
         /// <returns>True when the proposal is valid and nonconflicting.</returns>
         internal bool TrySelect(AITurnContext context, AIProposal proposal)
         {
-            List<AISelectionReservation> reservations = GetReservations(proposal);
+            List<AISelectionReservation> reservations = GetReservations(context, proposal);
             bool resourcesAvailable = proposal is AITransferUnitProposal resourceTransfer
                 ? _state.CanReserveTransferResources(resourceTransfer, reservations)
                 : _state.CanReserve(reservations);
@@ -44,16 +44,20 @@ namespace Rebellion.AI.Selectors
 
             _state.Reserve(reservations);
             if (proposal is AITransferUnitProposal selectedTransfer)
-                _state.ReserveTransfer(selectedTransfer);
+                _state.ReserveTransfer(context, selectedTransfer);
             return true;
         }
 
         /// <summary>
         /// Returns typed reservations for a fleet-domain proposal.
         /// </summary>
+        /// <param name="context">The current faction turn.</param>
         /// <param name="proposal">Proposal to inspect.</param>
         /// <returns>Reservations required by the proposal.</returns>
-        private static List<AISelectionReservation> GetReservations(AIProposal proposal)
+        private static List<AISelectionReservation> GetReservations(
+            AITurnContext context,
+            AIProposal proposal
+        )
         {
             List<AISelectionReservation> reservations = new();
             switch (proposal)
@@ -84,7 +88,7 @@ namespace Rebellion.AI.Selectors
                     );
                     break;
                 case AIFleetAttackProposal attack:
-                    AddAttackReservations(reservations, attack);
+                    AddAttackReservations(context, reservations, attack);
                     break;
                 case AIFleetDefenseProposal defense:
                     bool continuingDefense =
@@ -102,16 +106,18 @@ namespace Rebellion.AI.Selectors
                         defense.Fleet?.InstanceID
                     );
                     if (!continuingDefense)
+                    {
                         Add(
                             reservations,
                             AISelectionReservationKind.FleetMovement,
                             defense.Fleet?.InstanceID
                         );
-                    Add(
-                        reservations,
-                        AISelectionReservationKind.PlanetDefense,
-                        defense.TargetPlanet?.InstanceID
-                    );
+                        Add(
+                            reservations,
+                            AISelectionReservationKind.PlanetDefense,
+                            defense.TargetPlanet?.InstanceID
+                        );
+                    }
                     break;
                 case AIFleetEvacuationProposal evacuation:
                     Add(
@@ -149,11 +155,20 @@ namespace Rebellion.AI.Selectors
                         AISelectionReservationKind.FleetMovement,
                         engagement.Fleet?.InstanceID
                     );
-                    Add(
-                        reservations,
-                        AISelectionReservationKind.FleetEngagementTarget,
-                        engagement.TargetPlanet?.InstanceID
-                    );
+                    if (
+                        context?.RequiresSplitDeparture(engagement.Fleet, engagement.TargetPlanet)
+                            != true
+                        || context.CanWinOrbitalCombat(
+                            engagement.Fleet,
+                            engagement.TargetPlanet,
+                            projected: true
+                        )
+                    )
+                        Add(
+                            reservations,
+                            AISelectionReservationKind.FleetEngagementTarget,
+                            engagement.TargetPlanet?.InstanceID
+                        );
                     break;
                 case AIFleetRoleProposal role:
                     Add(reservations, AISelectionReservationKind.FleetRole, role.Fleet?.InstanceID);
@@ -186,9 +201,11 @@ namespace Rebellion.AI.Selectors
         /// <summary>
         /// Adds attack-proposal reservations.
         /// </summary>
+        /// <param name="context">The current faction turn.</param>
         /// <param name="reservations">Reservation list to update.</param>
         /// <param name="proposal">Attack proposal.</param>
         private static void AddAttackReservations(
+            AITurnContext context,
             List<AISelectionReservation> reservations,
             AIFleetAttackProposal proposal
         )
@@ -205,7 +222,10 @@ namespace Rebellion.AI.Selectors
                 );
                 return;
             }
-            if (proposal.OrderType != FleetOrderType.Attack)
+            if (
+                proposal.OrderType != FleetOrderType.Attack
+                || !context.CanClaimAttackTarget(proposal.Fleet, proposal.TargetPlanet)
+            )
                 return;
             Add(reservations, AISelectionReservationKind.FleetAttack, proposal.Fleet.InstanceID);
             Add(

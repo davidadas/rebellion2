@@ -241,9 +241,16 @@ namespace Rebellion.AI.Proposals
         /// <param name="context">The current AI turn context.</param>
         public override void Execute(AITurnContext context)
         {
-            if (!CanExecute(context))
-                return;
+            if (CanExecute(context))
+                ExecuteValidated(context);
+        }
 
+        /// <summary>
+        /// Starts the validated proposal through the mission command's live eligibility checks.
+        /// </summary>
+        /// <param name="context">The unchanged context in which the mission was validated.</param>
+        internal override void ExecuteValidated(AITurnContext context)
+        {
             context.Missions.InitiateMission(CreateContext());
         }
 
@@ -337,13 +344,13 @@ namespace Rebellion.AI.Proposals
         /// <returns>The time until every surviving participant could return.</returns>
         internal long EstimateReturnTravelTicks(AITurnContext context, Planet departure = null)
         {
-            if (departure != null || Participants.Count == 1)
+            if (departure != null || HasSharedReturnOrigin())
                 return EstimateGroupReturnTravelTicks(context, Participants, departure);
 
             int returning = 0;
             foreach (
                 IGrouping<string, IMissionParticipant> group in Participants.GroupBy(participant =>
-                    departure?.InstanceID ?? participant.GetParent()?.InstanceID
+                    participant.GetParent()?.InstanceID
                 )
             )
             {
@@ -353,6 +360,21 @@ namespace Rebellion.AI.Proposals
                 );
             }
             return returning;
+        }
+
+        /// <summary>
+        /// Checks whether the team already forms a single return group.
+        /// </summary>
+        /// <returns>True when every participant has the same departure container identifier.</returns>
+        private bool HasSharedReturnOrigin()
+        {
+            if (Participants.Count <= 1)
+                return true;
+            string origin = Participants[0].GetParent()?.InstanceID;
+            for (int i = 1; i < Participants.Count; i++)
+                if (Participants[i].GetParent()?.InstanceID != origin)
+                    return false;
+            return true;
         }
 
         /// <summary>

@@ -58,6 +58,13 @@ internal static class ContentPackEditorProjector
             )
                 ? "Interfaces"
                 : "Colors";
+        else if (
+            page?.Key.StartsWith("factions/", StringComparison.Ordinal) == true
+            && record?.Kind == nameof(FactionTheme)
+        )
+            section = page.Fields.Any(field => field.Group == nameof(FactionTheme.ColorScheme))
+                ? "Colors"
+                : "Default backgrounds";
         if (record?.Catalog.IsMap == true)
             section = "General";
         return new ContentPackEditorSelection(record, visiblePage, sector, section);

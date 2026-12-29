@@ -58,6 +58,19 @@ public sealed class ContentEditorCardView : MonoBehaviour
     /// <returns>The rectangle actually assigned after enforcing the inset.</returns>
     public RectInt SetChildRect(RectTransform child, Rect requested)
     {
+        RectInt result = PrepareChildRect(child, requested);
+        UILayout.SetSourceRect(child, result.x, result.y, result.width, result.height);
+        return result;
+    }
+
+    /// <summary>
+    /// Parents a control and constrains its bounds before it calculates its own final height.
+    /// </summary>
+    /// <param name="child">The child controlled by this card.</param>
+    /// <param name="requested">The requested card-local rectangle.</param>
+    /// <returns>The bounds available to the control.</returns>
+    internal RectInt PrepareChildRect(RectTransform child, Rect requested)
+    {
         if (child == null)
             throw new System.ArgumentNullException(nameof(child));
         if (child.parent != transform)
@@ -74,14 +87,12 @@ public sealed class ContentEditorCardView : MonoBehaviour
             Mathf.Max(left + 1, RectTransform.rect.width - ContentInset)
         );
         float top = Mathf.Max(ContentInset, requested.yMin);
-        RectInt result = new(
+        return new RectInt(
             Mathf.RoundToInt(left),
             Mathf.RoundToInt(top),
             Mathf.Max(1, Mathf.RoundToInt(right - left)),
             Mathf.Max(1, Mathf.RoundToInt(requested.height))
         );
-        UILayout.SetSourceRect(child, result.x, result.y, result.width, result.height);
-        return result;
     }
 
     /// <summary>

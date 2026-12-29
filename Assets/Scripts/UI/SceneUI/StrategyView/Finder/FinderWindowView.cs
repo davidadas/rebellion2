@@ -691,7 +691,7 @@ public sealed class FinderWindowView : MonoBehaviour
             var slot = tabSlots[i];
             contentWidth = Mathf.Max(
                 contentWidth,
-                ApplyTabLayout(slot.Image, i, data.Mode, data.Tabs[i].Offset)
+                ApplyTabLayout(slot.Image, i, data.Mode, data.Tabs[i])
             );
             int fallbackSlot = i < defaultTabTextures.Length ? i : _firstFactionTabSlot;
             Texture texture = data.Tabs[i].Texture ?? defaultTabTextures[fallbackSlot];
@@ -1002,9 +1002,14 @@ public sealed class FinderWindowView : MonoBehaviour
     /// <param name="image">The tab image to position.</param>
     /// <param name="index">The authored tab slot index.</param>
     /// <param name="mode">The active Finder category.</param>
-    /// <param name="offset">The authored displacement from this mode's slot.</param>
+    /// <param name="tab">The displacement and size of this tab.</param>
     /// <returns>The right edge of the tab in the scroll content's source space.</returns>
-    private int ApplyTabLayout(RawImage image, int index, FinderMode mode, Vector2Int offset)
+    private int ApplyTabLayout(
+        RawImage image,
+        int index,
+        FinderMode mode,
+        FinderWindowTabRenderData tab
+    )
     {
         RectTransform[] templates = GetTabLayoutTemplates(mode);
         RectInt first = UILayout.GetSourceRect(templates[0]);
@@ -1016,14 +1021,7 @@ public sealed class FinderWindowView : MonoBehaviour
             rect = new RectInt(first.x + index * tabPitch, first.y, first.width, first.height);
         }
 
-        UILayout.SetSourceRect(
-            image.rectTransform,
-            rect.x + offset.x,
-            rect.y + offset.y,
-            rect.width,
-            rect.height
-        );
-        return rect.xMax + offset.x;
+        return UILayout.ApplyTabSlot(image.rectTransform, rect, tab.Offset, tab.Size).xMax;
     }
 
     /// <summary>

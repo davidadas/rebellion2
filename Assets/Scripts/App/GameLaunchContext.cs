@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Rebellion.Game;
 using Rebellion.Multiplayer;
 
@@ -91,29 +92,95 @@ public static class GameLaunchContext
     }
 
     /// <summary>
+    /// Discovers one launchable release per installed pack, retaining an available remembered release.
+    /// </summary>
+    /// <param name="contentRootPath">The installed content directory.</param>
+    /// <param name="preferences">The saved release choices.</param>
+    /// <returns>The release presented for each installed pack.</returns>
+    internal static IReadOnlyList<ContentPackDefinition> DiscoverDefaultScenarioPacks(
+        string contentRootPath,
+        UserContentSettings preferences
+    )
+    {
+        if (preferences == null)
+            throw new ArgumentNullException(nameof(preferences));
+
+        string[] rememberedPackIDs = (
+            preferences.PackVersions ?? Array.Empty<ContentPackVersionPreference>()
+        )
+            .Select(selection => selection?.PackID)
+            .Concat(
+                (preferences.ModLoadOrders ?? Array.Empty<ContentModOrderPreference>()).Select(
+                    order => order?.PackID
+                )
+            )
+            .Append(preferences.ActivePackID)
+            .Where(id => !string.IsNullOrEmpty(id))
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        ContentPackDependency[] rememberedReleases = rememberedPackIDs
+            .Select(id => new ContentPackDependency
+            {
+                ID = id,
+                Version = preferences.GetPackVersion(id),
+            })
+            .Where(selection => !string.IsNullOrEmpty(selection.Version))
+            .ToArray();
+
+        return ContentPackLoader
+            .DiscoverPackReleases(contentRootPath, rememberedReleases)
+            .GroupBy(pack => pack.ID, StringComparer.Ordinal)
+            .Select(group =>
+            {
+                string rememberedVersion = preferences.GetPackVersion(group.Key);
+                return group.FirstOrDefault(pack => pack.Version == rememberedVersion)
+                    ?? group
+                        .OrderByDescending(
+                            pack => pack.Version,
+                            ContentPackageManifest.VersionComparer
+                        )
+                        .First();
+            })
+            .ToArray();
+    }
+
+    /// <summary>
     /// Captures the content selection for opening a new game's default scenario.
     /// </summary>
     /// <param name="activePack">The loaded pack and its applied content layers.</param>
     /// <param name="packID">The selected installed pack identity.</param>
     /// <param name="preferences">The saved release and mod choices.</param>
+    /// <param name="packVersion">The selected installed release, or null to use the remembered release.</param>
     /// <returns>A load operation that can run on the caller's chosen thread.</returns>
     internal static Func<ContentPack> PrepareDefaultScenarioLoad(
         ContentPack activePack,
         string packID,
-        UserContentSettings preferences
+        UserContentSettings preferences,
+        string packVersion = null
     )
     {
-        string packVersion = preferences.GetPackVersion(packID);
+        string rememberedPackVersion = preferences.GetPackVersion(packID);
+        string selectedPackVersion = packVersion ?? rememberedPackVersion;
+        string modPreferenceVersion =
+            packVersion != null && string.IsNullOrEmpty(rememberedPackVersion)
+                ? rememberedPackVersion
+                : selectedPackVersion;
         if (
             activePack.Definition.ID == packID
-            && (string.IsNullOrEmpty(packVersion) || activePack.Definition.Version == packVersion)
+            && (
+                string.IsNullOrEmpty(selectedPackVersion)
+                || activePack.Definition.Version == selectedPackVersion
+            )
         )
             return () =>
                 ContentPackLoader.LoadPack(activePack.FileResolver, activePack.Definition, null);
 
         string[] disabledModIDs = preferences.DisabledModIDs;
-        IReadOnlyList<string> modOrder = preferences.GetModLoadOrder(packID, packVersion);
-        IReadOnlyList<string> modVersions = preferences.GetModVersions(packID, packVersion);
+        IReadOnlyList<string> modOrder = preferences.GetModLoadOrder(packID, modPreferenceVersion);
+        IReadOnlyList<string> modVersions = preferences.GetModVersions(
+            packID,
+            modPreferenceVersion
+        );
         return () =>
             ContentPackLoader.OpenDefaultScenario(
                 activePack.ContentRootPath,
@@ -121,7 +188,7 @@ public static class GameLaunchContext
                 disabledModIDs,
                 modOrder,
                 appliedModVersions: modVersions,
-                packVersion: packVersion
+                packVersion: selectedPackVersion
             );
     }
 

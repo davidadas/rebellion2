@@ -18,8 +18,9 @@ public sealed partial class ContentEditorFormView
     {
         previewPane.SetActive(false);
         videoResolutions ??= new DisplayManager().GetSupportedResolutions();
-        float width = fieldScroll.ScrollArea.ViewportWidth;
-        const int gap = 24;
+        float panelWidth = fieldScroll.ScrollArea.ViewportWidth;
+        float width = panelWidth - 2 * _inspectorPadding;
+        const int gap = ContentEditorInspectorLayout.ColumnGap;
         const int minimumStillWidth = 304;
         int columns = Mathf.Max(1, Mathf.FloorToInt((width - 8 + gap) / (minimumStillWidth + gap)));
         int stillWidth = Mathf.Clamp(
@@ -28,7 +29,8 @@ public sealed partial class ContentEditorFormView
             390
         );
         int stillHeight = Mathf.Max(1, Mathf.RoundToInt(stillWidth * 9f / 16));
-        int[] tops = Enumerable.Repeat(4, columns).ToArray();
+        int top = BeginInspectorCard("Cutscenes", 0, panelWidth);
+        int[] tops = Enumerable.Repeat(top, columns).ToArray();
         int fieldIndex = 0;
         int labelIndex = 0;
         int imageIndex = 0;
@@ -51,8 +53,8 @@ public sealed partial class ContentEditorFormView
         foreach (ContentPackEditorField field in fields)
         {
             int column = fieldIndex % columns;
-            int x = 4 + column * (stillWidth + gap);
-            int y = tops[column];
+            int x = _inspectorPadding + 4 + column * (stillWidth + gap);
+            int y = tops[column] + (fieldIndex >= columns ? 18 : 0);
             artworkFieldTops[field.XmlElement] = y;
             y += PlaceLabel(field.Caption, labelIndex++, x, y, stillWidth, true, field.HelpText);
 
@@ -80,15 +82,23 @@ public sealed partial class ContentEditorFormView
             y += stillHeight + 4;
             tops[column] =
                 y
-                + PlaceField(field, fieldIndex++, x, y, stillWidth, 0, videoPreviewAddress: address)
-                + 18;
+                + PlaceField(
+                    field,
+                    fieldIndex++,
+                    x,
+                    y,
+                    stillWidth,
+                    0,
+                    videoPreviewAddress: address
+                );
         }
         if (Application.isPlaying)
         {
             videoStills ??= gameObject.AddComponent<ContentEditorVideoStills>();
             videoStills.Present(tiles);
         }
-        fieldScroll.SetContentHeight(tops.Max(), !reflowingFields);
+        int bottom = CompleteInspectorCard(tops.Max());
+        fieldScroll.SetContentHeight(bottom, !reflowingFields);
     }
 
     /// <summary>

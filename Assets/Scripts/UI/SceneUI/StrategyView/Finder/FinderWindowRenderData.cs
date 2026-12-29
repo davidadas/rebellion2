@@ -101,21 +101,26 @@ public sealed class FinderWindowTabRenderData
 
     public Vector2Int Offset { get; }
 
+    public Vector2Int Size { get; }
+
     /// <summary>
     /// Creates immutable Finder-tab presentation data.
     /// </summary>
     /// <param name="texture">The texture shown in the current state.</param>
     /// <param name="pressedTexture">The texture shown while pressed.</param>
     /// <param name="offset">The position relative to the default slot for the current Finder mode.</param>
+    /// <param name="size">The source size, with zero retaining the authored dimension.</param>
     public FinderWindowTabRenderData(
         Texture texture,
         Texture pressedTexture,
-        Vector2Int offset = default
+        Vector2Int offset = default,
+        Vector2Int size = default
     )
     {
         Texture = texture;
         PressedTexture = pressedTexture;
         Offset = offset;
+        Size = size;
     }
 }
 

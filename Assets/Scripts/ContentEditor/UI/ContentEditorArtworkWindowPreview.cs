@@ -42,8 +42,27 @@ public sealed class ContentEditorArtworkWindowPreview
     internal const string FinderWindowName = "FinderWindow";
     internal const string MessagesWindowName = "MessagesWindow";
     public const string MessagesIndexPanelName = "MessagesIndexPanel";
+    internal const string MissionChoicesPanel = "Mission choices";
+    internal const string MissionParticipantsPanel = "Agents and decoys";
+    internal const string MissionCreateWindowName = "MissionCreateWindow";
     internal const string MissionResponsePanelName = "Mission response";
     public const string PlanetHeaderWindowName = "PlanetWindowShell";
+
+    internal const string AdvisorObjectivesPanel = "Objectives";
+
+    internal static readonly (
+        string Name,
+        BattleAlertPanel Panel,
+        BattleResultCategory Category,
+        bool Planetary
+    )[] BattleResultPanels =
+    {
+        ("Fleet losses", BattleAlertPanel.FirstForces, BattleResultCategory.CapitalShips, false),
+        ("Fleet personnel", BattleAlertPanel.FirstForces, BattleResultCategory.Personnel, false),
+        ("Planetary losses", BattleAlertPanel.FirstForces, BattleResultCategory.Troops, true),
+        ("Planetary personnel", BattleAlertPanel.FirstForces, BattleResultCategory.Personnel, true),
+        ("Direct forces", BattleAlertPanel.SystemAssets, BattleResultCategory.CapitalShips, false),
+    };
 
     internal static readonly (
         string Name,
@@ -169,7 +188,12 @@ public sealed class ContentEditorArtworkWindowPreview
     private ContentEditorArtworkEditTarget draggedTarget;
     private RectTransform dragSpace;
     private ContentEditorArtworkEditTarget hoveredTarget;
+    private ContentEditorArtworkEditTarget popupArea;
+    private RectTransform popupRoot;
+    private RectTransform popupViewport;
+
     private readonly List<ContentPackEditorField> renderedFields = new();
+    private readonly List<CanvasGroup> listsWithSuspendedInput = new();
 
     /// <summary>
     /// Raised when editable artwork is intentionally opened from the composed window.
@@ -207,8 +231,12 @@ public sealed class ContentEditorArtworkWindowPreview
     /// <param name="panel">The selected preview panel.</param>
     /// <returns>The prefab name that owns the panel's controls.</returns>
     internal static string GetPreviewWindowName(string panel) =>
-        panel is MissionResponsePanelName or MessagesIndexPanelName ? MessagesWindowName
-        : panel == ContentEditorContentSections.CombatResultsCategory ? "BattleAlertWindow"
+        panel is MissionChoicesPanel or MissionParticipantsPanel ? MissionCreateWindowName
+        : panel is MissionResponsePanelName or MessagesIndexPanelName ? MessagesWindowName
+        : panel == AdvisorObjectivesPanel ? "AdvisorReportWindow"
+        : panel == ContentEditorContentSections.CombatResultsCategory
+        || BattleResultPanels.Any(entry => entry.Name == panel)
+            ? "BattleAlertWindow"
         : FinderPanels.Any(entry => entry.Name == panel) ? FinderWindowName
         : panel;
 
@@ -617,6 +645,12 @@ public sealed class ContentEditorArtworkWindowPreview
             previewPanel,
             null
         );
+        InterfaceLayerBinding.Apply(
+            window.gameObject,
+            project.Definition.InterfaceLayers,
+            theme?.InterfaceLayers,
+            restoreDefaults: true
+        );
         return window;
     }
 
@@ -802,16 +836,35 @@ public sealed class ContentEditorArtworkWindowPreview
     private void OpenArtwork(ContentPackEditorField field) => ArtworkOpened?.Invoke(field);
 
     /// <summary>
+    /// Lets the layout preview receive clicks and drags over the items in a list.
+    /// </summary>
+    /// <param name="list">The list whose rectangle is being edited.</param>
+    private void SuspendListInput(GameObject list)
+    {
+        if (!list.TryGetComponent(out CanvasGroup group))
+            group = list.AddComponent<CanvasGroup>();
+        if (!group.blocksRaycasts)
+            return;
+        group.blocksRaycasts = false;
+        listsWithSuspendedInput.Add(group);
+    }
+
+    /// <summary>
     /// Hides every window preview and forgets the active category.
     /// </summary>
     public void Clear()
     {
+        SetPopupArea(null, null);
         CancelArtworkMove();
         panning = false;
         pointerInPreview = false;
         macMagnification?.Detach();
         if (zoomToolbar != null)
             zoomToolbar.gameObject.SetActive(false);
+        foreach (CanvasGroup group in listsWithSuspendedInput)
+            if (group != null)
+                group.blocksRaycasts = true;
+        listsWithSuspendedInput.Clear();
         renderedFields.Clear();
         activeCategory = null;
         activeWindowName = null;
@@ -935,6 +988,30 @@ public sealed class ContentEditorArtworkWindowPreview
     }
 
     /// <summary>
+    /// Identifies controls laid out by a list and the detached templates used to populate it.
+    /// </summary>
+    /// <param name="control">The control being inspected.</param>
+    /// <param name="surface">The root of the gameplay preview.</param>
+    /// <returns>True when the enclosing list owns this control's placement.</returns>
+    internal static bool IsListDetail(Transform control, Transform surface)
+    {
+        for (
+            var parent = control.parent;
+            parent != null && parent != surface;
+            parent = parent.parent
+        )
+            if (
+                parent.TryGetComponent<ScrollAreaView>(out _)
+                || parent.TryGetComponent<FacilityInventoryItemView>(out _)
+                || parent.TryGetComponent<ScrollRect>(out _)
+                    && parent.GetComponentInParent<TMP_Dropdown>(true) != null
+                || parent.name is "LayoutTemplates" or "ResultLayoutTemplates"
+            )
+                return true;
+        return false;
+    }
+
+    /// <summary>
     /// Adds hover-outline and double-click editing to every active image backed by a pack field.
     /// </summary>
     /// <param name="window">The rendered gameplay surface.</param>
@@ -954,6 +1031,26 @@ public sealed class ContentEditorArtworkWindowPreview
         ContentEditorArtworkPreviewContent content
     )
     {
+        // In layout mode a drag anywhere on a list belongs to the preview, even over a row
+        // button or scrollbar. Other previews keep their normal list interaction.
+        if (SelectOnSingleClick)
+        {
+            foreach (var scroll in window.GetComponentsInChildren<ScrollRect>(true))
+            {
+                var area = scroll.GetComponentInParent<ScrollAreaView>(true);
+                // Finder's tab strip can scroll when it overflows. Its tabs are authored buttons.
+                if (area == null && scroll.GetComponentInParent<TMP_Dropdown>(true) == null)
+                    continue;
+                SuspendListInput(area != null ? area.gameObject : scroll.gameObject);
+            }
+            if (window.TryGetComponent(out FacilityWindowView facility))
+                SuspendListInput(
+                    facility
+                        .LayoutRegions[nameof(FacilityWindowLayout.InventoryArea)]
+                        .Control
+                        .gameObject
+                );
+        }
         Dictionary<string, ContentPackEditorField> fieldsByAddress = new(StringComparer.Ordinal);
         foreach (ContentPackEditorField field in surfaceFields)
             RegisterFieldAddress(field, assets, fieldsByAddress);
@@ -976,7 +1073,11 @@ public sealed class ContentEditorArtworkWindowPreview
         bool status = window.TryGetComponent<StatusWindowView>(out _);
         foreach (RawImage image in window.GetComponentsInChildren<RawImage>(true))
         {
-            if (!image.gameObject.activeInHierarchy || !image.enabled)
+            if (
+                !image.gameObject.activeInHierarchy
+                || !image.enabled
+                || SelectOnSingleClick && IsListDetail(image.transform, window)
+            )
                 continue;
             if (status && image.TryGetComponent<RawImagePressVisual>(out _))
                 continue;
@@ -1087,7 +1188,11 @@ public sealed class ContentEditorArtworkWindowPreview
                 advisorPlacement == null
                     ? ResolvePlacementFields(releasedField, hoverField, themeFields)
                     : new[] { advisorPlacement };
-            if (fleet && GetFleetArtworkPlacement(releasedField) is { } fleetPlacement)
+            if (
+                fleet
+                && GetFleetArtworkPlacement(releasedField, image.rectTransform)
+                    is { } fleetPlacement
+            )
                 placements = new[] { fleetPlacement };
             XElement owner = releasedField?.Container;
             if (
@@ -1107,37 +1212,21 @@ public sealed class ContentEditorArtworkWindowPreview
                     ),
                 };
             if (
-                placements.Count == 0
-                && releasedField?.Group == nameof(FactionTheme.GalaxyBackground)
+                releasedField?.Group == nameof(FactionTheme.GalaxyBackground)
                 && releasedField.MemberName == nameof(GalaxyBackground.ImagePath)
             )
             {
-                XElement position =
-                    owner.Element(nameof(GalaxyBackground.SourcePosition))
-                    ?? new XElement(nameof(GalaxyBackground.SourcePosition));
-                ContentPackEditorField x = ContentPackEditorField.CreateOptional(
-                    releasedField.Record,
-                    position,
-                    "X",
-                    typeof(int),
-                    attachOwner: () =>
-                    {
-                        if (position.Parent == null)
-                            owner.Add(position);
-                    }
-                );
-                ContentPackEditorField y = ContentPackEditorField.CreateOptional(
-                    releasedField.Record,
-                    position,
-                    "Y",
-                    typeof(int),
-                    attachOwner: () =>
-                    {
-                        if (position.Parent == null)
-                            owner.Add(position);
-                    }
-                );
-                placements = new[] { new ContentEditorArtworkPlacement(x, y) };
+                RectInt rect = UILayout.GetSourceRect(image.rectTransform);
+                placements = new[]
+                {
+                    ContentEditorArtworkPlacement.CreatePoint(
+                        releasedField.Record,
+                        owner,
+                        nameof(GalaxyBackground.SourcePosition),
+                        rect.position,
+                        size: rect.size
+                    ),
+                };
             }
             if (placements.Count == 0 && owner != null)
             {
@@ -1237,9 +1326,11 @@ public sealed class ContentEditorArtworkWindowPreview
     /// Binds repeated fleet artwork to the window layout used by every rendered row or card.
     /// </summary>
     /// <param name="field">The theme field supplying the image.</param>
+    /// <param name="image">The rendered slot supplying the default size.</param>
     /// <returns>The image's displacement settings when it belongs to a shared row or card.</returns>
     private static ContentEditorArtworkPlacement GetFleetArtworkPlacement(
-        ContentPackEditorField field
+        ContentPackEditorField field,
+        RectTransform image
     )
     {
         string member = field?.MemberName switch
@@ -1296,7 +1387,8 @@ public sealed class ContentEditorArtworkWindowPreview
                     strategy.Add(fleet);
                 if (layout.Parent == null)
                     fleet.Add(layout);
-            }
+            },
+            size: Vector2Int.RoundToInt(image.rect.size)
         );
     }
 
@@ -1407,13 +1499,7 @@ public sealed class ContentEditorArtworkWindowPreview
             ContentEditorContentSections.IsAdvisorPlacementField(field)
             && field.XmlElement.Parent.Name.LocalName == layout
         );
-        ContentPackEditorField x = coordinates.FirstOrDefault(field =>
-            field.MemberName == nameof(SourceRectLayout.X)
-        );
-        ContentPackEditorField y = coordinates.FirstOrDefault(field =>
-            field.MemberName == nameof(SourceRectLayout.Y)
-        );
-        return x != null && y != null ? new ContentEditorArtworkPlacement(x, y) : null;
+        return GetLayoutPlacement(coordinates.ToArray());
     }
 
     /// <summary>
@@ -1469,18 +1555,41 @@ public sealed class ContentEditorArtworkWindowPreview
         List<ContentEditorArtworkPlacement> placements = new();
         foreach (XElement layout in layouts)
         {
-            XElement xElement = layout.Element(nameof(SourceRectLayout.X));
-            XElement yElement = layout.Element(nameof(SourceRectLayout.Y));
-            ContentPackEditorField xField = fields.FirstOrDefault(field =>
-                field.XmlElement == xElement && field.XmlAttributeName == null
+            var placement = GetLayoutPlacement(
+                fields
+                    .Where(field =>
+                        field.XmlElement.Parent == layout && field.XmlAttributeName == null
+                    )
+                    .ToArray()
             );
-            ContentPackEditorField yField = fields.FirstOrDefault(field =>
-                field.XmlElement == yElement && field.XmlAttributeName == null
-            );
-            if (xField != null && yField != null)
-                placements.Add(new ContentEditorArtworkPlacement(xField, yField));
+            if (placement != null)
+                placements.Add(placement);
         }
         return placements;
+    }
+
+    /// <summary>
+    /// Binds all authored dimensions of one layout to its editable image.
+    /// </summary>
+    /// <param name="fields">The fields belonging to this layout.</param>
+    /// <returns>The position and supported size, or null for a layout without coordinates.</returns>
+    private static ContentEditorArtworkPlacement GetLayoutPlacement(
+        IReadOnlyList<ContentPackEditorField> fields
+    )
+    {
+        ContentPackEditorField Find(string member) =>
+            fields.FirstOrDefault(field => field.MemberName == member);
+        var x = Find(nameof(SourceRectLayout.X));
+        var y = Find(nameof(SourceRectLayout.Y));
+        var width = Find(nameof(SourceRectLayout.Width));
+        var height = Find(nameof(SourceRectLayout.Height));
+        return x == null || y == null
+            ? null
+            : new ContentEditorArtworkPlacement(
+                x,
+                y,
+                width != null && height != null ? new(width, height) : null
+            );
     }
 
     /// <summary>
@@ -1685,7 +1794,11 @@ public sealed class ContentEditorArtworkWindowPreview
             return;
         UpdatePointerTarget(eventData);
         ContentEditorArtworkEditTarget.Select(hoveredTarget);
-        if (TrySelectArtwork(hoveredTarget?.Field))
+        ContentPackEditorField clickedField = hoveredTarget
+            is { IsContentRegion: true, Placements.Count: 1 }
+            ? hoveredTarget.Placements[0].XField
+            : hoveredTarget?.Field;
+        if (TrySelectArtwork(clickedField))
             eventData.Use();
         else
             hoveredTarget?.TryOpen(eventData);
@@ -1944,8 +2057,19 @@ public sealed class ContentEditorArtworkWindowPreview
             return;
         Camera camera = eventData.pressEventCamera ?? eventData.enterEventCamera;
         Vector2 position = fromPress ? eventData.pressPosition : eventData.position;
+        bool inPopup =
+            popupArea
+            && popupArea.isActiveAndEnabled
+            && popupArea.ContainsScreenPoint(position, camera);
+        bool overRows =
+            inPopup
+            && popupViewport != null
+            && RectTransformUtility.RectangleContainsScreenPoint(popupViewport, position, camera);
         ContentEditorArtworkEditTarget next =
             GetComponentsInChildren<ContentEditorArtworkEditTarget>()
+                .Where(target =>
+                    !inPopup || target == popupArea || target.transform.IsChildOf(popupRoot)
+                )
                 .Where(target => target.Field != null || target.CanMove)
                 .Select(target =>
                 {
@@ -1954,14 +2078,28 @@ public sealed class ContentEditorArtworkWindowPreview
                 })
                 .Where(candidate => candidate.Hit)
                 .OrderByDescending(candidate =>
+                    inPopup
+                    && candidate.Target != popupArea
+                    && candidate.Target.IsSelectedForPlacement
+                )
+                .ThenByDescending(candidate => overRows && candidate.Target == popupArea)
+                .ThenByDescending(candidate =>
                     candidate.Target.IsSelectedForPlacement
                     && CanDragArtwork(candidate.Target)
                     && (
-                        fromPress
-                        || candidate.Target.GetResizeEdges(position, camera) != Vector2Int.zero
+                        candidate.Target.GetResizeEdges(position, camera) != Vector2Int.zero
+                        || fromPress
+                            && candidate.Target.IsContentRegion
+                            && !candidate.Target.IsLayerPlacement
                     )
                 )
                 .ThenBy(candidate => candidate.Target.IsBackdrop)
+                .ThenByDescending(candidate =>
+                    candidate.OnArtwork && candidate.Target.IsTextPlacement
+                )
+                .ThenByDescending(candidate =>
+                    candidate.Target.HasSeparateHitArea && !candidate.OnArtwork
+                )
                 .ThenByDescending(candidate =>
                     candidate.OnArtwork && (!fromPress || CanDragArtwork(candidate.Target))
                 )
@@ -1972,7 +2110,9 @@ public sealed class ContentEditorArtworkWindowPreview
                     Rect rect = ((RectTransform)candidate.Target.transform).rect;
                     return rect.width * rect.height;
                 })
-                .ThenByDescending(candidate => candidate.Target.GetComponent<Graphic>().depth)
+                .ThenByDescending(candidate =>
+                    candidate.Target.GetComponent<Graphic>()?.depth ?? -1
+                )
                 .ThenBy(candidate =>
                 {
                     Rect rect = ((RectTransform)candidate.Target.transform).rect;
@@ -2054,5 +2194,17 @@ public sealed class ContentEditorArtworkWindowPreview
             Mathf.Max(1, source.width),
             Mathf.Max(1, source.height)
         );
+    }
+
+    /// <summary>
+    /// Routes gestures inside the open popup to its list or its exposed frame controls.
+    /// </summary>
+    /// <param name="area">The placement for the whole popup, or null when closed.</param>
+    /// <param name="root">The popup in the rendered window.</param>
+    internal void SetPopupArea(ContentEditorArtworkEditTarget area, RectTransform root)
+    {
+        popupArea = area;
+        popupRoot = root;
+        popupViewport = root?.GetComponentInChildren<ScrollAreaView>(true)?.ViewportRoot;
     }
 }

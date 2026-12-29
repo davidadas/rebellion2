@@ -112,6 +112,57 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
+        public void HandleResults_DestroyedOrderWithLiveSibling_PreservesRemainingWorkWithoutIdle()
+        {
+            var lost = CreateOrderTestBuildingTemplate("first");
+            var remaining = CreateOrderTestBuildingTemplate("second");
+            lost.OwnerInstanceID = remaining.OwnerInstanceID = _empire.InstanceID;
+            Assert.IsTrue(_manager.Enqueue(_coruscant, lost, _coruscant));
+            Assert.IsTrue(_manager.Enqueue(_coruscant, remaining, _coruscant));
+            remaining.ManufacturingProgress = 3;
+            _game.DeleteNode(lost);
+            var loss = new GameObjectDestroyedResult
+            {
+                DestroyedObject = lost,
+                Context = _coruscant,
+            };
+
+            Assert.IsEmpty(_observer.HandleResults(new[] { loss, loss }));
+            CollectionAssert.AreEqual(
+                new[] { remaining },
+                _coruscant.GetManufacturingQueue()[ManufacturingType.Building]
+            );
+            Assert.AreEqual(3, remaining.ManufacturingProgress);
+        }
+
+        [Test]
+        public void HandleResults_ReplayedLossWithReusedId_LeavesReplacementInQueue()
+        {
+            var lost = CreateOrderTestBuildingTemplate("mine");
+            lost.OwnerInstanceID = _empire.InstanceID;
+            Assert.IsTrue(_manager.Enqueue(_coruscant, lost, _coruscant));
+            _game.DeleteNode(lost);
+            var loss = new GameObjectDestroyedResult
+            {
+                DestroyedObject = lost,
+                Context = _coruscant,
+            };
+            Assert.IsInstanceOf<ManufacturingIdleResult>(
+                _observer.HandleResults(new[] { loss, loss }).Single()
+            );
+            var replacement = CreateOrderTestBuildingTemplate("mine");
+            replacement.OwnerInstanceID = _empire.InstanceID;
+            replacement.InstanceID = lost.InstanceID;
+            Assert.IsTrue(_manager.Enqueue(_coruscant, replacement, _coruscant));
+
+            Assert.IsEmpty(_observer.HandleResults(new[] { loss }));
+            Assert.AreSame(
+                replacement,
+                _coruscant.GetManufacturingQueue()[ManufacturingType.Building].Single()
+            );
+        }
+
+        [Test]
         public void HandleResults_AssaultDestroysLastProducer_CancelsWithoutNewResults()
         {
             Building item = CreateOrderTestBuildingTemplate("mine");

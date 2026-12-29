@@ -71,8 +71,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
             contentRootPath,
             GetProtectedContentIDs,
             view.ShowPackageAction,
-            () =>
-                view.Initialize(ContentPackLoader.DiscoverPacks(contentRootPath), contentRootPath),
+            RefreshPackChoices,
             packageStore,
             view.ShowMissingPack,
             page =>
@@ -102,6 +101,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
         view.Publishing.CancelRequested += CancelPublishingOperation;
         view.ValidateRequested += ValidatePack;
         view.ModRuleRequested += ShowModRule;
+        view.ModCompatibilityRequested += ApplyModCompatibility;
         view.MapLayoutRequested += ArrangeMap;
         view.UndoRequested += Undo;
         view.RedoRequested += Redo;
@@ -152,7 +152,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
                 new ContentFileResolver(contentRootPath, contentRootPath)
             );
             ContentBindings.Apply(view.gameObject, applicationAssets);
-            view.Initialize(ContentPackLoader.DiscoverPacks(contentRootPath), contentRootPath);
+            RefreshPackChoices();
             string[] arguments = Environment.GetCommandLineArgs();
             int packPathIndex = Array.IndexOf(arguments, "-packPath");
             int pageIndex = Array.IndexOf(arguments, "-startPage");
@@ -316,6 +316,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
             view.Publishing.CancelRequested -= CancelPublishingOperation;
             view.ValidateRequested -= ValidatePack;
             view.ModRuleRequested -= ShowModRule;
+            view.ModCompatibilityRequested -= ApplyModCompatibility;
             view.MapLayoutRequested -= ArrangeMap;
             view.UndoRequested -= Undo;
             view.RedoRequested -= Redo;
@@ -497,16 +498,25 @@ public sealed class ContentPackEditorController : MonoBehaviour
     }
 
     /// <summary>
+    /// Refreshes all selectable releases at startup and after the installed library changes.
+    /// </summary>
+    private void RefreshPackChoices() =>
+        view.Initialize(
+            ContentPackLoader.DiscoverPackReleases(contentRootPath, includeInstalledReleases: true),
+            contentRootPath
+        );
+
+    /// <summary>
     /// Creates a derived working pack after the author handles pending edits.
     /// </summary>
-    /// <param name="basePackID">The installed inheritance source.</param>
+    /// <param name="basePack">The installed inheritance source.</param>
     /// <param name="packID">The new identity.</param>
     /// <param name="displayName">The new display name.</param>
     /// <param name="version">The initial version.</param>
     /// <param name="folder">The new working folder.</param>
     /// <param name="asMod">Whether to create a stackable mod.</param>
     private void CreatePack(
-        string basePackID,
+        ContentPackDefinition basePack,
         string packID,
         string displayName,
         string version,
@@ -514,6 +524,8 @@ public sealed class ContentPackEditorController : MonoBehaviour
         bool asMod
     )
     {
+        bool clientOnly = asMod && view.CreatesVisualMod;
+        bool allPacks = asMod && view.CreatesUniversalMod;
         ContinueAfterChanges(() =>
         {
             try
@@ -521,12 +533,15 @@ public sealed class ContentPackEditorController : MonoBehaviour
                 OpenProject(
                     ContentPackEditorStorage.CreateInFolder(
                         contentRootPath,
-                        basePackID,
+                        basePack.ID,
                         Path.Combine(folder, packID),
                         packID,
                         displayName,
                         version,
-                        asMod: asMod
+                        asMod: asMod,
+                        basePackVersion: basePack.Version,
+                        clientOnly: clientOnly,
+                        allPacks: allPacks
                     )
                 );
             }
@@ -538,7 +553,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
                 GameLogger.Warning(exception.ToString());
                 modManager.RecoverMissingPack(
                     ContentPackNotFoundException.FromException(exception),
-                    () => CreatePack(basePackID, packID, displayName, version, folder, asMod)
+                    () => CreatePack(basePack, packID, displayName, version, folder, asMod)
                 );
             }
         });
@@ -688,15 +703,19 @@ public sealed class ContentPackEditorController : MonoBehaviour
     /// <summary>
     /// Selects a working pack folder through the native picker before handling pending project edits.
     /// </summary>
-    private void ChooseOpenPack()
+    private async void ChooseOpenPack()
     {
-        RunOperation(() =>
+        string folder = null;
+        await RunOperationAsync(async cancellationToken =>
         {
             string mods = ContentFileResolver.ResolveModsRootPath(contentRootPath);
             Directory.CreateDirectory(mods);
-            string folder = ContentEditorFileDialog.OpenFolder(mods);
-            if (string.IsNullOrEmpty(folder))
-                return;
+            folder = await ContentEditorFileDialog.OpenFolderAsync(mods, cancellationToken);
+        });
+        if (string.IsNullOrEmpty(folder) || this == null)
+            return;
+        RunOperation(() =>
+        {
             if (!ContentPackageManifest.Exists(folder))
                 throw new ArgumentException("Choose a folder with a package manifest.");
             OpenFolder(folder);
@@ -707,9 +726,9 @@ public sealed class ContentPackEditorController : MonoBehaviour
     /// Selects a creation destination without giving the dialog ownership of filesystem operations.
     /// </summary>
     /// <param name="currentFolder">The parent directory entered in the creation form.</param>
-    private void BrowsePackFolder(string currentFolder)
+    private async void BrowsePackFolder(string currentFolder)
     {
-        RunOperation(() =>
+        await RunOperationAsync(async cancellationToken =>
         {
             string mods = ContentFileResolver.ResolveModsRootPath(contentRootPath);
             Directory.CreateDirectory(mods);
@@ -717,7 +736,10 @@ public sealed class ContentPackEditorController : MonoBehaviour
                 currentFolder == mods ? mods
                 : Directory.Exists(currentFolder) ? currentFolder
                 : Path.GetDirectoryName(currentFolder);
-            string folder = ContentEditorFileDialog.OpenFolder(initial);
+            string folder = await ContentEditorFileDialog.OpenFolderAsync(
+                initial,
+                cancellationToken
+            );
             if (!string.IsNullOrEmpty(folder))
                 view.SetPackLocation(folder);
         });
@@ -759,20 +781,21 @@ public sealed class ContentPackEditorController : MonoBehaviour
     /// Imports a selected file and applies its content address through the project's normal editing API.
     /// </summary>
     /// <param name="field">The field receiving the imported content address.</param>
-    private void ImportMedia(ContentPackEditorField field)
+    private async void ImportMedia(ContentPackEditorField field)
     {
-        RunOperation(() =>
+        await RunOperationAsync(async cancellationToken =>
         {
             if (project == null || !view.CommitFields())
                 return;
-            string source = ContentEditorFileDialog.OpenFile(
+            string source = await ContentEditorFileDialog.OpenFileAsync(
                 field.MediaType switch
                 {
                     ContentPackEditorMediaType.Image => GetImageImportDirectory(),
                     ContentPackEditorMediaType.Model => project.PackRootPath,
                     _ => GetAssetPickerDirectory(field),
                 },
-                field.MediaExtensions
+                field.MediaExtensions,
+                cancellationToken
             );
             if (!string.IsNullOrEmpty(source))
                 ImportSelectedMedia(field, source);
@@ -783,9 +806,9 @@ public sealed class ContentPackEditorController : MonoBehaviour
     /// Confirms a shared image replacement that writes only into the working pack.
     /// </summary>
     /// <param name="field">The selected planet artwork slot.</param>
-    private void ReplaceSharedMedia(ContentPackEditorField field)
+    private async void ReplaceSharedMedia(ContentPackEditorField field)
     {
-        RunOperation(() =>
+        await RunOperationAsync(async cancellationToken =>
         {
             if (project == null || !view.CommitFields())
                 return;
@@ -793,9 +816,10 @@ public sealed class ContentPackEditorController : MonoBehaviour
             string target =
                 ContentEditorPlanetArtwork.GetReplacementPath(project, field)
                 ?? throw new ArgumentException("Choose an existing pack image.");
-            string source = ContentEditorFileDialog.OpenFile(
+            string source = await ContentEditorFileDialog.OpenFileAsync(
                 GetImageImportDirectory(),
-                field.MediaExtensions
+                field.MediaExtensions,
+                cancellationToken
             );
             if (!string.IsNullOrEmpty(source))
                 view.ConfirmMediaReplacement(
@@ -1952,14 +1976,18 @@ public sealed class ContentPackEditorController : MonoBehaviour
                 Refresh();
             }
 
-            void PickLayerImage()
+            async void PickLayerImage()
             {
-                string path = ContentEditorFileDialog.OpenFile(
-                    GetImageImportDirectory(),
-                    outputs[activeOutput].Field.MediaExtensions
-                );
-                if (!string.IsNullOrEmpty(path))
-                    ImportLayer(path);
+                await RunOperationAsync(async cancellationToken =>
+                {
+                    string path = await ContentEditorFileDialog.OpenFileAsync(
+                        GetImageImportDirectory(),
+                        outputs[activeOutput].Field.MediaExtensions,
+                        cancellationToken
+                    );
+                    if (!string.IsNullOrEmpty(path))
+                        ImportLayer(path);
+                });
             }
 
             void ImportLayer(string path)
@@ -2371,7 +2399,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
                         Reorder = (index, target) =>
                             RunOperation(() => ReorderLayer(index, target)),
                         Add = () => RunOperation(AddLayer),
-                        Import = () => RunOperation(PickLayerImage),
+                        Import = PickLayerImage,
                         ImportDroppedImage = path => RunOperation(() => ImportLayer(path)),
                         Duplicate = () => RunOperation(DuplicateLayer),
                         Remove = () => RunOperation(RemoveLayer),
@@ -2754,6 +2782,32 @@ public sealed class ContentPackEditorController : MonoBehaviour
     }
 
     /// <summary>
+    /// Resolves pending edits before changing the mod's compatibility or its preview.
+    /// </summary>
+    /// <param name="preview">The chosen working pack.</param>
+    /// <param name="clientOnly">Whether to limit edits to visuals and audio.</param>
+    /// <param name="allPacks">Whether to omit a specific game pack requirement.</param>
+    private void ApplyModCompatibility(
+        ContentPackDefinition preview,
+        bool clientOnly,
+        bool allPacks
+    )
+    {
+        ContinueAfterChanges(() =>
+        {
+            OpenProject(
+                ContentPackEditorStorage.SaveModCompatibility(
+                    project,
+                    preview,
+                    clientOnly,
+                    allPacks
+                )
+            );
+            view.RenderStatus("Previewing " + preview.DisplayName + ".", false);
+        });
+    }
+
+    /// <summary>
     /// Shows a mod's requirement or relative placement rule using compatible installed targets.
     /// </summary>
     /// <param name="rule">The author rule selected from Mod settings.</param>
@@ -2773,10 +2827,12 @@ public sealed class ContentPackEditorController : MonoBehaviour
             var choices = ContentPackLoader
                 .DiscoverCompatibleMods(
                     contentRootPath,
-                    project.Mod.BasePackID,
-                    project.Mod.BasePackVersion
+                    project.Definition.ID,
+                    project.Definition.Version
                 )
-                .Where(mod => mod.ID != project.ID)
+                .Where(mod =>
+                    mod.ID != project.ID && (!project.Mod.SupportsAllPacks || mod.SupportsAllPacks)
+                )
                 .ToDictionary(mod => mod.ID, mod => mod.DisplayName, StringComparer.Ordinal);
             IReadOnlyList<string> current = ContentEditorModRules.GetIDs(project.Mod, rule);
             view.ShowModRuleChoices(
@@ -3035,26 +3091,18 @@ public sealed class ContentPackEditorController : MonoBehaviour
     /// <summary>
     /// Chooses a package icon without changing the pack's artwork assignments.
     /// </summary>
-    private void BrowsePublishingIcon()
+    private async void BrowsePublishingIcon()
     {
-        RunOperation(() =>
-        {
-            string path = ContentEditorFileDialog.OpenFile(
-                GetImageImportDirectory(),
-                new[] { ".png", ".jpg", ".jpeg" }
-            );
-            if (!string.IsNullOrEmpty(path))
-                view.Publishing.ShowIconCrop(
-                    path,
-                    bytes =>
-                    {
-                        string iconPath = ContentEditorPublishingStorage.SaveIcon(project, bytes);
-                        view.Publishing.SetIcon(iconPath, bytes);
-                        view.Publishing.ShowStatus(string.Empty);
-                        RememberImageImportDirectory(path);
-                    }
-                );
-        });
+        await RunOperationAsync(cancellationToken =>
+            workspace.CropPublishingIconAsync(
+                ContentEditorFileDialog.OpenFileAsync(
+                    GetImageImportDirectory(),
+                    new[] { ".png", ".jpg", ".jpeg" },
+                    cancellationToken
+                ),
+                RememberImageImportDirectory
+            )
+        );
     }
 
     /// <summary>
@@ -3263,10 +3311,11 @@ public sealed class ContentPackEditorController : MonoBehaviour
                 return;
             ContentEditorPublishingSettings settings = view.Publishing.ReadSettings();
             settings.Validate(project.ID, project.Version);
-            string destination = ContentEditorFileDialog.SaveFile(
+            string destination = await ContentEditorFileDialog.SaveFileAsync(
                 Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
                 settings.PackageName + "-" + project.Version + ".zip",
-                new[] { ".zip" }
+                new[] { ".zip" },
+                cancellationToken
             );
             if (string.IsNullOrEmpty(destination))
                 return;
@@ -3292,10 +3341,11 @@ public sealed class ContentPackEditorController : MonoBehaviour
         {
             if (project == null || !view.CheckEventConnections() || !view.CommitFields())
                 return;
-            string filePath = ContentEditorFileDialog.SaveFile(
+            string filePath = await ContentEditorFileDialog.SaveFileAsync(
                 Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
                 project.ID + ".zip",
-                new[] { ".zip" }
+                new[] { ".zip" },
+                cancellationToken
             );
             if (string.IsNullOrEmpty(filePath))
                 return;
@@ -3332,8 +3382,9 @@ public sealed class ContentPackEditorController : MonoBehaviour
     {
         await RunOperationAsync(async cancellationToken =>
         {
-            string folder = ContentEditorFileDialog.OpenFolder(
-                Path.GetDirectoryName(source.ProjectRootPath)
+            string folder = await ContentEditorFileDialog.OpenFolderAsync(
+                Path.GetDirectoryName(source.ProjectRootPath),
+                cancellationToken
             );
             if (string.IsNullOrEmpty(folder))
                 return;

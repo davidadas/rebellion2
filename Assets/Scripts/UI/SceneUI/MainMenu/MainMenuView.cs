@@ -152,7 +152,7 @@ public sealed class MainMenuView : MonoBehaviour
     private Button exitButton;
 
     [SerializeField]
-    private GameObject exitPressedImage;
+    private MainMenuLever exitLever;
 
     [SerializeField]
     private ConfirmationDialogView exitConfirmationDialog;
@@ -173,6 +173,11 @@ public sealed class MainMenuView : MonoBehaviour
     private AutoRotate newGameSettingsSpinner;
 
     [Header("Launch Options")]
+    [SerializeField]
+    private MainMenuLever galaxyLever;
+
+    private GameSize nextGalaxyEnd = GameSize.Small;
+
     [SerializeField]
     private GalaxySizeBinding[] galaxySizeBindings = Array.Empty<GalaxySizeBinding>();
 
@@ -333,6 +338,7 @@ public sealed class MainMenuView : MonoBehaviour
     private void OnDisable()
     {
         UnbindControls();
+        exitLever.TurnTo(0f, immediate: true);
     }
 
     /// <summary>
@@ -402,7 +408,6 @@ public sealed class MainMenuView : MonoBehaviour
             contentAssets,
             layout?.FindControl(exitButton.name)
         );
-        exitPressedImage.SetActive(false);
         loadAnimationFrames = LoadAnimationFrames(
             contentAssets,
             _loadAnimationRoot,
@@ -512,6 +517,32 @@ public sealed class MainMenuView : MonoBehaviour
             if (binding?.Toggle != null)
                 binding.Toggle.SetIsOnWithoutNotify(binding.Value == size);
         }
+        PositionGalaxyLever(size, immediate: true);
+    }
+
+    /// <summary>
+    /// Advances through the existing size controls, reversing direction at either end.
+    /// </summary>
+    private void StepGalaxySize()
+    {
+        GameSize current = galaxySizeBindings.Single(binding => binding.Toggle.isOn).Value;
+        GameSize next = current == GameSize.Medium ? nextGalaxyEnd : GameSize.Medium;
+        galaxySizeBindings.Single(binding => binding.Value == next).Toggle.isOn = true;
+    }
+
+    /// <summary>
+    /// Keeps the handle and its travel direction aligned with the selected size.
+    /// </summary>
+    /// <param name="size">The active galaxy size.</param>
+    /// <param name="immediate">Whether to apply the starting pose without animating.</param>
+    private void PositionGalaxyLever(GameSize size, bool immediate)
+    {
+        if (size == GameSize.Small)
+            nextGalaxyEnd = GameSize.Large;
+        else if (size == GameSize.Large)
+            nextGalaxyEnd = GameSize.Small;
+
+        galaxyLever.TurnTo(((int)size - (int)GameSize.Medium) * 36f, immediate);
     }
 
     /// <summary>
@@ -541,6 +572,19 @@ public sealed class MainMenuView : MonoBehaviour
     }
 
     /// <summary>
+    /// Finds the medallion assigned to a faction by the active scenario.
+    /// </summary>
+    /// <param name="factionId">The selected faction identifier.</param>
+    /// <returns>The positioned button, or null if the current menu has no slot for this faction.</returns>
+    internal RectTransform GetFactionButton(string factionId)
+    {
+        FactionLaunchBinding binding = factionLaunchBindings.FirstOrDefault(item =>
+            item.FactionId == factionId && item.Button.gameObject.activeSelf
+        );
+        return (RectTransform)binding?.Button.transform;
+    }
+
+    /// <summary>
     /// Verifies that all required authored controls and presentation references are assigned.
     /// </summary>
     private void VerifyReferences()
@@ -548,7 +592,8 @@ public sealed class MainMenuView : MonoBehaviour
         if (
             loadGameButton == null
             || exitButton == null
-            || exitPressedImage == null
+            || exitLever == null
+            || galaxyLever == null
             || exitConfirmationDialog == null
             || creditsButton == null
             || victoryConditionButton == null
@@ -680,6 +725,19 @@ public sealed class MainMenuView : MonoBehaviour
 
         BindButton(loadGameButton, () => SaveLoadMenuRequested?.Invoke());
         BindButton(exitButton, ShowExitConfirmation);
+        BindButton(galaxyLever.GetComponent<Button>(), StepGalaxySize);
+        EventTrigger exitTrigger = exitButton.GetComponent<EventTrigger>();
+        BindTrigger(
+            exitTrigger,
+            EventTriggerType.PointerDown,
+            data =>
+            {
+                if (data is PointerEventData { button: PointerEventData.InputButton.Left })
+                    exitLever.TurnTo(-79f);
+            }
+        );
+        BindTrigger(exitTrigger, EventTriggerType.PointerUp, _ => exitLever.TurnTo(0f));
+        BindTrigger(exitTrigger, EventTriggerType.PointerExit, _ => exitLever.TurnTo(0f));
         BindButton(creditsButton, () => CreditsRequested?.Invoke());
         BindButton(victoryConditionButton, () => VictoryConditionToggleRequested?.Invoke());
         BindButton(newGameSettingsButton, () => NewGameSettingsRequested?.Invoke());
@@ -695,7 +753,10 @@ public sealed class MainMenuView : MonoBehaviour
                 isOn =>
                 {
                     if (isOn)
+                    {
+                        PositionGalaxyLever(binding.Value, immediate: false);
                         GalaxySizeSelected?.Invoke(binding.Value);
+                    }
                 }
             );
         }

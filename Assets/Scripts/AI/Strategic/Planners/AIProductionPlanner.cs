@@ -7,7 +7,6 @@ using Rebellion.AI.Scorers;
 using Rebellion.Game;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Research;
-using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 using Rebellion.SceneGraph;
@@ -82,6 +81,10 @@ namespace Rebellion.AI.Planners
             (string ProducerPlanetId, string DestinationId, string ProductTypeId, int Quantity),
             int
         > _reinforcementArrivalTicks = new();
+        private readonly Dictionary<
+            (Planet Producer, ManufacturingType Type, int ConstructionCost, int Quantity),
+            int
+        > _reinforcementCompletionTicks = new();
 
         /// <summary>
         /// Returns production proposals for the current AI turn.
@@ -90,6 +93,7 @@ namespace Rebellion.AI.Planners
         /// <returns>Production proposals generated for this faction.</returns>
         public List<AIProposal> Plan(AITurnContext context)
         {
+            using var infrastructure = context.BeginInfrastructureScoring();
             ResetPlanningCache();
             List<AIProductionDemand> demands = ExpandProductionDemands(
                 context,
@@ -113,9 +117,9 @@ namespace Rebellion.AI.Planners
         {
             List<AIProductionDemand> expanded = new List<AIProductionDemand>();
             List<AIProductionDemand> source = demands.ToList();
-            AIInfrastructurePlacementScorer placementScorer = new AIInfrastructurePlacementScorer(
-                context
-            );
+            AIInfrastructurePlacementScorer placementScorer = context
+                .InfrastructureScoring
+                .Placement;
             var hubLayout = AllocateInfrastructureHubs(context, source, placementScorer);
             foreach (AIProductionDemand demand in source)
             {
@@ -155,27 +159,27 @@ namespace Rebellion.AI.Planners
             var orders = GetInfrastructureDemandOrders(capacityDemands).ToList();
             var eligible = capacityDemands.ToDictionary(
                 demand => demand.BuildingType,
-                demand =>
-                    context.StrategicPlan.GetInfrastructurePlanets(demand.BuildingType).ToList()
+                demand => context.InfrastructureScoring.GetSectors(demand.BuildingType)
             );
-            var references = new Dictionary<BuildingType, ILookup<string, Planet>>();
+            var references =
+                new Dictionary<
+                    BuildingType,
+                    Dictionary<
+                        string,
+                        (AIProductionDemand Demand, Planet Destination, double Pressure)
+                    >
+                >();
             var capacities = new Dictionary<(Planet Planet, BuildingType Type, int Target), int>();
             foreach (
                 string sectorId in eligible
-                    .Values.SelectMany(planets => planets)
-                    .Select(context.Assessment.GetPlanetSystemId)
-                    .Distinct()
+                    .Values.SelectMany(sectors => sectors.Select(sector => sector.Key))
+                    .Distinct(StringComparer.Ordinal)
                     .OrderBy(id => id, StringComparer.Ordinal)
             )
             {
                 var sectorPlanets = eligible.ToDictionary(
                     entry => entry.Key,
-                    entry =>
-                        entry
-                            .Value.Where(planet =>
-                                context.Assessment.GetPlanetSystemId(planet) == sectorId
-                            )
-                            .ToList()
+                    entry => entry.Value[sectorId].ToList()
                 );
                 Dictionary<BuildingType, Planet> referencePlanets = new();
                 foreach (AIProductionDemand demand in capacityDemands)
@@ -186,13 +190,27 @@ namespace Rebellion.AI.Planners
                         == 0
                     )
                         continue;
-                    if (!references.TryGetValue(type, out ILookup<string, Planet> bySector))
+                    if (!references.TryGetValue(type, out var bySector))
                     {
-                        bySector = RankInfrastructureReferencePlanets(context, demands, demand);
+                        ManufacturingType production = type switch
+                        {
+                            BuildingType.Shipyard => ManufacturingType.Ship,
+                            BuildingType.TrainingFacility => ManufacturingType.Troop,
+                            _ => ManufacturingType.Building,
+                        };
+                        bySector = GetInfrastructureReferences(
+                            context,
+                            demands,
+                            demand,
+                            production,
+                            includeUnlocated: false,
+                            out _
+                        );
                         references.Add(type, bySector);
                     }
-                    referencePlanets[type] =
-                        bySector[sectorId].FirstOrDefault() ?? sectorPlanets[type].FirstOrDefault();
+                    referencePlanets[type] = bySector.TryGetValue(sectorId, out var reference)
+                        ? reference.Destination
+                        : sectorPlanets[type].FirstOrDefault();
                 }
                 if (referencePlanets.Count == 0)
                     continue;
@@ -229,30 +247,71 @@ namespace Rebellion.AI.Planners
         /// <param name="context">The current faction turn.</param>
         /// <param name="demands">The requirements before hub allocation changes their destinations.</param>
         /// <param name="facilityDemand">The category whose output needs a nearby industrial hub.</param>
-        /// <returns>Destinations grouped by sector, retaining their demand priority order.</returns>
-        private ILookup<string, Planet> RankInfrastructureReferencePlanets(
+        /// <param name="production">The manufacturing domain supplied by the facility.</param>
+        /// <param name="includeUnlocated">Whether an unlocated demand may be preferred in an unassigned sector.</param>
+        /// <param name="preferredDemand">The highest-priority demand, including those without a planet.</param>
+        /// <returns>The preferred demand and destination in each sector.</returns>
+        private Dictionary<
+            string,
+            (AIProductionDemand Demand, Planet Destination, double Pressure)
+        > GetInfrastructureReferences(
             AITurnContext context,
             IReadOnlyList<AIProductionDemand> demands,
-            AIProductionDemand facilityDemand
+            AIProductionDemand facilityDemand,
+            ManufacturingType production,
+            bool includeUnlocated,
+            out AIProductionDemand preferredDemand
         )
         {
-            ManufacturingType production = facilityDemand.BuildingType switch
+            var references = new Dictionary<
+                string,
+                (AIProductionDemand Demand, Planet Destination, double Pressure)
+            >(StringComparer.Ordinal);
+            preferredDemand = null;
+            double preferredPressure = 0;
+            foreach (AIProductionDemand item in demands)
             {
-                BuildingType.Shipyard => ManufacturingType.Ship,
-                BuildingType.TrainingFacility => ManufacturingType.Troop,
-                _ => ManufacturingType.Building,
-            };
-            return demands
-                .Where(item =>
-                    item.ManufacturingType == production && item.Kind != facilityDemand.Kind
+                if (item.ManufacturingType != production || item.Kind == facilityDemand.Kind)
+                    continue;
+                double pressure = AIProductionProposalScorer.GetDemandPressure(context, item);
+                if (IsPreferredDemand(item, pressure, preferredDemand, preferredPressure))
+                {
+                    preferredDemand = item;
+                    preferredPressure = pressure;
+                }
+                Planet planet = GetDestinationPlanet(context, item);
+                if (planet == null && !includeUnlocated)
+                    continue;
+                string sectorId = context.Assessment.GetPlanetSystemId(planet);
+                if (
+                    !references.TryGetValue(sectorId, out var reference)
+                    || IsPreferredDemand(item, pressure, reference.Demand, reference.Pressure)
                 )
-                .OrderByDescending(item =>
-                    AIProductionProposalScorer.GetDemandPressure(context, item)
-                )
-                .ThenBy(item => item.Id, StringComparer.Ordinal)
-                .Select(item => GetDestinationPlanet(context, item))
-                .Where(planet => planet != null)
-                .ToLookup(context.Assessment.GetPlanetSystemId, StringComparer.Ordinal);
+                    references[sectorId] = (item, planet, pressure);
+            }
+            return references;
+        }
+
+        /// <summary>
+        /// Compares production demands by pressure and stable identity.
+        /// </summary>
+        /// <param name="candidate">The new candidate.</param>
+        /// <param name="pressure">Its demand pressure.</param>
+        /// <param name="current">The preferred demand so far, if any.</param>
+        /// <param name="currentPressure">The existing demand pressure.</param>
+        /// <returns>True when the candidate outranks the existing demand.</returns>
+        private static bool IsPreferredDemand(
+            AIProductionDemand candidate,
+            double pressure,
+            AIProductionDemand current,
+            double currentPressure
+        )
+        {
+            if (current == null)
+                return true;
+            int order = pressure.CompareTo(currentPressure);
+            return order > 0
+                || order == 0 && StringComparer.Ordinal.Compare(candidate.Id, current.Id) < 0;
         }
 
         /// <summary>
@@ -453,40 +512,38 @@ namespace Rebellion.AI.Planners
                     hubTarget = preferred;
                     if (preferred <= 0)
                         continue;
-                    Planet destination = placementScorer
-                        .RankHubDestinations(
-                            planets
-                                .Where(planet =>
-                                {
-                                    if (
-                                        layout.Any(entry =>
-                                            entry.Key.Type == type && entry.Value.Planet == planet
-                                        )
+                    Planet destination = placementScorer.SelectHubDestination(
+                        planets
+                            .Where(planet =>
+                            {
+                                if (
+                                    layout.Any(entry =>
+                                        entry.Key.Type == type && entry.Value.Planet == planet
                                     )
-                                        return false;
-                                    int current = context.Assessment.GetPlanetBuildingCount(
-                                        planet,
-                                        type
+                                )
+                                    return false;
+                                int current = context.Assessment.GetPlanetBuildingCount(
+                                    planet,
+                                    type
+                                );
+                                int attainable = Math.Min(
+                                    preferred,
+                                    current + availableSpace(planet)
+                                );
+                                return attainable > 0
+                                    && (
+                                        type != BuildingType.Shipyard
+                                        || current > 0
+                                        || attainable >= minimumNewTarget
                                     );
-                                    int attainable = Math.Min(
-                                        preferred,
-                                        current + availableSpace(planet)
-                                    );
-                                    return attainable > 0
-                                        && (
-                                            type != BuildingType.Shipyard
-                                            || current > 0
-                                            || attainable >= minimumNewTarget
-                                        );
-                                })
-                                .ToList(),
-                            reference,
-                            production,
-                            type,
-                            preferred,
-                            availableSpace
-                        )
-                        .FirstOrDefault();
+                            })
+                            .ToList(),
+                        reference,
+                        production,
+                        type,
+                        preferred,
+                        availableSpace
+                    );
                     if (destination == null)
                         continue;
                     int target = Math.Min(
@@ -759,17 +816,16 @@ namespace Rebellion.AI.Planners
                 AIProductionDemandKind.TrainingFacility => ManufacturingType.Troop,
                 _ => ManufacturingType.Building,
             };
-            List<AIProductionDemand> productionDemands = expanded
-                .Where(demand => demand.ManufacturingType == supportedType)
-                .Where(demand => demand.Kind != capacityDemand.Kind)
-                .OrderByDescending(demand =>
-                    AIProductionProposalScorer.GetDemandPressure(context, demand)
-                )
-                .ThenBy(demand => demand.Id, StringComparer.Ordinal)
-                .ToList();
+            var references = GetInfrastructureReferences(
+                context,
+                expanded,
+                capacityDemand,
+                supportedType,
+                includeUnlocated: true,
+                out AIProductionDemand preferredDemand
+            );
             List<IGrouping<string, Planet>> sectors = context
-                .StrategicPlan.GetInfrastructurePlanets(capacityDemand.BuildingType)
-                .GroupBy(context.Assessment.GetPlanetSystemId)
+                .InfrastructureScoring.GetSectors(capacityDemand.BuildingType)
                 .OrderByDescending(sector =>
                     context.StrategicPlan.GetInfrastructureDeficit(
                         sector,
@@ -795,11 +851,12 @@ namespace Rebellion.AI.Planners
                 if (remainingSectorFacilityCount == 0)
                     continue;
 
-                AIProductionDemand sectorDemand =
-                    productionDemands.FirstOrDefault(demand =>
-                        context.Assessment.GetPlanetSystemId(GetDestinationPlanet(context, demand))
-                        == sector.Key
-                    ) ?? productionDemands.FirstOrDefault();
+                AIProductionDemand sectorDemand = references.TryGetValue(
+                    sector.Key,
+                    out var reference
+                )
+                    ? reference.Demand
+                    : preferredDemand;
                 Planet demandPlanet = GetDestinationPlanet(context, sectorDemand) ?? sector.First();
                 IReadOnlyList<int> hubTargets = context.StrategicPlan.GetInfrastructureHubTargets(
                     capacityDemand.BuildingType
@@ -976,6 +1033,7 @@ namespace Rebellion.AI.Planners
             _fleetHasTorpedoStarfighters.Clear();
             _hullBuildEligibility.Clear();
             _reinforcementArrivalTicks.Clear();
+            _reinforcementCompletionTicks.Clear();
         }
 
         /// <summary>
@@ -1013,12 +1071,7 @@ namespace Rebellion.AI.Planners
             List<AIProposal> proposals
         )
         {
-            if (
-                demand.Kind
-                is AIProductionDemandKind.FleetCapitalShip
-                    or AIProductionDemandKind.FleetSeedCapitalShip
-                    or AIProductionDemandKind.ColonizationFleetSeedCapitalShip
-            )
+            if (IsFleetCapitalShipDemand(demand))
             {
                 AddFleetCapitalShipProposal(context, demand, proposals);
                 return;
@@ -1154,6 +1207,7 @@ namespace Rebellion.AI.Planners
             if (demand.QuantityNeeded <= 0)
                 return;
 
+            AIProductionDemand singleHull = demand.WithQuantity(1);
             if (demand.Kind == AIProductionDemandKind.ColonizationFleetSeedCapitalShip)
             {
                 AIManufactureProposal[] transportChoices = GetUnlockedCapitalShipTechnologies(
@@ -1171,7 +1225,7 @@ namespace Rebellion.AI.Planners
                     )
                     .ThenBy(technology => technology.GetReference().GetConstructionCost())
                     .SelectMany(technology =>
-                        GetCapitalShipProducerProposals(context, demand, technology)
+                        GetCapitalShipProducerProposals(context, singleHull, technology)
                     )
                     .ToArray();
                 if (transportChoices.Length > 0)
@@ -1188,14 +1242,6 @@ namespace Rebellion.AI.Planners
                 Planet producer in FindProducerPlanets(context, demand, preferred.GetReference(), 1)
             )
             {
-                if (
-                    producer
-                        .GetManufacturingQueue()
-                        .TryGetValue(ManufacturingType.Ship, out List<IManufacturable> queue)
-                    && queue.Any(item => item?.IsManufacturingComplete() == false)
-                )
-                    continue;
-
                 Technology product = CanBuildCapitalShip(
                     context,
                     producer,
@@ -1207,7 +1253,7 @@ namespace Rebellion.AI.Planners
                     continue;
                 candidates.Add(
                     new AIManufactureProposal(
-                        demand.WithQuantity(1),
+                        singleHull,
                         producer,
                         product,
                         distributesDemand: demand.Kind == AIProductionDemandKind.FleetCapitalShip
@@ -1242,7 +1288,7 @@ namespace Rebellion.AI.Planners
                         )
                     )
                     .Select(technology =>
-                        GetCapitalShipProducerProposals(context, demand, technology).ToArray()
+                        GetCapitalShipProducerProposals(context, singleHull, technology).ToArray()
                     )
                     .Where(producers => producers.Length > 0)
                     .Select(producers => new AIManufactureProposal(producers))
@@ -1254,7 +1300,7 @@ namespace Rebellion.AI.Planners
         /// Offers one hull at eligible idle producers in construction-and-delivery order.
         /// </summary>
         /// <param name="context">The current faction turn.</param>
-        /// <param name="demand">The fleet production demand.</param>
+        /// <param name="demand">The single-hull request shared by all eligible producers.</param>
         /// <param name="technology">The hull definition offered for selection.</param>
         /// <returns>Manufacturing proposals for one hull at each eligible producer.</returns>
         private IEnumerable<AIManufactureProposal> GetCapitalShipProducerProposals(
@@ -1265,17 +1311,9 @@ namespace Rebellion.AI.Planners
         {
             IManufacturable hull = technology.GetReference();
             return FindProducerPlanets(context, demand, hull, 1)
-                .Where(producer =>
-                    CanBuildCapitalShip(context, producer, hull)
-                    && (
-                        !producer
-                            .GetManufacturingQueue()
-                            .TryGetValue(ManufacturingType.Ship, out var queue)
-                        || queue.All(item => item?.IsManufacturingComplete() != false)
-                    )
-                )
+                .Where(producer => CanBuildCapitalShip(context, producer, hull))
                 .Select(producer => new AIManufactureProposal(
-                    demand.WithQuantity(1),
+                    demand,
                     producer,
                     technology,
                     distributesDemand: demand.Kind == AIProductionDemandKind.FleetCapitalShip
@@ -1942,6 +1980,17 @@ namespace Rebellion.AI.Planners
         }
 
         /// <summary>
+        /// Checks if a fleet order needs an idle capital ship producer.
+        /// </summary>
+        /// <param name="demand">The production demand being planned.</param>
+        /// <returns>True when the demand requires one available capital ship.</returns>
+        private static bool IsFleetCapitalShipDemand(AIProductionDemand demand) =>
+            demand.Kind
+                is AIProductionDemandKind.FleetCapitalShip
+                    or AIProductionDemandKind.FleetSeedCapitalShip
+                    or AIProductionDemandKind.ColonizationFleetSeedCapitalShip;
+
+        /// <summary>
         /// Returns the comparable production or defensive capability of a building.
         /// </summary>
         /// <param name="config">AI selection configuration.</param>
@@ -2223,31 +2272,18 @@ namespace Rebellion.AI.Planners
         /// <returns>The maximum weapon count.</returns>
         private static int GetMaximumPrimaryWeaponStrength(CapitalShip capitalShip)
         {
+            if (capitalShip == null)
+                return 0;
+            Span<CapitalShip.PrimaryBattery> batteries = stackalloc CapitalShip.PrimaryBattery[4];
+            capitalShip.ReadPrimaryBatteries(batteries, operationalOnly: true);
             int maximumStrength = 0;
-            foreach (TacticalWeaponArc weaponArc in CapitalShip.WeaponArcs)
-            {
-                int strength =
-                    GetWeaponCount(capitalShip, HardpointWeaponType.Turbolaser, weaponArc)
-                    + GetWeaponCount(capitalShip, HardpointWeaponType.IonCannon, weaponArc)
-                    + GetWeaponCount(capitalShip, HardpointWeaponType.LaserCannon, weaponArc);
-                maximumStrength = Math.Max(maximumStrength, strength);
-            }
-
+            foreach (var battery in batteries)
+                maximumStrength = Math.Max(
+                    maximumStrength,
+                    battery.Turbolasers + battery.IonCannons + battery.LaserCannons
+                );
             return maximumStrength;
         }
-
-        /// <summary>
-        /// Returns the weapon count for a type and firing arc.
-        /// </summary>
-        /// <param name="capitalShip">The capital ship to evaluate.</param>
-        /// <param name="weaponType">The weapon type.</param>
-        /// <param name="weaponArc">The weapon arc.</param>
-        /// <returns>The weapon count, or zero when no value is defined.</returns>
-        private static int GetWeaponCount(
-            CapitalShip capitalShip,
-            HardpointWeaponType weaponType,
-            TacticalWeaponArc weaponArc
-        ) => capitalShip?.GetWeaponStrength(weaponType, weaponArc) ?? 0;
 
         /// <summary>
         /// Returns the unlocked starfighter technology for a fleet demand.
@@ -2520,6 +2556,7 @@ namespace Rebellion.AI.Planners
             if (_producerPlanets.TryGetValue(key, out List<Planet> producers))
                 return producers;
 
+            bool requiresIdleShipyard = IsFleetCapitalShipDemand(demand);
             IEnumerable<Planet> eligibleProducers = context.Assessment.OwnedPlanets.Where(planet =>
                 demand.UsesIdleShipyardCapacity
                 || demand.Kind == AIProductionDemandKind.IdleSpecialForces
@@ -2533,6 +2570,13 @@ namespace Rebellion.AI.Planners
             );
             eligibleProducers = eligibleProducers.Where(producer =>
                 CanUseProducerForDemand(context, producer, demand)
+                && (
+                    !requiresIdleShipyard
+                    || !producer
+                        .GetManufacturingQueue()
+                        .TryGetValue(ManufacturingType.Ship, out var queue)
+                    || queue.All(item => item?.IsManufacturingComplete() != false)
+                )
                 && (
                     !demand.IsProductionFiller
                     || ManufacturingQueries.GetManufacturingOrder(
@@ -2622,9 +2666,27 @@ namespace Rebellion.AI.Planners
             if (_reinforcementArrivalTicks.TryGetValue(key, out int cachedTicks))
                 return cachedTicks;
 
-            int manufacturingTicks =
-                ManufacturingQueries.EstimateAppendedCompletionTicks(producer, product, quantity)
-                ?? int.MaxValue;
+            var completionKey = (
+                producer,
+                product.GetManufacturingType(),
+                product.GetConstructionCost(),
+                quantity
+            );
+            if (
+                !_reinforcementCompletionTicks.TryGetValue(
+                    completionKey,
+                    out int manufacturingTicks
+                )
+            )
+            {
+                manufacturingTicks =
+                    ManufacturingQueries.EstimateAppendedCompletionTicks(
+                        producer,
+                        product,
+                        quantity
+                    ) ?? int.MaxValue;
+                _reinforcementCompletionTicks.Add(completionKey, manufacturingTicks);
+            }
             if (manufacturingTicks == int.MaxValue || context.MovementQueries == null)
                 return CacheReinforcementArrival(key, int.MaxValue);
 
@@ -2749,15 +2811,18 @@ namespace Rebellion.AI.Planners
             if (planet == null)
                 return false;
 
-            return planet.IsColonized
-                && !planet.IsDestroyed
-                && (
-                    planet.GetAvailableManufacturingCapacity(manufacturingType) > 0
-                    || context.Assessment.GetReplaceableManufacturingOrder(
-                        planet,
-                        manufacturingType
-                    ) != null
-                );
+            if (!planet.IsColonized || planet.IsDestroyed)
+                return false;
+
+            int queued = planet
+                .GetManufacturingQueue()
+                .TryGetValue(manufacturingType, out var queue)
+                ? queue.Count
+                : 0;
+            return context.Assessment.GetPlanetProductionFacilityCount(planet, manufacturingType)
+                    > queued
+                || context.Assessment.GetReplaceableManufacturingOrder(planet, manufacturingType)
+                    != null;
         }
 
         /// <summary>

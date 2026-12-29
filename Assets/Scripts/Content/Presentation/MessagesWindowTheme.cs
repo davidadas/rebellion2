@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using Rebellion.Game.Messages;
 using Rebellion.Util.Serialization;
 using UnityEngine;
@@ -27,6 +28,7 @@ public class MessagesWindowTheme
 
     public WindowButtonImageTheme ConflictButton { get; set; }
 
+    [PersistableReadAlias("ChatButton", Deprecated = true)]
     public WindowButtonImageTheme StoryButton { get; set; }
 
     public WindowButtonImageTheme AdviceButton { get; set; }
@@ -42,6 +44,11 @@ public class MessagesWindowTheme
     public string SignalSilentImagePath { get; set; }
 
     public WindowButtonImageTheme SignalTargetButton { get; set; }
+
+    [PersistableIgnore]
+    [PersistableMember(Name = "ChatCommandButton")]
+    [SuppressMessage("Roslynator", "RCS1213", Justification = "Used by the game serializer.")]
+    private WindowButtonImageTheme LegacyChatCommandButton { get; set; }
 
     /// <summary>
     /// Gets or sets the icons.

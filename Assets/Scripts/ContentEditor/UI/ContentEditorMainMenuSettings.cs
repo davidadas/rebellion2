@@ -76,7 +76,7 @@ internal static class ContentEditorMainMenuSettings
             control.Model != null ? nameof(MainMenuControlLayout.ModelPath)
             : control.CanReplaceImage ? nameof(MainMenuControlLayout.ImagePath)
             : null;
-        bool animatedExit = control.ID == "ExitButton";
+        bool isExit = control.ID == "ExitButton";
         return (
             mediaMember == null
                 ? null
@@ -86,21 +86,22 @@ internal static class ContentEditorMainMenuSettings
                     mediaMember,
                     typeof(string),
                     control.Model != null ? "Model"
+                        : isExit ? "Artwork"
                         : control.IsRenderedBackdrop ? "Static image override"
                         : control.ArtworkName ?? control.Caption + " artwork",
                     attach
                 ),
-            !animatedExit
+            !isExit
                 ? null
                 : ContentPackEditorField.CreateOptional(
                     record,
                     entry,
                     nameof(MainMenuControlLayout.AnimationImagePath),
                     typeof(string),
-                    "Lever animation sheet",
+                    "Custom animation",
                     attach
                 ),
-            !animatedExit && MainMenuArtwork.GetDefaultPressedAddress(control.ID) == null
+            !isExit && MainMenuArtwork.GetDefaultPressedAddress(control.ID) == null
                 ? null
                 : ContentPackEditorField.CreateOptional(
                     record,

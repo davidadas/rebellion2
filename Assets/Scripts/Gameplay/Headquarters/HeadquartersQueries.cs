@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using Rebellion.Game;
 using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
@@ -7,7 +8,7 @@ using Rebellion.Game.Units;
 namespace Rebellion.Gameplay
 {
     /// <summary>
-    /// Evaluates headquarters movement eligibility without changing the game graph.
+    /// Resolves headquarters locations and movement eligibility without changing the game graph.
     /// </summary>
     public sealed class HeadquartersQueries
     {
@@ -21,6 +22,33 @@ namespace Rebellion.Gameplay
         {
             _game = game ?? throw new ArgumentNullException(nameof(game));
         }
+
+        /// <summary>
+        /// Finds the faction whose fixed headquarters is here even while the planet is neutral.
+        /// </summary>
+        /// <param name="game">The current game.</param>
+        /// <param name="planet">The headquarters location to check.</param>
+        /// <returns>The faction assigned to this planet, or null for other planets.</returns>
+        internal static Faction GetFixedHeadquartersFaction(GameRoot game, Planet planet) =>
+            game.GetFactions()
+                .SingleOrDefault(faction =>
+                    !faction.Settings.Headquarters.IsMobile
+                    && faction.HQInstanceID == planet.InstanceID
+                );
+
+        /// <summary>
+        /// Includes inactive headquarters because planet transfers also change their ownership.
+        /// </summary>
+        /// <param name="planet">The planet changing hands.</param>
+        /// <returns>Each headquarters and the journey it was on, if any.</returns>
+        internal static (Building Headquarters, MovementState Journey)[] GetHeadquartersAtChange(
+            Planet planet
+        ) =>
+            planet
+                .GetChildren<Building>(includeDisabled: true)
+                .Where(building => building.BuildingType == BuildingType.Headquarters)
+                .Select(building => (building, building.Movement))
+                .ToArray();
 
         /// <summary>
         /// Determines whether a headquarters building may relocate to a friendly planet.

@@ -71,5 +71,14 @@ namespace Rebellion.AI.Proposals
         /// </summary>
         /// <param name="context">The current AI turn context.</param>
         public abstract void Execute(AITurnContext context);
+
+        /// <summary>
+        /// Applies a proposal immediately after its execution checks succeeded.
+        /// </summary>
+        /// <param name="context">The unchanged context just validated by the execution phase.</param>
+        internal virtual void ExecuteValidated(AITurnContext context)
+        {
+            Execute(context);
+        }
     }
 }

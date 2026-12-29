@@ -324,6 +324,9 @@ public sealed partial class ContentEditorFormView
                 continue;
             var imagesByName = window
                 .GetComponentsInChildren<RawImage>(true)
+                .Where(image =>
+                    !ContentEditorArtworkWindowPreview.IsListDetail(image.transform, window)
+                )
                 .ToLookup(image => image.name);
             foreach (BuiltInButton button in buttons)
                 PrepareButtonArtwork(
