@@ -2243,6 +2243,7 @@ public sealed class ContentPackEditorProject : IDisposable
     /// <summary>
     /// Copies status artwork from the same officer catalog when a new record lacks it.
     /// </summary>
+    /// <param name="officer">The newly created or duplicated editor record.</param>
     private void InitializeOfficerStatusArtwork(ContentPackEditorRecord officer)
     {
         if (officer.Kind != "Officer")

@@ -1702,24 +1702,6 @@ namespace Rebellion.Tests.ContentEditor
             );
         }
 
-        private ContentPackEditorProject CreateOfficerStatusArtworkProject()
-        {
-            WriteFixtureFile(
-                "Data/officers.xml",
-                "<Officers><Officer><TypeID>one</TypeID><InstanceID>ONE</InstanceID>"
-                    + "<InjuredImagePath>Pack/Images/injured</InjuredImagePath>"
-                    + "<CapturedOverlayImagePath>Pack/Images/captured</CapturedOverlayImagePath>"
-                    + "</Officer><Officer><TypeID>two</TypeID><InstanceID>TWO</InstanceID>"
-                    + "<InjuredImagePath>Pack/Images/custom-injured</InjuredImagePath>"
-                    + "<CapturedOverlayImagePath /></Officer></Officers>"
-            );
-            UpdateBaseFactionDefinition(faction => faction.OfficersPath = "Data/officers.xml");
-            WriteFixtureFile("Images/injured.png", "fixture");
-            WriteFixtureFile("Images/captured.png", "fixture");
-            WriteFixtureFile("Images/custom-injured.png", "fixture");
-            return CreateWorkingProject();
-        }
-
         [Test]
         public void DuplicateRecord_Faction_RejectsAnUnregisteredClone()
         {
@@ -3201,5 +3183,27 @@ namespace Rebellion.Tests.ContentEditor
                 .GetCatalogs()
                 .Single(catalog => catalog.Name == "Officers")
                 .Records.First(record => record.ID == "OFF1");
+
+        /// <summary>
+        /// Creates a working project containing two officers for status artwork inheritance tests.
+        /// </summary>
+        /// <returns>The initialized working content pack project.</returns>
+        private ContentPackEditorProject CreateOfficerStatusArtworkProject()
+        {
+            WriteFixtureFile(
+                "Data/officers.xml",
+                "<Officers><Officer><TypeID>one</TypeID><InstanceID>ONE</InstanceID>"
+                    + "<InjuredImagePath>Pack/Images/injured</InjuredImagePath>"
+                    + "<CapturedOverlayImagePath>Pack/Images/captured</CapturedOverlayImagePath>"
+                    + "</Officer><Officer><TypeID>two</TypeID><InstanceID>TWO</InstanceID>"
+                    + "<InjuredImagePath>Pack/Images/custom-injured</InjuredImagePath>"
+                    + "<CapturedOverlayImagePath /></Officer></Officers>"
+            );
+            UpdateBaseFactionDefinition(faction => faction.OfficersPath = "Data/officers.xml");
+            WriteFixtureFile("Images/injured.png", "fixture");
+            WriteFixtureFile("Images/captured.png", "fixture");
+            WriteFixtureFile("Images/custom-injured.png", "fixture");
+            return CreateWorkingProject();
+        }
     }
 }
