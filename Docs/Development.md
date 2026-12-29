@@ -64,7 +64,12 @@ normal unit state and permits applicable missions, including against delivered
 units and cargo aboard an arriving fleet. This projection uses each movement's
 original observation time, not a later unrelated planet report.
 
-Saved intelligence and live units remain unchanged. Undated legacy observations
-stay in transit until refreshed, and current visibility takes precedence over
-an inferred arrival. Missions still check the real target when they arrive and
-fail normally if it is absent or unavailable.
+The projection leaves the stored report and live units unchanged. Undated
+observations stay in transit until refreshed. A new fleet scan before the
+expected arrival keeps the incoming report. A scan on or after that day
+replaces it, so a missing fleet stays gone when the scout leaves.
+
+Abduction, assassination, rescue and sabotage teams check the actual target
+when they arrive. A target that returns in time is eligible. A missing or
+unavailable target fails the mission. Losing the team or the destination
+planet can still end the mission during travel.

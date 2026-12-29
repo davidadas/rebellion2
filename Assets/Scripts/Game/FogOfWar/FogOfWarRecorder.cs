@@ -1745,7 +1745,7 @@ namespace Rebellion.Game.FogOfWar
         }
 
         /// <summary>
-        /// Retains incoming fleets learned through espionage during an ordinary observation.
+        /// Retains incoming fleets until an ordinary observation can confirm or disprove their arrival.
         /// </summary>
         /// <param name="previousSnapshot">The prior intelligence snapshot.</param>
         /// <param name="snapshot">The replacement snapshot.</param>
@@ -1766,7 +1766,7 @@ namespace Rebellion.Game.FogOfWar
 
             foreach (
                 Fleet fleet in previousSnapshot.Fleets.Where(fleet =>
-                    fleet.Movement != null
+                    fleet.Movement?.HasObservedArrival(snapshot.FleetsObservedAtTick) == false
                     && snapshot.Fleets.All(current => current.InstanceID != fleet.InstanceID)
                 )
             )

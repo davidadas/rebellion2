@@ -517,38 +517,82 @@ namespace Rebellion.Tests.Gameplay
         [TestCase(14, true)]
         [TestCase(15, false)]
         [TestCase(20, false)]
-        public void ObservePlanet_AfterEspionage_PreservesFleetAndItsOriginalArrivalTime(
+        public void RefreshVisibleKnowledge_EmptyPlanetAfterEspionage_KeepsOnlyPendingFleetReports(
             int tick,
-            bool inTransit
+            bool stillExpected
         )
         {
             Fleet empireFleet = CreateFleet("INCOMING_FLEET", _empire);
             _game.AttachNode(empireFleet, _coruscant);
-            AddCapitalShip(empireFleet, _empire, "INCOMING_SHIP");
+            CapitalShip ship = AddCapitalShip(empireFleet, _empire, "INCOMING_SHIP");
             empireFleet.Movement = TestMovement.Create(transitTicks: 10, ticksElapsed: 5);
             FogOfWarRecorder recorder = new FogOfWarRecorder();
             recorder.RecordEspionageSnapshot(_alliance, _coruscant, _coreSector, 10);
 
-            ObservePlanet(_alliance, _coruscant, _coreSector, tick);
+            _game.MoveNode(empireFleet, _tatooine);
+            Fleet scout = CreateFleet("SCOUT", _alliance);
+            _game.AttachNode(scout, _coruscant);
+            AddCapitalShip(scout, _alliance, "SCOUT_SHIP");
+            _game.CurrentTick = tick;
+            _observer.RefreshVisibleKnowledge();
+            Assert.IsTrue(_queries.IsPlanetVisible(_coruscant, _alliance));
 
-            GalaxyMap view = _queries.BuildFactionView(_alliance);
-            Planet viewCoruscant = view.GetChildren<PlanetSector>()
-                .First(sector => sector.InstanceID == _coreSector.InstanceID)
-                .GetChildren<Planet>()
-                .First(planet => planet.InstanceID == _coruscant.InstanceID);
-            Fleet viewFleet = viewCoruscant
-                .GetChildren<Fleet>()
-                .Single(fleet => fleet.InstanceID == empireFleet.InstanceID);
-            Assert.AreEqual(inTransit, viewFleet.Movement != null);
+            _game.MoveNode(scout, _hoth);
+            _game.CurrentTick = tick + 1;
+            _observer.RefreshVisibleKnowledge();
+            Assert.IsFalse(_queries.IsPlanetVisible(_coruscant, _alliance));
+
+            Fleet viewFleet = _queries
+                .BuildFactionView(_alliance)
+                .GetChildren<Fleet>(recursive: true)
+                .SingleOrDefault(fleet => fleet.InstanceID == empireFleet.InstanceID);
+            Assert.AreEqual(stillExpected, viewFleet != null);
+            Assert.AreEqual(
+                stillExpected,
+                _alliance.Fog.EntityLastSeenAt.ContainsKey(empireFleet.InstanceID)
+            );
+            Assert.AreEqual(
+                stillExpected,
+                _alliance.Fog.EntityLastSeenAt.ContainsKey(ship.InstanceID)
+            );
             PlanetSnapshot snapshot = _alliance.Fog.Snapshots[_coreSector.InstanceID].Planets[
                 _coruscant.InstanceID
             ];
+            if (!stillExpected)
+            {
+                Assert.IsEmpty(snapshot.Fleets);
+                return;
+            }
+
+            Assert.IsNull(viewFleet.Movement);
             Fleet report = snapshot.Fleets.Single(fleet =>
                 fleet.InstanceID == empireFleet.InstanceID
             );
             Assert.AreEqual(10, report.Movement.ObservedAtTick);
             Assert.AreEqual(5, report.Movement.TicksRemaining());
             Assert.AreEqual(5, empireFleet.Movement.TicksRemaining());
+        }
+
+        [Test]
+        public void ObservePlanet_FleetPresentOnArrivalDay_ReplacesIncomingReportWithCurrentShips()
+        {
+            Fleet fleet = CreateFleet("INCOMING_FLEET", _empire);
+            _game.AttachNode(fleet, _coruscant);
+            AddCapitalShip(fleet, _empire, "INCOMING_SHIP");
+            fleet.Movement = TestMovement.Create(transitTicks: 10, ticksElapsed: 5);
+            new FogOfWarRecorder().RecordEspionageSnapshot(_alliance, _coruscant, _coreSector, 10);
+
+            fleet.Movement = null;
+            AddCapitalShip(fleet, _empire, "REINFORCEMENT");
+            ObservePlanet(_alliance, _coruscant, _coreSector, 15);
+
+            Fleet remembered = _alliance
+                .Fog.Snapshots[_coreSector.InstanceID]
+                .Planets[_coruscant.InstanceID]
+                .Fleets.Single();
+            Assert.AreEqual(fleet.InstanceID, remembered.InstanceID);
+            Assert.IsNull(remembered.Movement);
+            Assert.AreEqual(2, remembered.GetChildren<CapitalShip>().Count);
         }
 
         [Test]
