@@ -1,0 +1,1048 @@
+<?xml version="1.0" encoding="utf-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+  <xs:simpleType name="BattleSupportDivisorType">
+    <xs:union>
+      <xs:simpleType>
+        <xs:restriction base="xs:int">
+          <xs:maxInclusive value="-1"/>
+        </xs:restriction>
+      </xs:simpleType>
+      <xs:simpleType>
+        <xs:restriction base="xs:int">
+          <xs:minInclusive value="1"/>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:union>
+  </xs:simpleType>
+  <xs:complexType name="BattleSupportConfigType">
+    <xs:all>
+      <xs:element name="Divisor" type="BattleSupportDivisorType"/>
+      <xs:element name="LeadingFlat" type="xs:int"/>
+      <xs:element name="HumanLeadingGapScale" type="xs:int"/>
+      <xs:element name="AILeadingGapScaleByDifficulty">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="Entry" minOccurs="3" maxOccurs="3">
+              <xs:complexType>
+                <xs:sequence>
+                  <xs:element name="Key" type="GameDifficultyType"/>
+                  <xs:element name="Value" type="xs:int"/>
+                </xs:sequence>
+              </xs:complexType>
+            </xs:element>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="TrailingFlat" type="xs:int"/>
+      <xs:element name="TrailingGapScale" type="xs:int"/>
+      <xs:element name="MagnitudeCap" type="xs:int"/>
+      <xs:element name="SupportThreshold" type="xs:unsignedInt"/>
+    </xs:all>
+  </xs:complexType>
+  <!-- Integer > 0 -->
+  <xs:simpleType name="PositiveIntType">
+    <xs:restriction base="xs:integer">
+      <xs:minExclusive value="0"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="PositiveDecimalType">
+    <xs:restriction base="xs:decimal">
+      <xs:minExclusive value="0"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <!-- Decimal in [0.0, 1.0] for probabilities -->
+  <xs:simpleType name="ProbabilityType">
+    <xs:restriction base="xs:decimal">
+      <xs:minInclusive value="0"/>
+      <xs:maxInclusive value="1"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="PositiveProbabilityType">
+    <xs:restriction base="xs:decimal">
+      <xs:minExclusive value="0"/>
+      <xs:maxInclusive value="1"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="PercentType">
+    <xs:restriction base="xs:integer">
+      <xs:minInclusive value="0"/>
+      <xs:maxInclusive value="100"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <!-- Single integer key-value entry used in all lookup tables -->
+  <xs:complexType name="IntEntryType">
+    <xs:sequence>
+      <xs:element name="Key" type="xs:integer"/>
+      <xs:element name="Value" type="xs:integer"/>
+    </xs:sequence>
+  </xs:complexType>
+  <!-- Lookup table: zero or more int key-value entries -->
+  <xs:complexType name="IntTableType">
+    <xs:sequence>
+      <xs:element name="Entry" type="IntEntryType" minOccurs="0" maxOccurs="unbounded"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="StringListType">
+    <xs:sequence>
+      <xs:element name="String" type="xs:string" minOccurs="0" maxOccurs="unbounded"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="StringTableType">
+    <xs:sequence>
+      <xs:element name="Entry" minOccurs="0" maxOccurs="unbounded">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="Key" type="xs:string"/>
+            <xs:element name="Value" type="xs:string"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="StringIntTableType">
+    <xs:sequence>
+      <xs:element name="Entry" minOccurs="0" maxOccurs="unbounded">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="Key" type="xs:string"/>
+            <xs:element name="Value" type="xs:nonNegativeInteger"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+  <!-- Mission tick range: base ticks + random spread -->
+  <xs:complexType name="MissionTickConfigType">
+    <xs:all>
+      <xs:element name="Base" type="xs:nonNegativeInteger"/>
+      <xs:element name="Spread" type="xs:nonNegativeInteger"/>
+    </xs:all>
+  </xs:complexType>
+  <xs:complexType name="TickRangeConfigType">
+    <xs:all>
+      <xs:element name="Minimum" type="xs:nonNegativeInteger"/>
+      <xs:element name="Maximum" type="xs:nonNegativeInteger"/>
+    </xs:all>
+  </xs:complexType>
+  <xs:complexType name="RandomCountConfigType">
+    <xs:all>
+      <xs:element name="Base" type="xs:nonNegativeInteger"/>
+      <xs:element name="Spread" type="xs:nonNegativeInteger"/>
+    </xs:all>
+  </xs:complexType>
+  <xs:complexType name="GameModifierType">
+    <xs:all>
+      <xs:element name="MissionSuccessChancePoints" type="xs:integer"/>
+      <xs:element name="MissionFoilChancePoints" type="xs:integer"/>
+      <xs:element name="MissionExecutionSpeedIncreasePercent" type="xs:nonNegativeInteger" minOccurs="0"/>
+      <xs:element name="DetectionRatingMultiplier" type="PositiveDecimalType"/>
+      <xs:element name="MineOutputPercent" type="xs:nonNegativeInteger"/>
+      <xs:element name="RefineryOutputPercent" type="xs:nonNegativeInteger"/>
+      <xs:element name="MaintenanceCapacityPercent" type="xs:nonNegativeInteger" minOccurs="0"/>
+      <xs:element name="ManufacturingSpeedPercent" type="xs:nonNegativeInteger"/>
+      <xs:element name="ResearchSpeedPercent" type="xs:nonNegativeInteger" minOccurs="0"/>
+    </xs:all>
+  </xs:complexType>
+  <xs:simpleType name="GameDifficultyType">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="Easy"/>
+      <xs:enumeration value="Medium"/>
+      <xs:enumeration value="Hard"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="AIResponseCurveShapeType">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="Linear"/>
+      <xs:enumeration value="Power"/>
+      <xs:enumeration value="SmoothStep"/>
+      <xs:enumeration value="Logistic"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:complexType name="AIResponseCurveType">
+    <xs:all>
+      <xs:element name="Shape" type="AIResponseCurveShapeType" minOccurs="0"/>
+      <xs:element name="Exponent" type="PositiveDecimalType" minOccurs="0"/>
+      <xs:element name="Midpoint" type="ProbabilityType" minOccurs="0"/>
+      <xs:element name="Steepness" type="PositiveDecimalType" minOccurs="0"/>
+    </xs:all>
+  </xs:complexType>
+  <xs:complexType name="AIConsiderationType">
+    <xs:all>
+      <xs:element name="Weight" type="ProbabilityType"/>
+      <xs:element name="SaturationValue" type="PositiveDecimalType" minOccurs="0"/>
+      <xs:element name="Curve" type="AIResponseCurveType" minOccurs="0"/>
+    </xs:all>
+  </xs:complexType>
+  <xs:complexType name="AIAttackUtilityType">
+    <xs:all>
+      <xs:element name="TravelTime" type="AIConsiderationType" minOccurs="0"/>
+      <xs:element name="TravelOpportunityCost" type="AIConsiderationType" minOccurs="0"/>
+      <xs:element name="StrategicValue" type="AIConsiderationType"/>
+      <xs:element name="SectorSupport" type="AIConsiderationType"/>
+      <xs:element name="SystemPresence" type="AIConsiderationType"/>
+      <xs:element name="Readiness" type="AIConsiderationType"/>
+      <xs:element name="Ready" type="AIConsiderationType"/>
+      <xs:element name="CaptureViability" type="AIConsiderationType"/>
+      <xs:element name="TravelEfficiency" type="AIConsiderationType"/>
+      <xs:element name="ExpectedLossRisk" type="AIConsiderationType"/>
+      <xs:element name="OpportunityCost" type="AIConsiderationType"/>
+      <xs:element name="IntelAgeRisk" type="AIConsiderationType"/>
+      <xs:element name="ExistingOrder" type="AIConsiderationType"/>
+      <xs:element name="Headquarters" type="AIConsiderationType"/>
+      <xs:element name="HeadquartersBuildupCost" type="AIConsiderationType"/>
+      <xs:element name="OrbitalAdvantage" type="AIConsiderationType"/>
+      <xs:element name="ExposedBombardment" type="AIConsiderationType"/>
+    </xs:all>
+  </xs:complexType>
+  <xs:complexType name="AIColonizationUtilityType">
+    <xs:all>
+      <xs:element name="Base" type="AIConsiderationType"/>
+      <xs:element name="StrategicValue" type="AIConsiderationType"/>
+      <xs:element name="TravelEfficiency" type="AIConsiderationType"/>
+      <xs:element name="AnchorProximity" type="AIConsiderationType"/>
+      <xs:element name="Ready" type="AIConsiderationType"/>
+      <xs:element name="OpportunityCost" type="AIConsiderationType"/>
+      <xs:element name="ExistingOrder" type="AIConsiderationType"/>
+    </xs:all>
+  </xs:complexType>
+  <xs:complexType name="AIColonizationTargetUtilityType">
+    <xs:all>
+      <xs:element name="Energy" type="AIConsiderationType"/>
+      <xs:element name="Resources" type="AIConsiderationType"/>
+    </xs:all>
+  </xs:complexType>
+  <xs:complexType name="AIDefenseUtilityType">
+    <xs:all>
+      <xs:element name="Base" type="AIConsiderationType"/>
+      <xs:element name="SectorRisk" type="AIConsiderationType"/>
+      <xs:element name="TravelTime" type="AIConsiderationType"/>
+      <xs:element name="OpportunityCost" type="AIConsiderationType"/>
+    </xs:all>
+  </xs:complexType>
+  <xs:complexType name="AIDefenseAllocationUtilityType">
+    <xs:all>
+      <xs:element name="SectorRisk" type="AIConsiderationType"/>
+      <xs:element name="StrategicValue" type="AIConsiderationType"/>
+      <xs:element name="DefenseNeed" type="AIConsiderationType"/>
+      <xs:element name="TravelEfficiency" type="AIConsiderationType"/>
+      <xs:element name="ForceEfficiency" type="AIConsiderationType"/>
+      <xs:element name="ReinforcementNeed" type="AIConsiderationType"/>
+    </xs:all>
+  </xs:complexType>
+  <xs:complexType name="AIInfrastructurePlacementUtilityType">
+    <xs:all>
+      <xs:element name="SystemCoverage" type="AIConsiderationType"/>
+      <xs:element name="ExistingHub" type="AIConsiderationType"/>
+      <xs:element name="ConstructionHub" type="AIConsiderationType"/>
+      <xs:element name="SecondTrainingFacility" type="AIConsiderationType"/>
+      <xs:element name="AvailableEnergy" type="AIConsiderationType"/>
+      <xs:element name="PlanetValue" type="AIConsiderationType"/>
+      <xs:element name="SystemSecurity" type="AIConsiderationType"/>
+      <xs:element name="DemandProximity" type="AIConsiderationType"/>
+      <xs:element name="ResourceOpportunityCost" type="AIConsiderationType"/>
+    </xs:all>
+  </xs:complexType>
+  <xs:complexType name="AIInfrastructureAllocationUtilityType">
+    <xs:all>
+      <xs:element name="ExistingFacilities" type="AIConsiderationType"/>
+      <xs:element name="UnassignedHub" type="AIConsiderationType"/>
+      <xs:element name="FeasibleCapacity" type="AIConsiderationType"/>
+      <xs:element name="StrategicValue" type="AIConsiderationType"/>
+    </xs:all>
+  </xs:complexType>
+  <xs:complexType name="AIProductionUtilityType">
+    <xs:all>
+      <xs:element name="IndustrialDefense" type="AIConsiderationType" minOccurs="0"/>
+      <xs:element name="LocalConstructionGrowth" type="AIConsiderationType" minOccurs="0"/>
+      <xs:element name="FacilityAvailability" type="AIConsiderationType" minOccurs="0"/>
+      <xs:element name="CompletionTime" type="AIConsiderationType" minOccurs="0"/>
+      <xs:element name="InterruptionCost" type="AIConsiderationType" minOccurs="0"/>
+      <xs:element name="TravelCost" type="AIConsiderationType"/>
+      <xs:element name="ColonyFoundation" type="AIConsiderationType"/>
+      <xs:element name="HeadquartersReinforcement" type="AIConsiderationType"/>
+      <xs:element name="HeadroomRisk" type="AIConsiderationType"/>
+      <xs:element name="Shortfall" type="AIConsiderationType"/>
+    </xs:all>
+  </xs:complexType>
+  <xs:complexType name="AIStarfighterSelectionUtilityType">
+    <xs:all>
+      <xs:element name="Laser" type="AIConsiderationType"/>
+      <xs:element name="Ion" type="AIConsiderationType"/>
+      <xs:element name="Torpedo" type="AIConsiderationType"/>
+      <xs:element name="MissingIon" type="AIConsiderationType"/>
+      <xs:element name="MissingTorpedo" type="AIConsiderationType"/>
+      <xs:element name="PlanetDefenseEfficiency" type="AIConsiderationType"/>
+    </xs:all>
+  </xs:complexType>
+  <xs:complexType name="AIBuildingSelectionUtilityType">
+    <xs:all>
+      <xs:element name="Capability" type="AIConsiderationType"/>
+    </xs:all>
+  </xs:complexType>
+  <xs:complexType name="AIRegimentSelectionUtilityType">
+    <xs:all>
+      <xs:element name="Attack" type="AIConsiderationType"/>
+      <xs:element name="Defense" type="AIConsiderationType"/>
+      <xs:element name="BombardmentDefense" type="AIConsiderationType"/>
+      <xs:element name="Base" type="AIConsiderationType"/>
+      <xs:element name="MaintenanceCost" type="AIConsiderationType"/>
+    </xs:all>
+  </xs:complexType>
+  <xs:complexType name="AISpecialForcesSelectionUtilityType">
+    <xs:all>
+      <xs:element name="BuildEfficiency" type="AIConsiderationType"/>
+    </xs:all>
+  </xs:complexType>
+  <xs:complexType name="AITechnologySelectionUtilityType">
+    <xs:all>
+      <xs:element name="Building" type="AIBuildingSelectionUtilityType"/>
+      <xs:element name="Starfighter" type="AIStarfighterSelectionUtilityType"/>
+      <xs:element name="Regiment" type="AIRegimentSelectionUtilityType"/>
+      <xs:element name="SpecialForces" type="AISpecialForcesSelectionUtilityType"/>
+      <xs:element name="DuplicateCost" type="AIConsiderationType"/>
+    </xs:all>
+  </xs:complexType>
+  <xs:complexType name="AIProductionDemandUtilityType">
+    <xs:all>
+      <xs:element name="Deficit" type="AIConsiderationType"/>
+      <xs:element name="TrainingBacklog" type="AIConsiderationType"/>
+      <xs:element name="SectorCoverage" type="AIConsiderationType"/>
+      <xs:element name="PrimaryHub" type="AIConsiderationType"/>
+      <xs:element name="FacilityBalance" type="AIConsiderationType"/>
+      <xs:element name="FacilityInvestment" type="AIConsiderationType"/>
+      <xs:element name="ColonyFoundation" type="AIConsiderationType"/>
+      <xs:element name="FacilityPortfolio" type="AIConsiderationType"/>
+      <xs:element name="UpgradeValue" type="AIConsiderationType"/>
+      <xs:element name="UpgradeHeadquarters" type="AIConsiderationType"/>
+      <xs:element name="ResourceShortage" type="AIConsiderationType"/>
+      <xs:element name="MaintenanceShortfall" type="AIConsiderationType"/>
+      <xs:element name="MaintenanceReserve" type="AIConsiderationType"/>
+      <xs:element name="DefenseDeficit" type="AIConsiderationType"/>
+      <xs:element name="DefenseValue" type="AIConsiderationType"/>
+      <xs:element name="DefenseHeadquarters" type="AIConsiderationType"/>
+      <xs:element name="DefenseThreat" type="AIConsiderationType"/>
+      <xs:element name="ShieldSupport" type="AIConsiderationType"/>
+      <xs:element name="ShieldSectorRisk" type="AIConsiderationType"/>
+      <xs:element name="FleetTargetValue" type="AIConsiderationType"/>
+      <xs:element name="AttackReinforcement" type="AIConsiderationType"/>
+      <xs:element name="FleetReadiness" type="AIConsiderationType"/>
+      <xs:element name="FinalReadiness" type="AIConsiderationType"/>
+      <xs:element name="StarfighterFill" type="AIConsiderationType"/>
+    </xs:all>
+  </xs:complexType>
+  <xs:complexType name="AIFleetProductionAllocationUtilityType">
+    <xs:all>
+      <xs:element name="AttackReadiness" type="AIConsiderationType"/>
+      <xs:element name="AttackRequirements" type="AIConsiderationType"/>
+      <xs:element name="SystemPresence" type="AIConsiderationType"/>
+      <xs:element name="Headquarters" type="AIConsiderationType"/>
+      <xs:element name="TargetValue" type="AIConsiderationType"/>
+      <xs:element name="ColonyRegiments" type="AIConsiderationType"/>
+      <xs:element name="ColonyCapacity" type="AIConsiderationType"/>
+      <xs:element name="AssemblyWeakness" type="AIConsiderationType"/>
+      <xs:element name="AssemblyCapacityNeed" type="AIConsiderationType"/>
+    </xs:all>
+  </xs:complexType>
+  <xs:complexType name="AIMissionObjectiveUtilityType">
+    <xs:all>
+      <xs:element name="Success" type="AIConsiderationType"/>
+      <xs:element name="FoilRisk" type="AIConsiderationType"/>
+      <xs:element name="TravelCost" type="AIConsiderationType"/>
+      <xs:element name="TravelTime" type="AIConsiderationType" minOccurs="0"/>
+      <xs:element name="ExecutionDelay" type="AIConsiderationType" minOccurs="0"/>
+      <xs:element name="ParticipantTravelTime" type="AIConsiderationType" minOccurs="0"/>
+      <xs:element name="OfficerRisk" type="AIConsiderationType"/>
+      <xs:element name="IntelAge" type="AIConsiderationType"/>
+      <xs:element name="AttackPreparationIntel" type="AIConsiderationType"/>
+      <xs:element name="BlockedAttackIntel" type="AIConsiderationType" minOccurs="0"/>
+      <xs:element name="TrainingValue" type="AIConsiderationType"/>
+    </xs:all>
+  </xs:complexType>
+  <xs:complexType name="AIMissionPriorityUtilityType">
+    <xs:all>
+      <xs:element name="Reconnaissance" type="AIConsiderationType"/>
+      <xs:element name="Recruitment" type="AIConsiderationType"/>
+      <xs:element name="Rescue" type="AIConsiderationType"/>
+      <xs:element name="SubdueUprising" type="AIConsiderationType"/>
+      <xs:element name="Research" type="AIConsiderationType"/>
+      <xs:element name="JediTraining" type="AIConsiderationType"/>
+      <xs:element name="Espionage" type="AIConsiderationType"/>
+      <xs:element name="MobileHeadquartersEspionage" type="AIConsiderationType"/>
+      <xs:element name="ManufacturingEspionage" type="AIConsiderationType" minOccurs="0"/>
+      <xs:element name="Diplomacy" type="AIConsiderationType"/>
+    </xs:all>
+  </xs:complexType>
+  <xs:complexType name="AISabotageUtilityType">
+    <xs:all>
+      <xs:element name="Infrastructure" type="AIConsiderationType"/>
+      <xs:element name="Defense" type="AIConsiderationType"/>
+      <xs:element name="Shield" type="AIConsiderationType"/>
+      <xs:element name="AttackTarget" type="AIConsiderationType"/>
+      <xs:element name="AttackDefense" type="AIConsiderationType"/>
+      <xs:element name="FavoredSupportRegiment" type="AIConsiderationType"/>
+      <xs:element name="GarrisonRegiment" type="AIConsiderationType"/>
+      <xs:element name="GarrisonStarfighter" type="AIConsiderationType"/>
+      <xs:element name="SpecialForces" type="AIConsiderationType" minOccurs="0"/>
+      <xs:element name="OtherUnit" type="AIConsiderationType"/>
+    </xs:all>
+  </xs:complexType>
+  <xs:complexType name="AIDiplomacyUtilityType">
+    <xs:all>
+      <xs:element name="Competition" type="AIConsiderationType"/>
+      <xs:element name="TravelTime" type="AIConsiderationType"/>
+      <xs:element name="HeadquartersSector" type="AIConsiderationType"/>
+      <xs:element name="SystemPresence" type="AIConsiderationType"/>
+      <xs:element name="Concentration" type="AIConsiderationType"/>
+      <xs:element name="IndustrialOpportunity" type="AIConsiderationType"/>
+      <xs:element name="SupportDeficit" type="AIConsiderationType"/>
+      <xs:element name="CoreWorld" type="AIConsiderationType"/>
+      <xs:element name="ConstructionFacility" type="AIConsiderationType"/>
+      <xs:element name="Shipyard" type="AIConsiderationType"/>
+      <xs:element name="TrainingFacility" type="AIConsiderationType"/>
+      <xs:element name="ResourceNode" type="AIConsiderationType"/>
+      <xs:element name="SectorSupportRisk" type="AIConsiderationType"/>
+    </xs:all>
+  </xs:complexType>
+  <xs:complexType name="AIOfficerTargetUtilityType">
+    <xs:all>
+      <xs:element name="Combat" type="AIConsiderationType"/>
+      <xs:element name="Espionage" type="AIConsiderationType"/>
+      <xs:element name="Diplomacy" type="AIConsiderationType"/>
+      <xs:element name="Leadership" type="AIConsiderationType"/>
+      <xs:element name="ShipResearch" type="AIConsiderationType"/>
+      <xs:element name="FacilityResearch" type="AIConsiderationType"/>
+      <xs:element name="TroopResearch" type="AIConsiderationType"/>
+    </xs:all>
+  </xs:complexType>
+  <xs:complexType name="AIMissionUtilityType">
+    <xs:all>
+      <xs:element name="Objective" type="AIMissionObjectiveUtilityType"/>
+      <xs:element name="Priority" type="AIMissionPriorityUtilityType"/>
+      <xs:element name="Sabotage" type="AISabotageUtilityType"/>
+      <xs:element name="Diplomacy" type="AIDiplomacyUtilityType"/>
+      <xs:element name="OfficerTarget" type="AIOfficerTargetUtilityType"/>
+    </xs:all>
+  </xs:complexType>
+  <xs:complexType name="AIDecisionTickIntervalsType">
+    <xs:sequence>
+      <xs:element name="Entry" minOccurs="0" maxOccurs="unbounded">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="Key" type="GameDifficultyType"/>
+            <xs:element name="Value" type="PositiveIntType"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="DifficultyModifierEntryType">
+    <xs:sequence>
+      <xs:element name="Key" type="GameDifficultyType"/>
+      <xs:element name="Value">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="GameModifier" type="GameModifierType"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="DifficultyModifiersType">
+    <xs:sequence>
+      <xs:element name="Entry" type="DifficultyModifierEntryType" minOccurs="0" maxOccurs="unbounded"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:element name="GameConfig">
+    <xs:complexType>
+      <xs:all>
+        <xs:element name="DifficultyModifiers" type="DifficultyModifiersType"/>
+        <xs:element name="AI">
+          <xs:complexType>
+            <xs:all>
+              <xs:element name="TickInterval" type="PositiveIntType"/>
+              <xs:element name="DecisionTickIntervals" type="AIDecisionTickIntervalsType" minOccurs="0"/>
+              <xs:element name="EnablePlanetaryAssaults" type="xs:boolean"/>
+              <xs:element name="DiplomacyMinimumSkill" type="xs:nonNegativeInteger"/>
+              <xs:element name="RecruitmentMinimumLeadership" type="xs:nonNegativeInteger"/>
+              <xs:element name="MissionTables">
+                <xs:complexType>
+                  <xs:all>
+                    <xs:element name="Reconnaissance" type="IntTableType"/>
+                    <xs:element name="Diplomacy" type="IntTableType"/>
+                    <xs:element name="SubdueUprising" type="IntTableType"/>
+                    <xs:element name="Espionage" type="IntTableType"/>
+                    <xs:element name="InciteUprising" type="IntTableType"/>
+                    <xs:element name="Rescue" type="IntTableType"/>
+                    <xs:element name="Sabotage" type="IntTableType"/>
+                    <xs:element name="Abduction" type="IntTableType"/>
+                    <xs:element name="Assassination" type="IntTableType"/>
+                    <xs:element name="Recruitment" type="IntTableType"/>
+                  </xs:all>
+                </xs:complexType>
+              </xs:element>
+              <xs:element name="MissionPlanning">
+                <xs:complexType>
+                  <xs:all>
+                    <xs:element name="RetainedAlternativesPerMission" type="PositiveIntType"/>
+                    <xs:element name="EspionageRefreshIntervalTicks" type="xs:nonNegativeInteger"/>
+                    <xs:element name="HostileMissionMaximumIntelAgeTicks" type="xs:nonNegativeInteger"/>
+                    <xs:element name="MaximumJediTrainingStudents" type="xs:nonNegativeInteger"/>
+                    <xs:element name="MinimumMissionScore" type="ProbabilityType"/>
+                    <xs:element name="MinimumUprisingMissionSuccessPercent" type="PercentType"/>
+                    <xs:element name="MinimumSabotageSuccessPercent" type="PercentType"/>
+                    <xs:element name="MaximumSabotageTeamSize" type="PositiveIntType"/>
+                    <xs:element name="MaximumSabotageMainParticipants" type="PositiveIntType"/>
+                    <xs:element name="MaximumSabotageDecoyParticipants" type="xs:nonNegativeInteger"/>
+                    <xs:element name="SabotageTeamCandidateCount" type="PositiveIntType"/>
+                    <xs:element name="SabotageTeamAlternativesPerTarget" type="PositiveIntType"/>
+                    <xs:element name="Utility" type="AIMissionUtilityType"/>
+                    <xs:element name="MaximumOfficerMissionLossProbability" type="PercentType"/>
+                    <xs:element name="EncounterCacheCapacity" type="xs:nonNegativeInteger"/>
+                    <xs:element name="MissionDefenseIntelFullWeightTicks" type="xs:nonNegativeInteger"/>
+                    <xs:element name="MissionDefenseFallbackGroundDetectorCount" type="xs:nonNegativeInteger"/>
+                    <xs:element name="MissionDefenseFallbackOrbitalDetectorCount" type="xs:nonNegativeInteger"/>
+                    <xs:element name="MissionDefenseFallbackDetectionRating" type="xs:nonNegativeInteger"/>
+                    <xs:element name="MissionDefenseFallbackCommanderEspionage" type="xs:nonNegativeInteger"/>
+                    <xs:element name="MissionDefenseFallbackCommanderCombat" type="xs:nonNegativeInteger"/>
+                    <xs:element name="HostileMissionIntelAgeFoilPenaltyPerRefreshInterval" type="xs:nonNegativeInteger"/>
+                    <xs:element name="MaximumUnprotectedOfficerMissionFoilProbability" type="PercentType"/>
+                  </xs:all>
+                </xs:complexType>
+              </xs:element>
+              <xs:element name="Garrison">
+                <xs:complexType>
+                  <xs:all>
+                    <xs:element name="MinimumGarrisonTarget" type="PositiveIntType"/>
+                    <xs:element name="AutomatedOrderQuantity" type="PositiveIntType"/>
+                    <xs:element name="ResourceFacilitiesPerGarrison" type="PositiveIntType"/>
+                    <xs:element name="TieBreakRollMinimum" type="xs:nonNegativeInteger"/>
+                    <xs:element name="TieBreakRollMaximum" type="PositiveIntType"/>
+                    <xs:element name="TieBreakReplacementThreshold" type="xs:nonNegativeInteger"/>
+                    <xs:element name="SupportThreshold" type="xs:nonNegativeInteger"/>
+                    <xs:element name="GarrisonDivisor" type="PositiveIntType"/>
+                    <xs:element name="UprisingMultiplier" type="PositiveIntType"/>
+                    <xs:element name="FleetLoadingDeficitThreshold" type="xs:nonNegativeInteger"/>
+                    <xs:element name="InteriorCaptureFloorPercent" type="xs:nonNegativeInteger"/>
+                  </xs:all>
+                </xs:complexType>
+              </xs:element>
+              <xs:element name="DeploymentGateLow" type="xs:nonNegativeInteger"/>
+              <xs:element name="DeploymentGateHigh" type="xs:nonNegativeInteger"/>
+              <xs:element name="Selection">
+                <xs:complexType>
+                  <xs:all>
+                    <xs:element name="MinimumSelectableScore" type="xs:decimal"/>
+                    <xs:element name="DemandUtility" type="AIConsiderationType"/>
+                    <xs:element name="PreferredStarfighterTypeCountPerFleet" type="PositiveIntType"/>
+                    <xs:element name="PreferredRegimentTypeCountPerDestination" type="PositiveIntType"/>
+                    <xs:element name="PreferredInterdictionCountPerFleet" type="xs:nonNegativeInteger"/>
+                    <xs:element name="TechnologyUtility" type="AITechnologySelectionUtilityType"/>
+                    <xs:element name="RefinedMaterialReservePercent" type="PercentType"/>
+                    <xs:element name="RefinedMaterialEconomyWarningPercent" type="PercentType"/>
+                    <xs:element name="RefinedMaterialCommitmentHorizonTicks" type="xs:nonNegativeInteger"/>
+                    <xs:element name="MaintenanceHeadroomReserve" type="xs:nonNegativeInteger"/>
+                    <xs:element name="MaintenanceHeadroomTarget" type="xs:nonNegativeInteger"/>
+                    <xs:element name="DiplomacyEconomyConfidencePercent" type="PercentType"/>
+                    <xs:element name="MaintenanceRecovery">
+                      <xs:complexType>
+                        <xs:all>
+                          <xs:element name="Enabled" type="xs:boolean"/>
+                          <xs:element name="TargetHeadroom" type="xs:integer"/>
+                          <xs:element name="ReplacementCostWeight" type="xs:decimal"/>
+                          <xs:element name="DefenseWeight" type="xs:decimal"/>
+                          <xs:element name="AttackWeight" type="xs:decimal"/>
+                          <xs:element name="GarrisonWeight" type="xs:decimal"/>
+                          <xs:element name="AgentWeight" type="xs:decimal"/>
+                          <xs:element name="ProductionWeight" type="xs:decimal"/>
+                        </xs:all>
+                      </xs:complexType>
+                    </xs:element>
+                    <xs:element name="ProductionUtility" type="AIProductionUtilityType"/>
+                  </xs:all>
+                </xs:complexType>
+              </xs:element>
+              <xs:element name="NonCapitalSummary">
+                <xs:complexType>
+                  <xs:all>
+                    <xs:element name="MajorThreatWeaponDefenseCapacity" type="xs:nonNegativeInteger"/>
+                    <xs:element name="MajorThreatShieldDefenseCapacity" type="xs:nonNegativeInteger"/>
+                    <xs:element name="StrategicThreatShieldDefenseCapacity" type="xs:nonNegativeInteger"/>
+                    <xs:element name="StrategicThreatWeaponDefenseCapacity" type="xs:nonNegativeInteger"/>
+                    <xs:element name="MinimumShieldDefenseCapacity" type="xs:nonNegativeInteger"/>
+                    <xs:element name="SupportThreatWeaponDefenseCapacity" type="xs:nonNegativeInteger"/>
+                    <xs:element name="SubtypeSelectorRatioThreshold" type="xs:decimal"/>
+                    <xs:element name="SupportThreshold" type="xs:nonNegativeInteger"/>
+                    <xs:element name="SupportDivisor" type="PositiveIntType"/>
+                    <xs:element name="SupportUrgencyCap" type="xs:nonNegativeInteger"/>
+                    <xs:element name="BaseRequirementDefault" type="xs:nonNegativeInteger"/>
+                    <xs:element name="BaseRequirementInfrastructure" type="xs:nonNegativeInteger"/>
+                    <xs:element name="BaseRequirementHeadquarters" type="xs:nonNegativeInteger"/>
+                    <xs:element name="StarfighterRequirementDefault" type="xs:nonNegativeInteger"/>
+                    <xs:element name="StarfighterRequirementInfrastructure" type="xs:nonNegativeInteger"/>
+                    <xs:element name="StarfighterRequirementHeadquarters" type="xs:nonNegativeInteger"/>
+                    <xs:element name="UnthreatenedInfrastructureStarfighterBaselinePercent" type="PercentType"/>
+                    <xs:element name="InteriorStarfighterBaselinePercent" type="xs:nonNegativeInteger"/>
+                    <xs:element name="RequireStaticDefenseBeforeStarfighters" type="xs:boolean"/>
+                  </xs:all>
+                </xs:complexType>
+              </xs:element>
+              <xs:element name="Infrastructure">
+                <xs:complexType>
+                  <xs:all>
+                    <xs:element name="ConstructionFacilityTargetClearTicks" type="PositiveIntType"/>
+                    <xs:element name="ShipyardTargetClearTicks" type="PositiveIntType"/>
+                    <xs:element name="TrainingFacilityTargetClearTicks" type="PositiveIntType"/>
+                    <xs:element name="FleetProductionMinimumShipyardCount" type="PositiveIntType"/>
+                    <xs:element name="CapitalShipMaximumBuildTicks" type="xs:nonNegativeInteger"/>
+                    <xs:element name="ConstructionFacilityPortfolioPercent" type="PercentType"/>
+                    <xs:element name="ShipyardPortfolioPercent" type="PercentType"/>
+                    <xs:element name="TrainingFacilityPortfolioPercent" type="PercentType"/>
+                    <xs:element name="StaticDefensePortfolioPercent" type="PercentType"/>
+                    <xs:element name="ManufacturingFacilityBaseDemandPercent" type="PositiveIntType"/>
+                    <xs:element name="ConstructionFacilityDemandPercent" type="PositiveIntType"/>
+                    <xs:element name="ShipyardDemandPercent" type="PositiveIntType"/>
+                    <xs:element name="TrainingFacilityDemandPercent" type="PositiveIntType"/>
+                    <xs:element name="ConstructionFacilityPrimaryHubTargetCount" type="xs:nonNegativeInteger"/>
+                    <xs:element name="ConstructionFacilitySecondaryHubTargetCount" type="xs:nonNegativeInteger"/>
+                    <xs:element name="ShipyardPrimaryHubTargetCount" type="xs:nonNegativeInteger"/>
+                    <xs:element name="ShipyardSecondaryHubTargetCount" type="xs:nonNegativeInteger"/>
+                    <xs:element name="TrainingFacilityHubTargetCount" type="xs:nonNegativeInteger"/>
+                    <xs:element name="PlacementUtility" type="AIInfrastructurePlacementUtilityType"/>
+                    <xs:element name="AllocationUtility" type="AIInfrastructureAllocationUtilityType"/>
+                    <xs:element name="ProductionFacilityMaintenanceAllocationPercent" type="PercentType"/>
+                    <xs:element name="ProductionFacilityInvestmentHorizonTicks" type="PositiveIntType"/>
+                    <xs:element name="FacilityConstructionLaneReserve" type="xs:nonNegativeInteger"/>
+                    <xs:element name="ProductionQueueTargetPlanningIntervals" type="PositiveIntType"/>
+                    <xs:element name="ProductionFacilityUpgradeMinimumRemainingCount" type="xs:nonNegativeInteger"/>
+                    <xs:element name="ProductionFacilityUpgradeDemandPercent" type="PercentType"/>
+                    <xs:element name="FleetCapitalShipDemandPercent" type="PositiveIntType"/>
+                    <xs:element name="FleetStarfighterDemandPercent" type="PositiveIntType"/>
+                    <xs:element name="FleetRegimentDemandPercent" type="PositiveIntType"/>
+                    <xs:element name="FleetSeedCapitalShipDemandPercent" type="PercentType"/>
+                    <xs:element name="ColonizationFleetDemandPercent" type="PositiveIntType"/>
+                    <xs:element name="SpecialForcesDemandPercent" type="PercentType"/>
+                    <xs:element name="MobileHeadquartersEspionageDemandPercent" type="PositiveIntType"/>
+                    <xs:element name="ManufacturingEspionageDemandPercent" type="xs:nonNegativeInteger" minOccurs="0"/>
+                    <xs:element name="ManufacturingInterceptionAgentCount" type="xs:nonNegativeInteger" minOccurs="0"/>
+                    <xs:element name="ManufacturingInterceptionDemandPercent" type="xs:nonNegativeInteger" minOccurs="0"/>
+                    <xs:element name="SpecialForcesMissionCoveragePercent" type="PercentType"/>
+                    <xs:element name="SaboteursPerEnemyDefense" type="xs:nonNegativeInteger"/>
+                    <xs:element name="SpiesPerEnemyPlanet" type="xs:nonNegativeInteger"/>
+                    <xs:element name="StarfighterParentFillPercent" type="PositiveIntType"/>
+                    <xs:element name="StarfighterLocalReservePercent" type="PositiveIntType"/>
+                    <xs:element name="AssaultRegimentLoadPercent" type="PositiveIntType"/>
+                    <xs:element name="GarrisonRegimentReservePercent" type="PositiveIntType"/>
+                    <xs:element name="PlanetaryStarfighterDemandPercent" type="PercentType"/>
+                    <xs:element name="PlanetaryShieldDemandPercent" type="PercentType"/>
+                    <xs:element name="IndustrialShieldTargetCount" type="xs:nonNegativeInteger"/>
+                    <xs:element name="RequireEstablishedIndustryForStaticDefense" type="xs:boolean" minOccurs="0"/>
+                    <xs:element name="PlanetaryWeaponDemandPercent" type="PercentType"/>
+                    <xs:element name="IdleShipyardFighterReserveCount" type="xs:nonNegativeInteger"/>
+                    <xs:element name="IdleShipyardFighterDemandPercent" type="PercentType"/>
+                    <xs:element name="PlanetaryWeaponTargetCount" type="xs:nonNegativeInteger"/>
+                    <xs:element name="PlanetaryDefenseSurplusBatchSize" type="PositiveIntType"/>
+                    <xs:element name="PlanetaryGarrisonDemandPercent" type="PercentType"/>
+                    <xs:element name="PlanetaryDefenseMaintenanceReservePercent" type="PercentType"/>
+                    <xs:element name="EconomyDefaultBatchSize" type="PositiveIntType"/>
+                    <xs:element name="EconomyDemandPercent" type="PositiveIntType"/>
+                    <xs:element name="EconomySevereDemandPercent" type="PositiveIntType"/>
+                    <xs:element name="EconomySevereDeficitPercent" type="PositiveIntType"/>
+                    <xs:element name="EconomyCompetingNeedSlotReserve" type="PositiveIntType"/>
+                    <xs:element name="FleetFinalReadinessGateUnitCount" type="PositiveIntType"/>
+                    <xs:element name="DemandUtility" type="AIProductionDemandUtilityType"/>
+                    <xs:element name="FleetAllocationUtility" type="AIFleetProductionAllocationUtilityType"/>
+                  </xs:all>
+                </xs:complexType>
+              </xs:element>
+              <xs:element name="FleetDeployment">
+                <xs:complexType>
+                  <xs:all>
+                    <xs:element name="MinimumBattleFleetCount" type="PositiveIntType"/>
+                    <xs:element name="PlanetsPerBattleFleet" type="PositiveIntType"/>
+                    <xs:element name="MinimumAttackStrength" type="PositiveIntType"/>
+                    <xs:element name="LocalAttackMinimumStrengthPercent" type="PercentType" minOccurs="0"/>
+                    <xs:element name="LocalAttackMaximumIntelAgeTicks" type="xs:nonNegativeInteger" minOccurs="0"/>
+                    <xs:element name="LocalAttackMaximumTravelTicks" type="xs:nonNegativeInteger" minOccurs="0"/>
+                    <xs:element name="SupportOpportunityMinimumAttackStrengthPercent" type="PercentType" minOccurs="0"/>
+                    <xs:element name="SupportOpportunityMaximumIntelAgeTicks" type="xs:nonNegativeInteger" minOccurs="0"/>
+                    <xs:element name="SupportOpportunityMaximumTravelTicks" type="xs:nonNegativeInteger" minOccurs="0"/>
+                    <xs:element name="MinimumMobileCombatStrength" type="PositiveIntType"/>
+                    <xs:element name="MobileCombatStrengthPerPlanet" type="PositiveIntType"/>
+                    <xs:element name="MinimumDefenseStrength" type="PositiveIntType"/>
+                    <xs:element name="HeadquartersDefenseCombatPercent" type="PositiveIntType"/>
+                    <xs:element name="HeadquartersDefensePercentOfStrongestHostileFleet" type="xs:nonNegativeInteger"/>
+                    <xs:element name="MinimumPlanetaryAssaultRegimentCount" type="PositiveIntType"/>
+                    <xs:element name="MinimumPlanetaryAssaultSuccessPercent" type="PercentType"/>
+                    <xs:element name="StaleIntelMaximumAttackStrengthPercent" type="PositiveIntType"/>
+                    <xs:element name="StaleIntelReserveSaturationIntervals" type="PositiveIntType"/>
+                    <xs:element name="AttackIntelAgeGraceTicks" type="xs:nonNegativeInteger"/>
+                    <xs:element name="HeadquartersAttackMaximumIntelAgeTicks" type="xs:nonNegativeInteger" minOccurs="0"/>
+                    <xs:element name="AttackReadinessFloorWeight" type="PositiveDecimalType"/>
+                    <xs:element name="ExposedSectorMinimumOwnedPresencePercent" type="PercentType"/>
+                    <xs:element name="ColonizationFleetTargetCount" type="PositiveIntType"/>
+                    <xs:element name="ColonizationFleetMinimumRegimentCount" type="PositiveIntType"/>
+                    <xs:element name="ColonizationFleetMaximumRegimentCount" type="PositiveIntType"/>
+                    <xs:element name="AttackStrengthPercentOfDefense" type="PositiveIntType"/>
+                    <xs:element name="AttackStrengthPercentOfStrongestHostileFleet" type="PositiveIntType"/>
+                    <xs:element name="AssaultFleetCompositionReservePercent" type="PositiveIntType"/>
+                    <xs:element name="AttackUtility" type="AIAttackUtilityType"/>
+                    <xs:element name="OfficerCommandUtility">
+                      <xs:complexType>
+                        <xs:all>
+                          <xs:element name="ForceImprovement" type="AIConsiderationType"/>
+                          <xs:element name="ReadinessGain" type="AIConsiderationType"/>
+                          <xs:element name="Ready" type="AIConsiderationType"/>
+                          <xs:element name="StrategicValue" type="AIConsiderationType"/>
+                          <xs:element name="TravelCost" type="AIConsiderationType"/>
+                        </xs:all>
+                      </xs:complexType>
+                    </xs:element>
+                    <xs:element name="ColonizationUtility" type="AIColonizationUtilityType"/>
+                    <xs:element name="ColonizationTargetUtility" type="AIColonizationTargetUtilityType"/>
+                    <xs:element name="DefenseUtility" type="AIDefenseUtilityType"/>
+                    <xs:element name="DefenseAllocationUtility" type="AIDefenseAllocationUtilityType"/>
+                  </xs:all>
+                </xs:complexType>
+              </xs:element>
+            </xs:all>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="Movement">
+          <xs:complexType>
+            <xs:all>
+              <xs:element name="DistanceDivisor" type="PositiveDecimalType"/>
+              <xs:element name="MinTransitTicks" type="xs:nonNegativeInteger"/>
+              <xs:element name="SameSectorMinTransitTicks" type="xs:nonNegativeInteger"/>
+              <xs:element name="DefaultFighterHyperdrive" type="PositiveIntType"/>
+              <xs:element name="DefaultPersonnelHyperdrive" type="PositiveIntType"/>
+            </xs:all>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="Production">
+          <xs:complexType>
+            <xs:all>
+              <xs:element name="MaintenanceShortfallAutoscrapInterval" type="PositiveIntType"/>
+              <xs:element name="ScrapRefundDivisor" type="PositiveIntType"/>
+              <xs:element name="ResourceMaintenanceLoadPercent" type="PositiveIntType"/>
+              <xs:element name="ResourceCollectionBasePercent" type="PositiveIntType"/>
+              <xs:element name="ResourceStartupBasePercent" type="PositiveIntType"/>
+              <xs:element name="ResourceStartupRandomPercent" type="PositiveIntType"/>
+            </xs:all>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="Smuggling">
+          <xs:complexType>
+            <xs:all>
+              <xs:element name="LossPercentByMinimumSupport" type="IntTableType"/>
+              <xs:element name="CapitalShipSuppression" type="xs:nonNegativeInteger"/>
+              <xs:element name="StarfighterSuppression" type="xs:nonNegativeInteger"/>
+              <xs:element name="RegimentSuppression" type="xs:nonNegativeInteger"/>
+            </xs:all>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="Planet">
+          <xs:complexType>
+            <xs:all>
+              <xs:element name="MaxEnergy" type="PositiveIntType"/>
+              <xs:element name="MaxRawMaterials" type="PositiveIntType"/>
+            </xs:all>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="Combat">
+          <xs:complexType>
+            <xs:all>
+              <xs:element name="Bombardment">
+                <xs:complexType>
+                  <xs:all>
+                    <xs:element name="AttackerLeadershipDivisor" type="PositiveIntType"/>
+                    <xs:element name="DefenderLeadershipDivisor" type="PositiveIntType"/>
+                    <xs:element name="StrikeRollMinimum" type="xs:nonNegativeInteger"/>
+                    <xs:element name="StrikeRollMaximum" type="xs:nonNegativeInteger"/>
+                    <xs:element name="EnergyResistance" type="xs:nonNegativeInteger"/>
+                    <xs:element name="AllocatedEnergyResistance" type="xs:nonNegativeInteger"/>
+                    <xs:element name="HeadquartersResistance" type="xs:nonNegativeInteger"/>
+                    <xs:element name="CivilianSupportPenalty" type="xs:integer"/>
+                    <xs:element name="DestroyPlanetPersonnelInjuryPercent" type="xs:nonNegativeInteger"/>
+                    <xs:element name="DestroyPlanetMinorPersonnelDeathPercent" type="xs:nonNegativeInteger"/>
+                    <xs:element name="DestroyPlanetCoreSupportPenalty" type="xs:integer"/>
+                    <xs:element name="DestroyPlanetOuterRimSupportPenalty" type="xs:integer"/>
+                    <xs:element name="DestroyPlanetOuterRimSupportThreshold" type="xs:nonNegativeInteger"/>
+                  </xs:all>
+                </xs:complexType>
+              </xs:element>
+              <xs:element name="PlanetaryAssault">
+                <xs:complexType>
+                  <xs:all>
+                    <xs:element name="PersonnelDivisor" type="PositiveIntType"/>
+                    <xs:element name="ShieldGeneratorLimit" type="PositiveIntType"/>
+                    <xs:element name="DefenseFireDivisor" type="PositiveIntType"/>
+                    <xs:element name="CollateralDamagePercent" type="xs:nonNegativeInteger"/>
+                    <xs:element name="GeneralLeadershipDivisor" type="PositiveIntType"/>
+                    <xs:element name="ContestRollMaximum" type="xs:nonNegativeInteger"/>
+                    <xs:element name="DefenderWinsMaximum" type="xs:integer"/>
+                    <xs:element name="AttackerWinsMinimum" type="xs:integer"/>
+                    <xs:element name="CaptureGarrisonCount" type="xs:nonNegativeInteger"/>
+                  </xs:all>
+                </xs:complexType>
+              </xs:element>
+              <xs:element name="SpaceCombat">
+                <xs:complexType>
+                  <xs:all>
+                    <xs:element name="WithdrawalDistancePercent" type="xs:nonNegativeInteger" minOccurs="0"/>
+                    <xs:element name="DefendedPlanetRetreatRatios" minOccurs="0">
+                      <xs:complexType>
+                        <xs:sequence>
+                          <xs:element name="Entry" minOccurs="0" maxOccurs="unbounded">
+                            <xs:complexType>
+                              <xs:sequence>
+                                <xs:element name="Key" type="xs:string"/>
+                                <xs:element name="Value" type="ProbabilityType"/>
+                              </xs:sequence>
+                            </xs:complexType>
+                          </xs:element>
+                        </xs:sequence>
+                      </xs:complexType>
+                    </xs:element>
+                    <xs:element name="AdmiralLeadershipDivisor" type="PositiveIntType"/>
+                    <xs:element name="CommanderCombatDivisor" type="PositiveIntType"/>
+                    <xs:element name="LaserCannonCapitalDamageMultiplier" type="PositiveProbabilityType"/>
+                    <xs:element name="TurbolaserFighterDamageMultiplier" type="PositiveProbabilityType"/>
+                    <xs:element name="AutoResolveWeaponDamagePerStrength" type="PositiveDecimalType"/>
+                    <xs:element name="AutoResolveTorpedoDamagePerStrength" type="PositiveDecimalType"/>
+                    <xs:element name="AutoResolveFighterHullPerCraft" type="PositiveDecimalType"/>
+                    <xs:element name="AutoResolveFighterShieldRechargePerCraft" type="PositiveDecimalType"/>
+                    <xs:element name="AutoResolveFighterWeaponRechargeMultiplier" type="PositiveDecimalType"/>
+                    <xs:element name="AutoResolveCapitalWeaponRechargeMultiplier" type="PositiveDecimalType"/>
+                    <xs:element name="AutoResolveStagnationIterations" type="PositiveIntType"/>
+                    <xs:element name="AutoResolveRetreatStrengthRatio" type="ProbabilityType"/>
+                    <xs:element name="AutoResolveMinimumManeuverRatio" type="PositiveProbabilityType"/>
+                    <xs:element name="AttackRunSelectionMaximumEvaluations" type="PositiveIntType"/>
+                    <xs:element name="AttackRunSelectionThresholdMultiplier" type="PositiveDecimalType"/>
+                    <xs:element name="AttackRunTorpedoBudgetMultiplier" type="PositiveDecimalType"/>
+                    <xs:element name="PlanetDestroyerSuperlaserRechargeIterations" type="PositiveIntType"/>
+                    <xs:element name="PlanetDestroyerAttackRunIterations" type="PositiveIntType"/>
+                    <xs:element name="PlanetDestroyerWithdrawalIterations" type="PositiveIntType"/>
+                  </xs:all>
+                </xs:complexType>
+              </xs:element>
+            </xs:all>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="Uprising">
+          <xs:complexType>
+            <xs:all>
+              <xs:element name="IncidentIntelligence" minOccurs="0">
+                <xs:complexType>
+                  <xs:sequence>
+                    <xs:element name="PlanetIntelligenceCategory" type="xs:string" minOccurs="0" maxOccurs="unbounded"/>
+                  </xs:sequence>
+                </xs:complexType>
+              </xs:element>
+              <xs:element name="SuppressionRegiments" type="StringTableType" minOccurs="0"/>
+              <xs:element name="DiceRange" type="PositiveIntType"/>
+              <xs:element name="DiceAddend" type="xs:integer"/>
+              <xs:element name="MissionLeadershipDivisor" type="PositiveIntType"/>
+              <xs:element name="InciteMissionSupportShift" type="xs:integer"/>
+              <xs:element name="SubdueOwnedSupportBase" type="xs:integer"/>
+              <xs:element name="SubdueOwnedSupportRange" type="xs:nonNegativeInteger"/>
+              <xs:element name="SubdueNeutralSupportBase" type="xs:integer"/>
+              <xs:element name="SubdueNeutralSupportRange" type="xs:nonNegativeInteger"/>
+              <xs:element name="PrimaryConsequenceTable" type="IntTableType"/>
+              <xs:element name="SecondaryConsequenceTable" type="IntTableType"/>
+              <xs:element name="ControllerSupportShift" type="xs:integer"/>
+              <xs:element name="ActiveSupportDriftMinTicks" type="PositiveIntType"/>
+              <xs:element name="ActiveSupportDriftMaxTicks" type="PositiveIntType"/>
+              <xs:element name="IncidentPulseMinTicks" type="PositiveIntType"/>
+              <xs:element name="IncidentPulseMaxTicks" type="PositiveIntType"/>
+              <xs:element name="ClearUprisingMinTicks" type="PositiveIntType"/>
+              <xs:element name="ClearUprisingMaxTicks" type="PositiveIntType"/>
+            </xs:all>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="SupportShift">
+          <xs:complexType>
+            <xs:all>
+              <xs:element name="BattleSupport" type="BattleSupportConfigType" minOccurs="0">
+                <xs:unique name="UniqueBattleSupportDifficulties">
+                  <xs:selector xpath="AILeadingGapScaleByDifficulty/Entry"/>
+                  <xs:field xpath="Key"/>
+                </xs:unique>
+              </xs:element>
+              <xs:element name="OwnershipTransferThreshold" type="xs:nonNegativeInteger"/>
+              <xs:element name="WeakSupportPenaltyDivisor" type="PositiveIntType"/>
+              <xs:element name="GarrisonRemovalSupportShift" type="xs:integer"/>
+              <xs:element name="ControlChangeSupportShift" type="xs:integer"/>
+              <xs:element name="BlockadeMatchShift" type="xs:integer"/>
+              <xs:element name="BlockadeOpposeShift" type="xs:integer"/>
+              <xs:element name="BlockadeMatchShiftIntervalTicks" type="PositiveIntType"/>
+              <xs:element name="BlockadeOpposeShiftIntervalTicks" type="PositiveIntType"/>
+              <xs:element name="DiplomacyOwnedPlanetSupportBase" type="xs:integer"/>
+              <xs:element name="DiplomacyOwnedPlanetSupportRange" type="xs:nonNegativeInteger"/>
+              <xs:element name="DiplomacyNeutralPlanetSupportBase" type="xs:integer"/>
+              <xs:element name="DiplomacyNeutralPlanetSupportRange" type="xs:nonNegativeInteger"/>
+            </xs:all>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="Blockade">
+          <xs:complexType>
+            <xs:all>
+              <xs:element name="CapitalShipWithdrawalPenaltyPercent" type="xs:nonNegativeInteger" minOccurs="0"/>
+              <xs:element name="FighterWithdrawalPenaltyPercent" type="xs:nonNegativeInteger" minOccurs="0"/>
+            </xs:all>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="Jedi">
+          <xs:complexType>
+            <xs:all>
+              <xs:element name="DiscoveringForceUserThreshold" type="PositiveIntType"/>
+              <xs:element name="ForceQualifiedThreshold" type="PositiveIntType"/>
+              <xs:element name="FastHealThreshold" type="xs:int"/>
+              <xs:element name="ForceGrowthPerMission" type="xs:nonNegativeInteger"/>
+              <xs:element name="TrainingCatchUpPercent">
+                <xs:simpleType>
+                  <xs:restriction base="xs:integer">
+                    <xs:minInclusive value="0"/>
+                    <xs:maxInclusive value="100"/>
+                  </xs:restriction>
+                </xs:simpleType>
+              </xs:element>
+              <xs:element name="EncounterProbabilityOffset" type="xs:integer"/>
+              <xs:element name="MissionParticipantEncounterMinimum" type="PositiveIntType"/>
+              <xs:element name="MissionDefenderEncounterMinimum" type="PositiveIntType"/>
+              <xs:element name="MissionEncounterPriorityOfficerInstanceIDs" type="StringListType" minOccurs="0"/>
+              <xs:element name="RankLabelByMinimumForceRank" type="IntTableType"/>
+            </xs:all>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="DuelResolution">
+          <xs:complexType>
+            <xs:all>
+              <xs:element name="CombatCaptureAvoidance" type="IntTableType"/>
+              <xs:element name="CaptureEvasionInjuryBaseChance" type="PositiveIntType"/>
+              <xs:element name="MinimumInjuryChance" type="PositiveIntType"/>
+              <xs:element name="InjuryBase" type="PositiveIntType"/>
+              <xs:element name="InjurySecondaryRollMaximum" type="xs:nonNegativeInteger"/>
+              <xs:element name="CombatReward" type="xs:nonNegativeInteger"/>
+            </xs:all>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="Research">
+          <xs:complexType>
+            <xs:all>
+              <xs:element name="BaseResearchPoints" type="PositiveIntType"/>
+              <xs:element name="ResearchDiceRange" type="xs:nonNegativeInteger"/>
+              <xs:element name="RefreshIntervalBase" type="PositiveIntType"/>
+              <xs:element name="RefreshIntervalSpread" type="xs:nonNegativeInteger"/>
+            </xs:all>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="Assassination">
+          <xs:complexType>
+            <xs:all>
+              <xs:element name="BaseInjury" type="PositiveIntType"/>
+              <xs:element name="PrimaryInjuryRange" type="xs:nonNegativeInteger"/>
+              <xs:element name="SecondaryInjuryRange" type="xs:nonNegativeInteger"/>
+              <xs:element name="KillProbability" type="xs:nonNegativeInteger"/>
+            </xs:all>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="Recovery">
+          <xs:complexType>
+            <xs:all>
+              <xs:element name="MaxInjuryPoints" type="PositiveIntType"/>
+              <xs:element name="FastHealAmount" type="PositiveIntType"/>
+              <xs:element name="NormalHealAmount" type="PositiveIntType"/>
+              <xs:element name="FastRepairIntervalTicks" type="PositiveIntType"/>
+              <xs:element name="NormalRepairIntervalTicks" type="PositiveIntType"/>
+              <xs:element name="FastReplacementIntervalTicks" type="PositiveIntType"/>
+              <xs:element name="NormalReplacementIntervalTicks" type="PositiveIntType"/>
+            </xs:all>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="Captive">
+          <xs:complexType>
+            <xs:all>
+              <xs:element name="EscapeAttemptInterval" type="TickRangeConfigType"/>
+              <xs:element name="EscapeTable" type="IntTableType"/>
+            </xs:all>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="GameSpeed">
+          <xs:complexType>
+            <xs:all>
+              <xs:element name="TickWorkBudgetMilliseconds" type="xs:decimal"/>
+              <xs:element name="FastTickIntervalSeconds" type="xs:decimal"/>
+              <xs:element name="MediumTickIntervalSeconds" type="xs:decimal"/>
+              <xs:element name="SlowTickIntervalSeconds" type="xs:decimal"/>
+              <xs:element name="VerySlowTickIntervalSeconds" type="xs:decimal"/>
+            </xs:all>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="Messages">
+          <xs:complexType>
+            <xs:all>
+              <xs:element name="RetentionTicks" type="PositiveIntType"/>
+            </xs:all>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="Espionage">
+          <xs:complexType>
+            <xs:all>
+              <xs:element name="CoreSectorBonus" type="RandomCountConfigType"/>
+              <xs:element name="HeadquartersBonus" type="RandomCountConfigType"/>
+            </xs:all>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="ProbabilityTables">
+          <xs:complexType>
+            <xs:all>
+              <xs:element name="UprisingStart" type="IntTableType"/>
+              <xs:element name="Mission">
+                <xs:complexType>
+                  <xs:all>
+                    <xs:element name="Abduction" type="IntTableType"/>
+                    <xs:element name="Assassination" type="IntTableType"/>
+                    <xs:element name="DecoyDefenderScalingPercent" type="xs:nonNegativeInteger"/>
+                    <xs:element name="FoilDefenderScalingPercent" type="xs:nonNegativeInteger"/>
+                    <xs:element name="FoilFlatScoreAdjustment" type="xs:integer"/>
+                    <xs:element name="PlanetaryDecoy" type="IntTableType"/>
+                    <xs:element name="FleetDecoy" type="IntTableType"/>
+                    <xs:element name="Diplomacy" type="IntTableType"/>
+                    <xs:element name="Espionage" type="IntTableType"/>
+                    <xs:element name="Foil" type="IntTableType"/>
+                    <xs:element name="Evasion" type="IntTableType"/>
+                    <xs:element name="DefaultSuccessProbability" type="xs:nonNegativeInteger"/>
+                    <xs:element name="DefaultEvasionProbability" type="xs:nonNegativeInteger"/>
+                    <xs:element name="InciteUprising" type="IntTableType"/>
+                    <xs:element name="Recruitment" type="IntTableType"/>
+                    <xs:element name="Rescue" type="IntTableType"/>
+                    <xs:element name="Sabotage" type="IntTableType"/>
+                    <xs:element name="SubdueUprising" type="IntTableType"/>
+                    <xs:element name="TickRanges">
+                      <xs:complexType>
+                        <xs:all>
+                          <xs:element name="Abduction" type="MissionTickConfigType"/>
+                          <xs:element name="Assassination" type="MissionTickConfigType"/>
+                          <xs:element name="Diplomacy" type="MissionTickConfigType"/>
+                          <xs:element name="Espionage" type="MissionTickConfigType"/>
+                          <xs:element name="InciteUprising" type="MissionTickConfigType"/>
+                          <xs:element name="Reconnaissance" type="MissionTickConfigType"/>
+                          <xs:element name="Recruitment" type="MissionTickConfigType"/>
+                          <xs:element name="Rescue" type="MissionTickConfigType"/>
+                          <xs:element name="Sabotage" type="MissionTickConfigType"/>
+                          <xs:element name="SubdueUprising" type="MissionTickConfigType"/>
+                          <xs:element name="Research" type="MissionTickConfigType"/>
+                          <xs:element name="JediTraining" type="MissionTickConfigType"/>
+                        </xs:all>
+                      </xs:complexType>
+                    </xs:element>
+                  </xs:all>
+                </xs:complexType>
+              </xs:element>
+            </xs:all>
+          </xs:complexType>
+        </xs:element>
+      </xs:all>
+    </xs:complexType>
+  </xs:element>
+</xs:schema>

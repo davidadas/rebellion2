@@ -44,7 +44,15 @@ node_modules
 Assets/_Recovery/
 Assets/Videos/
 Assets/TextMesh Pro/
-/Assets/Content/
+/Assets/Content/*
+!/Assets/Content/Application.meta
+!/Assets/Content/Application/
+/Assets/Content/Application/*
+!/Assets/Content/Application/Schemas.meta
+!/Assets/Content/Application/Schemas/
+/Assets/Content/Application/Schemas/*
+!/Assets/Content/Application/Schemas/*.xsd
+!/Assets/Content/Application/Schemas/*.xsd.meta
 /Assets/Mods/
 /Assets/Mods.meta
 

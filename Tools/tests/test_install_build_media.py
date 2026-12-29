@@ -18,7 +18,8 @@ class InstallBuildMediaTests(unittest.TestCase):
         self.root = Path(temporary.name)
         self.media = self.root / "media checkout"
         self.assets = self.root / "game checkout/Assets"
-        self.write(self.media, "Content/Application/Schemas/game-config.xsd", "schema")
+        for name in stager.SCHEMAS:
+            self.write(self.assets, stager.SCHEMA_ROOT / name, "engine schema")
         self.write(self.media, "Content/catalog.xml", "catalog")
         (self.media / "Content/Packs").mkdir(parents=True)
         (self.media / "UnityAssets").mkdir(parents=True)
@@ -142,8 +143,21 @@ class InstallBuildMediaTests(unittest.TestCase):
         )
         self.assertEqual("official", (self.assets / "Art/Branding" / icon).read_text())
 
+    def test_staging_preserves_engine_schemas_with_legacy_and_current_media(self):
+        path = stager.SCHEMA_ROOT / "game-events.xsd"
+        self.write(self.media, path, "old media schema")
+        stager.install_build_media(self.media, self.assets)
+        self.assertEqual("engine schema", (self.assets / path).read_text())
+
+        (self.media / path).unlink()
+        stager.install_build_media(self.media, self.assets, ci=True)
+        for name in stager.SCHEMAS:
+            self.assertEqual(
+                "engine schema", (self.assets / stager.SCHEMA_ROOT / name).read_text()
+            )
+
     def test_install_build_media_rejects_missing_schema_before_changing_assets(self):
-        (self.media / "Content/Application/Schemas/game-config.xsd").unlink()
+        (self.assets / "Content/Application/Schemas/game-config.xsd").unlink()
         self.write(self.assets, "Content/keep.xml", "existing")
 
         with self.assertRaises(FileNotFoundError):
@@ -210,13 +224,13 @@ class InstallBuildMediaTests(unittest.TestCase):
             )
         with self.assertRaisesRegex(ValueError, "Duplicate Unity GUID"):
             stager.install_build_media(self.media, self.assets)
-        self.assertFalse(self.assets.exists())
+        self.assertFalse((self.assets / "Content/catalog.xml").exists())
 
     def test_overlay_cannot_replace_runtime_content(self):
         self.write(self.media, "UnityAssets/Content/catalog.xml", "other")
         with self.assertRaisesRegex(ValueError, "conflicts"):
             stager.install_build_media(self.media, self.assets)
-        self.assertFalse(self.assets.exists())
+        self.assertFalse((self.assets / "Content/catalog.xml").exists())
 
     def test_missing_overlay_aborts_before_mirroring(self):
         (self.media / "UnityAssets").rmdir()

@@ -1,19 +1,24 @@
 using System.IO;
 using System.Linq;
-using System.Xml;
 using System.Xml.Linq;
 using System.Xml.Schema;
 using NUnit.Framework;
 using Rebellion.Game;
 using Rebellion.Util.Serialization;
-using UnityEngine;
 
 namespace Rebellion.Tests.Content
 {
     [TestFixture]
-    [Category("RequiresMedia")]
     public sealed class GenerationConfigSchemaTests
     {
+        private TestSchema schema;
+
+        /// <summary>
+        /// Loads the production schema shared by all samples in this fixture.
+        /// </summary>
+        [OneTimeSetUp]
+        public void LoadSchema() => schema = new TestSchema("generation-config.xsd");
+
         [Test]
         public void Validate_StartingIntelligence_DeserializesVisibilityRules()
         {
@@ -25,7 +30,7 @@ namespace Rebellion.Tests.Content
             );
             string xml = document.ToString();
 
-            ValidateGenerationConfigXml(xml);
+            schema.Validate(xml);
             using StringReader reader = new(xml);
             GameGenerationConfig config = (GameGenerationConfig)
                 new GameSerializer(typeof(GameGenerationConfig)).Deserialize(reader);
@@ -58,9 +63,7 @@ namespace Rebellion.Tests.Content
                 XElement.Parse("<StartingIntelligence>" + profiles + "</StartingIntelligence>")
             );
 
-            Assert.Throws<XmlSchemaValidationException>(() =>
-                ValidateGenerationConfigXml(document.ToString())
-            );
+            Assert.Throws<XmlSchemaValidationException>(() => schema.Validate(document.ToString()));
         }
 
         [TestCase("string")]
@@ -77,7 +80,7 @@ namespace Rebellion.Tests.Content
                 .ReplaceNodes(expected.Select(value => new XElement(itemName, value)));
             string xml = document.ToString();
 
-            ValidateGenerationConfigXml(xml);
+            schema.Validate(xml);
             using StringReader reader = new(xml);
             GameGenerationConfig config = (GameGenerationConfig)
                 new GameSerializer(typeof(GameGenerationConfig)).Deserialize(reader);
@@ -101,9 +104,7 @@ namespace Rebellion.Tests.Content
                 .Single()
                 .ReplaceNodes(new XElement(itemName, value));
 
-            Assert.Throws<XmlSchemaValidationException>(() =>
-                ValidateGenerationConfigXml(document.ToString())
-            );
+            Assert.Throws<XmlSchemaValidationException>(() => schema.Validate(document.ToString()));
         }
 
         [Test]
@@ -119,7 +120,7 @@ namespace Rebellion.Tests.Content
         <DestinationTypeID>PLANET_TYPE</DestinationTypeID>
       </StartingOfficerRule>";
 
-            Assert.DoesNotThrow(() => ValidateGenerationConfigXml(CreateGenerationXml(officer)));
+            Assert.DoesNotThrow(() => schema.Validate(CreateGenerationXml(officer)));
         }
 
         [Test]
@@ -132,7 +133,7 @@ namespace Rebellion.Tests.Content
       </StartingOfficerRule>";
 
             Assert.Throws<XmlSchemaValidationException>(() =>
-                ValidateGenerationConfigXml(CreateGenerationXml(officer))
+                schema.Validate(CreateGenerationXml(officer))
             );
         }
 
@@ -146,7 +147,7 @@ namespace Rebellion.Tests.Content
       </StartingOfficerRule>";
 
             Assert.Throws<XmlSchemaValidationException>(() =>
-                ValidateGenerationConfigXml(CreateGenerationXml(officer))
+                schema.Validate(CreateGenerationXml(officer))
             );
         }
 
@@ -162,7 +163,7 @@ namespace Rebellion.Tests.Content
       </StartingOfficerRule>";
 
             Assert.Throws<XmlSchemaValidationException>(() =>
-                ValidateGenerationConfigXml(CreateGenerationXml(officer))
+                schema.Validate(CreateGenerationXml(officer))
             );
         }
 
@@ -179,7 +180,7 @@ namespace Rebellion.Tests.Content
       </StartingOfficerRule>";
 
             Assert.Throws<XmlSchemaValidationException>(() =>
-                ValidateGenerationConfigXml(CreateGenerationXml(officers))
+                schema.Validate(CreateGenerationXml(officers))
             );
         }
 
@@ -198,7 +199,7 @@ namespace Rebellion.Tests.Content
         </Overrides>";
 
             Assert.DoesNotThrow(() =>
-                ValidateGenerationConfigXml(CreateGenerationXml(string.Empty, bucketOverrides))
+                schema.Validate(CreateGenerationXml(string.Empty, bucketOverrides))
             );
         }
 
@@ -215,40 +216,7 @@ namespace Rebellion.Tests.Content
 </GameGenerationConfig>"
                 );
 
-            Assert.DoesNotThrow(() => ValidateGenerationConfigXml(xml));
-        }
-
-        /// <summary>
-        /// Validates generation config xml.
-        /// </summary>
-        /// <param name="xml">The xml.</param>
-        private static void ValidateGenerationConfigXml(string xml)
-        {
-            ValidateXml(xml, "generation-config.xsd");
-        }
-
-        /// <summary>
-        /// Validates xml.
-        /// </summary>
-        /// <param name="xml">The xml.</param>
-        /// <param name="schemaFileName">The schema file name.</param>
-        private static void ValidateXml(string xml, string schemaFileName)
-        {
-            string schemaPath = Path.Combine(
-                Application.dataPath,
-                "Content",
-                "Application",
-                "Schemas",
-                schemaFileName
-            );
-            XmlReaderSettings settings = new XmlReaderSettings
-            {
-                ValidationType = ValidationType.Schema,
-            };
-            settings.Schemas.Add(null, schemaPath);
-            using StringReader stringReader = new StringReader(xml);
-            using XmlReader reader = XmlReader.Create(stringReader, settings);
-            while (reader.Read()) { }
+            Assert.DoesNotThrow(() => schema.Validate(xml));
         }
 
         /// <summary>

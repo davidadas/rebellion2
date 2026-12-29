@@ -1,16 +1,20 @@
-using System.IO;
-using System.Xml;
 using System.Xml.Schema;
 using NUnit.Framework;
 using Rebellion.Game.Units;
-using UnityEngine;
 
 namespace Rebellion.Tests.Game.GameEvents
 {
     [TestFixture]
-    [Category("RequiresMedia")]
     public sealed class GameEventSchemaTests
     {
+        private TestSchema schema;
+
+        /// <summary>
+        /// Loads the production schema shared by all samples in this fixture.
+        /// </summary>
+        [OneTimeSetUp]
+        public void LoadSchema() => schema = new TestSchema("game-events.xsd");
+
         /// <summary>
         /// Verifies that the category is optional and accepts only supported classifications.
         /// </summary>
@@ -25,7 +29,7 @@ namespace Rebellion.Tests.Game.GameEvents
                 $"<GameEvents><GameEvent{attribute}><InstanceID>EVENT</InstanceID>"
                 + "<Schedule><At Tick=\"1\"/></Schedule></GameEvent></GameEvents>";
 
-            Assert.DoesNotThrow(() => Validate(xml));
+            Assert.DoesNotThrow(() => schema.Validate(xml));
         }
 
         /// <summary>
@@ -42,7 +46,7 @@ namespace Rebellion.Tests.Game.GameEvents
                 $"<GameEvents><GameEvent Category=\"{category}\"><InstanceID>EVENT</InstanceID>"
                 + "<Schedule><At Tick=\"1\"/></Schedule></GameEvent></GameEvents>";
 
-            Assert.Throws<XmlSchemaValidationException>(() => Validate(xml));
+            Assert.Throws<XmlSchemaValidationException>(() => schema.Validate(xml));
         }
 
         [Test]
@@ -88,7 +92,7 @@ namespace Rebellion.Tests.Game.GameEvents
   </GameEvent>
 </GameEvents>";
 
-            Assert.DoesNotThrow(() => Validate(xml));
+            Assert.DoesNotThrow(() => schema.Validate(xml));
         }
 
         [Test]
@@ -116,7 +120,7 @@ namespace Rebellion.Tests.Game.GameEvents
   </GameEvent>
 </GameEvents>";
 
-            Assert.DoesNotThrow(() => Validate(xml));
+            Assert.DoesNotThrow(() => schema.Validate(xml));
         }
 
         [Test]
@@ -140,7 +144,7 @@ namespace Rebellion.Tests.Game.GameEvents
   </GameEvent>
 </GameEvents>";
 
-            Assert.Throws<XmlSchemaValidationException>(() => Validate(xml));
+            Assert.Throws<XmlSchemaValidationException>(() => schema.Validate(xml));
         }
 
         [Test]
@@ -161,7 +165,7 @@ namespace Rebellion.Tests.Game.GameEvents
   </GameEvent>
 </GameEvents>";
 
-            Assert.Throws<XmlSchemaValidationException>(() => Validate(xml));
+            Assert.Throws<XmlSchemaValidationException>(() => schema.Validate(xml));
         }
 
         [Test]
@@ -179,7 +183,7 @@ namespace Rebellion.Tests.Game.GameEvents
   </GameEvent>
 </GameEvents>";
 
-            Assert.DoesNotThrow(() => Validate(xml));
+            Assert.DoesNotThrow(() => schema.Validate(xml));
         }
 
         [Test]
@@ -199,7 +203,7 @@ namespace Rebellion.Tests.Game.GameEvents
   </GameEvent>
 </GameEvents>";
 
-            Assert.Throws<XmlSchemaValidationException>(() => Validate(xml));
+            Assert.Throws<XmlSchemaValidationException>(() => schema.Validate(xml));
         }
 
         [Test]
@@ -219,7 +223,7 @@ namespace Rebellion.Tests.Game.GameEvents
   </GameEvent>
 </GameEvents>";
 
-            Assert.Throws<XmlSchemaValidationException>(() => Validate(xml));
+            Assert.Throws<XmlSchemaValidationException>(() => schema.Validate(xml));
         }
 
         [Test]
@@ -240,7 +244,7 @@ namespace Rebellion.Tests.Game.GameEvents
   </GameEvent>
 </GameEvents>";
 
-            Assert.DoesNotThrow(() => Validate(xml));
+            Assert.DoesNotThrow(() => schema.Validate(xml));
         }
 
         [Test]
@@ -258,7 +262,7 @@ namespace Rebellion.Tests.Game.GameEvents
   </GameEvent>
 </GameEvents>";
 
-            Assert.DoesNotThrow(() => Validate(xml));
+            Assert.DoesNotThrow(() => schema.Validate(xml));
         }
 
         [Test]
@@ -289,7 +293,7 @@ namespace Rebellion.Tests.Game.GameEvents
   </GameEvent>
 </GameEvents>";
 
-            Assert.DoesNotThrow(() => Validate(xml));
+            Assert.DoesNotThrow(() => schema.Validate(xml));
         }
 
         [Test]
@@ -329,7 +333,7 @@ namespace Rebellion.Tests.Game.GameEvents
   </GameEvent>
 </GameEvents>";
 
-            Assert.DoesNotThrow(() => Validate(xml));
+            Assert.DoesNotThrow(() => schema.Validate(xml));
         }
 
         [Test]
@@ -348,7 +352,7 @@ namespace Rebellion.Tests.Game.GameEvents
   </GameEvent>
 </GameEvents>";
 
-            Assert.DoesNotThrow(() => Validate(xml));
+            Assert.DoesNotThrow(() => schema.Validate(xml));
         }
 
         [TestCase("<SelectRandom><From><SelectPlanets/></From></SelectRandom>")]
@@ -369,7 +373,7 @@ namespace Rebellion.Tests.Game.GameEvents
                 + $"<ForEach As=\"planet\"><From>{selector}</From></ForEach>"
                 + "<Schedule><Every Ticks=\"10\"/></Schedule></GameEvent></GameEvents>";
 
-            Assert.Throws<XmlSchemaValidationException>(() => Validate(xml));
+            Assert.Throws<XmlSchemaValidationException>(() => schema.Validate(xml));
         }
 
         [TestCase("SelectPlanets")]
@@ -389,7 +393,7 @@ namespace Rebellion.Tests.Game.GameEvents
                 + $"<ForEach As=\"target\"><From><{selector}/></From></ForEach>"
                 + "<Schedule><Every Ticks=\"10\"/></Schedule></GameEvent></GameEvents>";
 
-            Assert.DoesNotThrow(() => Validate(xml));
+            Assert.DoesNotThrow(() => schema.Validate(xml));
         }
 
         [TestCase("<Triggers><PlanetOwnershipChanged/></Triggers>")]
@@ -401,7 +405,7 @@ namespace Rebellion.Tests.Game.GameEvents
                 + activation
                 + "</GameEvent></GameEvents>";
 
-            Assert.Throws<XmlSchemaValidationException>(() => Validate(xml));
+            Assert.Throws<XmlSchemaValidationException>(() => schema.Validate(xml));
         }
 
         [Test]
@@ -419,7 +423,7 @@ namespace Rebellion.Tests.Game.GameEvents
   </GameEvent>
 </GameEvents>";
 
-            Assert.DoesNotThrow(() => Validate(xml));
+            Assert.DoesNotThrow(() => schema.Validate(xml));
         }
 
         [Test]
@@ -437,7 +441,7 @@ namespace Rebellion.Tests.Game.GameEvents
   </GameEvent>
 </GameEvents>";
 
-            Assert.DoesNotThrow(() => Validate(xml));
+            Assert.DoesNotThrow(() => schema.Validate(xml));
         }
 
         [Test]
@@ -459,7 +463,7 @@ namespace Rebellion.Tests.Game.GameEvents
   </GameEvent>
 </GameEvents>";
 
-            Assert.DoesNotThrow(() => Validate(xml));
+            Assert.DoesNotThrow(() => schema.Validate(xml));
         }
 
         [Test]
@@ -476,30 +480,7 @@ namespace Rebellion.Tests.Game.GameEvents
   </GameEvent>
 </GameEvents>";
 
-            Assert.Throws<XmlSchemaValidationException>(() => Validate(xml));
-        }
-
-        /// <summary>
-        /// Validates the requested operation.
-        /// </summary>
-        /// <param name="xml">The xml.</param>
-        private static void Validate(string xml)
-        {
-            string schemaPath = Path.Combine(
-                Application.dataPath,
-                "Content",
-                "Application",
-                "Schemas",
-                "game-events.xsd"
-            );
-            XmlReaderSettings settings = new XmlReaderSettings
-            {
-                ValidationType = ValidationType.Schema,
-            };
-            settings.Schemas.Add(null, schemaPath);
-            using StringReader stringReader = new StringReader(xml);
-            using XmlReader reader = XmlReader.Create(stringReader, settings);
-            while (reader.Read()) { }
+            Assert.Throws<XmlSchemaValidationException>(() => schema.Validate(xml));
         }
     }
 }

@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+  <xs:simpleType name="NonBlankStringType">
+    <xs:restriction base="xs:string">
+      <xs:minLength value="1"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:complexType name="BackgroundImageType">
+    <xs:attribute name="Key" type="NonBlankStringType" use="optional"/>
+    <xs:attribute name="Path" type="NonBlankStringType" use="optional"/>
+  </xs:complexType>
+  <xs:complexType name="StringEntryType">
+    <xs:all>
+      <xs:element name="Key" type="NonBlankStringType"/>
+      <xs:element name="Value" type="NonBlankStringType"/>
+    </xs:all>
+  </xs:complexType>
+  <xs:complexType name="StringTableType">
+    <xs:sequence>
+      <xs:element name="Entry" type="StringEntryType" minOccurs="1" maxOccurs="unbounded"/>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="MessageDefinitionType">
+    <xs:all>
+      <xs:element name="DisplayName" type="xs:string" minOccurs="0"/>
+      <xs:element name="InstanceID" type="NonBlankStringType" minOccurs="0"/>
+      <xs:element name="ResultType" type="NonBlankStringType"/>
+      <xs:element name="Outcome" type="NonBlankStringType" minOccurs="0"/>
+      <xs:element name="PlanetOwnership" type="NonBlankStringType" minOccurs="0"/>
+      <xs:element name="MessageType" type="NonBlankStringType" minOccurs="0"/>
+      <xs:element name="AboardShipMessageType" type="NonBlankStringType" minOccurs="0"/>
+      <xs:element name="MissionTypeID" type="NonBlankStringType" minOccurs="0"/>
+      <xs:element name="MissionCompletionReason" type="NonBlankStringType" minOccurs="0"/>
+      <xs:element name="BuildingType" type="NonBlankStringType" minOccurs="0"/>
+      <xs:element name="ManufacturingType" type="NonBlankStringType" minOccurs="0"/>
+      <xs:element name="ResearchDiscipline" type="NonBlankStringType" minOccurs="0"/>
+      <xs:element name="PlanetInstanceID" type="NonBlankStringType" minOccurs="0"/>
+      <xs:element name="PreviousOwnerInstanceID" type="NonBlankStringType" minOccurs="0"/>
+      <xs:element name="NewOwnerInstanceID" type="NonBlankStringType" minOccurs="0"/>
+      <xs:element name="FactionInstanceID" type="NonBlankStringType" minOccurs="0"/>
+      <xs:element name="GameObjectTypeID" type="NonBlankStringType" minOccurs="0"/>
+      <xs:element name="PlanetDestroyed" type="xs:boolean" minOccurs="0"/>
+      <xs:element name="Subject" type="xs:string" minOccurs="0"/>
+      <xs:element name="Body" type="xs:string" minOccurs="0"/>
+      <xs:element name="UnattributedSubject" type="xs:string" minOccurs="0"/>
+      <xs:element name="UnattributedBody" type="xs:string" minOccurs="0"/>
+      <xs:element name="DetailListHeaderTemplate" type="xs:string" minOccurs="0"/>
+      <xs:element name="DetailListItemTemplate" type="xs:string" minOccurs="0"/>
+      <xs:element name="PersonnelReturningTemplate" type="xs:string" minOccurs="0"/>
+      <xs:element name="PersonnelLostTemplate" type="xs:string" minOccurs="0"/>
+      <xs:element name="TargetJoinedTemplate" type="xs:string" minOccurs="0"/>
+      <xs:element name="TargetNeutralTemplate" type="xs:string" minOccurs="0"/>
+      <xs:element name="ShowSubjectImage" type="xs:boolean" minOccurs="0"/>
+      <xs:element name="OverlayImage" minOccurs="0">
+        <xs:complexType>
+          <xs:attribute name="Path" type="NonBlankStringType" use="required"/>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="BackgroundImage" type="BackgroundImageType" minOccurs="0"/>
+      <xs:element name="ImagePaths" type="StringTableType" minOccurs="0"/>
+      <xs:element name="BackgroundAudioPath" type="NonBlankStringType" minOccurs="0"/>
+      <xs:element name="BackgroundAudioPaths" type="StringTableType" minOccurs="0"/>
+      <xs:element name="OfficerVoicePath" type="NonBlankStringType" minOccurs="0"/>
+    </xs:all>
+  </xs:complexType>
+  <xs:element name="MessageDefinitions">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="MessageDefinition" type="MessageDefinitionType" minOccurs="1" maxOccurs="unbounded"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+</xs:schema>

@@ -10,4 +10,4 @@ Game scripts select game objects, bind values, test conditions, match simulation
 
 [Game events](Events/Index.md) combine these scripting components with schedules and persistent activation history. This reference documents the existing event XML; other rule consumers are not yet exposed in content definitions.
 
-Shared XML types are defined in `Content/Application/Schemas/game-scripting.xsd`. The event schema includes those types and defines event schedules and the `GameEvents` document.
+The game repository defines event schedules, scripting types, and the `GameEvents` document in `Assets/Content/Application/Schemas/game-events.xsd`.

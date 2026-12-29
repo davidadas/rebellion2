@@ -9,6 +9,14 @@
 The game, local builds, and media-dependent tests require access to `rebellion2-media` and a
 [supported GOG or Steam copy](../README.md#download).
 
+## Schema and editor tests
+
+The game owns the four XML schemas in `Assets/Content/Application/Schemas`. The media
+installer preserves them, including when installing an older media checkout.
+Run the schema, event authoring, and officer navigation tests in Unity Edit Mode
+from a clean game checkout. They use local XML fixtures and need no media installation
+or generated UI. To run the entire core suite, use `-testCategory '!^RequiresMedia$'`.
+
 ## Setup
 
 1. Clone `rebellion2` and `rebellion2-media` beside one another. Run `git lfs pull` in the media
@@ -30,7 +38,7 @@ The game, local builds, and media-dependent tests require access to `rebellion2-
 
 3. Open `rebellion2` in Unity and choose **Rebellion > Build > Build All UI**.
 
-Runtime files live in `Content/Application` or `Content/Packs/<pack>` in the media repo.
+Other runtime files live in `Content/Application` or `Content/Packs/<pack>` in the media repo.
 Unity-authored assets under `UnityAssets/Art` install into `Assets/Art` with their
 import settings. The UI builder generates menu render targets in
 `Assets/Art/MainMenu/Generated`.

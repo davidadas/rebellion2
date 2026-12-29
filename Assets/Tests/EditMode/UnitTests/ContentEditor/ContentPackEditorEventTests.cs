@@ -32,10 +32,7 @@ namespace Rebellion.Tests.ContentEditor
             );
             Directory.CreateDirectory(schemaDirectory);
             File.Copy(
-                Path.Combine(
-                    Application.dataPath,
-                    "Tests/EditMode/UnitTests/ContentEditor/Fixtures/editor-event-test.xsd"
-                ),
+                Path.Combine(Application.dataPath, "Content/Application/Schemas/game-events.xsd"),
                 Path.Combine(schemaDirectory, "game-events.xsd")
             );
             events = project.GetCatalogs().First(catalog => catalog.CanAddEvent);
