@@ -4238,10 +4238,10 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.DoesNotThrow(() => new MovementTickProcessor(movement).ProcessTick(game));
 
-            Assert.AreSame(destination, first.GetParent());
-            Assert.AreSame(destination, second.GetParent());
-            Assert.IsNull(first.Movement);
-            Assert.IsNull(second.Movement);
+            Assert.AreSame(origin, first.GetParent());
+            Assert.AreSame(origin, second.GetParent());
+            Assert.IsNotNull(first.Movement);
+            Assert.IsNotNull(second.Movement);
         }
 
         [Test]
@@ -6710,18 +6710,57 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ProcessTick_ManufacturedRegimentDispatchedAfterBlockadeStarted_DestroysOnArrival()
+        public void ProcessTick_ManufacturedRegimentArrivesAtBlockadedPlanet_DivertsToProducer()
         {
-            (
-                GameRoot game,
-                Planet origin,
-                Planet blockadedDestination,
-                Planet nearestSafeDestination,
-                Planet fartherSafeDestination,
-                Planet blockade,
-                MovementCommands movement,
-                GameResultBus resultBus
-            ) scene = BuildBlockadeRetargetingScene();
+            var scene = BuildBlockadeRetargetingScene();
+            Regiment regiment = new Regiment
+            {
+                InstanceID = "regiment",
+                OwnerInstanceID = "empire",
+                ManufacturingStatus = ManufacturingStatus.Building,
+                ProducerPlanetID = scene.origin.InstanceID,
+            };
+            scene.game.AttachNode(regiment, scene.blockadedDestination);
+            AddBlockadingFleet(scene.game, scene.blockadedDestination);
+            ProcessBlockadeStart(scene.game, scene.blockade, scene.resultBus);
+
+            regiment.ManufacturingStatus = ManufacturingStatus.Delivering;
+            scene.movement.RequestMove(regiment, scene.blockadedDestination, scene.origin);
+
+            List<GameResult> results = AdvanceToArrivalAndProcessTick(
+                scene.game,
+                scene.movement,
+                regiment
+            );
+
+            Assert.AreSame(scene.origin, regiment.GetParent());
+            Assert.IsNotNull(regiment.Movement);
+            Assert.IsNull(regiment.Movement.NextLeg);
+            Assert.AreEqual(ManufacturingStatus.Delivering, regiment.ManufacturingStatus);
+            Assert.IsFalse(results.OfType<GameObjectDestroyedOnArrivalResult>().Any());
+            Assert.IsTrue(
+                results
+                    .OfType<GameObjectEnrouteResult>()
+                    .Any(result => ReferenceEquals(result.GameObject, regiment))
+            );
+
+            List<GameResult> returnResults = AdvanceToArrivalAndProcessTick(
+                scene.game,
+                scene.movement,
+                regiment
+            );
+            Assert.IsNull(regiment.Movement);
+            Assert.AreEqual(ManufacturingStatus.Complete, regiment.ManufacturingStatus);
+            Assert.AreSame(
+                scene.origin,
+                returnResults.OfType<UnitArrivedResult>().Single().Destination
+            );
+        }
+
+        [Test]
+        public void ProcessTick_ManufacturedRegimentArrivesAtBlockadedPlanetWithoutFallback_DestroysOnArrival()
+        {
+            var scene = BuildBlockadeRetargetingScene();
             Regiment regiment = new Regiment
             {
                 InstanceID = "regiment",
@@ -6734,11 +6773,15 @@ namespace Rebellion.Tests.Gameplay
 
             regiment.ManufacturingStatus = ManufacturingStatus.Delivering;
             scene.movement.RequestMove(regiment, scene.blockadedDestination, scene.origin);
+            scene.origin.OwnerInstanceID = "rebels";
+            scene.nearestSafeDestination.OwnerInstanceID = "rebels";
+            scene.fartherSafeDestination.OwnerInstanceID = "rebels";
 
-            int transitTicks = regiment.Movement.TransitTicks;
-            List<GameResult> results = new List<GameResult>();
-            for (int tick = 0; tick < transitTicks; tick++)
-                results.AddRange(new MovementTickProcessor(scene.movement).ProcessTick(scene.game));
+            List<GameResult> results = AdvanceToArrivalAndProcessTick(
+                scene.game,
+                scene.movement,
+                regiment
+            );
 
             Assert.IsNull(scene.game.GetSceneNodeByInstanceID<Regiment>(regiment.InstanceID));
             GameObjectDestroyedOnArrivalResult destroyed = results
@@ -6753,6 +6796,832 @@ namespace Rebellion.Tests.Gameplay
                     .OfType<UnitArrivedResult>()
                     .Any(result => ReferenceEquals(result.Unit, regiment))
             );
+        }
+
+        [Test]
+        public void ProcessTick_TemporaryBlockadeEndsBeforeArrival_AllInboundUnitsArriveNormally()
+        {
+            var scene = BuildBlockadeRetargetingScene();
+            Building building = EntityFactory.CreateBuilding("building", "empire");
+            building.ManufacturingStatus = ManufacturingStatus.Delivering;
+            Building headquarters = EntityFactory.CreateBuilding("hq", "empire");
+            headquarters.BuildingType = BuildingType.Headquarters;
+            headquarters.ManufacturingStatus = ManufacturingStatus.Complete;
+            Starfighter starfighter = EntityFactory.CreateStarfighter("fighter", "empire");
+            starfighter.ManufacturingStatus = ManufacturingStatus.Complete;
+            Regiment regiment = EntityFactory.CreateRegiment("regiment", "empire");
+            regiment.ManufacturingStatus = ManufacturingStatus.Complete;
+            SpecialForces specialForces = new SpecialForces
+            {
+                InstanceID = "special-forces",
+                OwnerInstanceID = "empire",
+                ManufacturingStatus = ManufacturingStatus.Complete,
+            };
+
+            scene.game.AttachNode(building, scene.blockadedDestination);
+            scene.movement.RequestMove(building, scene.blockadedDestination, scene.origin);
+            scene.game.AttachNode(headquarters, scene.blockadedDestination);
+            headquarters.Movement = TestMovement.Create(
+                transitTicks: 10,
+                ticksElapsed: 0,
+                previousLocationInstanceID: scene.origin.InstanceID,
+                destinationPlanetInstanceID: scene.blockadedDestination.InstanceID
+            );
+            scene.game.AttachNode(starfighter, scene.origin);
+            scene.game.AttachNode(regiment, scene.origin);
+            scene.game.AttachNode(specialForces, scene.origin);
+            scene.movement.RequestMove(starfighter, scene.blockadedDestination);
+            scene.movement.RequestMove(regiment, scene.blockadedDestination);
+            scene.movement.RequestMove(specialForces, scene.blockadedDestination);
+
+            (Fleet blockader, _) = AddBlockadingFleet(scene.game, scene.blockadedDestination);
+            ProcessBlockadeStart(scene.game, scene.blockade, scene.resultBus);
+
+            IMovable[] units = { building, headquarters, starfighter, regiment, specialForces };
+            MovementTickProcessor processor = new(scene.movement);
+            processor.ProcessTick(scene.game);
+            foreach (IMovable unit in units)
+            {
+                Assert.AreSame(scene.blockadedDestination, unit.GetParent());
+                Assert.IsNotNull(unit.Movement);
+            }
+
+            scene.game.DetachNode(blockader);
+            foreach (IMovable unit in units)
+                TestMovement.AdvanceTo(unit.Movement, unit.Movement.TransitTicks - 1);
+
+            List<GameResult> results = processor.ProcessTick(scene.game).ToList();
+
+            foreach (IMovable unit in units)
+            {
+                Assert.AreSame(scene.blockadedDestination, unit.GetParent());
+                Assert.IsNull(unit.Movement);
+                Assert.IsTrue(
+                    results
+                        .OfType<UnitArrivedResult>()
+                        .Any(result => ReferenceEquals(result.Unit, unit))
+                );
+            }
+            Assert.IsEmpty(results.OfType<GameObjectDestroyedOnArrivalResult>());
+            Assert.IsEmpty(results.OfType<GameObjectEnrouteResult>());
+        }
+
+        [Test]
+        public void ProcessTick_InTransitBuildingArrivesAtBlockadedPlanet_DestroysOnArrival()
+        {
+            var scene = BuildBlockadeRetargetingScene();
+            Building building = EntityFactory.CreateBuilding("building", "empire");
+            building.ManufacturingStatus = ManufacturingStatus.Delivering;
+            scene.game.AttachNode(building, scene.blockadedDestination);
+            scene.movement.RequestMove(building, scene.blockadedDestination, scene.origin);
+            (Fleet blockader, _) = AddBlockadingFleet(scene.game, scene.blockadedDestination);
+            ProcessBlockadeStart(scene.game, scene.blockade, scene.resultBus);
+
+            List<GameResult> results = AdvanceToArrivalAndProcessTick(
+                scene.game,
+                scene.movement,
+                building
+            );
+
+            Assert.IsNull(scene.game.GetSceneNodeByInstanceID<Building>(building.InstanceID));
+            GameObjectDestroyedOnArrivalResult destroyed = results
+                .OfType<GameObjectDestroyedOnArrivalResult>()
+                .Single();
+            Assert.AreSame(building, destroyed.DestroyedObject);
+            Assert.AreSame(blockader, destroyed.DestroyedBy);
+            Assert.IsNull(destroyed.SourceEventInstanceID);
+            Assert.AreSame(scene.blockadedDestination, destroyed.Context);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void ProcessTick_InboundHeadquartersArrivesAtBlockadedPlanet_PrefersOriginThenNearestSafe(
+            bool originHasRoom
+        )
+        {
+            var scene = BuildBlockadeRetargetingScene();
+            Building headquarters = EntityFactory.CreateBuilding("hq", "empire");
+            headquarters.BuildingType = BuildingType.Headquarters;
+            headquarters.ManufacturingStatus = ManufacturingStatus.Complete;
+            scene.game.AttachNode(headquarters, scene.blockadedDestination);
+            headquarters.Movement = TestMovement.Create(
+                transitTicks: 10,
+                ticksElapsed: 1,
+                previousLocationInstanceID: scene.origin.InstanceID,
+                destinationPlanetInstanceID: scene.blockadedDestination.InstanceID
+            );
+            if (!originHasRoom)
+                scene.origin.EnergyCapacity = 0;
+            AddBlockadingFleet(scene.game, scene.blockadedDestination);
+            ProcessBlockadeStart(scene.game, scene.blockade, scene.resultBus);
+
+            List<GameResult> results = AdvanceToArrivalAndProcessTick(
+                scene.game,
+                scene.movement,
+                headquarters
+            );
+
+            Planet expected = originHasRoom ? scene.origin : scene.nearestSafeDestination;
+            Assert.AreSame(expected, headquarters.GetParent());
+            Assert.IsNotNull(headquarters.Movement);
+            Assert.AreEqual(expected.InstanceID, headquarters.Movement.DestinationPlanetInstanceID);
+            Assert.IsNull(headquarters.Movement.NextLeg);
+            Assert.AreEqual(
+                scene.blockadedDestination.GetPosition(),
+                headquarters.Movement.OriginPosition
+            );
+            Assert.IsEmpty(results.OfType<GameObjectDestroyedOnArrivalResult>());
+        }
+
+        [Test]
+        public void ProcessTick_InboundHeadquartersArrivesAtBlockadedPlanetWithoutFallback_DestroysOnArrival()
+        {
+            var scene = BuildBlockadeRetargetingScene();
+            Building headquarters = EntityFactory.CreateBuilding("hq", "empire");
+            headquarters.BuildingType = BuildingType.Headquarters;
+            headquarters.ManufacturingStatus = ManufacturingStatus.Complete;
+            scene.game.AttachNode(headquarters, scene.blockadedDestination);
+            headquarters.Movement = TestMovement.Create(
+                transitTicks: 10,
+                ticksElapsed: 1,
+                sourceEventInstanceID: "hq-move",
+                previousLocationInstanceID: scene.origin.InstanceID,
+                destinationPlanetInstanceID: scene.blockadedDestination.InstanceID
+            );
+            scene.origin.EnergyCapacity = 0;
+            scene.nearestSafeDestination.EnergyCapacity = 0;
+            scene.fartherSafeDestination.EnergyCapacity = 0;
+            (Fleet blockader, _) = AddBlockadingFleet(scene.game, scene.blockadedDestination);
+
+            List<GameResult> results = AdvanceToArrivalAndProcessTick(
+                scene.game,
+                scene.movement,
+                headquarters
+            );
+
+            Assert.IsNull(scene.game.GetSceneNodeByInstanceID<Building>(headquarters.InstanceID));
+            GameObjectDestroyedOnArrivalResult destroyed = results
+                .OfType<GameObjectDestroyedOnArrivalResult>()
+                .Single();
+            Assert.AreSame(headquarters, destroyed.DestroyedObject);
+            Assert.AreSame(blockader, destroyed.DestroyedBy);
+            Assert.AreEqual("hq-move", destroyed.SourceEventInstanceID);
+            Assert.AreSame(scene.blockadedDestination, destroyed.Context);
+        }
+
+        [Test]
+        public void ProcessTick_RegimentAndSpecialForcesArriveAtBlockadedPlanet_PreserveJourneyMetadata()
+        {
+            var scene = BuildBlockadeRetargetingScene();
+            Regiment regiment = EntityFactory.CreateRegiment("regiment", "empire");
+            SpecialForces specialForces = new SpecialForces
+            {
+                InstanceID = "special-forces",
+                OwnerInstanceID = "empire",
+                ManufacturingStatus = ManufacturingStatus.Complete,
+            };
+            regiment.ManufacturingStatus = ManufacturingStatus.Complete;
+            scene.game.AttachNode(regiment, scene.origin);
+            scene.game.AttachNode(specialForces, scene.origin);
+
+            scene.movement.RequestMove(regiment, scene.blockadedDestination);
+            scene.movement.RequestMove(specialForces, scene.blockadedDestination);
+
+            IMovable[] units = { regiment, specialForces };
+            foreach (IMovable unit in units)
+            {
+                MovementState movement = unit.Movement;
+                unit.Movement = TestMovement.Create(
+                    transitTicks: movement.TransitTicks,
+                    ticksElapsed: movement.TransitTicks - 1,
+                    originPosition: movement.OriginPosition,
+                    currentPosition: new Point(90, 0),
+                    movementGroupID: movement.MovementGroupID,
+                    sourceEventInstanceID: "movement-source",
+                    resolveEncounterOnArrival: true,
+                    previousLocationInstanceID: movement.PreviousLocationInstanceID,
+                    destinationPlanetInstanceID: movement.DestinationPlanetInstanceID
+                );
+            }
+
+            Dictionary<IMovable, string> movementGroupIDs = units.ToDictionary(
+                unit => unit,
+                unit => unit.Movement.MovementGroupID
+            );
+
+            // Ensure no arrival encounter removes special forces before blockade diversion runs.
+            scene.game.Config.ProbabilityTables.Mission.Foil = new Dictionary<int, int>
+            {
+                { -1000, 0 },
+            };
+            AddBlockadingFleet(scene.game, scene.blockadedDestination);
+            scene.movement.TakePendingResults();
+            List<GameResult> results = new MovementTickProcessor(scene.movement)
+                .ProcessTick(scene.game)
+                .ToList();
+
+            foreach (IMovable unit in units)
+            {
+                Planet expectedDestination =
+                    unit is Regiment ? scene.origin : scene.nearestSafeDestination;
+                Assert.AreSame(expectedDestination, unit.GetParent());
+                Assert.AreEqual(
+                    scene.blockadedDestination.GetPosition(),
+                    unit.Movement.OriginPosition
+                );
+                Assert.AreEqual(
+                    scene.blockadedDestination.GetPosition(),
+                    unit.Movement.CurrentPosition
+                );
+                Assert.AreEqual(
+                    expectedDestination.InstanceID,
+                    unit.Movement.DestinationPlanetInstanceID
+                );
+                Assert.IsNull(unit.Movement.NextLeg);
+                Assert.AreEqual(movementGroupIDs[unit], unit.Movement.MovementGroupID);
+                Assert.AreEqual("movement-source", unit.Movement.SourceEventInstanceID);
+                Assert.IsTrue(unit.Movement.ResolveEncounterOnArrival);
+                Assert.AreEqual(0, unit.Movement.TicksElapsed);
+            }
+
+            CollectionAssert.AreEquivalent(
+                units,
+                results
+                    .OfType<GameObjectEnrouteResult>()
+                    .Select(result => result.GameObject)
+                    .ToArray()
+            );
+            Assert.IsEmpty(results.OfType<GameObjectDestroyedOnArrivalResult>());
+        }
+
+        [TestCase(0)]
+        [TestCase(1)]
+        public void ProcessTick_InboundStarfighterArrivesAtBlockadedPlanet_DivertsToPreviousLocation(
+            int hyperdrive
+        )
+        {
+            var scene = BuildBlockadeRetargetingScene();
+            Starfighter fighter = EntityFactory.CreateStarfighter("fighter", "empire");
+            fighter.ManufacturingStatus = ManufacturingStatus.Complete;
+            fighter.Hyperdrive = hyperdrive;
+            scene.game.AttachNode(fighter, scene.origin);
+            scene.movement.RequestMove(fighter, scene.blockadedDestination);
+            int returnTicks = new MovementQueries(scene.game).CalculateTransitTicks(
+                fighter,
+                scene.blockadedDestination,
+                scene.origin
+            );
+            MovementState movement = fighter.Movement;
+            movement = TestMovement.Create(
+                transitTicks: movement.TransitTicks,
+                ticksElapsed: movement.TransitTicks - 1,
+                originPosition: movement.OriginPosition,
+                currentPosition: new Point(90, 0),
+                movementGroupID: movement.MovementGroupID,
+                sourceEventInstanceID: "movement-source",
+                previousLocationInstanceID: movement.PreviousLocationInstanceID,
+                destinationPlanetInstanceID: movement.DestinationPlanetInstanceID
+            );
+            fighter.Movement = movement;
+
+            AddBlockadingFleet(scene.game, scene.blockadedDestination);
+            scene.movement.TakePendingResults();
+            List<GameResult> results = new MovementTickProcessor(scene.movement)
+                .ProcessTick(scene.game)
+                .ToList();
+
+            Assert.AreSame(scene.origin, fighter.GetParent());
+            Assert.AreSame(movement, fighter.Movement);
+            Assert.AreEqual(
+                scene.blockadedDestination.GetPosition(),
+                fighter.Movement.OriginPosition
+            );
+            Assert.AreEqual(
+                scene.blockadedDestination.GetPosition(),
+                fighter.Movement.CurrentPosition
+            );
+            Assert.AreEqual(movement.MovementGroupID, fighter.Movement.MovementGroupID);
+            Assert.AreEqual("movement-source", fighter.Movement.SourceEventInstanceID);
+            Assert.AreEqual(0, fighter.Movement.TicksElapsed);
+            Assert.AreEqual(returnTicks, fighter.Movement.TicksRemaining());
+            Assert.IsNull(fighter.Movement.NextLeg);
+            Assert.IsTrue(
+                results
+                    .OfType<GameObjectEnrouteResult>()
+                    .Any(result => ReferenceEquals(result.GameObject, fighter))
+            );
+            Assert.IsEmpty(results.OfType<GameObjectDestroyedOnArrivalResult>());
+
+            List<GameResult> returnResults = AdvanceToArrivalAndProcessTick(
+                scene.game,
+                scene.movement,
+                fighter
+            );
+            Assert.IsNull(fighter.Movement);
+            Assert.AreSame(scene.origin, fighter.GetParent());
+            Assert.AreSame(
+                scene.origin,
+                returnResults.OfType<UnitArrivedResult>().Single().Destination
+            );
+        }
+
+        [Test]
+        public void ProcessTick_RetargetedStarfighterArrivesAtSecondBlockade_ReturnsToVisitedOrigin()
+        {
+            var scene = BuildBlockadeRetargetingScene();
+            Starfighter fighter = EntityFactory.CreateStarfighter("fighter", "empire");
+            fighter.ManufacturingStatus = ManufacturingStatus.Complete;
+            scene.game.AttachNode(fighter, scene.origin);
+            scene.movement.RequestMove(fighter, scene.blockadedDestination);
+            var originBlockade = AddBlockadingFleet(scene.game, scene.origin);
+            AddBlockadingFleet(scene.game, scene.blockadedDestination);
+
+            AdvanceToArrivalAndProcessTick(scene.game, scene.movement, fighter);
+
+            Assert.AreSame(scene.nearestSafeDestination, fighter.GetParent());
+            Assert.AreEqual(scene.blockadedDestination.InstanceID, fighter.LastParentInstanceID);
+            fighter.Movement = SerializationHelper.Deserialize<MovementState>(
+                SerializationHelper.Serialize(fighter.Movement)
+            );
+            fighter.LastParentNode = null;
+
+            scene.game.DeleteNode(originBlockade.fleet);
+            AddBlockadingFleet(scene.game, scene.nearestSafeDestination);
+            AdvanceToArrivalAndProcessTick(scene.game, scene.movement, fighter);
+
+            Assert.AreSame(scene.origin, fighter.GetParent());
+            Assert.IsNotNull(fighter.Movement);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ProcessTick_PreviousBlockadedLocationWithCarrier_DivertsToCarrierOnArrival(
+            bool departedFromCarrier
+        )
+        {
+            var scene = BuildBlockadeRetargetingScene();
+            CapitalShip carrier = AddFriendlyCarrier(
+                scene.game,
+                scene.origin,
+                "previous-carrier",
+                1
+            );
+            Starfighter fighter = EntityFactory.CreateStarfighter("fighter", "empire");
+            fighter.ManufacturingStatus = ManufacturingStatus.Complete;
+            scene.game.AttachNode(fighter, departedFromCarrier ? carrier : scene.origin);
+            scene.movement.RequestMove(fighter, scene.blockadedDestination);
+            scene.origin.OwnerInstanceID = null;
+            AddBlockadingFleet(scene.game, scene.origin);
+            AddBlockadingFleet(scene.game, scene.blockadedDestination);
+
+            AdvanceToArrivalAndProcessTick(scene.game, scene.movement, fighter);
+
+            Assert.AreSame(carrier, fighter.GetParent());
+            Assert.AreEqual(scene.origin.InstanceID, fighter.Movement.DestinationPlanetInstanceID);
+            Assert.IsNull(fighter.Movement.NextLeg);
+        }
+
+        [Test]
+        public void ProcessTick_RemoteFleetAtBlockadedPlanet_ReceivesDivertedStarfighterOnArrival()
+        {
+            var scene = BuildBlockadeRetargetingScene();
+            Planet carrierPlanet = new Planet
+            {
+                InstanceID = "remote-carrier-planet",
+                IsColonized = true,
+                PositionX = 101,
+            };
+            scene.game.AttachNode(carrierPlanet, scene.origin.GetParent());
+            CapitalShip carrier = AddFriendlyCarrier(
+                scene.game,
+                carrierPlanet,
+                "remote-carrier",
+                1
+            );
+            AddFriendlyCarrier(scene.game, scene.fartherSafeDestination, "farther-carrier", 1);
+            Starfighter fighter = EntityFactory.CreateStarfighter("fighter", "empire");
+            fighter.ManufacturingStatus = ManufacturingStatus.Complete;
+            scene.game.AttachNode(fighter, scene.origin);
+            scene.movement.RequestMove(fighter, scene.blockadedDestination);
+            scene.origin.OwnerInstanceID = "rebels";
+            scene.nearestSafeDestination.OwnerInstanceID = "rebels";
+            scene.fartherSafeDestination.OwnerInstanceID = "rebels";
+            scene.blockadedDestination.OwnerInstanceID = null;
+            AddBlockadingFleet(scene.game, carrierPlanet);
+            AddBlockadingFleet(scene.game, scene.blockadedDestination);
+
+            AdvanceToArrivalAndProcessTick(scene.game, scene.movement, fighter);
+
+            Assert.AreSame(carrier, fighter.GetParent());
+            Assert.AreEqual(carrierPlanet.InstanceID, fighter.Movement.DestinationPlanetInstanceID);
+            Assert.IsNull(fighter.Movement.NextLeg);
+        }
+
+        [Test]
+        public void ProcessTick_UnavailableOrigin_OrdersFallbacksFromBlockadedDestination()
+        {
+            var scene = BuildBlockadeRetargetingScene();
+            Starfighter fighter = EntityFactory.CreateStarfighter("fighter", "empire");
+            fighter.ManufacturingStatus = ManufacturingStatus.Complete;
+            scene.game.AttachNode(fighter, scene.origin);
+            scene.movement.RequestMove(fighter, scene.blockadedDestination);
+            scene.origin.OwnerInstanceID = "rebels";
+            AddBlockadingFleet(scene.game, scene.blockadedDestination);
+
+            AdvanceToArrivalAndProcessTick(scene.game, scene.movement, fighter);
+
+            Assert.AreSame(scene.nearestSafeDestination, fighter.GetParent());
+        }
+
+        [Test]
+        public void ProcessTick_NearerCarrier_PrefersFriendlyWorldBeforeRemoteFleetOnArrival()
+        {
+            var scene = BuildBlockadeRetargetingScene();
+            Planet carrierPlanet = new Planet
+            {
+                InstanceID = "carrier-planet",
+                PositionX = 101,
+                IsColonized = true,
+            };
+            scene.game.AttachNode(carrierPlanet, scene.origin.GetParentOfType<PlanetSector>());
+            AddFriendlyCarrier(scene.game, carrierPlanet, "carrier", 2);
+            Starfighter fighter = EntityFactory.CreateStarfighter("fighter", "empire");
+            fighter.ManufacturingStatus = ManufacturingStatus.Complete;
+            scene.game.AttachNode(fighter, scene.origin);
+            scene.movement.RequestMove(fighter, scene.blockadedDestination);
+            scene.origin.OwnerInstanceID = "rebels";
+            AddBlockadingFleet(scene.game, scene.blockadedDestination);
+
+            AdvanceToArrivalAndProcessTick(scene.game, scene.movement, fighter);
+
+            Assert.AreSame(scene.nearestSafeDestination, fighter.GetParent());
+        }
+
+        [Test]
+        public void ProcessTick_PreviousCarrierFull_DivertsToItsPlanetOnArrival()
+        {
+            var scene = BuildBlockadeRetargetingScene();
+            CapitalShip carrier = AddFriendlyCarrier(scene.game, scene.origin, "carrier", 1);
+            Starfighter fighter = EntityFactory.CreateStarfighter("fighter", "empire");
+            fighter.ManufacturingStatus = ManufacturingStatus.Complete;
+            scene.game.AttachNode(fighter, carrier);
+            scene.movement.RequestMove(fighter, scene.blockadedDestination);
+            scene.game.AttachNode(EntityFactory.CreateStarfighter("occupant", "empire"), carrier);
+            AddBlockadingFleet(scene.game, scene.blockadedDestination);
+
+            AdvanceToArrivalAndProcessTick(scene.game, scene.movement, fighter);
+
+            Assert.AreSame(scene.origin, fighter.GetParent());
+        }
+
+        [Test]
+        public void ProcessTick_InboundCarrierStillValid_LandsOnCarrierAtBlockadedPlanet()
+        {
+            var scene = BuildBlockadeRetargetingScene();
+            CapitalShip carrier = AddFriendlyCarrier(
+                scene.game,
+                scene.blockadedDestination,
+                "carrier",
+                1
+            );
+            Starfighter fighter = EntityFactory.CreateStarfighter("fighter", "empire");
+            fighter.ManufacturingStatus = ManufacturingStatus.Complete;
+            scene.game.AttachNode(fighter, scene.origin);
+            Assert.IsTrue(scene.movement.TryRequestMove(fighter, carrier));
+            scene.blockadedDestination.OwnerInstanceID = "third-faction";
+            AddBlockadingFleet(scene.game, scene.blockadedDestination);
+
+            List<GameResult> results = AdvanceToArrivalAndProcessTick(
+                scene.game,
+                scene.movement,
+                fighter
+            );
+
+            Assert.AreSame(carrier, fighter.GetParent());
+            Assert.IsNull(fighter.Movement);
+            Assert.IsTrue(
+                results
+                    .OfType<UnitArrivedResult>()
+                    .Any(result => ReferenceEquals(result.Unit, fighter))
+            );
+            Assert.IsEmpty(results.OfType<GameObjectEnrouteResult>());
+            Assert.IsEmpty(results.OfType<GameObjectDestroyedOnArrivalResult>());
+        }
+
+        [Test]
+        public void ProcessTick_BlockadedSystemHasLocalCarriers_LandsOnLargestOnArrivalTick()
+        {
+            var scene = BuildBlockadeRetargetingScene();
+            AddFriendlyCarrier(scene.game, scene.blockadedDestination, "small-carrier", 1);
+            CapitalShip largeCarrier = AddFriendlyCarrier(
+                scene.game,
+                scene.blockadedDestination,
+                "large-carrier",
+                5
+            );
+            Starfighter fighter = EntityFactory.CreateStarfighter("fighter", "empire");
+            fighter.ManufacturingStatus = ManufacturingStatus.Complete;
+            scene.game.AttachNode(fighter, scene.origin);
+            scene.movement.RequestMove(fighter, scene.blockadedDestination);
+            scene.blockadedDestination.OwnerInstanceID = "third-faction";
+            AddBlockadingFleet(scene.game, scene.blockadedDestination);
+
+            List<GameResult> results = AdvanceToArrivalAndProcessTick(
+                scene.game,
+                scene.movement,
+                fighter
+            );
+
+            Assert.AreSame(largeCarrier, fighter.GetParent());
+            Assert.IsNull(fighter.Movement);
+            Assert.IsTrue(
+                results
+                    .OfType<UnitArrivedResult>()
+                    .Any(result => ReferenceEquals(result.Unit, fighter))
+            );
+            Assert.IsEmpty(results.OfType<GameObjectEnrouteResult>());
+        }
+
+        [Test]
+        public void ProcessTick_DeliveringStarfighterArrivesAtBlockadedPlanet_DivertsToProducer()
+        {
+            var scene = BuildBlockadeRetargetingScene();
+            Starfighter starfighter = EntityFactory.CreateStarfighter("delivery", "empire");
+            starfighter.ManufacturingStatus = ManufacturingStatus.Delivering;
+            starfighter.ProducerPlanetID = scene.origin.InstanceID;
+            scene.game.AttachNode(starfighter, scene.blockadedDestination);
+            scene.movement.RequestMove(starfighter, scene.blockadedDestination, scene.origin);
+            Assert.IsNull(starfighter.GetLastParent());
+            AddBlockadingFleet(scene.game, scene.blockadedDestination);
+
+            AdvanceToArrivalAndProcessTick(scene.game, scene.movement, starfighter);
+
+            Assert.AreSame(scene.origin, starfighter.GetParent());
+            Assert.IsNotNull(starfighter.Movement);
+            Assert.IsNull(starfighter.Movement.NextLeg);
+            Assert.AreEqual(ManufacturingStatus.Delivering, starfighter.ManufacturingStatus);
+            int expectedReturnTicks = new MovementQueries(scene.game).CalculateTransitTicks(
+                starfighter,
+                scene.blockadedDestination,
+                scene.origin
+            );
+            Assert.AreEqual(expectedReturnTicks, starfighter.Movement.TicksRemaining());
+
+            List<GameResult> arrivalResults = AdvanceToArrivalAndProcessTick(
+                scene.game,
+                scene.movement,
+                starfighter
+            );
+
+            Assert.IsNull(starfighter.Movement);
+            Assert.AreEqual(ManufacturingStatus.Complete, starfighter.ManufacturingStatus);
+            Assert.AreSame(
+                scene.origin,
+                arrivalResults.OfType<UnitArrivedResult>().Single().Destination
+            );
+        }
+
+        [Test]
+        public void ProcessTick_PreviousParentReferenceMissing_UsesSavedIdentityOnArrival()
+        {
+            var scene = BuildBlockadeRetargetingScene();
+            Starfighter starfighter = EntityFactory.CreateStarfighter("fighter", "empire");
+            starfighter.ManufacturingStatus = ManufacturingStatus.Complete;
+            scene.game.AttachNode(starfighter, scene.origin);
+            scene.movement.RequestMove(starfighter, scene.blockadedDestination);
+            starfighter.LastParentNode = null;
+            AddBlockadingFleet(scene.game, scene.blockadedDestination);
+
+            AdvanceToArrivalAndProcessTick(scene.game, scene.movement, starfighter);
+
+            Assert.AreSame(scene.origin, starfighter.GetParent());
+            Assert.IsNotNull(starfighter.Movement);
+        }
+
+        [TestCase("captured")]
+        [TestCase("blockaded")]
+        [TestCase("removed")]
+        public void ProcessTick_PreviousLocationUnavailable_UsesAnotherSafeDestinationOnArrival(
+            string unavailableReason
+        )
+        {
+            var scene = BuildBlockadeRetargetingScene();
+            Starfighter starfighter = EntityFactory.CreateStarfighter("fighter", "empire");
+            starfighter.ManufacturingStatus = ManufacturingStatus.Complete;
+            scene.game.AttachNode(starfighter, scene.origin);
+            scene.movement.RequestMove(starfighter, scene.blockadedDestination);
+            if (unavailableReason == "captured")
+                scene.origin.OwnerInstanceID = "rebels";
+            else if (unavailableReason == "blockaded")
+                AddBlockadingFleet(scene.game, scene.origin);
+            else
+                scene.game.DeleteNode(scene.origin);
+            AddBlockadingFleet(scene.game, scene.blockadedDestination);
+
+            AdvanceToArrivalAndProcessTick(scene.game, scene.movement, starfighter);
+
+            Assert.AreSame(scene.nearestSafeDestination, starfighter.GetParent());
+            Assert.IsNotNull(starfighter.Movement);
+        }
+
+        [Test]
+        public void ProcessTick_StarfighterWithoutSafeDestination_DestroysOnArrival()
+        {
+            var scene = BuildBlockadeRetargetingScene();
+            Starfighter starfighter = EntityFactory.CreateStarfighter("fighter", "empire");
+            starfighter.ManufacturingStatus = ManufacturingStatus.Complete;
+            scene.game.AttachNode(starfighter, scene.origin);
+            scene.movement.RequestMove(starfighter, scene.blockadedDestination);
+            scene.origin.OwnerInstanceID = "rebels";
+            scene.nearestSafeDestination.OwnerInstanceID = "rebels";
+            scene.fartherSafeDestination.OwnerInstanceID = "rebels";
+            (Fleet blockader, _) = AddBlockadingFleet(scene.game, scene.blockadedDestination);
+
+            List<GameResult> results = AdvanceToArrivalAndProcessTick(
+                scene.game,
+                scene.movement,
+                starfighter
+            );
+
+            Assert.IsNull(scene.game.GetSceneNodeByInstanceID<Starfighter>(starfighter.InstanceID));
+            GameObjectDestroyedOnArrivalResult destroyed = results
+                .OfType<GameObjectDestroyedOnArrivalResult>()
+                .Single();
+            Assert.AreSame(starfighter, destroyed.DestroyedObject);
+            Assert.AreSame(blockader, destroyed.DestroyedBy);
+            Assert.AreSame(scene.blockadedDestination, destroyed.Context);
+        }
+
+        [Test]
+        public void ProcessTick_PreviousLocationUnavailable_PrefersNearestFriendlyCarrierOnArrival()
+        {
+            var scene = BuildBlockadeRetargetingScene();
+            Planet carrierLocation = new Planet
+            {
+                InstanceID = "carrier-location",
+                IsColonized = false,
+                PositionX = 105,
+                PositionY = 0,
+            };
+            PlanetSector sector = scene.blockadedDestination.GetParentOfType<PlanetSector>();
+            scene.game.AttachNode(carrierLocation, sector);
+            CapitalShip carrier = AddFriendlyCarrier(scene.game, carrierLocation, "carrier", 1);
+            Starfighter starfighter = EntityFactory.CreateStarfighter("fighter", "empire");
+            starfighter.ManufacturingStatus = ManufacturingStatus.Complete;
+            scene.game.AttachNode(starfighter, scene.origin);
+            scene.movement.RequestMove(starfighter, scene.blockadedDestination);
+            scene.origin.OwnerInstanceID = "rebels";
+            scene.nearestSafeDestination.OwnerInstanceID = "rebels";
+            scene.fartherSafeDestination.OwnerInstanceID = "rebels";
+            scene.blockadedDestination.OwnerInstanceID = "third-faction";
+            AddBlockadingFleet(scene.game, scene.blockadedDestination);
+
+            AdvanceToArrivalAndProcessTick(scene.game, scene.movement, starfighter);
+
+            Assert.AreSame(carrier, starfighter.GetParent());
+            Assert.IsNotNull(starfighter.Movement);
+        }
+
+        [Test]
+        public void ProcessTick_BlockadedFallback_IsSkippedOnArrival()
+        {
+            var scene = BuildBlockadeRetargetingScene();
+            Starfighter starfighter = EntityFactory.CreateStarfighter("fighter", "empire");
+            starfighter.ManufacturingStatus = ManufacturingStatus.Complete;
+            scene.game.AttachNode(starfighter, scene.origin);
+            scene.movement.RequestMove(starfighter, scene.blockadedDestination);
+            scene.origin.OwnerInstanceID = "rebels";
+            scene.blockadedDestination.OwnerInstanceID = "third-faction";
+            AddBlockadingFleet(scene.game, scene.nearestSafeDestination);
+            AddBlockadingFleet(scene.game, scene.blockadedDestination);
+
+            AdvanceToArrivalAndProcessTick(scene.game, scene.movement, starfighter);
+
+            Assert.AreSame(scene.fartherSafeDestination, starfighter.GetParent());
+            Assert.IsNotNull(starfighter.Movement);
+        }
+
+        [Test]
+        public void ProcessTick_BlockaderOwnedInboundUnit_ArrivesNormallyAtBlockadedPlanet()
+        {
+            var scene = BuildBlockadeRetargetingScene();
+            scene.fartherSafeDestination.OwnerInstanceID = "rebels";
+            (Fleet blockadingFleet, CapitalShip blockadingShip) = AddBlockadingFleet(
+                scene.game,
+                scene.blockadedDestination,
+                starfighterCapacity: 1
+            );
+            Starfighter starfighter = EntityFactory.CreateStarfighter("fighter", "rebels");
+            starfighter.ManufacturingStatus = ManufacturingStatus.Complete;
+            scene.game.AttachNode(starfighter, scene.fartherSafeDestination);
+            scene.movement.RequestMove(starfighter, blockadingFleet);
+
+            List<GameResult> results = AdvanceToArrivalAndProcessTick(
+                scene.game,
+                scene.movement,
+                starfighter
+            );
+
+            Assert.AreSame(blockadingShip, starfighter.GetParent());
+            Assert.IsNull(starfighter.Movement);
+            Assert.IsTrue(
+                results
+                    .OfType<UnitArrivedResult>()
+                    .Any(result => ReferenceEquals(result.Unit, starfighter))
+            );
+            Assert.IsEmpty(results.OfType<GameObjectDestroyedOnArrivalResult>());
+        }
+
+        [Test]
+        public void ProcessTick_ExcludedInboundUnits_ArriveNormallyAtBlockadedPlanet()
+        {
+            var scene = BuildBlockadeRetargetingScene();
+            Officer officer = EntityFactory.CreateOfficer("officer", "empire");
+            SpecialForces missionForces = new SpecialForces
+            {
+                InstanceID = "mission-forces",
+                OwnerInstanceID = "empire",
+                ManufacturingStatus = ManufacturingStatus.Complete,
+            };
+            StubMission mission = new StubMission("empire", scene.blockadedDestination.InstanceID)
+            {
+                InstanceID = "mission",
+            };
+            Fleet fleet = EntityFactory.CreateFleet("inbound-fleet", "empire");
+            CapitalShip fleetShip = new CapitalShip
+            {
+                InstanceID = "inbound-fleet-ship",
+                OwnerInstanceID = "empire",
+                ManufacturingStatus = ManufacturingStatus.Complete,
+                Hyperdrive = 1,
+                StarfighterCapacity = 1,
+            };
+            Starfighter carriedStarfighter = EntityFactory.CreateStarfighter(
+                "carried-fighter",
+                "empire"
+            );
+            carriedStarfighter.ManufacturingStatus = ManufacturingStatus.Complete;
+            Fleet capitalShipSource = EntityFactory.CreateFleet("capital-ship-source", "empire");
+            CapitalShip sourceAnchor = new CapitalShip
+            {
+                InstanceID = "source-anchor",
+                OwnerInstanceID = "empire",
+                ManufacturingStatus = ManufacturingStatus.Complete,
+            };
+            CapitalShip independentCapitalShip = new CapitalShip
+            {
+                InstanceID = "independent-capital-ship",
+                OwnerInstanceID = "empire",
+                ManufacturingStatus = ManufacturingStatus.Complete,
+                Hyperdrive = 1,
+            };
+            Fleet capitalShipDestination = EntityFactory.CreateFleet(
+                "capital-ship-destination",
+                "empire"
+            );
+
+            scene.game.AttachNode(officer, scene.origin);
+            scene.game.AttachNode(missionForces, scene.origin);
+            scene.game.AttachNode(mission, scene.blockadedDestination);
+            scene.game.AttachNode(fleet, scene.origin);
+            scene.game.AttachNode(fleetShip, fleet);
+            scene.game.AttachNode(carriedStarfighter, fleetShip);
+            scene.game.AttachNode(capitalShipSource, scene.origin);
+            scene.game.AttachNode(sourceAnchor, capitalShipSource);
+            scene.game.AttachNode(independentCapitalShip, capitalShipSource);
+            scene.game.AttachNode(capitalShipDestination, scene.blockadedDestination);
+
+            scene.movement.RequestMove(officer, scene.blockadedDestination);
+            scene.movement.SendToMission(new IMissionParticipant[] { missionForces }, mission);
+            scene.movement.RequestMove(fleet, scene.blockadedDestination);
+            scene.movement.RequestMove(independentCapitalShip, capitalShipDestination);
+            AddBlockadingFleet(scene.game, scene.blockadedDestination);
+            scene.movement.TakePendingResults();
+
+            IMovable[] units = { officer, missionForces, fleet, independentCapitalShip };
+            foreach (IMovable unit in units)
+                TestMovement.AdvanceTo(unit.Movement, unit.Movement.TransitTicks - 1);
+
+            List<GameResult> results = new MovementTickProcessor(scene.movement)
+                .ProcessTick(scene.game)
+                .ToList();
+
+            Assert.AreSame(scene.blockadedDestination, officer.GetParent());
+            Assert.AreSame(mission, missionForces.GetParent());
+            Assert.AreSame(scene.blockadedDestination, fleet.GetParent());
+            Assert.AreSame(capitalShipDestination, independentCapitalShip.GetParent());
+            Assert.AreSame(fleetShip, carriedStarfighter.GetParent());
+            foreach (IMovable unit in units)
+            {
+                Assert.IsNull(unit.Movement);
+                Assert.IsTrue(
+                    results
+                        .OfType<UnitArrivedResult>()
+                        .Any(result => ReferenceEquals(result.Unit, unit))
+                );
+            }
+            Assert.IsEmpty(results.OfType<GameObjectEnrouteResult>());
+            Assert.IsEmpty(results.OfType<GameObjectDestroyedOnArrivalResult>());
         }
 
         [Test]
@@ -8339,6 +9208,52 @@ namespace Rebellion.Tests.Gameplay
                 movement,
                 resultBus
             );
+        }
+
+        /// <summary>
+        /// Adds a stationary friendly carrier with the requested starfighter capacity.
+        /// </summary>
+        /// <param name="game">The game containing the carrier.</param>
+        /// <param name="planet">The planet hosting the carrier fleet.</param>
+        /// <param name="id">The carrier identifier.</param>
+        /// <param name="capacity">The starfighter capacity.</param>
+        /// <returns>The attached capital ship carrier.</returns>
+        private static CapitalShip AddFriendlyCarrier(
+            GameRoot game,
+            Planet planet,
+            string id,
+            int capacity
+        )
+        {
+            Fleet fleet = EntityFactory.CreateFleet(id + "-fleet", "empire");
+            CapitalShip ship = new CapitalShip
+            {
+                InstanceID = id,
+                OwnerInstanceID = "empire",
+                ManufacturingStatus = ManufacturingStatus.Complete,
+                StarfighterCapacity = capacity,
+            };
+            game.AttachNode(fleet, planet);
+            game.AttachNode(ship, fleet);
+            return ship;
+        }
+
+        /// <summary>
+        /// Advances a moving unit to its final tick and executes one movement tick.
+        /// </summary>
+        /// <param name="game">The active game state.</param>
+        /// <param name="movement">The movement commands processor.</param>
+        /// <param name="unit">The unit advancing to arrival.</param>
+        /// <returns>The results produced on the arrival tick.</returns>
+        private static List<GameResult> AdvanceToArrivalAndProcessTick(
+            GameRoot game,
+            MovementCommands movement,
+            IMovable unit
+        )
+        {
+            movement.TakePendingResults();
+            TestMovement.AdvanceTo(unit.Movement, unit.Movement.TransitTicks - 1);
+            return new MovementTickProcessor(movement).ProcessTick(game).ToList();
         }
 
         /// <summary>

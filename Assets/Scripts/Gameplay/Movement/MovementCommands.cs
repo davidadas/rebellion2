@@ -2322,7 +2322,7 @@ namespace Rebellion.Gameplay
                 return;
             }
 
-            if (TryRejectBlockadedArrival(movable, destinationPlanet, results))
+            if (TryRejectBlockadedArrival(movable, ref destination, destinationPlanet, results))
                 return;
 
             if (HasArrivalOwnerConflict(movable, destination, destinationPlanet))
@@ -2550,19 +2550,24 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Destroys an arriving building or regiment when an opposing fleet still blockades its destination.
+        /// Diverts or destroys an arriving unit when an opposing fleet blockades its destination.
         /// </summary>
-        /// <param name="movable">The reinforcement completing transit.</param>
-        /// <param name="destinationPlanet">The planet receiving the reinforcement.</param>
-        /// <param name="results">The collection receiving the destruction result.</param>
-        /// <returns>True when the reinforcement was destroyed; otherwise false.</returns>
+        /// <param name="movable">The unit completing transit.</param>
+        /// <param name="destination">The destination container, updated to a friendly local carrier when available.</param>
+        /// <param name="destinationPlanet">The planet receiving the unit.</param>
+        /// <param name="results">The collection receiving the diversion or destruction result.</param>
+        /// <returns>True when the unit was diverted or destroyed; otherwise false.</returns>
         private bool TryRejectBlockadedArrival(
             IMovable movable,
+            ref ContainerNode destination,
             Planet destinationPlanet,
             ICollection<GameResult> results
         )
         {
-            if (movable is not Building && movable is not Regiment)
+            if (movable is not (Building or Starfighter or Regiment or SpecialForces))
+                return false;
+
+            if (movable is SpecialForces specialForces && specialForces.IsOnMission())
                 return false;
 
             string movableOwner = MovementQueries.GetMovementControlOwner(movable);
@@ -2577,6 +2582,43 @@ namespace Rebellion.Gameplay
                 );
             if (blockadingFleet == null)
                 return false;
+
+            ContainerNode fallback = movable switch
+            {
+                Building
+                {
+                    BuildingType: BuildingType.Headquarters,
+                    ManufacturingStatus: ManufacturingStatus.Complete,
+                } headquarters => _queries.FindHeadquartersDiversion(
+                    headquarters,
+                    destinationPlanet
+                ),
+                Building => null,
+                Starfighter or Regiment => _queries.FindInboundDiversion(
+                    movable,
+                    destinationPlanet
+                ),
+                _ => _queries
+                    .FindSafeRelocationDestinations(movable, destinationPlanet)
+                    .FirstOrDefault(),
+            };
+            Planet fallbackPlanet = fallback as Planet ?? fallback?.GetParentOfType<Planet>();
+            if (fallback != null && fallbackPlanet != null)
+            {
+                if (ReferenceEquals(fallback, destination))
+                    return false;
+                if (ReferenceEquals(fallbackPlanet, destinationPlanet))
+                {
+                    destination = fallback;
+                    return false;
+                }
+
+                RedirectMovement(movable, fallback, results);
+                GameLogger.Log(
+                    $"{movable.GetDisplayName()} diverted from blockaded {destinationPlanet.GetDisplayName()} to {fallback.GetDisplayName()}."
+                );
+                return true;
+            }
 
             GameObjectDestroyedOnArrivalResult destroyed = DestroyOnArrival(
                 movable,
