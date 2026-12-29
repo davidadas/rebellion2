@@ -1264,9 +1264,7 @@ namespace Rebellion.Game.Missions
             bool missionFactionHasTroops = planet
                 .GetAllRegiments()
                 .Any(regiment =>
-                    regiment.OwnerInstanceID == OwnerInstanceID
-                    && regiment.ManufacturingStatus == ManufacturingStatus.Complete
-                    && regiment.Movement == null
+                    regiment.OwnerInstanceID == OwnerInstanceID && regiment.IsAtAssignedContainer()
                 );
             return opposingFactionControlsPlanet || missionFactionHasTroops;
         }
@@ -3020,8 +3018,7 @@ namespace Rebellion.Game.Missions
             bool garrisonChanged =
                 target is Regiment regiment
                 && regiment.GetParent() == planet
-                && regiment.ManufacturingStatus == ManufacturingStatus.Complete
-                && regiment.Movement == null;
+                && regiment.IsAtAssignedContainer();
             Fleet targetFleet = target is CapitalShip ? target.GetParentOfType<Fleet>() : null;
             game.DeleteNode(target);
             if (targetFleet?.GetChildren<CapitalShip>().Count == 0)

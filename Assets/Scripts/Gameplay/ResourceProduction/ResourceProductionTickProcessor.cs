@@ -221,8 +221,7 @@ namespace Rebellion.Gameplay
         {
             return facility != null
                 && facility.OwnerInstanceID == faction.InstanceID
-                && facility.ManufacturingStatus == ManufacturingStatus.Complete
-                && facility.Movement == null
+                && facility.IsAtAssignedContainer()
                 && !facility.ProductionInputReserved
                 && !facility.ProductionPointReady
                 && facility.GetParent() is Planet;

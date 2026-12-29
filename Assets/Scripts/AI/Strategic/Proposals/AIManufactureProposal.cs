@@ -260,8 +260,7 @@ namespace Rebellion.AI.Proposals
                     || resource.GetParent() != planet
                     || resource.GetOwnerInstanceID() != context.Faction.InstanceID
                     || !resource.IsEnabled
-                    || resource.ManufacturingStatus != ManufacturingStatus.Complete
-                    || resource.Movement != null
+                    || !resource.IsAtAssignedContainer()
                 )
             )
                 return false;
@@ -757,8 +756,7 @@ namespace Rebellion.AI.Proposals
                     != replacement
                 || replacement.GetParent() != destinationPlanet
                 || replacement.GetOwnerInstanceID() != context.Faction.InstanceID
-                || replacement.GetManufacturingStatus() != ManufacturingStatus.Complete
-                || replacement.Movement != null
+                || !replacement.IsAtAssignedContainer()
                 || !replacement.CanUpgradeTo(building)
                 || !IManufacturable.CanBeManufacturedBy(building, context.Faction.InstanceID)
                 || destinationPlanet.GetEnergyUsed() > destinationPlanet.GetEnergyCapacity()
@@ -770,8 +768,7 @@ namespace Rebellion.AI.Proposals
                 .Count(candidate =>
                     candidate.GetOwnerInstanceID() == context.Faction.InstanceID
                     && candidate.GetBuildingType() == replacement.GetBuildingType()
-                    && candidate.GetManufacturingStatus() == ManufacturingStatus.Complete
-                    && candidate.Movement == null
+                    && candidate.IsAtAssignedContainer()
                     && candidate.GetProcessRate() > 0
                 );
             return activeFacilityCount
