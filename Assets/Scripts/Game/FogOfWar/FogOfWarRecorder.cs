@@ -1811,12 +1811,14 @@ namespace Rebellion.Game.FogOfWar
         /// <param name="reports">Earlier fleet sightings at the planet.</param>
         /// <param name="currentTick">The tick of the observation.</param>
         /// <param name="superseded">Whether fresher information replaces an earlier sighting.</param>
+        /// <param name="movements">Detached reports with movement to project when building a view.</param>
         /// <returns>Detached reports for ships still inbound in their reported fleet.</returns>
         internal static IEnumerable<Fleet> CopyIncomingFleetReports(
             Planet planet,
             IReadOnlyList<Fleet> reports,
             int currentTick,
-            Func<ISceneNode, bool> superseded
+            Func<ISceneNode, bool> superseded,
+            List<IMovable> movements = null
         )
         {
             List<Fleet> pending = null;
@@ -1840,7 +1842,7 @@ namespace Rebellion.Game.FogOfWar
             {
                 if (superseded(fleet))
                     continue;
-                Fleet report = CopySnapshotForView(fleet);
+                Fleet report = CopySnapshotForView(fleet, movements);
                 report.RemoveChildren<CapitalShip>(ship =>
                     !incomingShips.TryGetValue(ship.InstanceID, out Fleet current)
                     || current.InstanceID != fleet.InstanceID
@@ -2673,10 +2675,12 @@ namespace Rebellion.Game.FogOfWar
         /// </summary>
         /// <param name="destination">The destination.</param>
         /// <param name="source">The source.</param>
+        /// <param name="movements">Detached reports with movement to project when building a view.</param>
         /// <typeparam name="T">The manufacturable scene-node type being merged.</typeparam>
         internal static void MergeManufacturingEntities<T>(
             ContainerNode destination,
-            IEnumerable<T> source
+            IEnumerable<T> source,
+            List<IMovable> movements = null
         )
             where T : class, ISceneNode, IManufacturable
         {
@@ -2692,7 +2696,11 @@ namespace Rebellion.Game.FogOfWar
 
                 T copy = CopyEntityForSnapshot(item);
                 if (destination.CanAcceptChild(copy))
+                {
                     destination.AddChild(copy);
+                    if (copy.Movement != null)
+                        movements?.Add(copy);
+                }
             }
         }
 
@@ -2877,25 +2885,41 @@ namespace Rebellion.Game.FogOfWar
         /// </summary>
         /// <typeparam name="T">The stored scene-node type.</typeparam>
         /// <param name="entity">The stored intelligence to display.</param>
+        /// <param name="movements">Receives only moving copies, including passengers and mission participants.</param>
         /// <returns>The detached observation view.</returns>
-        internal static T CopySnapshotForView<T>(T entity)
+        internal static T CopySnapshotForView<T>(T entity, List<IMovable> movements = null)
             where T : class, ISceneNode
         {
+            // Most reports are stationary leaves. They need no per-copy callback.
+            if (entity is LeafNode && entity is not IMovable { Movement: not null })
+                return CopyEntityForSnapshot(entity);
+
             return entity?.CreateCopy(
                     recursive: entity is not LeafNode,
                     includeDisabled: entity is Mission,
-                    configureCopy: copy =>
-                    {
-                        if (copy is IMovable { Movement: { } movement })
-                            movement.MarkObserved();
-                        if (copy is Fleet fleet)
-                        {
-                            fleet.Order = null;
-                            fleet.Waypoints.Clear();
-                        }
-                    }
+                    configureCopy: PrepareViewCopies(movements)
                 ) as T;
         }
+
+        /// <summary>
+        /// Marks copied movements while the scene graph is already copying each report and its cargo.
+        /// </summary>
+        /// <param name="movements">The current view's moving copies, or null when only copying a report.</param>
+        /// <returns>The configuration applied to the detached root and each copied descendant.</returns>
+        private static Action<ISceneNode> PrepareViewCopies(List<IMovable> movements) =>
+            copy =>
+            {
+                if (copy is IMovable { Movement: { } movement } unit)
+                {
+                    movement.MarkObserved();
+                    movements?.Add(unit);
+                }
+                if (copy is Fleet fleet)
+                {
+                    fleet.Order = null;
+                    fleet.Waypoints.Clear();
+                }
+            };
 
         /// <summary>
         /// Copies a visible scene node without retaining mutable runtime or parent state.
