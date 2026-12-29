@@ -301,7 +301,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.GalaxyMap
         }
 
         [Test]
-        public void ProjectTransits_CarriedFightersFollowCarrierButIndependentJourneysRemainVisible()
+        public void ProjectTransits_CarriedAndIndependentFighters_FollowsCarrierAndKeepsIndependentVisible()
         {
             GalaxyPlanetSector sector = CreateSector("sector", "Sector", 0, 0);
             Planet destination = CreatePlanet("destination", _playerFactionId, 100, 60);
@@ -1455,12 +1455,21 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.GalaxyMap
 
         private sealed class TransitTestActions : IGalaxyMapActions
         {
+            /// <summary>
+            /// No-op sector window action for transit projection tests.
+            /// </summary>
+            /// <param name="sector">The requested planet sector.</param>
+            /// <param name="sourceX">The source-space X coordinate of the click.</param>
+            /// <param name="sourceY">The source-space Y coordinate of the click.</param>
             public void OpenPlanetSectorWindow(
                 GalaxyPlanetSector sector,
                 int sourceX,
                 int sourceY
             ) { }
 
+            /// <summary>
+            /// No-op render request action for transit projection tests.
+            /// </summary>
             public void RequestGalaxyMapRender() { }
         }
 

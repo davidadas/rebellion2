@@ -72,7 +72,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.GalaxyMap
         }
 
         [Test]
-        public void TransitFilters_ButtonsToggleEachCategoryIndependentlyAndRestoreIt()
+        public void TransitFilters_ButtonClick_TogglesEachCategoryIndependentlyAndRestoresIt()
         {
             StrategyHudView hud = _rootObject.GetComponentInChildren<StrategyHudView>(true);
             hud.ConfigureTransitFilters(_controller.ToggleTransitType);
@@ -107,7 +107,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.GalaxyMap
         }
 
         [Test]
-        public void TransitFilters_AvoidBothFactionsDroidHitAreas()
+        public void TransitFilters_Layout_AvoidsBothFactionsDroidHitAreas()
         {
             StrategyHudView hud = _rootObject.GetComponentInChildren<StrategyHudView>(true);
             hud.ConfigureTransitFilters(_controller.ToggleTransitType);

@@ -1877,9 +1877,9 @@ public sealed class StrategyController
             GetActiveWaypointPlan(),
             GetSelectedFleetInstanceIds(),
             strategyWindowManager
-                .Windows.Where(window =>
-                    window != null
-                    && window.gameObject.activeInHierarchy
+                .Windows.Where(window => window != null)
+                .Where(window =>
+                    window.gameObject.activeInHierarchy
                     && strategyWindowManager.TryGetWindowView(window, out PlanetSectorWindowView _)
                 )
                 .Select(window => window.Bounds)

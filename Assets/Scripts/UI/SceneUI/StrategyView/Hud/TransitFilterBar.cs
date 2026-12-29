@@ -9,10 +9,10 @@ using UnityEngine.UI;
 /// </summary>
 internal sealed class TransitFilterBar
 {
-    private const int X = 315;
-    private const int Y = 420;
-    private const int Width = 31;
-    private const int Height = 18;
+    private const int _x = 315;
+    private const int _y = 420;
+    private const int _width = 31;
+    private const int _height = 18;
     private static readonly Vector2Int[] Positions =
     {
         new(0, 0),
@@ -46,6 +46,11 @@ internal sealed class TransitFilterBar
     private readonly TextMeshProUGUI[] labels = new TextMeshProUGUI[Items.Length];
     private FactionTheme theme;
 
+    /// <summary>
+    /// Creates the HUD transit filter switches and their hover tooltip.
+    /// </summary>
+    /// <param name="parent">The HUD root transform hosting the filter bar.</param>
+    /// <param name="toggle">Callback invoked when a transit category button is clicked.</param>
     public TransitFilterBar(RectTransform parent, Action<MapTransitType> toggle)
     {
         root = new GameObject(
@@ -53,7 +58,7 @@ internal sealed class TransitFilterBar
             typeof(RectTransform)
         ).GetComponent<RectTransform>();
         root.SetParent(parent, false);
-        UILayout.SetSourceRect(root, X, Y, 288, 38);
+        UILayout.SetSourceRect(root, _x, _y, 288, 38);
         tooltip = new HoverTooltip(parent, "TransitFilterTooltip");
 
         for (int i = 0; i < Items.Length; i++)
@@ -69,14 +74,14 @@ internal sealed class TransitFilterBar
             );
             RectTransform buttonRect = buttonObject.GetComponent<RectTransform>();
             buttonRect.SetParent(root, false);
-            UILayout.SetSourceRect(buttonRect, position.x, position.y, Width - 1, Height);
+            UILayout.SetSourceRect(buttonRect, position.x, position.y, _width - 1, _height);
             Image border = buttonObject.GetComponent<Image>();
             border.color = new Color32(133, 140, 142, 255);
             Button button = buttonObject.GetComponent<Button>();
             button.transition = Selectable.Transition.None;
             button.onClick.AddListener(() => toggle(item.Type));
 
-            faces[i] = CreateImage("Face", buttonRect, 1, 1, Width - 3, Height - 2);
+            faces[i] = CreateImage("Face", buttonRect, 1, 1, _width - 3, _height - 2);
             icons[i] = new GameObject(
                 "Icon",
                 typeof(RectTransform),
@@ -98,8 +103,8 @@ internal sealed class TransitFilterBar
             labels[i].textWrappingMode = TextWrappingModes.NoWrap;
             labels[i].overflowMode = TextOverflowModes.Ellipsis;
             labels[i].raycastTarget = false;
-            UILayout.SetSourceRect(labels[i].rectTransform, 11, 3, Width - 13, 9);
-            indicators[i] = CreateImage("Indicator", buttonRect, 3, 13, Width - 7, 2);
+            UILayout.SetSourceRect(labels[i].rectTransform, 11, 3, _width - 13, 9);
+            indicators[i] = CreateImage("Indicator", buttonRect, 3, 13, _width - 7, 2);
 
             EventTrigger trigger = buttonObject.GetComponent<EventTrigger>();
             AddEvent(
@@ -110,7 +115,7 @@ internal sealed class TransitFilterBar
                         () =>
                             new HoverTooltipContent(
                                 $"Toggle {item.Name} in transit",
-                                new RectInt(X + position.x, Y + position.y, Width - 1, Height)
+                                new RectInt(_x + position.x, _y + position.y, _width - 1, _height)
                             ),
                         Time.unscaledTime
                     )
@@ -119,6 +124,12 @@ internal sealed class TransitFilterBar
         }
     }
 
+    /// <summary>
+    /// Updates switch visibility, faction artwork, and active toggle styling.
+    /// </summary>
+    /// <param name="context">The active UI context providing theme colors and textures.</param>
+    /// <param name="visible">The bitmask of currently enabled transit categories.</param>
+    /// <param name="active">Whether the transit filter bar should be visible.</param>
     public void Render(UIContext context, MapTransitType visible, bool active)
     {
         root.gameObject.SetActive(active);
@@ -159,10 +170,26 @@ internal sealed class TransitFilterBar
         }
     }
 
+    /// <summary>
+    /// Advances the hover tooltip timer using unscaled time.
+    /// </summary>
     public void Advance() => tooltip.Advance(Time.unscaledTime);
 
+    /// <summary>
+    /// Releases the hover tooltip resources owned by this filter bar.
+    /// </summary>
     public void Destroy() => tooltip.Destroy();
 
+    /// <summary>
+    /// Creates a non-interactive solid image child positioned in source coordinates.
+    /// </summary>
+    /// <param name="name">The GameObject name for the image.</param>
+    /// <param name="parent">The parent transform to attach the image under.</param>
+    /// <param name="x">The source-space X position.</param>
+    /// <param name="y">The source-space Y position.</param>
+    /// <param name="w">The source-space width.</param>
+    /// <param name="h">The source-space height.</param>
+    /// <returns>The created image component.</returns>
     private static Image CreateImage(string name, RectTransform parent, int x, int y, int w, int h)
     {
         Image image = new GameObject(
@@ -176,6 +203,12 @@ internal sealed class TransitFilterBar
         return image;
     }
 
+    /// <summary>
+    /// Registers a callback for the specified pointer event trigger type.
+    /// </summary>
+    /// <param name="trigger">The target event trigger component.</param>
+    /// <param name="type">The event type to observe.</param>
+    /// <param name="action">The callback invoked when the event fires.</param>
     private static void AddEvent(EventTrigger trigger, EventTriggerType type, Action action)
     {
         EventTrigger.Entry entry = new() { eventID = type };

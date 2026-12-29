@@ -257,6 +257,12 @@ internal sealed class MapTransitOverlay
     /// <summary>
     /// Intersects a parametric segment interval with a source-space rectangle.
     /// </summary>
+    /// <param name="start">The segment start point in source coordinates.</param>
+    /// <param name="delta">The segment vector from start to end.</param>
+    /// <param name="area">The clipping rectangle in source coordinates.</param>
+    /// <param name="enter">The updated parametric entry value along the segment.</param>
+    /// <param name="exit">The updated parametric exit value along the segment.</param>
+    /// <returns>True if a non-empty portion of the segment intersects the rectangle.</returns>
     private static bool ClipInterval(
         Vector2 start,
         Vector2 delta,

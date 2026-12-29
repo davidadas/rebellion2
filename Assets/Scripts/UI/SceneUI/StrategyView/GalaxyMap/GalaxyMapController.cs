@@ -148,6 +148,7 @@ public sealed class GalaxyMapController
     /// <summary>
     /// Toggles one unit category without changing the faction snapshot.
     /// </summary>
+    /// <param name="type">The single transit category flag to toggle.</param>
     internal void ToggleTransitType(MapTransitType type)
     {
         int value = (int)type;
@@ -159,6 +160,9 @@ public sealed class GalaxyMapController
         actions.RequestGalaxyMapRender();
     }
 
+    /// <summary>
+    /// Recomputes the visible transit journeys from the current snapshot and filter mask.
+    /// </summary>
     private void FilterTransits()
     {
         Transits = Array.AsReadOnly(

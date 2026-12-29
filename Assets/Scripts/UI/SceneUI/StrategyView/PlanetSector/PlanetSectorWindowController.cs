@@ -350,6 +350,7 @@ public sealed class PlanetSectorWindowController
     /// <summary>
     /// Updates the shared journeys when the player changes transit filters.
     /// </summary>
+    /// <param name="visibleTransits">The filtered journeys to display in sector windows.</param>
     internal void SetTransits(IReadOnlyList<MapTransitRenderData> visibleTransits)
     {
         transits = visibleTransits;

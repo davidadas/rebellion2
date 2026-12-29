@@ -114,9 +114,10 @@ public sealed class GalaxyMapProjector
             foreach (IMovable unit in source.Planet.GetChildren<IMovable>(recursive: true))
             {
                 MovementState movement = unit.GetTransitMovement();
+                if (movement == null)
+                    continue;
                 if (
-                    movement == null
-                    || movement.IsComplete()
+                    movement.IsComplete()
                     || string.IsNullOrEmpty(unit.OwnerInstanceID)
                     || (!movement.IsObservation && unit.OwnerInstanceID != playerFactionId)
                 )
@@ -172,6 +173,8 @@ public sealed class GalaxyMapProjector
     /// <summary>
     /// Identifies the independent filter for a movable unit.
     /// </summary>
+    /// <param name="unit">The moving unit being projected.</param>
+    /// <returns>The transit filter category governing the unit.</returns>
     private static MapTransitType GetTransitType(IMovable unit) =>
         unit switch
         {
