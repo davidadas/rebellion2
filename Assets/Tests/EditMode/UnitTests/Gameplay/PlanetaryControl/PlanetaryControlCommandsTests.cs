@@ -1149,11 +1149,11 @@ namespace Rebellion.Tests.Gameplay
         [Test]
         public void ProcessTick_OwnedPlanetWithSupport_DoesNotShiftPopularSupport()
         {
-            (Planet planet, PlanetaryControlCommands system) = BuildSupportScene(support: 15);
+            _empirePlanet.SetPopularSupport(_empire.InstanceID, 15);
 
-            new PlanetaryControlTickProcessor(system).ProcessTick(_game);
+            new PlanetaryControlTickProcessor(_commands).ProcessTick(_game);
 
-            Assert.AreEqual(15, planet.GetPopularSupport("empire"));
+            Assert.AreEqual(15, _empirePlanet.GetPopularSupport(_empire.InstanceID));
         }
 
         [TestCase(50, 50, "rebels")]
@@ -1215,6 +1215,7 @@ namespace Rebellion.Tests.Gameplay
             _game.Config.SupportShift.BlockadeMatchShiftIntervalTicks = 30;
             _game.Config.SupportShift.BlockadeMatchShift = 1;
             _game.ChangeOwnership(_targetPlanet, _empire.InstanceID);
+            StationRegiment(_targetPlanet);
             _targetPlanet.SetPopularSupport(_empire.InstanceID, 40);
             _targetPlanet.SetPopularSupport(_rebels.InstanceID, 60);
             Fleet fleet = EntityFactory.CreateFleet("rebel-fleet", _rebels.InstanceID);
@@ -1239,6 +1240,48 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(39, _targetPlanet.GetPopularSupport(_empire.InstanceID));
         }
 
+        [TestCase(59, false, "rebels", 62)]
+        [TestCase(59, true, "empire", 60)]
+        [TestCase(60, false, "rebels", 63)]
+        [TestCase(50, false, null, 50)]
+        public void ProcessTick_BlockadeChangesSupport_ResolvesControlBeforeSectorReaction(
+            int rebelSupport,
+            bool guarded,
+            string expectedOwner,
+            int expectedSupport
+        )
+        {
+            _game.Config.SupportShift.ControlChangeSupportShift = 1;
+            _game.Config.SupportShift.BlockadeMatchShiftIntervalTicks = 30;
+            _game.Config.SupportShift.BlockadeMatchShift = 1;
+            _game.Config.SupportShift.BlockadeOpposeShiftIntervalTicks = 30;
+            _game.Config.SupportShift.BlockadeOpposeShift = -1;
+            _empirePlanet.SetPopularSupport(_empire.InstanceID, 100 - rebelSupport);
+            _empirePlanet.SetPopularSupport(_rebels.InstanceID, rebelSupport);
+            if (guarded)
+                StationRegiment(_empirePlanet);
+            Fleet fleet = EntityFactory.CreateFleet("fleet", _rebels.InstanceID);
+            _game.AttachNode(fleet, _empirePlanet);
+            _game.AttachNode(
+                new CapitalShip
+                {
+                    InstanceID = "ship",
+                    OwnerInstanceID = _rebels.InstanceID,
+                    ManufacturingStatus = ManufacturingStatus.Complete,
+                    CurrentHullStrength = 1,
+                    MaxHullStrength = 1,
+                },
+                fleet
+            );
+            ProcessTick(_commands);
+            _game.CurrentTick += 30;
+
+            ProcessTick(_commands);
+
+            Assert.AreEqual(expectedOwner, _empirePlanet.OwnerInstanceID);
+            Assert.AreEqual(expectedSupport, _empirePlanet.GetPopularSupport(_rebels.InstanceID));
+        }
+
         [Test]
         public void ProcessTick_BlockadeAtTiedSupport_AppliesOpposingShift()
         {
@@ -1246,6 +1289,7 @@ namespace Rebellion.Tests.Gameplay
             _game.Config.SupportShift.BlockadeOpposeShiftIntervalTicks = 30;
             _game.Config.SupportShift.BlockadeOpposeShift = -1;
             _game.ChangeOwnership(_targetPlanet, _empire.InstanceID);
+            StationRegiment(_targetPlanet);
             _targetPlanet.SetPopularSupport(_empire.InstanceID, 50);
             _targetPlanet.SetPopularSupport(_rebels.InstanceID, 50);
             Fleet fleet = EntityFactory.CreateFleet("rebel-fleet", _rebels.InstanceID);
@@ -1276,6 +1320,7 @@ namespace Rebellion.Tests.Gameplay
             _game.Config.SupportShift.BlockadeMatchShift = 1;
             _targetPlanet.GetParentOfType<PlanetSector>().SectorType = PlanetSectorType.Core;
             _game.ChangeOwnership(_targetPlanet, _empire.InstanceID);
+            StationRegiment(_targetPlanet);
             _targetPlanet.SetPopularSupport(_empire.InstanceID, 40);
             _targetPlanet.SetPopularSupport(_rebels.InstanceID, 60);
             Fleet fleet = EntityFactory.CreateFleet("rebel-fleet", _rebels.InstanceID);
@@ -1302,57 +1347,45 @@ namespace Rebellion.Tests.Gameplay
         [Test]
         public void ProcessTick_NeutralPlanetBelowThreshold_DoesNotTransferOwnership()
         {
-            (Planet planet, PlanetaryControlCommands system) = BuildSupportScene(
-                support: 59,
-                ownerInstanceId: null
-            );
+            _targetPlanet.SetPopularSupport(_empire.InstanceID, 59);
 
-            new PlanetaryControlTickProcessor(system).ProcessTick(_game);
+            new PlanetaryControlTickProcessor(_commands).ProcessTick(_game);
 
-            Assert.IsNull(planet.GetOwnerInstanceID());
+            Assert.IsNull(_targetPlanet.GetOwnerInstanceID());
         }
 
         [Test]
         public void ProcessTick_NeutralPlanetAboveThreshold_TransfersOwnership()
         {
-            (Planet planet, PlanetaryControlCommands system) = BuildSupportScene(
-                support: 61,
-                ownerInstanceId: null
-            );
+            _targetPlanet.SetPopularSupport(_empire.InstanceID, 61);
 
-            new PlanetaryControlTickProcessor(system).ProcessTick(_game);
+            new PlanetaryControlTickProcessor(_commands).ProcessTick(_game);
 
-            Assert.AreEqual("empire", planet.GetOwnerInstanceID());
+            Assert.AreEqual(_empire.InstanceID, _targetPlanet.GetOwnerInstanceID());
         }
 
         [Test]
         public void ProcessTick_NeutralPlanetWithRegiments_DoesNotTransferOwnership()
         {
-            (Planet planet, PlanetaryControlCommands system) = BuildSupportScene(
-                support: 61,
-                ownerInstanceId: null
-            );
-            planet.OwnerInstanceID = "empire";
-            planet.AddChild(EntityFactory.CreateRegiment("reg1", "empire"));
-            planet.OwnerInstanceID = null;
+            _targetPlanet.SetPopularSupport(_empire.InstanceID, 61);
+            _game.ChangeOwnership(_targetPlanet, _empire.InstanceID);
+            StationRegiment(_targetPlanet);
+            _game.ChangeOwnership(_targetPlanet, null);
 
-            new PlanetaryControlTickProcessor(system).ProcessTick(_game);
+            new PlanetaryControlTickProcessor(_commands).ProcessTick(_game);
 
-            Assert.IsNull(planet.GetOwnerInstanceID());
+            Assert.IsNull(_targetPlanet.GetOwnerInstanceID());
         }
 
         [Test]
         public void ProcessTick_UncolonizedPlanetAboveThreshold_DoesNotTransferOwnership()
         {
-            (Planet planet, PlanetaryControlCommands system) = BuildSupportScene(
-                support: 61,
-                ownerInstanceId: null,
-                isColonized: false
-            );
+            _targetPlanet.SetPopularSupport(_empire.InstanceID, 61);
+            _targetPlanet.IsColonized = false;
 
-            new PlanetaryControlTickProcessor(system).ProcessTick(_game);
+            new PlanetaryControlTickProcessor(_commands).ProcessTick(_game);
 
-            Assert.IsNull(planet.GetOwnerInstanceID());
+            Assert.IsNull(_targetPlanet.GetOwnerInstanceID());
         }
 
         [Test]
@@ -1611,50 +1644,14 @@ namespace Rebellion.Tests.Gameplay
         }
 
         /// <summary>
-        /// Builds support scene.
+        /// Stations a completed regiment so its faction retains control as local support changes.
         /// </summary>
-        /// <param name="support">The support.</param>
-        /// <param name="ownerInstanceId">The owner instance id.</param>
-        /// <param name="isColonized">Whether is colonized.</param>
-        /// <returns>The constructed support scene.</returns>
-        private static (Planet planet, PlanetaryControlCommands system) BuildSupportScene(
-            int support,
-            string ownerInstanceId = "empire",
-            bool isColonized = true
-        )
+        /// <param name="planet">The planet held by the regiment.</param>
+        private void StationRegiment(Planet planet)
         {
-            GameConfig config = new GameConfig();
-            config.SupportShift.OwnershipTransferThreshold = 60;
-            GameRoot game = TestGame.Create(config);
-            game.GetFactions().Add(new Faction { InstanceID = "empire" });
-            game.GetFactions().Add(new Faction { InstanceID = "rebels" });
-
-            PlanetSector planetSector = new PlanetSector { InstanceID = "sector1" };
-            game.AttachNode(planetSector, game.Galaxy);
-            Planet planet = new Planet
-            {
-                InstanceID = "p1",
-                OwnerInstanceID = ownerInstanceId,
-                IsColonized = isColonized,
-                PopularSupport = new Dictionary<string, int> { { "empire", support } },
-            };
-            game.AttachNode(planet, planetSector);
-
-            FogOfWarCommands fogOfWarSystem = new FogOfWarCommands(game);
-            FleetCommands fleetSystem = new FleetCommands(game);
-            MovementCommands movementSystem = new MovementCommands(
-                game,
-                fogOfWarSystem,
-                fleetSystem,
-                new FogOfWarQueries(game),
-                new MovementQueries(game)
-            );
-            PlanetaryControlCommands controlSystem = new PlanetaryControlCommands(
-                game,
-                new PlanetaryControlQueries(game),
-                new FogOfWarQueries(game)
-            );
-            return (planet, controlSystem);
+            Regiment guard = EntityFactory.CreateRegiment("guard", planet.OwnerInstanceID);
+            guard.ManufacturingStatus = ManufacturingStatus.Complete;
+            _game.AttachNode(guard, planet);
         }
 
         /// <summary>

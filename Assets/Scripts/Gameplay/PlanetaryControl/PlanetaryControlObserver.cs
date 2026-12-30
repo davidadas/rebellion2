@@ -444,6 +444,7 @@ namespace Rebellion.Gameplay
                     continue;
 
                 int previousSupport = planet.GetPopularSupport(faction.InstanceID);
+                Faction pendingClaim = _queries.GetPendingSupportClaim(planet);
                 PlanetSupportChangedResult supportChange = _commands.ChangePopularSupport(
                     planet,
                     faction,
@@ -454,7 +455,7 @@ namespace Rebellion.Gameplay
                 if (previousSupport == planet.GetPopularSupport(faction.InstanceID))
                     continue;
 
-                ReconcileSupportChange(planet, _game.CurrentTick, results);
+                ReconcileSupportChange(planet, pendingClaim, _game.CurrentTick, results);
             }
 
             return results;
@@ -472,6 +473,7 @@ namespace Rebellion.Gameplay
                 return results;
 
             int oldSupport = request.Planet.GetPopularSupport(request.Faction.InstanceID);
+            Faction pendingClaim = _queries.GetPendingSupportClaim(request.Planet);
             PlanetSupportChangedResult supportChange = _commands.ChangePopularSupport(
                 request.Planet,
                 request.Faction,
@@ -497,7 +499,7 @@ namespace Rebellion.Gameplay
                 }
             );
 
-            ReconcileSupportChange(request.Planet, request.Tick, results);
+            ReconcileSupportChange(request.Planet, pendingClaim, request.Tick, results);
             return results;
         }
 
@@ -506,22 +508,27 @@ namespace Rebellion.Gameplay
         /// The selected shifts are applied when the ownership result is published.
         /// </summary>
         /// <param name="planet">Planet whose support changed.</param>
+        /// <param name="pendingClaim">The faction already eligible to claim the neutral planet before this change.</param>
         /// <param name="tick">Tick of the support change.</param>
         /// <param name="results">Results receiving any ownership change.</param>
         /// <param name="sourceEventInstanceID">Event responsible for a cascading transfer.</param>
         /// <param name="populated">Populated planets already identified for the same sector.</param>
         private void ReconcileSupportChange(
             Planet planet,
+            Faction pendingClaim,
             int tick,
             ICollection<GameResult> results,
             string sourceEventInstanceID = null,
             Planet[] populated = null
         )
         {
-            PlanetOwnershipChangedResult change = _commands.ChangePlanetOwner(
-                planet,
-                _queries.GetPlanetController(planet)
-            );
+            Faction controller = _queries.GetPlanetController(planet);
+            // Only a new claim belongs to this reaction. An existing claim is evaluated
+            // on its planet's turn, after all support changes from this event settle.
+            if (pendingClaim != null && controller == pendingClaim)
+                return;
+
+            PlanetOwnershipChangedResult change = _commands.ChangePlanetOwner(planet, controller);
             if (change == null)
                 return;
 
@@ -693,6 +700,7 @@ namespace Rebellion.Gameplay
         {
             foreach (Planet planet in recipients)
             {
+                Faction pendingClaim = _queries.GetPendingSupportClaim(planet);
                 PlanetSupportChangedResult supportChange = _commands.ChangePopularSupport(
                     planet,
                     pending.Beneficiary,
@@ -704,6 +712,7 @@ namespace Rebellion.Gameplay
                 results.Add(supportChange);
                 ReconcileSupportChange(
                     planet,
+                    pendingClaim,
                     change.Tick,
                     results,
                     change.SourceEventInstanceID,

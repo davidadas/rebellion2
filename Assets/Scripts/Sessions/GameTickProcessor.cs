@@ -120,7 +120,7 @@ namespace Rebellion.Gameplay
         private MovementCommands _movementCommands;
         private ITickProcessor _movement;
         private ITickProcessor _naming;
-        private ITickProcessor _planetaryControl;
+        private PlanetaryControlTickProcessor _planetaryControl;
         private PlanetaryControlObserver _planetaryControlObserver;
         private ITickProcessor _recovery;
         private ITickProcessor _research;
@@ -401,7 +401,12 @@ namespace Rebellion.Gameplay
             }
             ProcessResults(aiResults);
 
-            ProcessResults(_planetaryControl.ProcessTick(_game));
+            foreach (
+                IReadOnlyList<GameResult> changes in _planetaryControl.ProcessTickIncrementally(
+                    _game
+                )
+            )
+                ProcessResults(changes);
             foreach (
                 IReadOnlyList<GameResult> incidents in _uprising.ProcessTickIncrementally(_game)
             )

@@ -402,6 +402,44 @@ namespace Rebellion.Tests.Gameplay
             );
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Connect_CombatReducesExistingNeutralClaim_LeavesItForPlanetaryControl(
+            bool bombardment
+        )
+        {
+            ConfigureFixedCapital();
+            _game.Config.SupportShift.ControlChangeSupportShift = 1;
+            _rebels.Settings.CivilianBombardmentCoreSupportPenalty = -1;
+            _targetPlanet.GetParentOfType<PlanetSector>().SectorType = PlanetSectorType.Core;
+            _targetPlanet.SetPopularSupport(_rebels.InstanceID, 61);
+            _targetPlanet.SetPopularSupport(_empire.InstanceID, 39);
+            _empirePlanet.SetFullPopularSupport(_empire.InstanceID);
+            GameResultBus bus = new();
+            _observer.Connect(bus);
+            GameResult combat = bombardment
+                ? new BombardmentResult
+                {
+                    Planet = _empirePlanet,
+                    AttackingFaction = _rebels,
+                    Type = BombardmentType.Civilian,
+                    EnergyCapacityDamage = 1,
+                }
+                : new PopularSupportShiftResult
+                {
+                    Planet = _targetPlanet,
+                    Faction = _rebels,
+                    Shift = -1,
+                };
+
+            bus.Publish(combat);
+
+            Assert.IsNull(_targetPlanet.OwnerInstanceID);
+            Assert.AreEqual(60, _targetPlanet.GetPopularSupport(_rebels.InstanceID));
+            bus.Publish(new PlanetaryControlTickProcessor(_commands).ProcessTick(_game));
+            Assert.AreEqual(_rebels.InstanceID, _targetPlanet.OwnerInstanceID);
+        }
+
         [TestCase(true, 68)]
         [TestCase(false, 53)]
         public void Connect_BattleSupportTransfersCapital_ChecksNeighborAtTransfer(

@@ -304,6 +304,92 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(28, capital.GetPopularSupport(first.InstanceID));
         }
 
+        [TestCase(true, 59)]
+        [TestCase(false, 59)]
+        [TestCase(true, 60)]
+        [TestCase(false, 60)]
+        [TestCase(true, 61)]
+        [TestCase(false, 61)]
+        [TestCase(true, 75)]
+        [TestCase(false, 75)]
+        public void ProcessTick_OpposingPlanetsReachThreshold_SettlesFirstTransferBeforeCheckingNext(
+            bool firstFactionLeads,
+            int opposingSupport
+        )
+        {
+            _game.Summary.VictoryCondition = GameVictoryCondition.Conquest;
+            _game.Config.SupportShift.OwnershipTransferThreshold = 60;
+            _game.Config.SupportShift.ControlChangeSupportShift = 1;
+            _game.Config.SupportShift.BlockadeMatchShift = 1;
+            _game.Config.SupportShift.BlockadeMatchShiftIntervalTicks = 1;
+            Faction first = AddHumanFaction("first");
+            Faction second = AddHumanFaction("second");
+            first.Settings.FixedCapitalSupportShift = 10;
+            first.Settings.FixedCapitalOpposingSupportLimit = 100;
+            second.Settings.FixedCapitalSupportShift = 5;
+            second.Settings.FixedCapitalOpposingSupportLimit = 90;
+            PlanetSector sector = new() { InstanceID = "sector" };
+            _game.AttachNode(sector, _game.Galaxy);
+            Faction leading = firstFactionLeads ? first : second;
+            Faction opposing = firstFactionLeads ? second : first;
+            bool blockaded = opposingSupport < 60;
+            int support = blockaded ? 59 : 60;
+            Planet earlier = AddPopulatedPlanet(
+                sector,
+                "earlier",
+                null,
+                firstFactionLeads ? support : 100 - support
+            );
+            Planet later = AddPopulatedPlanet(
+                sector,
+                "later",
+                null,
+                firstFactionLeads ? 100 - opposingSupport : opposingSupport
+            );
+            Planet neighbor = AddPopulatedPlanet(
+                sector,
+                "neighbor",
+                null,
+                firstFactionLeads ? 58 : 42
+            );
+            Planet capital = AddPopulatedPlanet(
+                sector,
+                "capital",
+                opposing,
+                firstFactionLeads ? 40 : 60
+            );
+            opposing.HQInstanceID = capital.InstanceID;
+            capital.IsHeadquarters = true;
+            if (blockaded)
+            {
+                AttachOperationalFleet(earlier, leading.InstanceID, "fleet1");
+                AttachOperationalFleet(later, opposing.InstanceID, "fleet2");
+                _tick.ProcessTick();
+            }
+
+            // A claim that still qualifies after the capital's reaction gets its own turn.
+            List<Planet> expected = new() { earlier, capital, neighbor };
+            if (opposingSupport == 75)
+                expected.Add(later);
+            List<Planet> transfers = new();
+            using IDisposable observation =
+                _session.Results.Subscribe<PlanetOwnershipChangedResult>(changes =>
+                {
+                    transfers.AddRange(changes.Select(change => change.Planet));
+                    // Fail immediately if opposing transfers start feeding each other.
+                    Assert.That(transfers, Has.Count.LessThanOrEqualTo(expected.Count));
+                });
+
+            _tick.ProcessTick();
+
+            CollectionAssert.AreEqual(expected, transfers);
+            Assert.AreEqual(
+                opposingSupport == 75 ? opposing.InstanceID : null,
+                later.OwnerInstanceID
+            );
+            Assert.IsTrue(_tick.IsSettled);
+        }
+
         [Test]
         public void ProcessTick_OpposingDiplomacyCompletesOnSameTick_DoesNotReverseFirstControlChange()
         {
@@ -1469,6 +1555,33 @@ namespace Rebellion.Tests.Gameplay
             _game.AttachNode(fleet, planet);
             _game.AttachNode(ship, fleet);
             return fleet;
+        }
+
+        /// <summary>
+        /// Adds a populated planet with complementary support for the two factions.
+        /// </summary>
+        /// <param name="sector">The sector receiving the planet.</param>
+        /// <param name="id">The planet identifier.</param>
+        /// <param name="owner">The controller, or null for a neutral planet.</param>
+        /// <param name="firstSupport">The first faction's share of support.</param>
+        /// <returns>The attached planet.</returns>
+        private Planet AddPopulatedPlanet(
+            PlanetSector sector,
+            string id,
+            Faction owner,
+            int firstSupport
+        )
+        {
+            Planet planet = new()
+            {
+                InstanceID = id,
+                OwnerInstanceID = owner?.InstanceID,
+                IsColonized = true,
+            };
+            _game.AttachNode(planet, sector);
+            planet.SetPopularSupport("first", firstSupport);
+            planet.SetPopularSupport("second", 100 - firstSupport);
+            return planet;
         }
 
         /// <summary>
