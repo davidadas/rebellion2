@@ -361,7 +361,7 @@ namespace Rebellion.Gameplay
         )
         {
             List<Officer> guards = custodyContext
-                .GetChildren<Officer>()
+                .GetAssignedUnits<Officer>()
                 .Where(officer =>
                     officer.GetOwnerInstanceID() == captorInstanceId
                     && !officer.IsCaptured
@@ -388,7 +388,7 @@ namespace Rebellion.Gameplay
         )
         {
             return custodyContext
-                .GetChildren<Regiment>()
+                .GetAssignedUnits<Regiment>()
                 .Count(regiment =>
                     regiment.OwnerInstanceID == captorInstanceId
                     && regiment.IsPresentAtDestination()

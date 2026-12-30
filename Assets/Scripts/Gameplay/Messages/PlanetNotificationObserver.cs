@@ -249,7 +249,7 @@ namespace Rebellion.Gameplay
                 node is CapitalShip { SectorSuppression: > 0 }
                 || node is Fleet fleet
                     && fleet
-                        .GetChildren<CapitalShip>(includeDisabled: true)
+                        .GetAssignedUnits<CapitalShip>(includeDisabled: true)
                         .Any(ship => ship.SectorSuppression > 0)
             )
             {

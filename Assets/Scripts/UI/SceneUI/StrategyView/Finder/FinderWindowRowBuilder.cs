@@ -102,7 +102,7 @@ public sealed class FinderWindowRowBuilder
             .SelectMany(sector => sector.Planets)
             .SelectMany(planet =>
                 planet
-                    .Planet.GetChildren<Fleet>()
+                    .Planet.GetAssignedUnits<Fleet>()
                     .Select(fleet => new FinderWindowRow(
                         fleet.GetDisplayName(),
                         planet,
@@ -126,10 +126,10 @@ public sealed class FinderWindowRowBuilder
             .SelectMany(sector => sector.Planets)
             .SelectMany(planet =>
                 planet
-                    .Planet.GetChildren<Fleet>()
+                    .Planet.GetAssignedUnits<Fleet>()
                     .SelectMany(fleet =>
                         fleet
-                            .GetChildren<CapitalShip>()
+                            .GetAssignedUnits<CapitalShip>()
                             .Select(ship => new FinderWindowRow(
                                 ship.GetDisplayName(),
                                 planet,
@@ -165,7 +165,7 @@ public sealed class FinderWindowRowBuilder
         foreach (GalaxyMapPlanet planet in sectors.SelectMany(sector => sector.Planets))
         {
             List<Regiment> planetRegiments = planet
-                .Planet.GetChildren<Regiment>()
+                .Planet.GetAssignedUnits<Regiment>()
                 .Where(regiment =>
                     string.Equals(regiment.OwnerInstanceID, ownerId, StringComparison.Ordinal)
                 )
@@ -183,12 +183,12 @@ public sealed class FinderWindowRowBuilder
                 );
             }
 
-            foreach (Fleet fleet in planet.Planet.GetChildren<Fleet>())
+            foreach (Fleet fleet in planet.Planet.GetAssignedUnits<Fleet>())
             {
                 if (!string.Equals(fleet.OwnerInstanceID, ownerId, StringComparison.Ordinal))
                     continue;
 
-                List<Regiment> fleetRegiments = fleet.GetRegiments().ToList();
+                List<Regiment> fleetRegiments = fleet.GetAssignedRegiments().ToList();
                 if (fleetRegiments.Count == 0)
                     continue;
 
@@ -242,14 +242,14 @@ public sealed class FinderWindowRowBuilder
                 );
             }
 
-            foreach (Fleet fleet in planet.Planet.GetChildren<Fleet>())
+            foreach (Fleet fleet in planet.Planet.GetAssignedUnits<Fleet>())
             {
                 AddPersonnelRows(
                     rows,
                     seen,
                     planet,
                     PlanetIcon.Fleet,
-                    fleet.GetOfficers(),
+                    fleet.GetAssignedOfficers(),
                     fleet: fleet
                 );
             }
@@ -259,7 +259,7 @@ public sealed class FinderWindowRowBuilder
                 seen,
                 planet,
                 PlanetIcon.Defense,
-                planet.Planet.GetChildren<Officer>()
+                planet.Planet.GetAssignedUnits<Officer>()
             );
         }
 
@@ -397,15 +397,15 @@ public sealed class FinderWindowRowBuilder
     private static List<SpecialForces> GetSpecialForcesOnPlanet(GalaxyMapPlanet planet)
     {
         List<SpecialForces> specialForces = new List<SpecialForces>();
-        specialForces.AddRange(planet.Planet.GetChildren<SpecialForces>());
+        specialForces.AddRange(planet.Planet.GetAssignedUnits<SpecialForces>());
         foreach (Mission mission in planet.Planet.GetChildren<Mission>())
         {
             specialForces.AddRange(mission.GetMainParticipants().OfType<SpecialForces>());
             specialForces.AddRange(mission.GetDecoyParticipants().OfType<SpecialForces>());
         }
 
-        foreach (Fleet fleet in planet.Planet.GetChildren<Fleet>())
-            specialForces.AddRange(fleet.GetSpecialForces());
+        foreach (Fleet fleet in planet.Planet.GetAssignedUnits<Fleet>())
+            specialForces.AddRange(fleet.GetAssignedSpecialForces());
 
         return specialForces;
     }

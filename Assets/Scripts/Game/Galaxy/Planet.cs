@@ -1407,6 +1407,17 @@ namespace Rebellion.Game.Galaxy
         }
 
         /// <summary>
+        /// Enumerates missions and stationed surface assets in their existing planet order.
+        /// </summary>
+        /// <returns>Local assets excluding orbital fleets and fighter squadrons.</returns>
+        internal IEnumerable<ISceneNode> GetSurfaceAssets() =>
+            GetChildren()
+                .Where(child =>
+                    child is not (Fleet or Starfighter)
+                    && (child is not IMovable unit || unit.IsPresentAtDestination())
+                );
+
+        /// <summary>
         /// Enumerates active units stationed directly on the planet.
         /// </summary>
         /// <typeparam name="T">The kind of unit to include.</typeparam>

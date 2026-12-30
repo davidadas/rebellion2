@@ -630,7 +630,7 @@ namespace Rebellion.AI
                 return Array.Empty<Building>();
             }
             List<Building> candidates = planet
-                .GetChildren<Building>()
+                .GetAssignedUnits<Building>()
                 .Where(building =>
                     building.BuildingType is BuildingType.Mine or BuildingType.Refinery
                     && building.GetOwnerInstanceID() == planet.GetOwnerInstanceID()
@@ -1282,7 +1282,7 @@ namespace Rebellion.AI
                 IsInfrastructureType(buildingType)
                 && GetAllocatedInfrastructureTarget(planet, buildingType) > 0
                 && _resourceReclamationByPlanetId.TryGetValue(planet.InstanceID, out var resources)
-                    ? planet.GetChildren<Building>().Count(resources.Contains)
+                    ? planet.GetAssignedUnits<Building>().Count(resources.Contains)
                     : 0;
             return Math.Max(
                 0,
@@ -1829,7 +1829,7 @@ namespace Rebellion.AI
                 return true;
 
             List<CapitalShip> remaining = fleet
-                .GetChildren<CapitalShip>()
+                .GetOperationalCapitalShips()
                 .Where(ship =>
                     ship != capitalShip
                     && ship.IsAtAssignedContainer()
@@ -1859,7 +1859,7 @@ namespace Rebellion.AI
                 )
                 .Select(candidate =>
                     candidate
-                        .GetChildren<CapitalShip>()
+                        .GetOperationalCapitalShips()
                         .Where(ship => committedTransfers?.Contains(ship) != true)
                         .Sum(_assessment.GetReadyCapitalShipCombatValue)
                 )

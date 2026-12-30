@@ -5,7 +5,6 @@ using Rebellion.Game;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
-using Rebellion.SceneGraph;
 
 namespace Rebellion.AI
 {
@@ -190,13 +189,12 @@ namespace Rebellion.AI
             _assaultTroops = new();
             _bombardmentShips = new();
             List<Officer> officers = new();
-            var existing = _fleet
-                .GetChildren<ISceneNode>(recursive: true)
-                .ToLookup(unit => unit.GetParent());
-            var transfers = _transfers.ToLookup(
-                placement => placement.Receiver,
-                placement => placement.Unit
-            );
+            ILookup<CapitalShip, IMovable> passengers = _fleet
+                .GetAssignedUnits<IMovable>(recursive: true)
+                .Where(unit => unit.GetParent() is CapitalShip && unit.IsAtAssignedContainer())
+                .Select(unit => (Unit: unit, Receiver: (CapitalShip)unit.GetParent()))
+                .Concat(_transfers)
+                .ToLookup(placement => placement.Receiver, placement => placement.Unit);
 
             foreach (CapitalShip ship in _ships)
             {
@@ -212,7 +210,7 @@ namespace Rebellion.AI
                             ship.Bombardment
                         )
                     );
-                foreach (ISceneNode passenger in existing[ship].Concat(transfers[ship]))
+                foreach (IMovable passenger in passengers[ship])
                 {
                     switch (passenger)
                     {
@@ -245,7 +243,7 @@ namespace Rebellion.AI
             foreach (CapitalShip ship in _stranded)
             {
                 _remainingCombatValue += ship.GetCombatValue();
-                foreach (ISceneNode passenger in existing[ship])
+                foreach (IMovable passenger in passengers[ship])
                     if (passenger is Starfighter fighter && !relocatedFighters.Contains(fighter))
                         _remainingCombatValue += fighter.GetCombatValue();
             }

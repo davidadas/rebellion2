@@ -346,7 +346,9 @@ namespace Rebellion.Gameplay
                     .GetChildren<ISceneNode>(recursive: true, includeDisabled: true)
                     .Select(child => child.InstanceID)
                     .ToHashSet(StringComparer.Ordinal);
-                List<ISceneNode> children = destination.GetChildren(includeDisabled: true).ToList();
+                List<IMovable> children = destination
+                    .GetAssignedUnits<IMovable>(includeDisabled: true)
+                    .ToList();
                 foreach (var transfer in group)
                 {
                     if (!present.Add(transfer.Unit.InstanceID))
@@ -360,7 +362,7 @@ namespace Rebellion.Gameplay
                     children.OfType<Regiment>(),
                     children.OfType<SpecialForces>(),
                     children.OfType<Starfighter>(),
-                    children.OfType<Mission>(),
+                    destination.GetChildren<Mission>(includeDisabled: true),
                     children.OfType<Building>()
                 );
             }
@@ -474,7 +476,7 @@ namespace Rebellion.Gameplay
                     .OfType<Fleet>()
                     .Where(fleet =>
                         fleet.OwnerInstanceID == factionId
-                        && fleet.GetChildren<CapitalShip>().Count > 0
+                        && fleet.GetAssignedUnits<CapitalShip>().Count > 0
                     ),
                 controlledOfficers,
                 masterChildren.OfType<Regiment>().Where(unit => unit.OwnerInstanceID == factionId),
@@ -613,7 +615,7 @@ namespace Rebellion.Gameplay
             IEnumerable<Fleet> fleets = activeMasterChildren
                 .OfType<Fleet>()
                 .Where(fleet =>
-                    fleet.GetChildren<CapitalShip>().Count > 0
+                    fleet.GetAssignedUnits<CapitalShip>().Count > 0
                     && FogOfWarRecorder.IsObservableAtPlanet(fleet, faction.InstanceID)
                 )
                 .Select(fleet =>

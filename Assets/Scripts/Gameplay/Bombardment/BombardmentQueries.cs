@@ -149,7 +149,7 @@ namespace Rebellion.Gameplay
 
                 foreach (
                     CapitalShip ship in fleet
-                        .GetChildren<CapitalShip>()
+                        .GetOperationalCapitalShips()
                         .Where(IsActiveBombardmentUnit)
                 )
                 {
@@ -158,7 +158,7 @@ namespace Rebellion.Gameplay
                         ship.CurrentHullStrength,
                         ship.MaxHullStrength
                     );
-                    fleetStrength += ship.GetChildren<Starfighter>()
+                    fleetStrength += ship.GetEmbarkedUnits<Starfighter>()
                         .Where(IsActiveBombardmentUnit)
                         .Sum(fighter =>
                             ScaleByCondition(
@@ -202,7 +202,7 @@ namespace Rebellion.Gameplay
                 long fleetStrength = 0;
                 foreach (
                     CapitalShip ship in fleet
-                        .GetChildren<CapitalShip>()
+                        .GetOperationalCapitalShips()
                         .Where(IsActiveBombardmentUnit)
                 )
                 {
@@ -219,7 +219,7 @@ namespace Rebellion.Gameplay
                         (int)minimumHull,
                         ship.MaxHullStrength
                     );
-                    fleetStrength += ship.GetChildren<Starfighter>()
+                    fleetStrength += ship.GetEmbarkedUnits<Starfighter>()
                         .Where(IsActiveBombardmentUnit)
                         .Sum(fighter =>
                             ScaleByCondition(
@@ -338,7 +338,7 @@ namespace Rebellion.Gameplay
                 return 0;
 
             return fleet
-                    .GetChildren<CapitalShip>()
+                    .GetAssignedUnits<CapitalShip>()
                     .Where(IsCommittedBombardmentUnit)
                     .Sum(GetProjectedCapitalShipBombardmentStrength)
                 * GetBombardmentMultiplier(fleet, config, projected: true);
@@ -445,7 +445,7 @@ namespace Rebellion.Gameplay
         )
         {
             int leadership = GetBombardmentLeadership(
-                projected ? fleet.GetOfficers() : fleet.GetEmbarkedOfficers(),
+                projected ? fleet.GetAssignedOfficers() : fleet.GetOfficers(),
                 OfficerRank.Admiral,
                 fleet.GetOwnerInstanceID()
             );
@@ -470,7 +470,7 @@ namespace Rebellion.Gameplay
                 )
                 : capitalShip.Bombardment;
             int starfighterStrength = capitalShip
-                .GetChildren<Starfighter>()
+                .GetAssignedUnits<Starfighter>()
                 .Where(IsCommittedBombardmentUnit)
                 .Sum(starfighter =>
                     useCurrentCondition
@@ -504,7 +504,7 @@ namespace Rebellion.Gameplay
         internal static List<CapitalShip> GetActiveCapitalShips(IEnumerable<Fleet> fleets)
         {
             return fleets
-                .SelectMany(fleet => fleet.GetChildren<CapitalShip>())
+                .SelectMany(fleet => fleet.GetOperationalCapitalShips())
                 .Where(IsActiveBombardmentUnit)
                 .ToList();
         }

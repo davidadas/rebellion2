@@ -5,8 +5,10 @@ using Rebellion.Game;
 using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Results;
+using Rebellion.Game.Scripting;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
+using Rebellion.Gameplay.Scripting;
 using Rebellion.SceneGraph;
 
 namespace Rebellion.Tests.Gameplay
@@ -25,6 +27,39 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsNotNull(hq.Movement);
             Assert.IsFalse(origin.IsHeadquarters);
             Assert.IsNull(faction.HQInstanceID);
+        }
+
+        [Test]
+        public void TryRelocate_MobileHeadquarters_CountsForEventsOnlyAfterArrival()
+        {
+            (GameRoot game, _, Planet origin, Planet destination, Building headquarters) =
+                CreateGame(isMobile: true);
+            (HeadquartersCommands commands, MovementCommands movement) = CreateSystems(game);
+            GameResultBus results = new GameResultBus();
+            using HeadquartersObserver observer = new HeadquartersObserver(game);
+            observer.Connect(results);
+
+            bool HasHeadquarters(Planet planet) =>
+                GameConditionEvaluator.IsMet(
+                    new HasBuildingTypeConditional
+                    {
+                        PlanetInstanceID = planet.InstanceID,
+                        Type = BuildingType.Headquarters,
+                    },
+                    game
+                );
+
+            Assert.IsTrue(HasHeadquarters(origin));
+            Assert.IsFalse(HasHeadquarters(destination));
+            Assert.IsTrue(commands.TryRelocate(headquarters, destination));
+            Assert.IsFalse(HasHeadquarters(origin));
+            Assert.IsFalse(HasHeadquarters(destination));
+
+            TestMovement.AdvanceTo(headquarters.Movement, headquarters.Movement.TransitTicks - 1);
+            results.Publish(new MovementTickProcessor(movement).ProcessTick(game));
+            Assert.IsTrue(destination.IsHeadquarters);
+            Assert.IsTrue(HasHeadquarters(destination));
+            Assert.IsFalse(HasHeadquarters(origin));
         }
 
         [Test]

@@ -173,11 +173,9 @@ namespace Rebellion.Gameplay
         )
         {
             List<ManufacturingType> types = planet
-                .GetChildren<Building>()
+                .GetStationedUnits<Building>()
                 .Where(facility =>
-                    facility.IsAtAssignedContainer()
-                    && facility.ProcessRate > 0
-                    && facility.ProductionType != ManufacturingType.None
+                    facility.ProcessRate > 0 && facility.ProductionType != ManufacturingType.None
                 )
                 .Select(facility => facility.ProductionType)
                 .Distinct()
@@ -270,12 +268,8 @@ namespace Rebellion.Gameplay
         )
         {
             List<Building> productionFacilities = planet
-                .GetChildren<Building>()
-                .Where(facility =>
-                    facility.ProductionType == type
-                    && facility.IsAtAssignedContainer()
-                    && facility.ProcessRate > 0
-                )
+                .GetStationedUnits<Building>()
+                .Where(facility => facility.ProductionType == type && facility.ProcessRate > 0)
                 .ToList();
 
             long usefulPointCount =

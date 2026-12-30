@@ -103,7 +103,7 @@ namespace Rebellion.Gameplay
                             )
                         );
 
-                var displaced = ship.GetChildren<IMovable>(includeDisabled: true)
+                List<IMovable> displaced = ship.GetAssignedUnits<IMovable>(includeDisabled: true)
                     .Where(unit =>
                         MovementQueries.GetMovementControlOwner(unit) != ship.OwnerInstanceID
                     )
@@ -240,7 +240,7 @@ namespace Rebellion.Gameplay
                 return;
 
             List<IMovable> inboundUnits = result
-                .Planet.GetChildren<IMovable>(recursive: true, includeDisabled: true)
+                .Planet.GetAssignedUnits<IMovable>(recursive: true, includeDisabled: true)
                 .Where(unit => unit.Movement != null)
                 .Where(unit => unit.IsActive() || unit is Building hq && IsInboundHeadquarters(hq))
                 .Where(unit => unit.GetOwnerInstanceID() != blockadingOwner)
@@ -581,7 +581,7 @@ namespace Rebellion.Gameplay
                 ?? liveFleet?.GetParentOfType<Planet>()
                 ?? previousFleet?.GetLastParent() as Planet;
             List<IMovable> survivors = removedShip
-                .GetChildren<IMovable>(includeDisabled: true)
+                .GetAssignedUnits<IMovable>(includeDisabled: true)
                 .Where(occupant => !removedInstanceIds.Contains(occupant.InstanceID))
                 .Where(occupant =>
                     occupant switch

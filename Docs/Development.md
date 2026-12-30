@@ -56,6 +56,22 @@ artwork inside a centered 37 × 37 layout area. A 37 × 37 icon fills the area
 at its native size. Higher-resolution replacements fit the same area, preserving
 their aspect ratio and point sampling.
 
+## Unit presence
+
+A moving unit is assigned to its destination before it arrives. Use
+`GetStationedUnits<T>()` for units at a planet and `GetEmbarkedUnits<T>()`
+for passengers aboard a ship. Passengers stay aboard when the ship travels.
+Fleet rosters used for combat exclude ships that have yet to join the fleet.
+
+Use `GetAssignedUnits<T>()` for reservations and lists that include incoming
+units or unfinished construction. When forecasting a battle, check that
+both a passenger and its carrier will arrive in time. The AI uses the
+faction's observations for enemy forces.
+
+The REB0020 lint rule flags direct unit lookups through `GetChildren` in
+gameplay, AI, UI, missions, messages and results. Choose the query that
+matches what the caller needs.
+
 ## Intelligence arrival estimates
 
 Units revealed in transit by espionage are assumed to have arrived once their

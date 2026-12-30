@@ -525,11 +525,10 @@ namespace Rebellion.Gameplay.Scripting
                 return false;
 
             HashSet<string> missing = new(definition.TypeIDs, StringComparer.Ordinal);
-            foreach (Starfighter fighter in planet.GetChildren<Starfighter>(recursive: true))
+            foreach (Starfighter fighter in planet.GetAssignedUnits<Starfighter>(recursive: true))
                 if (
                     fighter.OwnerInstanceID == definition.OwnerFactionInstanceID
-                    && fighter.ManufacturingStatus == ManufacturingStatus.Complete
-                    && ((IMovable)fighter).GetTransitMovement() == null
+                    && fighter.IsPresentAtDestination()
                     && missing.Remove(fighter.TypeID)
                     && missing.Count == 0
                 )
@@ -555,11 +554,11 @@ namespace Rebellion.Gameplay.Scripting
                 "HasBuildingType"
             );
             return planet
-                    ?.GetChildren<Building>(includeDisabled: true)
+                    ?.GetAssignedUnits<Building>(includeDisabled: true)
                     .Any(building =>
                         building.IsEnabled
                         && building.BuildingType == definition.Type
-                        && building.ManufacturingStatus == ManufacturingStatus.Complete
+                        && building.IsAtAssignedContainer()
                     ) == true;
         }
 

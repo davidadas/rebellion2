@@ -164,7 +164,7 @@ namespace Rebellion.Gameplay
             Fleet fleet = null
         )
         {
-            occupants ??= planet.GetChildren<IMissionParticipant>();
+            occupants ??= planet.GetAssignedUnits<IMissionParticipant>();
             var parties = occupants
                 .OfType<IMissionParticipant>()
                 .Where(unit =>

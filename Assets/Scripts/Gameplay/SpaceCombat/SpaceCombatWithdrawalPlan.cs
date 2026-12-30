@@ -375,7 +375,7 @@ namespace Rebellion.Gameplay
         )
         {
             return (ships ?? Array.Empty<CapitalShip>())
-                .SelectMany(ship => ship.GetChildren<Starfighter>())
+                .SelectMany(ship => ship.GetEmbarkedUnits<Starfighter>())
                 .Concat(SpaceCombatQueries.GetActivePlanetStarfighters(planet, ownerInstanceId))
                 .Where(SpaceCombatQueries.IsActiveStarfighter)
                 .Distinct()
@@ -415,7 +415,7 @@ namespace Rebellion.Gameplay
             {
                 foreach (
                     Starfighter fighter in carrier
-                        .GetChildren<Starfighter>()
+                        .GetEmbarkedUnits<Starfighter>()
                         .Where(fighter =>
                             fighter.GetOperationalHyperdrive() <= 0
                             && recoverableFighters?.Contains(fighter) == true

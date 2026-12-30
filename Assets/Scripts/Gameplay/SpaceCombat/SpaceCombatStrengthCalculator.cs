@@ -41,7 +41,7 @@ namespace Rebellion.Gameplay
                     fleet.GetOwnerInstanceID()
                 );
             return fleet
-                .GetChildren<CapitalShip>()
+                .GetOperationalCapitalShips()
                 .Sum(ship => GetCapitalShipCombatValueAgainstCapitalShips(ship, config, modifiers));
         }
 
@@ -73,8 +73,10 @@ namespace Rebellion.Gameplay
                 officers.AddRange(transfersByReceiver[ship].OfType<Officer>());
             }
 
-            SpaceCombatCommandModifiers modifiers =
-                SpaceCombatCommands.GetDepartingCommandModifiers(officers, ownerInstanceId);
+            SpaceCombatCommandModifiers modifiers = SpaceCombatCommands.GetFleetCommandModifiers(
+                officers,
+                ownerInstanceId
+            );
             int strength = 0;
             foreach (CapitalShip ship in ships)
             {
@@ -88,35 +90,85 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Returns completed ships' strength once their observed travel has finished.
+        /// Measures a fleet from its observed assignments at the expected encounter time.
         /// </summary>
-        /// <param name="fleet">The observed fleet.</param>
-        /// <param name="config">The space-combat rules.</param>
-        /// <param name="arrivalTicks">Ticks available for observed movement to finish.</param>
-        /// <returns>The capital-target strength available at arrival.</returns>
-        internal static int GetFleetCombatValueAgainstCapitalShipsAtArrival(
-            Fleet fleet,
+        /// <param name="units">The observed ships and passengers in fleet order.</param>
+        /// <param name="ownerInstanceId">The fleet's controlling faction.</param>
+        /// <param name="config">The space combat rules.</param>
+        /// <param name="arrivalTicks">The travel time available to each observed unit.</param>
+        /// <returns>The fleet's combat value, firepower and fighter count.</returns>
+        internal static (
+            long Combat,
+            long CapitalFirepower,
+            long FighterFirepower,
+            int Fighters
+        ) GetFleetCapabilitiesAtArrival(
+            IReadOnlyList<IMovable> units,
+            string ownerInstanceId,
             GameConfig.SpaceCombatConfig config,
             int arrivalTicks
         )
         {
-            if (fleet == null || config == null || !HasArrived(fleet.Movement, arrivalTicks))
-                return 0;
-            SpaceCombatCommandModifiers modifiers = SpaceCombatCommands.GetCommandModifiers(
-                new[] { fleet },
-                null,
-                fleet.GetOwnerInstanceID()
-            );
-            return fleet
-                .GetChildren<CapitalShip>()
-                .Sum(ship =>
-                    GetCapitalShipCombatValueAgainstCapitalShips(
-                        ship,
-                        config,
-                        modifiers,
-                        arrivalTicks
-                    )
+            bool CanParticipate(CapitalShip ship) =>
+                IsReadyForArrival(ship, arrivalTicks)
+                && (ship.MaxHullStrength <= 0 || ship.CurrentHullStrength > 0);
+
+            IEnumerable<Officer> officers = units
+                .OfType<Officer>()
+                .Where(officer =>
+                    officer.GetParent() is CapitalShip carrier
+                    && carrier.CurrentHullStrength > 0
+                    && CanParticipate(carrier)
                 );
+            SpaceCombatCommandModifiers command = SpaceCombatCommands.GetFleetCommandModifiers(
+                officers,
+                ownerInstanceId,
+                arrivalTicks
+            );
+            long combat = 0,
+                capitalFirepower = 0,
+                fighterFirepower = 0;
+            int fighters = 0;
+            foreach (IMovable unit in units)
+            {
+                if (unit is CapitalShip ship && CanParticipate(ship))
+                {
+                    combat += CalculateCapitalShipCombatValue(
+                        ship,
+                        ship.CurrentHullStrength,
+                        config,
+                        command
+                    );
+                    capitalFirepower += GetCapitalShipFirepowerAgainstCapitalShips(ship);
+                    fighterFirepower += GetCapitalShipFirepowerAgainstStarfighters(ship, config);
+                }
+                else if (
+                    unit is Starfighter fighter
+                    && fighter.GetParent() is CapitalShip carrier
+                    && CanParticipate(carrier)
+                    && IsReadyForArrival(fighter, arrivalTicks)
+                )
+                {
+                    combat += GetCommandedStarfighterCombatValue(
+                        fighter,
+                        fighter.CurrentSquadronSize,
+                        config,
+                        command
+                    );
+                    if (fighter.CurrentSquadronSize <= 0)
+                        continue;
+                    capitalFirepower += GetStarfighterFirepowerAgainstCapitalShips(
+                        fighter,
+                        arrivalTicks
+                    );
+                    fighterFirepower += GetStarfighterFirepowerAgainstStarfighters(
+                        fighter,
+                        arrivalTicks
+                    );
+                    fighters++;
+                }
+            }
+            return (combat, capitalFirepower, fighterFirepower, fighters);
         }
 
         /// <summary>
@@ -173,7 +225,7 @@ namespace Rebellion.Gameplay
                     fleet.GetOwnerInstanceID()
                 );
             return fleet
-                .GetChildren<CapitalShip>()
+                .GetAssignedUnits<CapitalShip>()
                 .Sum(ship =>
                     GetProjectedCapitalShipCombatValueAgainstCapitalShips(ship, config, modifiers)
                 );
@@ -202,7 +254,7 @@ namespace Rebellion.Gameplay
                 return 0;
 
             return CalculateCapitalShipCombatValue(ship, ship.CurrentHullStrength, config, command)
-                + ship.GetChildren<Starfighter>()
+                + ship.GetAssignedUnits<Starfighter>()
                     .Where(fighter => fighter != null)
                     .Sum(fighter =>
                         GetReadyCarriedStarfighterCombatValue(
@@ -242,7 +294,7 @@ namespace Rebellion.Gameplay
                     ? ship.CurrentHullStrength
                     : ship.MaxHullStrength;
             return CalculateCapitalShipCombatValue(ship, hullStrength, config, command)
-                + ship.GetChildren<Starfighter>()
+                + ship.GetAssignedUnits<Starfighter>()
                     .Where(fighter => fighter != null)
                     .Sum(fighter =>
                         GetProjectedCarriedStarfighterCombatValue(fighter, config, command)

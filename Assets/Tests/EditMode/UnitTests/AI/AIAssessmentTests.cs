@@ -3610,6 +3610,99 @@ namespace Rebellion.Tests.AI
             Assert.IsNull(assessment.GetAttackTargetPlanet(fleet));
         }
 
+        [TestCase(OfficerRank.Admiral, 5, 3)]
+        [TestCase(OfficerRank.Admiral, 3, 5)]
+        [TestCase(OfficerRank.Commander, 5, 3)]
+        [TestCase(OfficerRank.Commander, 3, 5)]
+        public void GetHostileOrbitalCapabilitiesAtArrival_IncomingCommand_RequiresBothOfficerAndShip(
+            OfficerRank rank,
+            int officerTicks,
+            int shipTicks
+        )
+        {
+            GameRoot game = AITestSceneBuilder.CreateFleetPlanningGame(
+                out Faction empire,
+                out Faction rebels
+            );
+            GameConfig.SpaceCombatConfig config = game.Config.Combat.SpaceCombat;
+            config.AdmiralLeadershipDivisor = 10;
+            config.CommanderCombatDivisor = 10;
+            PlanetSector sector = AITestSceneBuilder.AddSector(game, "sector");
+            Planet planet = AITestSceneBuilder.AddPlanet(game, sector, "target", rebels.InstanceID);
+            Fleet fleet = EntityFactory.CreateFleet("fleet", rebels.InstanceID);
+            CapitalShip ship = AITestSceneBuilder.CreateCapitalShip("carrier", rebels.InstanceID);
+            Officer officer = EntityFactory.CreateOfficer("officer", rebels.InstanceID);
+            officer.CurrentRank = rank;
+            officer.SetBaseRating(SkillRating.Leadership, 50);
+            officer.SetBaseRating(SkillRating.Combat, 50);
+            game.AttachNode(fleet, planet);
+            game.AttachNode(ship, fleet);
+            game.AttachNode(
+                AITestSceneBuilder.CreateStarfighter("fighter", rebels.InstanceID),
+                ship
+            );
+            game.AttachNode(officer, ship);
+            int arrived = SpaceCombatStrengthCalculator.GetFleetCombatValueAgainstCapitalShips(
+                fleet,
+                config
+            );
+            officer.Movement = TestMovement.Create(transitTicks: officerTicks);
+            int uncommanded = SpaceCombatStrengthCalculator.GetFleetCombatValueAgainstCapitalShips(
+                fleet,
+                config
+            );
+            Assert.Greater(arrived, uncommanded);
+            ship.Movement = TestMovement.Create(transitTicks: shipTicks);
+            AITestSceneBuilder.RevealPlanet(game, empire, planet);
+            AIAssessment assessment = AITestSceneBuilder.CreateContext(game, empire).Assessment;
+
+            Assert.AreEqual(
+                shipTicks > 4 ? 0 : uncommanded,
+                assessment.GetHostileOrbitalCapabilitiesAtArrival(planet, 4).Combat
+            );
+            Assert.AreEqual(
+                arrived,
+                assessment.GetHostileOrbitalCapabilitiesAtArrival(planet, 5).Combat
+            );
+        }
+
+        [Test]
+        public void GetHostileOrbitalCapabilitiesAtArrival_UnreportedAdmiral_UsesObservedCommand()
+        {
+            GameRoot game = AITestSceneBuilder.CreateFleetPlanningGame(
+                out Faction empire,
+                out Faction rebels
+            );
+            GameConfig.SpaceCombatConfig config = game.Config.Combat.SpaceCombat;
+            config.AdmiralLeadershipDivisor = 10;
+            PlanetSector sector = AITestSceneBuilder.AddSector(game, "sector");
+            Planet planet = AITestSceneBuilder.AddPlanet(game, sector, "target", rebels.InstanceID);
+            Fleet fleet = EntityFactory.CreateFleet("fleet", rebels.InstanceID);
+            CapitalShip ship = AITestSceneBuilder.CreateCapitalShip("carrier", rebels.InstanceID);
+            game.AttachNode(fleet, planet);
+            game.AttachNode(ship, fleet);
+            int observed = SpaceCombatStrengthCalculator.GetFleetCombatValueAgainstCapitalShips(
+                fleet,
+                config
+            );
+            AITestSceneBuilder.RevealPlanet(game, empire, planet);
+            Officer admiral = EntityFactory.CreateOfficer("admiral", rebels.InstanceID);
+            admiral.CurrentRank = OfficerRank.Admiral;
+            admiral.SetBaseRating(SkillRating.Leadership, 50);
+            game.AttachNode(admiral, ship);
+            Assert.Greater(
+                SpaceCombatStrengthCalculator.GetFleetCombatValueAgainstCapitalShips(fleet, config),
+                observed
+            );
+
+            AIAssessment assessment = AITestSceneBuilder.CreateContext(game, empire).Assessment;
+
+            Assert.AreEqual(
+                observed,
+                assessment.GetHostileOrbitalCapabilitiesAtArrival(planet, 5).Combat
+            );
+        }
+
         [Test]
         public void GetHostileOrbitalCapabilitiesAtArrival_HiddenReinforcements_UsesObservedFirepower()
         {

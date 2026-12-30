@@ -78,7 +78,7 @@ namespace Rebellion.AI.Proposals
                 return;
             }
 
-            if (Ships.Count == 1 && Fleet.GetChildren<CapitalShip>().Count == 1)
+            if (Ships.Count == 1 && Fleet.GetAssignedUnits<CapitalShip>().Count == 1)
             {
                 Fleet.RoleType = FleetRoleType.Colonization;
                 return;

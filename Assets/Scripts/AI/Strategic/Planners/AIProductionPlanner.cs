@@ -2867,13 +2867,15 @@ namespace Rebellion.AI.Planners
 
             if (typeof(T) == typeof(Starfighter))
                 count = fleet
-                    .GetStarfighters()
+                    .GetAssignedStarfighters()
                     .Count(starfighter => starfighter.GetTypeID() == typeId);
             else if (typeof(T) == typeof(Regiment))
-                count = fleet.GetRegiments().Count(regiment => regiment.GetTypeID() == typeId);
+                count = fleet
+                    .GetAssignedRegiments()
+                    .Count(regiment => regiment.GetTypeID() == typeId);
             else if (typeof(T) == typeof(CapitalShip))
                 count = fleet
-                    .GetChildren<CapitalShip>()
+                    .GetAssignedUnits<CapitalShip>()
                     .Count(capitalShip => capitalShip.GetTypeID() == typeId);
 
             _fleetUnitCounts.Add(key, count);
@@ -2894,7 +2896,7 @@ namespace Rebellion.AI.Planners
                 return hasIonStarfighter;
 
             hasIonStarfighter = fleet
-                .GetStarfighters()
+                .GetAssignedStarfighters()
                 .Any(starfighter => starfighter.IonCannon > 0);
             _fleetHasIonStarfighters.Add(fleet.InstanceID, hasIonStarfighter);
             return hasIonStarfighter;
@@ -2919,7 +2921,7 @@ namespace Rebellion.AI.Planners
                 return hasTorpedoStarfighter;
 
             hasTorpedoStarfighter = fleet
-                .GetStarfighters()
+                .GetAssignedStarfighters()
                 .Any(starfighter => starfighter.Torpedoes > 0);
             _fleetHasTorpedoStarfighters.Add(fleet.InstanceID, hasTorpedoStarfighter);
             return hasTorpedoStarfighter;

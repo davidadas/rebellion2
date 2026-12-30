@@ -699,8 +699,8 @@ namespace Rebellion.Game.Units
         /// <summary>
         /// Returns the number of starfighters currently assigned to this ship.
         /// </summary>
-        /// <returns>The count of starfighters currently on board.</returns>
-        public int GetCurrentStarfighterCount()
+        /// <returns>The count of starfighters including reserved berths.</returns>
+        public int GetAssignedStarfighterCount()
         {
             return _starfighters.Count;
         }
@@ -927,8 +927,8 @@ namespace Rebellion.Game.Units
         /// <summary>
         /// Returns the number of regiments currently assigned to this ship.
         /// </summary>
-        /// <returns>The count of regiments currently on board.</returns>
-        public int GetCurrentRegimentCount()
+        /// <returns>The count of regiments including reserved berths.</returns>
+        public int GetAssignedRegimentCount()
         {
             return _regiments.Count;
         }

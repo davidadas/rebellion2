@@ -78,7 +78,7 @@ namespace Rebellion.AI.Proposals
                 return false;
             if (
                 Fleet
-                    .GetOfficers()
+                    .GetAssignedOfficers()
                     .Any(candidate => candidate != Officer && candidate.CurrentRank == Rank)
             )
                 return false;
@@ -88,7 +88,7 @@ namespace Rebellion.AI.Proposals
             return context.Movement != null
                 && Fleet.Movement == null
                 && !Fleet
-                    .GetOfficers()
+                    .GetAssignedOfficers()
                     .Any(candidate =>
                         candidate.Movement != null && candidate.AllowedRanks?.Contains(Rank) == true
                     )

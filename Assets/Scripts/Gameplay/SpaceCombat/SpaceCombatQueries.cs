@@ -189,11 +189,10 @@ namespace Rebellion.Gameplay
             foreach (Planet planet in _game.GetSceneNodesByType<Planet>())
             {
                 List<Fleet> fleets = planet
-                    .GetChildren<Fleet>()
+                    .GetStationedUnits<Fleet>()
                     .Where(fleet =>
                         !fleet.IsInCombat
                         && !excludedFleetIds.Contains(fleet.GetInstanceID())
-                        && fleet.Movement == null
                         && HasActiveSpaceUnits(fleet)
                     )
                     .ToList();
@@ -254,7 +253,7 @@ namespace Rebellion.Gameplay
         /// <returns>True while the battle is active or at least two sides have combat units present.</returns>
         internal static bool HasContestedOrbit(Planet planet)
         {
-            IReadOnlyList<Fleet> fleets = planet.GetChildren<Fleet>();
+            IReadOnlyList<Fleet> fleets = planet.GetAssignedUnits<Fleet>();
             return fleets.Any(fleet => fleet.IsInCombat)
                 || GetSpaceForceOwners(
                         planet,

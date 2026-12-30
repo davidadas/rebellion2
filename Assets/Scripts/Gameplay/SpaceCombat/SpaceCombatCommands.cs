@@ -175,7 +175,7 @@ namespace Rebellion.Gameplay
                 {
                     Planet planet = _game.GetSceneNodeByInstanceID<Planet>(battle.PlanetInstanceID);
                     if (planet != null)
-                        foreach (Fleet fleet in planet.GetChildren<Fleet>())
+                        foreach (Fleet fleet in planet.GetAssignedUnits<Fleet>())
                             if (
                                 battle.AttackingFactionIDs.Contains(fleet.OwnerInstanceID)
                                 || battle.DefendingFactionIDs.Contains(fleet.OwnerInstanceID)
@@ -1674,10 +1674,10 @@ namespace Rebellion.Gameplay
             {
                 Fleet fleet = assignment.Key;
                 List<CapitalShip> escapingShips = fleet
-                    .GetChildren<CapitalShip>()
+                    .GetAssignedUnits<CapitalShip>()
                     .Where(ship => plan.Contains(ship))
                     .ToList();
-                if (escapingShips.Count != fleet.GetChildren<CapitalShip>().Count)
+                if (escapingShips.Count != fleet.GetAssignedUnits<CapitalShip>().Count)
                     fleet =
                         new FleetCommands(_game).CreateFleet(
                             escapingShips,
@@ -1756,13 +1756,13 @@ namespace Rebellion.Gameplay
                 );
             }
             List<Starfighter> attackerFighters = attackerShips
-                .SelectMany(ship => ship.GetChildren<Starfighter>())
+                .SelectMany(ship => ship.GetEmbarkedUnits<Starfighter>())
                 .Concat(attackerPlanetaryFighters)
                 .Where(SpaceCombatQueries.IsActiveStarfighter)
                 .Distinct()
                 .ToList();
             List<Starfighter> defenderFighters = defenderShips
-                .SelectMany(ship => ship.GetChildren<Starfighter>())
+                .SelectMany(ship => ship.GetEmbarkedUnits<Starfighter>())
                 .Concat(defenderPlanetaryFighters)
                 .Where(SpaceCombatQueries.IsActiveStarfighter)
                 .Distinct()
@@ -1916,15 +1916,20 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Computes command ratings from officers aboard a projected departing force.
+        /// Computes command ratings from officers assigned to a projected fleet.
         /// </summary>
-        /// <param name="officers">The officers who will be aboard after transfers.</param>
+        /// <param name="officers">The officers on participating ships.</param>
         /// <param name="ownerInstanceId">The controlling faction.</param>
+        /// <param name="arrivalTicks">Time for officers to arrive, or null for immediate departure.</param>
         /// <returns>The selected officers' effective ratings.</returns>
-        internal static SpaceCombatCommandModifiers GetDepartingCommandModifiers(
-            IReadOnlyList<Officer> officers,
-            string ownerInstanceId
-        ) => CreateCommandModifiers(GetCommandOfficers(officers, null, ownerInstanceId));
+        internal static SpaceCombatCommandModifiers GetFleetCommandModifiers(
+            IEnumerable<Officer> officers,
+            string ownerInstanceId,
+            int? arrivalTicks = null
+        ) =>
+            CreateCommandModifiers(
+                GetCommandOfficers(officers, null, ownerInstanceId, arrivalTicks)
+            );
 
         /// <summary>
         /// Selects command officers from the supplied fleet and planet personnel.
@@ -1932,18 +1937,21 @@ namespace Rebellion.Gameplay
         /// <param name="fleetOfficers">The fleet's officer candidates in ship order.</param>
         /// <param name="planet">The encounter planet, if its officers are eligible.</param>
         /// <param name="ownerInstanceId">The controlling faction.</param>
+        /// <param name="arrivalTicks">The travel window, or null for current command.</param>
         /// <returns>The selected Admiral and Commander.</returns>
         private static (Officer Admiral, Officer Commander) GetCommandOfficers(
-            IReadOnlyList<Officer> fleetOfficers,
+            IEnumerable<Officer> fleetOfficers,
             Planet planet,
-            string ownerInstanceId
+            string ownerInstanceId,
+            int? arrivalTicks = null
         )
         {
             Officer admiral = SelectBestCommandOfficer(
                 fleetOfficers,
                 OfficerRank.Admiral,
                 SkillRating.Leadership,
-                ownerInstanceId
+                ownerInstanceId,
+                arrivalTicks
             );
 
             IEnumerable<Officer> commanderCandidates = (
@@ -1953,7 +1961,8 @@ namespace Rebellion.Gameplay
                 commanderCandidates,
                 OfficerRank.Commander,
                 SkillRating.Combat,
-                ownerInstanceId
+                ownerInstanceId,
+                arrivalTicks
             );
             return (admiral, commander);
         }
@@ -2008,12 +2017,14 @@ namespace Rebellion.Gameplay
         /// <param name="rank">The required command rank.</param>
         /// <param name="rating">The rating used to compare eligible officers.</param>
         /// <param name="ownerInstanceId">The required faction instance identifier.</param>
+        /// <param name="arrivalTicks">The travel window, or null for current command.</param>
         /// <returns>The selected officer, or null when no candidate is eligible.</returns>
         private static Officer SelectBestCommandOfficer(
             IEnumerable<Officer> officers,
             OfficerRank rank,
             SkillRating rating,
-            string ownerInstanceId
+            string ownerInstanceId,
+            int? arrivalTicks
         )
         {
             Officer selected = null;
@@ -2028,6 +2039,10 @@ namespace Rebellion.Gameplay
                     || candidate.IsCaptured
                     || candidate.IsRetired
                     || candidate.Movement != null
+                        && (
+                            !arrivalTicks.HasValue
+                            || candidate.Movement.TicksRemaining() > arrivalTicks.Value
+                        )
                     || candidate.IsOnMission()
                 )
                     continue;
@@ -2106,7 +2121,7 @@ namespace Rebellion.Gameplay
                 .Distinct()
                 .ToList();
             List<Starfighter> fighters = ships
-                .SelectMany(ship => ship.GetChildren<Starfighter>())
+                .SelectMany(ship => ship.GetEmbarkedUnits<Starfighter>())
                 .Concat(SpaceCombatQueries.GetActivePlanetStarfighters(planet, ownerInstanceId))
                 .Where(SpaceCombatQueries.IsActiveStarfighter)
                 .Distinct()
@@ -2387,7 +2402,7 @@ namespace Rebellion.Gameplay
                 .ToList();
             List<Starfighter> displacedFighters = participatingShips
                 .Where(destroyedCarriers.Contains)
-                .SelectMany(ship => ship.GetChildren<Starfighter>(includeDisabled: true))
+                .SelectMany(ship => ship.GetEmbarkedUnits<Starfighter>(includeDisabled: true))
                 .Where(SpaceCombatQueries.IsActiveStarfighter)
                 .Distinct()
                 .OrderBy(fighter => fighter.GetOperationalHyperdrive() > 0 ? 1 : 0)
@@ -2461,7 +2476,8 @@ namespace Rebellion.Gameplay
                 Fleet fleet in attackerFleets
                     .Concat(defenderFleets)
                     .Where(fleet =>
-                        fleet?.GetParent() != null && fleet.GetChildren<CapitalShip>().Count == 0
+                        fleet?.GetParent() != null
+                        && fleet.GetAssignedUnits<CapitalShip>().Count == 0
                     )
                     .ToList()
             )

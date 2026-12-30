@@ -353,7 +353,7 @@ public sealed class ConfirmDialogWindowController
         if (item is CapitalShip carrier)
         {
             foreach (
-                IManufacturable passenger in carrier.GetChildren<IManufacturable>(
+                IManufacturable passenger in carrier.GetAssignedUnits<IManufacturable>(
                     includeDisabled: true
                 )
             )

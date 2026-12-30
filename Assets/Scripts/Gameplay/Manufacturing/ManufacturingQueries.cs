@@ -430,7 +430,7 @@ namespace Rebellion.Gameplay
                 return FindSpecialForcesCarrier(fleet, ownerInstanceId) != null;
 
             IEnumerable<CapitalShip> carriers = fleet
-                .GetChildren<CapitalShip>()
+                .GetAssignedUnits<CapitalShip>()
                 .Where(ManufacturingRules.IsCarrierAvailable);
             if (template is Starfighter)
                 return carriers.Sum(ship => ship.GetExcessStarfighterCapacity())
@@ -528,7 +528,7 @@ namespace Rebellion.Gameplay
                 return null;
 
             return fleet
-                .GetChildren<CapitalShip>()
+                .GetAssignedUnits<CapitalShip>()
                 .FirstOrDefault(ship =>
                     ManufacturingRules.IsCarrierAvailable(ship)
                     && string.Equals(

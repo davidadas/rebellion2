@@ -162,7 +162,10 @@ namespace Rebellion.AI.Proposals
             Fleet fleet = node.GetParentOfType<Fleet>();
             if (fleet?.IsInCombat == true || fleet?.RoleType == FleetRoleType.Colonization)
                 return false;
-            if (unit is CapitalShip ship && ship.GetChildren(includeDisabled: true).Any())
+            if (
+                unit is CapitalShip ship
+                && ship.GetAssignedUnits<IMovable>(includeDisabled: true).Any()
+            )
                 return false;
             if (
                 unit is Building building
@@ -178,7 +181,7 @@ namespace Rebellion.AI.Proposals
                 && regiment.GetParent() is Planet planet
                 && !planet.IsColonized
                 && planet
-                    .GetChildren<Regiment>()
+                    .GetStationedUnits<Regiment>()
                     .Count(other =>
                         other.GetOwnerInstanceID() == context.Faction.InstanceID
                         && other.IsAtAssignedContainer()
