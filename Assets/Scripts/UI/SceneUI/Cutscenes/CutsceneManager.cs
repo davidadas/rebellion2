@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.Video;
 
 /// <summary>
@@ -25,6 +26,7 @@ public sealed class CutsceneManager : MonoBehaviour
     private AudioManager audioManager;
     private InputManager _inputManager;
     private IDisposable _shortcutSuppression;
+    private EventSystem _suspendedNavigation;
 
     private CutscenePlayer activePlayer;
     private Coroutine pendingCompletion;
@@ -327,6 +329,13 @@ public sealed class CutsceneManager : MonoBehaviour
 
         _presentationPauseApplied = true;
         _shortcutSuppression = _inputManager?.SuppressApplicationShortcuts();
+        // Space also submits the selected menu button. A pointer blocker cannot consume Submit.
+        EventSystem events = EventSystem.current;
+        if (events && events.sendNavigationEvents)
+        {
+            _suspendedNavigation = events;
+            events.sendNavigationEvents = false;
+        }
         PlaybackStarting?.Invoke();
     }
 
@@ -341,6 +350,9 @@ public sealed class CutsceneManager : MonoBehaviour
         _presentationPauseApplied = false;
         _shortcutSuppression?.Dispose();
         _shortcutSuppression = null;
+        if (_suspendedNavigation != null)
+            _suspendedNavigation.sendNavigationEvents = true;
+        _suspendedNavigation = null;
         PlaybackFinished?.Invoke();
     }
 

@@ -12,6 +12,40 @@ namespace Rebellion.Tests.UI.SceneUI.Cutscenes
     public sealed class CutscenePlayerTests : InputTestFixture
     {
         [UnityTest]
+        public IEnumerator ConfigureUrlPlayback_NoFirstFrame_FreshEscapeHoldStillSkips()
+        {
+            Keyboard keyboard = InputSystem.AddDevice<Keyboard>();
+            GameObject root = CutscenePlayerFixture.Create();
+            try
+            {
+                int completions = 0;
+                CutscenePlayer player = root.GetComponent<CutscenePlayer>();
+                player.SetSkipInput(CutsceneSkipInput.EscapeOrPrimaryPointer);
+                player.ConfigureUrlPlayback("file:///stalled.webm", () => completions++);
+                player.OnApplicationFocus(true);
+                yield return null;
+
+                double started = Time.unscaledTimeAsDouble;
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.Escape));
+                yield return null;
+                Assert.IsNull(root.GetComponentInChildren<RawImage>().texture);
+                Assert.IsNotNull(root.GetComponentInChildren<CutsceneSkipPrompt>());
+                Assert.AreEqual(0, completions);
+
+                while (completions == 0 && Time.unscaledTimeAsDouble - started < 5d)
+                    yield return null;
+
+                Assert.AreEqual(1, completions);
+                Assert.GreaterOrEqual(Time.unscaledTimeAsDouble - started, 2d);
+                Assert.IsNull(root.GetComponentInChildren<CutsceneSkipPrompt>());
+            }
+            finally
+            {
+                Object.Destroy(root);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator ConfigureUrlPlayback_PausedGameplay_RequiresFreshUninterruptedHold()
         {
             Mouse mouse = InputSystem.AddDevice<Mouse>();

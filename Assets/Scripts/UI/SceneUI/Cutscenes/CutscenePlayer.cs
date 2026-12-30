@@ -12,6 +12,8 @@ using UnityEngine.Video;
 /// </summary>
 public sealed class CutscenePlayer : MonoBehaviour
 {
+    private const double _firstFrameTimeoutSeconds = 10d;
+
     [SerializeField]
     private RawImage screen;
 
@@ -22,7 +24,8 @@ public sealed class CutscenePlayer : MonoBehaviour
     private AudioSource audioSource;
 
     private Action onFinished;
-    private bool isEnding;
+    private bool _isPlaying;
+    private double _firstFrameDeadline;
     private Color authoredScreenColor;
     private readonly CutsceneSkipHold _skipHold = new();
     private CutsceneSkipPrompt _skipPrompt;
@@ -105,7 +108,8 @@ public sealed class CutscenePlayer : MonoBehaviour
     /// <param name="finished">The completion callback for this request.</param>
     private void BeginPlayback(Action finished)
     {
-        isEnding = false;
+        _isPlaying = true;
+        _firstFrameDeadline = Time.unscaledTimeAsDouble + _firstFrameTimeoutSeconds;
         onFinished = finished;
         BlankScreen();
         if (SkipInput != CutsceneSkipInput.AnyInput && TryGetComponent(out Canvas _))
@@ -206,11 +210,11 @@ public sealed class CutscenePlayer : MonoBehaviour
     }
 
     /// <summary>
-    /// Monitors input to allow skipping the cutscene.
+    /// Allows skipping during startup and releases playback if no picture arrives.
     /// </summary>
     private void Update()
     {
-        if (isEnding)
+        if (!_isPlaying)
             return;
 
         if (IsSkipPressed())
@@ -221,6 +225,14 @@ public sealed class CutscenePlayer : MonoBehaviour
 
         if (linuxDecoder != null)
             UpdateLinuxPlayback();
+
+        // An audio-only pipeline can keep playing without a decoder error or a video frame.
+        if (
+            _isPlaying
+            && screen.texture == null
+            && Time.unscaledTimeAsDouble >= _firstFrameDeadline
+        )
+            HandlePlaybackError(videoPlayer, "Timed out waiting for the first video frame.");
     }
 
     /// <summary>
@@ -298,7 +310,7 @@ public sealed class CutscenePlayer : MonoBehaviour
     }
 
     /// <summary>
-    /// Allows one-press startup skips and times deliberate holds only once the movie is visible.
+    /// Allows one-press startup skips and fresh holds even while waiting for the first frame.
     /// </summary>
     /// <returns>
     /// True if a skip-triggering input was detected; otherwise false.
@@ -307,7 +319,7 @@ public sealed class CutscenePlayer : MonoBehaviour
     {
         if (SkipInput == CutsceneSkipInput.AnyInput)
             return AnySkipInputPressed;
-        if (screen.texture == null || !_hasFocus)
+        if (!_hasFocus)
             return false;
 
         bool skip = _skipHold.Advance(SkipInput, Time.unscaledTimeAsDouble);
@@ -421,10 +433,10 @@ public sealed class CutscenePlayer : MonoBehaviour
     /// </summary>
     private void EndCutscene()
     {
-        if (isEnding)
+        if (!_isPlaying)
             return;
 
-        isEnding = true;
+        _isPlaying = false;
 
         videoPlayer.loopPointReached -= HandleFinished;
         BlankScreen();
