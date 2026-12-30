@@ -619,7 +619,7 @@ namespace Rebellion.Tests.Gameplay.Scripting
             second.DisplayName = "Second officer";
             game.AttachNode(first, rebelPlanet);
             game.AttachNode(second, empirePlanet);
-            DuelCompletedTrigger trigger = new()
+            GameTrigger trigger = new("DuelCompleted")
             {
                 Bindings = new()
                 {

@@ -78,7 +78,7 @@ namespace Rebellion.Tests.Gameplay.Scripting
         {
             Officer officer = new Officer { InstanceID = "luke" };
             DuelResult result = new DuelResult { EncounteredOfficer = officer };
-            DuelCompletedTrigger trigger = new DuelCompletedTrigger
+            GameTrigger trigger = new GameTrigger("DuelCompleted")
             {
                 Bindings = new List<GameBinding>
                 {

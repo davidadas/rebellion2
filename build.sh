@@ -135,7 +135,6 @@ usage() {
     echo "Usage: ./build.sh [command]"
     echo ""
     echo "Commands:"
-    echo "  contracts [schema]  Generate result subscriptions and optionally update game-events.xsd"
     echo "  format    Check formatting with CSharpier"
     echo "  lint      Run Roslynator static analysis"
     echo "  test      Run EditMode and PlayMode tests via Unity"
@@ -148,14 +147,9 @@ usage() {
     exit 1
 }
 
-do_contracts() {
-    (cd "$PROJECT_PATH" && dotnet run --project Tools/ResultContracts -- "$@")
-}
-
 do_format() {
     echo "=== Format ==="
     dotnet tool restore
-    do_contracts --check
     dotnet csharpier check Assets/
     echo ""
     echo "Format check complete."
@@ -452,13 +446,6 @@ do_build() {
             ;;
     esac
 
-    local event_schema="Assets/Content/Application/Schemas/game-events.xsd"
-    if [ -f "$PROJECT_PATH/$event_schema" ]; then
-        do_contracts "$event_schema"
-    else
-        do_contracts
-    fi
-
     "$UNITY" \
         -batchmode \
         -nographics \
@@ -500,7 +487,6 @@ do_all() {
 }
 
 case "${1:-}" in
-    contracts) shift; do_contracts "$@" ;;
     format)    do_format ;;
     lint)      do_lint ;;
     test)     do_test all ;;

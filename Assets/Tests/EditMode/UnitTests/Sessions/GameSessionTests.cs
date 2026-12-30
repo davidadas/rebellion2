@@ -701,7 +701,7 @@ namespace Rebellion.Tests.Gameplay
             GameEvent previous = new GameEvent
             {
                 InstanceID = "listener",
-                Triggers = new List<GameTrigger> { new UnitCreatedTrigger() },
+                Triggers = new List<GameTrigger> { new GameTrigger("UnitCreated") },
                 Actions = new List<GameAction>
                 {
                     new SetEventVariableAction { Key = "value", Operand = 1 },
@@ -711,7 +711,7 @@ namespace Rebellion.Tests.Gameplay
             GameEvent current = new GameEvent
             {
                 InstanceID = "listener",
-                Triggers = new List<GameTrigger> { new UnitCreatedTrigger() },
+                Triggers = new List<GameTrigger> { new GameTrigger("UnitCreated") },
                 Actions = new List<GameAction>
                 {
                     new SetEventVariableAction { Key = "value", Operand = 2 },
@@ -736,7 +736,7 @@ namespace Rebellion.Tests.Gameplay
                     new GameEvent
                     {
                         InstanceID = "retired",
-                        Triggers = new List<GameTrigger> { new UnitCreatedTrigger() },
+                        Triggers = new List<GameTrigger> { new GameTrigger("UnitCreated") },
                     }
                 );
             game.EventRuntime.GetState("retired").ActivationCount = 3;
@@ -1624,7 +1624,7 @@ namespace Rebellion.Tests.Gameplay
             GameEvent anyLoss = new()
             {
                 InstanceID = "ANY_LOSS",
-                Triggers = { new HeadquartersLostTrigger() },
+                Triggers = { new GameTrigger("HeadquartersLost") },
             };
             _session.GameEventCommands.InstallDefinitions(new[] { send, reaction, anyLoss });
             List<HeadquartersLostResult> losses = new();
@@ -4099,7 +4099,10 @@ namespace Rebellion.Tests.Gameplay
                         InstanceID = "UNRELATED_SOURCE_FILTERED_ARRIVAL",
                         Triggers = new List<GameTrigger>
                         {
-                            new UnitArrivedTrigger { SourceEventInstanceID = "SOME_OTHER_EVENT" },
+                            new GameTrigger("UnitArrived")
+                            {
+                                SourceEventInstanceID = "SOME_OTHER_EVENT",
+                            },
                         },
                     }
                 );
@@ -4972,13 +4975,16 @@ namespace Rebellion.Tests.Gameplay
                 InstanceID = "HQ_LOST",
                 Triggers =
                 {
-                    new HeadquartersLostTrigger
+                    new GameTrigger("HeadquartersLost")
                     {
+                        Filters =
+                        {
+                            ["PlanetInstanceID"] = planet.InstanceID,
+                            ["DefenderFactionInstanceID"] = _faction.InstanceID,
+                            ["AttackerFactionInstanceID"] = attacker?.InstanceID,
+                            ["Outcome"] = outcome,
+                        },
                         SourceEventInstanceID = sourceEventInstanceID,
-                        PlanetInstanceID = planet.InstanceID,
-                        DefenderFactionInstanceID = _faction.InstanceID,
-                        AttackerFactionInstanceID = attacker?.InstanceID,
-                        Outcome = outcome,
                     },
                 },
             };

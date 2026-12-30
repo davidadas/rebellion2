@@ -1,23 +1,142 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using Rebellion.Game.Results;
+using Rebellion.Game.Units;
+using Rebellion.SceneGraph;
 using Rebellion.Util.Serialization;
 
 namespace Rebellion.Game.Scripting
 {
     /// <summary>
-    /// Defines a typed predicate over one concrete kind of simulation result.
+    /// An XML subscription to one exposed simulation result.
     /// </summary>
     [PersistableObject]
-    public abstract class GameTrigger
+    public sealed class GameTrigger : IXmlAttributeRecord
     {
         [PersistableIgnore]
-        internal abstract Type ResultType { get; }
+        internal ResultContract Contract { get; private set; }
+
+        [PersistableIgnore]
+        internal Type ResultType => Contract.ResultType;
+
+        [PersistableIgnore]
+        internal Dictionary<string, object> Filters { get; } = new();
 
         [PersistableAttribute]
         public string SourceEventInstanceID { get; set; }
-
-        // Trigger Bindings.
+        public MissionParticipantFilter Participants { get; set; }
         public List<GameBinding> Bindings { get; set; } = new List<GameBinding>();
+
+        string IXmlAttributeRecord.ElementName
+        {
+            get => Contract.Name;
+            set =>
+                Contract = ResultContract.All.TryGetValue(value, out var contract)
+                    ? contract
+                    : throw new InvalidOperationException($"Unknown result '{value}'.");
+        }
+        IEnumerable<KeyValuePair<string, object>> IXmlAttributeRecord.Attributes => Filters;
+
+        /// <summary>
+        /// Creates an empty subscription for XML deserialization.
+        /// </summary>
+        public GameTrigger() { }
+
+        /// <summary>
+        /// Subscribes to an exposed result.
+        /// </summary>
+        /// <param name="name">Published XML name.</param>
+        public GameTrigger(string name) => Contract = ResultContract.All[name];
+
+        /// <summary>
+        /// Reads a typed filter for the selected result.
+        /// </summary>
+        /// <param name="name">Filter name.</param>
+        /// <param name="value">XML value.</param>
+        void IXmlAttributeRecord.ReadAttribute(string name, string value)
+        {
+            if (!Contract.Filters.TryGetValue(name, out var filter))
+                throw new InvalidOperationException(
+                    $"Unknown filter '{name}' on '{Contract.Name}'."
+                );
+            Filters.Add(name, TypeHelper.ConvertToScalar(value, filter.Type));
+        }
+    }
+
+    /// <summary>
+    /// Discovers published result fields once and shares them across subscriptions.
+    /// </summary>
+    public sealed class ResultContract
+    {
+        public static IReadOnlyDictionary<string, ResultContract> All { get; } =
+            typeof(GameResult)
+                .Assembly.GetTypes()
+                .Where(t =>
+                    typeof(GameResult).IsAssignableFrom(t)
+                    && t.IsDefined(typeof(ScriptResultAttribute), false)
+                )
+                .Select(t => new ResultContract(t))
+                .ToDictionary(c => c.Name, StringComparer.Ordinal);
+
+        public string Name { get; }
+        internal Type ResultType { get; }
+        public IReadOnlyDictionary<string, Type> Arguments { get; }
+        private readonly Dictionary<string, PropertyInfo> _arguments = new();
+        internal Dictionary<string, (Type Type, PropertyInfo Property)> Filters { get; } = new();
+
+        /// <summary>
+        /// Indexes only explicitly published fields.
+        /// </summary>
+        /// <param name="type">Annotated simulation result type.</param>
+        private ResultContract(Type type)
+        {
+            ResultType = type;
+            Name = type.GetCustomAttribute<ScriptResultAttribute>().Name;
+            foreach (
+                var property in type.GetProperties(
+                    BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic
+                )
+            )
+            {
+                var field = property.GetCustomAttribute<ScriptFieldAttribute>();
+                if (field == null)
+                    continue;
+                if (field.Argument != null)
+                    _arguments.Add(field.Argument, property);
+                if (field.Filter == null)
+                    continue;
+                Type scalar = property.PropertyType;
+                if (field.RankLabel)
+                {
+                    if (scalar != typeof(int))
+                        throw new InvalidOperationException(
+                            $"Expected an integer force rank for '{field.Filter}'."
+                        );
+                    scalar = typeof(ForceRankLabel);
+                }
+                else if (
+                    typeof(IGameEntity).IsAssignableFrom(scalar)
+                    || typeof(IEnumerable<IGameEntity>).IsAssignableFrom(scalar)
+                )
+                    scalar = typeof(string);
+                Filters.Add(field.Filter, (scalar, property));
+            }
+            Arguments = _arguments.ToDictionary(p => p.Key, p => p.Value.PropertyType);
+        }
+
+        /// <summary>
+        /// Looks up a published binding without exposing unrelated result data.
+        /// </summary>
+        /// <param name="name">Argument name.</param>
+        /// <returns>The property supplying the argument.</returns>
+        internal PropertyInfo Argument(string name) =>
+            name != null && _arguments.TryGetValue(name, out var property)
+                ? property
+                : throw new InvalidOperationException(
+                    $"Trigger result '{ResultType.Name}' does not expose argument '{name}'."
+                );
     }
 
     /// <summary>

@@ -574,7 +574,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             {
                 InstanceID = "triggered-event",
                 MaximumActivations = 1,
-                Triggers = new List<GameTrigger> { new DuelCompletedTrigger() },
+                Triggers = new List<GameTrigger> { new GameTrigger("DuelCompleted") },
                 Actions = new List<GameAction>
                 {
                     new SetEventVariableAction { Key = "triggered-event-fired", Operand = 1 },

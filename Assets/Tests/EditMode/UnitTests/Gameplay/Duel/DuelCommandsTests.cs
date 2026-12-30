@@ -39,7 +39,7 @@ namespace Rebellion.Tests.Gameplay
                     new GameEvent
                     {
                         InstanceID = "completion",
-                        Triggers = new List<GameTrigger> { new DuelCompletedTrigger() },
+                        Triggers = new List<GameTrigger> { new GameTrigger("DuelCompleted") },
                         Actions = new List<GameAction>
                         {
                             new IncreaseForceRankAction { OfficerInstanceID = "first", Amount = 3 },

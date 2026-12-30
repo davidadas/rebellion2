@@ -937,7 +937,7 @@ namespace Rebellion.Tests.Gameplay
                     new GameEvent
                     {
                         InstanceID = "recovery-duel",
-                        Triggers = new() { new DuelCompletedTrigger() },
+                        Triggers = new() { new GameTrigger("DuelCompleted") },
                         Actions = new()
                         {
                             new SetEventVariableAction
@@ -4093,9 +4093,9 @@ namespace Rebellion.Tests.Gameplay
                         InstanceID = "follow-up",
                         Triggers =
                         {
-                            new UnitDestroyedTrigger
+                            new GameTrigger("UnitDestroyed")
                             {
-                                UnitInstanceID = fighter.InstanceID,
+                                Filters = { ["UnitInstanceID"] = fighter.InstanceID },
                                 SourceEventInstanceID = "strike",
                             },
                         },

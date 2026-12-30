@@ -290,7 +290,7 @@ namespace Rebellion.Tests.Gameplay.Scripting
         {
             Officer officer = new Officer { InstanceID = "officer" };
             DuelResult result = new DuelResult { EncounteredOfficer = officer };
-            DuelCompletedTrigger trigger = new DuelCompletedTrigger
+            GameTrigger trigger = new GameTrigger("DuelCompleted")
             {
                 Bindings =
                 {
@@ -325,7 +325,7 @@ namespace Rebellion.Tests.Gameplay.Scripting
                 Attacker = attacker,
                 Headquarters = headquarters,
             };
-            HeadquartersLostTrigger trigger = new HeadquartersLostTrigger
+            GameTrigger trigger = new GameTrigger("HeadquartersLost")
             {
                 Bindings =
                 {
@@ -364,7 +364,7 @@ namespace Rebellion.Tests.Gameplay.Scripting
                 EncounteredOfficer = first,
                 OpposingOfficer = second,
             };
-            DuelCompletedTrigger trigger = new DuelCompletedTrigger
+            GameTrigger trigger = new GameTrigger("DuelCompleted")
             {
                 Bindings =
                 {

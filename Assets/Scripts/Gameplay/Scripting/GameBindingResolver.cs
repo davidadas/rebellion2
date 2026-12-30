@@ -28,7 +28,6 @@ namespace Rebellion.Gameplay.Scripting
             string sourceDescription
         )
         {
-            _ = GameTriggerMatcher.GetResultType(trigger);
             Dictionary<string, Type> triggerBindings = new(StringComparer.Ordinal);
             foreach (GameBinding binding in trigger.Bindings)
             {
@@ -37,7 +36,7 @@ namespace Rebellion.Gameplay.Scripting
                     || string.IsNullOrWhiteSpace(binding.As)
                     || !triggerBindings.TryAdd(
                         binding.As,
-                        GameTriggerMatcher.GetBindingType(trigger, binding.Argument)
+                        trigger.Contract.Argument(binding.Argument).PropertyType
                     )
                 )
                     throw new InvalidOperationException(
@@ -101,11 +100,10 @@ namespace Rebellion.Gameplay.Scripting
         {
             foreach (GameBinding binding in definition.Bindings)
             {
-                GameTriggerArgument argument = GameTriggerArguments.Get(
-                    GameTriggerMatcher.GetResultType(definition),
-                    binding.Argument
+                context.Bind(
+                    binding.As,
+                    definition.Contract.Argument(binding.Argument).GetValue(result)
                 );
-                context.Bind(binding.As, argument.Resolve(result));
             }
         }
 

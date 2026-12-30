@@ -1,18 +1,14 @@
 using System;
-using System.Diagnostics;
 
 namespace Rebellion.Game.Results
 {
     /// <summary>
-    /// Opts a result into authored events under a permanent XML name. The generator reads
-    /// these annotations from source, so player builds need no attribute discovery.
+    /// Opts a result into authored events under a permanent XML name.
     /// </summary>
-    [Conditional("GENERATE_SCRIPT_CONTRACTS")]
     [AttributeUsage(AttributeTargets.Class, Inherited = false)]
     internal sealed class ScriptResultAttribute : Attribute
     {
         internal string Name { get; }
-        public bool Predicate { get; set; }
 
         /// <summary>
         /// Names the result contract.
@@ -24,12 +20,12 @@ namespace Rebellion.Game.Results
     /// <summary>
     /// Exposes a result property or a typed projection to the binding and filter catalogs.
     /// </summary>
-    [Conditional("GENERATE_SCRIPT_CONTRACTS")]
-    [AttributeUsage(AttributeTargets.Property | AttributeTargets.Method)]
+    [AttributeUsage(AttributeTargets.Property)]
     internal sealed class ScriptFieldAttribute : Attribute
     {
         internal string Argument { get; }
         internal string Filter { get; }
+        public bool RankLabel { get; set; }
 
         /// <summary>
         /// Declares the external names independently of the C# member name.
@@ -40,28 +36,6 @@ namespace Rebellion.Game.Results
         {
             Argument = argument;
             Filter = filter;
-        }
-    }
-
-    /// <summary>
-    /// Declares a filter evaluated by a result-specific predicate.
-    /// </summary>
-    [Conditional("GENERATE_SCRIPT_CONTRACTS")]
-    [AttributeUsage(AttributeTargets.Class, AllowMultiple = true)]
-    internal sealed class ScriptFilterAttribute : Attribute
-    {
-        internal string Name { get; }
-        internal Type FilterType { get; }
-
-        /// <summary>
-        /// Describes the serialized predicate input.
-        /// </summary>
-        /// <param name="name">XML field name.</param>
-        /// <param name="type">Filter type.</param>
-        public ScriptFilterAttribute(string name, Type type)
-        {
-            Name = name;
-            FilterType = type;
         }
     }
 }

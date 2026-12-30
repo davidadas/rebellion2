@@ -18,15 +18,11 @@ namespace Rebellion.Tests.Gameplay.Scripting
     public class GameTriggerMatcherTests
     {
         [Test]
-        public void GetBindingArguments_GeneratedSubscriptions_RoundTripAndOmitPrivateFields()
+        public void GetBindingArguments_PublishedResults_RoundTripAndOmitPrivateFields()
         {
             GameEvent definition = new()
             {
-                Triggers = typeof(GameTrigger)
-                    .Assembly.GetTypes()
-                    .Where(type => !type.IsAbstract && typeof(GameTrigger).IsAssignableFrom(type))
-                    .Select(type => (GameTrigger)Activator.CreateInstance(type))
-                    .ToList(),
+                Triggers = ResultContract.All.Keys.Select(name => new GameTrigger(name)).ToList(),
             };
             foreach (GameTrigger trigger in definition.Triggers)
                 trigger.SourceEventInstanceID = "origin";
@@ -36,14 +32,14 @@ namespace Rebellion.Tests.Gameplay.Scripting
             );
 
             CollectionAssert.AreEqual(
-                definition.Triggers.Select(trigger => trigger.GetType()),
-                restored.Triggers.Select(trigger => trigger.GetType())
+                definition.Triggers.Select(trigger => trigger.ResultType),
+                restored.Triggers.Select(trigger => trigger.ResultType)
             );
             foreach (GameTrigger trigger in restored.Triggers)
             {
                 Assert.AreEqual("origin", trigger.SourceEventInstanceID);
                 Assert.IsTrue(typeof(GameResult).IsAssignableFrom(trigger.ResultType));
-                var arguments = GameTriggerMatcher.GetBindingArguments(trigger);
+                var arguments = trigger.Contract.Arguments;
                 Assert.IsFalse(arguments.ContainsKey(nameof(GameResult.ReportContext)));
                 Assert.IsFalse(arguments.ContainsKey(nameof(GameResult.Tick)));
             }
@@ -52,10 +48,13 @@ namespace Rebellion.Tests.Gameplay.Scripting
         [Test]
         public void Matches_ManufacturingIdle_FiltersSourceAndEntityAndResolvesTypedArguments()
         {
-            var trigger = new ManufacturingIdleTrigger
+            var trigger = new GameTrigger("ManufacturingIdle")
             {
-                ProductionPlanetInstanceID = "base",
-                ManufacturingType = ManufacturingType.Troop,
+                Filters =
+                {
+                    ["ProductionPlanetInstanceID"] = "base",
+                    ["ManufacturingType"] = ManufacturingType.Troop,
+                },
                 SourceEventInstanceID = "order",
             };
             var result = new ManufacturingIdleResult
@@ -70,28 +69,31 @@ namespace Rebellion.Tests.Gameplay.Scripting
             result.SourceEventInstanceID = "order";
             result.ManufacturingType = ManufacturingType.Ship;
             Assert.IsFalse(GameTriggerMatcher.Matches(trigger, result));
-            trigger.ManufacturingType = null;
+            trigger.Filters.Remove("ManufacturingType");
             result.ProductionPlanet = null;
             Assert.IsFalse(GameTriggerMatcher.Matches(trigger, result));
             Assert.IsFalse(GameTriggerMatcher.Matches(trigger, new ManufacturingDeployedResult()));
-            var arguments = GameTriggerMatcher.GetArgumentsByName("ManufacturingIdle");
+            var arguments = ResultContract.All["ManufacturingIdle"].Arguments;
             Assert.AreEqual(typeof(Planet), arguments["ProductionPlanet"]);
             Assert.AreEqual(typeof(ManufacturingType), arguments["ManufacturingType"]);
             Assert.AreEqual(
                 ManufacturingType.Ship,
-                GameTriggerArguments.Get(trigger.ResultType, "ManufacturingType").Resolve(result)
+                trigger.Contract.Argument("ManufacturingType").GetValue(result)
             );
-            Assert.IsEmpty(GameTriggerMatcher.GetArgumentsByName("GameResult"));
+            Assert.IsFalse(ResultContract.All.ContainsKey("GameResult"));
         }
 
         [Test]
         public void Matches_PlanetOwnershipChangedTrigger_AppliesOwnershipFilters()
         {
-            PlanetOwnershipChangedTrigger trigger = new PlanetOwnershipChangedTrigger
+            GameTrigger trigger = new GameTrigger("PlanetOwnershipChanged")
             {
-                PlanetInstanceID = "planet",
-                NewOwnerFactionInstanceID = "alliance",
-                Reason = PlanetOwnershipChangeReason.PopularSupport,
+                Filters =
+                {
+                    ["PlanetInstanceID"] = "planet",
+                    ["NewOwnerFactionInstanceID"] = "alliance",
+                    ["Reason"] = PlanetOwnershipChangeReason.PopularSupport,
+                },
             };
             PlanetOwnershipChangedResult result = new PlanetOwnershipChangedResult
             {
@@ -108,10 +110,13 @@ namespace Rebellion.Tests.Gameplay.Scripting
         [Test]
         public void Matches_IntelligenceRevealedTrigger_AppliesRecipientAndObservationFilters()
         {
-            IntelligenceRevealedTrigger trigger = new IntelligenceRevealedTrigger
+            GameTrigger trigger = new GameTrigger("IntelligenceRevealed")
             {
-                RecipientFactionInstanceID = "alliance",
-                ObservationInstanceID = "planet",
+                Filters =
+                {
+                    ["RecipientFactionInstanceID"] = "alliance",
+                    ["ObservationInstanceID"] = "planet",
+                },
             };
             IntelligenceRevealedResult result = new IntelligenceRevealedResult
             {
@@ -127,9 +132,9 @@ namespace Rebellion.Tests.Gameplay.Scripting
         [Test]
         public void Matches_MaintenanceRequiredTrigger_AppliesFactionFilter()
         {
-            MaintenanceRequiredTrigger trigger = new MaintenanceRequiredTrigger
+            GameTrigger trigger = new GameTrigger("MaintenanceRequired")
             {
-                FactionInstanceID = "alliance",
+                Filters = { ["FactionInstanceID"] = "alliance" },
             };
             MaintenanceRequiredResult result = new MaintenanceRequiredResult
             {
@@ -144,12 +149,15 @@ namespace Rebellion.Tests.Gameplay.Scripting
         [Test]
         public void Matches_HeadquartersLostTrigger_AppliesOutcomeAndFactionFilters()
         {
-            HeadquartersLostTrigger trigger = new HeadquartersLostTrigger
+            GameTrigger trigger = new GameTrigger("HeadquartersLost")
             {
-                PlanetInstanceID = "planet",
-                DefenderFactionInstanceID = "alliance",
-                AttackerFactionInstanceID = "empire",
-                Outcome = HeadquartersLossOutcome.Destroyed,
+                Filters =
+                {
+                    ["PlanetInstanceID"] = "planet",
+                    ["DefenderFactionInstanceID"] = "alliance",
+                    ["AttackerFactionInstanceID"] = "empire",
+                    ["Outcome"] = HeadquartersLossOutcome.Destroyed,
+                },
                 SourceEventInstanceID = "event",
             };
             HeadquartersDestroyedResult result = new HeadquartersDestroyedResult
@@ -161,16 +169,16 @@ namespace Rebellion.Tests.Gameplay.Scripting
             };
 
             Assert.IsTrue(GameTriggerMatcher.Matches(trigger, result));
-            trigger.Outcome = HeadquartersLossOutcome.Captured;
+            trigger.Filters["Outcome"] = HeadquartersLossOutcome.Captured;
             Assert.IsFalse(GameTriggerMatcher.Matches(trigger, result));
         }
 
         [Test]
         public void GetBindingArguments_HeadquartersLostTrigger_ExposesLossContext()
         {
-            IReadOnlyDictionary<string, Type> arguments = GameTriggerMatcher.GetBindingArguments(
-                new HeadquartersLostTrigger()
-            );
+            IReadOnlyDictionary<string, Type> arguments = ResultContract
+                .All["HeadquartersLost"]
+                .Arguments;
 
             Assert.AreEqual(typeof(Planet), arguments["Planet"]);
             Assert.AreEqual(typeof(Faction), arguments["Defender"]);
@@ -183,9 +191,9 @@ namespace Rebellion.Tests.Gameplay.Scripting
         public void Matches_MissionStartedTrigger_AppliesTypeAndParticipantFilters()
         {
             Officer officer = new Officer { InstanceID = "officer" };
-            MissionStartedTrigger trigger = new MissionStartedTrigger
+            GameTrigger trigger = new GameTrigger("MissionStarted")
             {
-                MissionTypeID = DiplomacyMission.MissionTypeID,
+                Filters = { ["MissionTypeID"] = DiplomacyMission.MissionTypeID },
                 Participants = new MissionParticipantFilter
                 {
                     Selectors = new List<GameSelector>
@@ -213,7 +221,7 @@ namespace Rebellion.Tests.Gameplay.Scripting
                 InstanceID = "special-forces",
                 OwnerInstanceID = "alliance",
             };
-            MissionStartedTrigger trigger = new MissionStartedTrigger
+            GameTrigger trigger = new GameTrigger("MissionStarted")
             {
                 Participants = new MissionParticipantFilter
                 {
@@ -243,10 +251,9 @@ namespace Rebellion.Tests.Gameplay.Scripting
         [Test]
         public void Matches_OfficerCaptureChangedTrigger_AppliesOfficerAndStateFilters()
         {
-            OfficerCaptureChangedTrigger trigger = new OfficerCaptureChangedTrigger
+            GameTrigger trigger = new GameTrigger("OfficerCaptureChanged")
             {
-                OfficerInstanceID = "han",
-                IsCaptured = true,
+                Filters = { ["OfficerInstanceID"] = "han", ["IsCaptured"] = true },
             };
             OfficerCaptureStateResult result = new OfficerCaptureStateResult
             {
@@ -262,10 +269,13 @@ namespace Rebellion.Tests.Gameplay.Scripting
         [Test]
         public void Matches_ForceDiscoveryChangedTrigger_AppliesOfficerAndEventTypeFilters()
         {
-            ForceDiscoveryChangedTrigger trigger = new ForceDiscoveryChangedTrigger
+            GameTrigger trigger = new GameTrigger("ForceDiscoveryChanged")
             {
-                OfficerInstanceID = "luke",
-                EventType = ForceEventType.ForceUserDiscovered,
+                Filters =
+                {
+                    ["OfficerInstanceID"] = "luke",
+                    ["EventType"] = ForceEventType.ForceUserDiscovered,
+                },
             };
             ForceDiscoveryResult result = new ForceDiscoveryResult
             {
@@ -281,10 +291,9 @@ namespace Rebellion.Tests.Gameplay.Scripting
         [Test]
         public void Matches_UnitArrivedTrigger_AppliesIdentityAndDestinationFilters()
         {
-            UnitArrivedTrigger trigger = new UnitArrivedTrigger
+            GameTrigger trigger = new GameTrigger("UnitArrived")
             {
-                UnitInstanceID = "officer",
-                DestinationInstanceID = "planet",
+                Filters = { ["UnitInstanceID"] = "officer", ["DestinationInstanceID"] = "planet" },
             };
             UnitArrivedResult result = new UnitArrivedResult
             {
@@ -303,10 +312,9 @@ namespace Rebellion.Tests.Gameplay.Scripting
             UnitDestructionReason reason
         )
         {
-            UnitDestroyedTrigger trigger = new UnitDestroyedTrigger
+            GameTrigger trigger = new GameTrigger("UnitDestroyed")
             {
-                UnitInstanceID = "unit",
-                Reason = reason,
+                Filters = { ["UnitInstanceID"] = "unit", ["Reason"] = reason },
             };
 
             Assert.IsTrue(GameTriggerMatcher.Matches(trigger, result));
@@ -315,10 +323,13 @@ namespace Rebellion.Tests.Gameplay.Scripting
         [Test]
         public void Matches_DuelCompletedTrigger_AppliesOfficerAndSourceFilters()
         {
-            DuelCompletedTrigger trigger = new DuelCompletedTrigger
+            GameTrigger trigger = new GameTrigger("DuelCompleted")
             {
-                FirstOfficerInstanceID = "luke",
-                SecondOfficerInstanceID = "vader",
+                Filters =
+                {
+                    ["FirstOfficerInstanceID"] = "luke",
+                    ["SecondOfficerInstanceID"] = "vader",
+                },
                 SourceEventInstanceID = "encounter",
             };
             DuelResult result = new DuelResult
@@ -336,11 +347,14 @@ namespace Rebellion.Tests.Gameplay.Scripting
         [Test]
         public void Matches_BombardmentCompletedTrigger_AppliesOutcomeFilters()
         {
-            BombardmentCompletedTrigger trigger = new BombardmentCompletedTrigger
+            GameTrigger trigger = new GameTrigger("BombardmentCompleted")
             {
-                PlanetInstanceID = "planet",
-                Type = BombardmentType.DestroyPlanet,
-                PlanetDestroyed = true,
+                Filters =
+                {
+                    ["PlanetInstanceID"] = "planet",
+                    ["Type"] = BombardmentType.DestroyPlanet,
+                    ["PlanetDestroyed"] = true,
+                },
             };
             BombardmentResult result = new BombardmentResult
             {

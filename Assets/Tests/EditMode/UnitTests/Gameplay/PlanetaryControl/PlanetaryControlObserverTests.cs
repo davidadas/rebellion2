@@ -990,7 +990,7 @@ namespace Rebellion.Tests.Gameplay
                         new GameEvent
                         {
                             InstanceID = "patrol-injury",
-                            Triggers = new() { new DuelCompletedTrigger() },
+                            Triggers = new() { new GameTrigger("DuelCompleted") },
                             Actions = new()
                             {
                                 new ApplyOfficerInjuryAction
@@ -1076,7 +1076,7 @@ namespace Rebellion.Tests.Gameplay
                     new GameEvent
                     {
                         InstanceID = "recall-patrol",
-                        Triggers = new() { new DuelCompletedTrigger() },
+                        Triggers = new() { new GameTrigger("DuelCompleted") },
                         Actions = new()
                         {
                             new PlaceUnitsAction
@@ -1132,7 +1132,7 @@ namespace Rebellion.Tests.Gameplay
                     {
                         InstanceID = "take-control",
                         MaximumActivations = 1,
-                        Triggers = new() { new DuelCompletedTrigger() },
+                        Triggers = new() { new GameTrigger("DuelCompleted") },
                         Actions = new()
                         {
                             new ChangeOwnerAction
@@ -1323,7 +1323,7 @@ namespace Rebellion.Tests.Gameplay
             GameEvent change = new()
             {
                 InstanceID = "change-allegiance",
-                Triggers = new() { new DuelCompletedTrigger() },
+                Triggers = new() { new GameTrigger("DuelCompleted") },
             };
             if (departFirst)
                 change.Actions.Add(
@@ -1420,7 +1420,10 @@ namespace Rebellion.Tests.Gameplay
                 InstanceID = "change-guard",
                 Triggers = new()
                 {
-                    new DuelCompletedTrigger { FirstOfficerInstanceID = traveler.InstanceID },
+                    new GameTrigger("DuelCompleted")
+                    {
+                        Filters = { ["FirstOfficerInstanceID"] = traveler.InstanceID },
+                    },
                 },
                 Actions = new()
                 {
@@ -1483,7 +1486,10 @@ namespace Rebellion.Tests.Gameplay
                         InstanceID = "destroy-patrol",
                         Triggers = new()
                         {
-                            new DuelCompletedTrigger { FirstOfficerInstanceID = leader.InstanceID },
+                            new GameTrigger("DuelCompleted")
+                            {
+                                Filters = { ["FirstOfficerInstanceID"] = leader.InstanceID },
+                            },
                         },
                         Actions = new()
                         {
@@ -1550,7 +1556,7 @@ namespace Rebellion.Tests.Gameplay
                     new GameEvent
                     {
                         InstanceID = "free-traveler",
-                        Triggers = new() { new DuelCompletedTrigger() },
+                        Triggers = new() { new GameTrigger("DuelCompleted") },
                         Actions = new() { action },
                     }
                 );
@@ -1702,7 +1708,7 @@ namespace Rebellion.Tests.Gameplay
             GameEvent duelEvent = new()
             {
                 InstanceID = "evacuation-duel",
-                Triggers = new() { new DuelCompletedTrigger() },
+                Triggers = new() { new GameTrigger("DuelCompleted") },
                 Actions = new()
                 {
                     new SetEventVariableAction
@@ -2941,7 +2947,7 @@ namespace Rebellion.Tests.Gameplay
             GameEvent duel = new()
             {
                 InstanceID = "decoy-duel",
-                Triggers = new() { new DuelCompletedTrigger() },
+                Triggers = new() { new GameTrigger("DuelCompleted") },
                 Actions = new()
                 {
                     action

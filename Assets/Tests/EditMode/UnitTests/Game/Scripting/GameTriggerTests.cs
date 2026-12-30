@@ -10,6 +10,18 @@ namespace Rebellion.Tests.Game.Scripting
     [TestFixture]
     public class GameTriggerTests
     {
+        [TestCase("<GameResult/>")]
+        [TestCase("<ManufacturingIdle MinCount='1'/>")]
+        [TestCase("<OfficerRankChanged Tick='2'/>")]
+        public void Deserialize_UnpublishedResultOrFilter_RejectsSubscription(string subscription)
+        {
+            Assert.Throws<InvalidOperationException>(() =>
+                SerializationHelper.Deserialize<GameEvent>(
+                    $"<GameEvent><Triggers>{subscription}</Triggers></GameEvent>"
+                )
+            );
+        }
+
         [Test]
         public void Triggers_AuthoredContracts_RoundTripConcreteTypesAndBindings()
         {
@@ -17,19 +29,22 @@ namespace Rebellion.Tests.Game.Scripting
             {
                 Triggers = new List<GameTrigger>
                 {
-                    new PlanetOwnershipChangedTrigger(),
-                    new IntelligenceRevealedTrigger(),
-                    new MaintenanceRequiredTrigger(),
-                    new HeadquartersLostTrigger { Outcome = HeadquartersLossOutcome.Destroyed },
-                    new ResearchAdvancedTrigger(),
-                    new MissionStartedTrigger(),
-                    new MissionCompletedTrigger(),
-                    new OfficerCaptureChangedTrigger(),
-                    new ForceDiscoveryChangedTrigger(),
-                    new UnitOwnershipChangedTrigger(),
-                    new UnitDestroyedTrigger(),
-                    new SpaceCombatCompletedTrigger(),
-                    new ManufacturingCompletedTrigger
+                    new GameTrigger("PlanetOwnershipChanged"),
+                    new GameTrigger("IntelligenceRevealed"),
+                    new GameTrigger("MaintenanceRequired"),
+                    new GameTrigger("HeadquartersLost")
+                    {
+                        Filters = { ["Outcome"] = HeadquartersLossOutcome.Destroyed },
+                    },
+                    new GameTrigger("ResearchAdvanced"),
+                    new GameTrigger("MissionStarted"),
+                    new GameTrigger("MissionCompleted"),
+                    new GameTrigger("OfficerCaptureChanged"),
+                    new GameTrigger("ForceDiscoveryChanged"),
+                    new GameTrigger("UnitOwnershipChanged"),
+                    new GameTrigger("UnitDestroyed"),
+                    new GameTrigger("SpaceCombatCompleted"),
+                    new GameTrigger("ManufacturingCompleted")
                     {
                         Bindings = new List<GameBinding>
                         {
@@ -43,8 +58,8 @@ namespace Rebellion.Tests.Game.Scripting
             GameEvent restored = SerializationHelper.Deserialize<GameEvent>(xml);
 
             CollectionAssert.AreEqual(
-                gameEvent.Triggers.Select(trigger => trigger.GetType()),
-                restored.Triggers.Select(trigger => trigger.GetType())
+                gameEvent.Triggers.Select(trigger => trigger.ResultType),
+                restored.Triggers.Select(trigger => trigger.ResultType)
             );
             GameBinding binding = restored.Triggers.Last().Bindings.Single();
             Assert.AreEqual("DeployedObject", binding.Argument);
@@ -59,7 +74,7 @@ namespace Rebellion.Tests.Game.Scripting
             {
                 Triggers = new List<GameTrigger>
                 {
-                    new MissionCompletedTrigger
+                    new GameTrigger("MissionCompleted")
                     {
                         Participants = new MissionParticipantFilter
                         {
@@ -76,7 +91,7 @@ namespace Rebellion.Tests.Game.Scripting
             string xml = SerializationHelper.Serialize(gameEvent);
             GameEvent restored = SerializationHelper.Deserialize<GameEvent>(xml);
 
-            MissionCompletedTrigger trigger = restored.Triggers.Single() as MissionCompletedTrigger;
+            GameTrigger trigger = restored.Triggers.Single();
             Assert.IsNotNull(trigger);
             Assert.AreEqual(
                 "LUKE_SKYWALKER",

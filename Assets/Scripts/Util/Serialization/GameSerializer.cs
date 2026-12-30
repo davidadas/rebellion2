@@ -12,6 +12,22 @@ using System.Xml;
 namespace Rebellion.Util.Serialization
 {
     /// <summary>
+    /// Supplies data-dependent XML names and scalar attributes.
+    /// </summary>
+    public interface IXmlAttributeRecord
+    {
+        string ElementName { get; set; }
+        IEnumerable<KeyValuePair<string, object>> Attributes { get; }
+
+        /// <summary>
+        /// Parses an attribute using the selected element's contract.
+        /// </summary>
+        /// <param name="name">Attribute name.</param>
+        /// <param name="value">Serialized value.</param>
+        void ReadAttribute(string name, string value);
+    }
+
+    /// <summary>
     /// Handles serialization and deserialization of game objects to and from XML.
     /// </summary>
     public class GameSerializer
@@ -686,7 +702,14 @@ namespace Rebellion.Util.Serialization
             IReadOnlyList<MemberInfo> members = metadata.Members;
             IReadOnlyList<MemberInfo> attributes = metadata.Attributes;
             MemberInfo inlineCollectionMember = metadata.InlineCollectionMember;
-            writer.WriteStartElement(key ?? objType.Name);
+            var record = obj as IXmlAttributeRecord;
+            writer.WriteStartElement(record?.ElementName ?? key ?? objType.Name);
+            if (record != null)
+                foreach (var pair in record.Attributes)
+                    writer.WriteAttributeString(
+                        pair.Key,
+                        TypeHelper.ConvertScalarToString(pair.Value)
+                    );
 
             for (int index = 0; index < attributes.Count; index++)
             {
@@ -1172,6 +1195,8 @@ namespace Rebellion.Util.Serialization
                     else if (persistableMap.TryGetValue(elementName, out Type mappedType))
                         actualElementType = mappedType;
 
+                    if (typeof(IXmlAttributeRecord).IsAssignableFrom(elementType))
+                        actualElementType = elementType;
                     object value = ReadValue(actualElementType, reader, settings);
                     collection.Add(value);
                 }
@@ -1212,6 +1237,8 @@ namespace Rebellion.Util.Serialization
             }
 
             object obj = Activator.CreateInstance(actualType);
+            if (obj is IXmlAttributeRecord record)
+                record.ElementName = actualTypeName;
 
             IDictionary<string, MemberInfo> attributes =
                 ReflectionHelper.GetPersistableAttributeMap(
@@ -1466,6 +1493,8 @@ namespace Rebellion.Util.Serialization
                     object value = TypeHelper.ConvertToScalar(reader.Value, attributeType);
                     ReflectionHelper.SetMemberValue(attribute, obj, value);
                 }
+                else if (obj is IXmlAttributeRecord record && reader.NamespaceURI.Length == 0)
+                    record.ReadAttribute(reader.Name, reader.Value);
             }
             reader.MoveToElement();
             return populated;

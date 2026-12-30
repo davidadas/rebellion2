@@ -10,6 +10,8 @@ All triggers support:
 - `Bindings` **[Optional]:** Contains explicit trigger-argument bindings. Each trigger lists its supported arguments below.
 
 Alternative triggers must expose the same binding aliases and value types.
+When a trigger explicitly binds an officer, that officer must be present for the trigger to match. For example, binding `Discoverer` skips discovery results without a discoverer and preserves the activation for a later match.
+
 See [Bindings](Bindings.md#trigger-bindings) for binding scope, explicit arguments, and
 evaluation order.
 

@@ -83,52 +83,20 @@ travel.
 
 ## Exposing simulation results to events
 
-Add `ScriptResult` to a `GameResult` in the game assembly. Give each exported
-property a `ScriptField` with a stable binding name and an optional filter name.
-For example, the idle queue result declares its production planet like this.
+Apply `[ScriptResult("ManufacturingIdle")]` to a `GameResult` class to publish
+a stable XML name. A subscription to a base result also receives its subclasses.
+Only properties marked with `ScriptField` are available to scripts.
 
-```csharp
-[ScriptResult("ManufacturingIdle")]
-public class ManufacturingIdleResult : GameResult
-{
-    [ScriptField("ProductionPlanet", "ProductionPlanetInstanceID")]
-    public Planet ProductionPlanet { get; set; }
+- `[ScriptField("ProductionPlanet", "ProductionPlanetInstanceID")]` binds the planet and compares its instance ID.
+- `[ScriptField("ManufacturingType", "ManufacturingType")]` binds and filters an enum.
+- Supply only the first name for a binding, or pass `null` first for a filter alone.
 
-    [ScriptField("Faction", "FactionInstanceID")]
-    public Faction Faction { get; set; }
+Use a read-only property with `[PersistableIgnore]` for a derived value.
+The game indexes these declarations once. Matching and binding read the
+delivered result directly. Keep campaign-specific rules such as crossing a
+Force rank threshold in gameplay.
 
-    [ScriptField("ManufacturingType", "ManufacturingType")]
-    public ManufacturingType ManufacturingType { get; set; }
-}
-```
-
-A single argument exposes a binding only. Pass `null` as the first argument for
-a filter without a binding. The generator compares node references by instance ID
-and scalar fields by equality. Every subscription supports `SourceEventInstanceID`.
-Unmarked members stay private to the simulation. Keep the external names stable
-when renaming C# members. Result timing and the meaning of each exported value are
-also part of the modding API.
-
-Use positional constructor arguments for the annotations. For a derived value,
-annotate a static method on `GameTriggerMatcher` that takes one result and returns
-the value. For a custom rule, use the literal `Predicate = true` and add a typed
-`Qualifies` overload. Include the result and only the other inputs the rule needs,
-such as the generated trigger or `GameRoot`. Declare extra filter fields with
-`ScriptFilter`. See `ForceProgressionResult` for a threshold crossing.
-
-From the game repository, run the following with the matching media checkout.
-
-```bash
-./build.sh contracts ../rebellion2-media/Content/Application/Schemas/game-events.xsd
-./build.sh contracts ../rebellion2-media/Content/Application/Schemas/game-events.xsd --check
-```
-
-Commit both generated C# files and the media schema together with the source change.
-Reinstall the schema for local editor tests. The generator only replaces the marked
-schema sections. It reuses existing enum simple types, so define a matching XSD type
-when introducing a new enum. The XML classes preserve existing event files and
-provide typed filters. Gameplay reads result members through compiled accessors.
-
-With no schema path the command generates just C#. The standalone build regenerates
-C# and the installed schema when present. CI checks the committed C# without
-requiring private media. Media tests check the editor schema against the runtime.
+The editor and content loader extend the installed schema in memory for newly
+published results, arguments and filters. Update the companion media schema
+when shipping changes so standalone XML editors can validate them too.
+Keep published names stable when renaming C# members.

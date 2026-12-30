@@ -28,7 +28,52 @@ namespace Rebellion.Tests.ContentEditor.EventScript
         }
 
         [Test]
-        public void Fields_GeneratedEventSchema_ExposesAllRuntimeBindingsAndAcceptsRankArguments()
+        public void LoadSchemas_OlderSchema_OffersPublishedResultsAndTypedFilters()
+        {
+            var document = XDocument.Load(
+                Path.Combine(
+                    TestContent.Pack.ContentRootPath,
+                    "Application",
+                    "Schemas",
+                    "game-events.xsd"
+                )
+            );
+            XNamespace xs = XmlSchema.Namespace;
+            document
+                .Descendants(xs + "element")
+                .Where(e => (string)e.Attribute("name") == "ManufacturingIdle")
+                .Remove();
+            document
+                .Descendants(xs + "complexType")
+                .Where(e => (string)e.Attribute("name") == "ManufacturingIdleTriggerType")
+                .Remove();
+            document
+                .Descendants(xs + "simpleType")
+                .Single(e => (string)e.Attribute("name") == "TriggerArgumentType")
+                .Descendants(xs + "enumeration")
+                .Where(e => (string)e.Attribute("value") == "ManufacturingType")
+                .Remove();
+            using var reader = document.CreateReader();
+            var updated = GameEventSchema.Load(reader);
+            var editor = new EventScriptCatalog(updated);
+            var triggers = editor.Child(editor.EventType, "Triggers");
+            var idle = editor.Child(triggers.Type, "ManufacturingIdle");
+            Assert.That(
+                editor.Fields(idle.Type).Select(f => f.Name),
+                Does.Contain("ManufacturingType")
+            );
+            var arguments = (XmlSchemaSimpleType)
+                updated.GlobalTypes[new System.Xml.XmlQualifiedName("TriggerArgumentType")];
+            Assert.That(
+                ((XmlSchemaSimpleTypeRestriction)arguments.Content)
+                    .Facets.OfType<XmlSchemaEnumerationFacet>()
+                    .Select(f => f.Value),
+                Does.Contain("ManufacturingType")
+            );
+        }
+
+        [Test]
+        public void Fields_EventSchema_ExposesAllRuntimeBindingsAndAcceptsRankArguments()
         {
             var triggers = catalog.Child(catalog.EventType, "Triggers");
             var argumentType = (XmlSchemaSimpleType)
@@ -39,19 +84,11 @@ namespace Rebellion.Tests.ContentEditor.EventScript
                 .ToArray();
             var choices = catalog.Fields(triggers.Type);
             CollectionAssert.AreEquivalent(
-                typeof(GameTrigger)
-                    .Assembly.GetTypes()
-                    .Where(type => !type.IsAbstract && typeof(GameTrigger).IsAssignableFrom(type))
-                    .Select(type => type.Name.Substring(0, type.Name.Length - "Trigger".Length)),
+                ResultContract.All.Keys,
                 choices.Select(choice => choice.Name)
             );
             foreach (var choice in choices)
-                CollectionAssert.IsSubsetOf(
-                    Rebellion
-                        .Gameplay.Scripting.GameTriggerMatcher.GetArgumentsByName(choice.Name)
-                        .Keys,
-                    names
-                );
+                CollectionAssert.IsSubsetOf(ResultContract.All[choice.Name].Arguments.Keys, names);
 
             var draft = MakeDraft(
                 "<Triggers><OfficerRankChanged Rank='Admiral'><Bindings>"
@@ -173,8 +210,8 @@ namespace Rebellion.Tests.ContentEditor.EventScript
 
             GameEvent result = Deserialize(draft);
             Assert.That(
-                result.Triggers.Select(item => item.GetType()),
-                Is.EqualTo(new[] { typeof(UnitArrivedTrigger), typeof(UnitCreatedTrigger) })
+                result.Triggers.Select(item => item.Contract.Name),
+                Is.EqualTo(new[] { "UnitArrived", "UnitCreated" })
             );
             Assert.That(result.Bindings.Single().As, Is.EqualTo("roll"));
         }

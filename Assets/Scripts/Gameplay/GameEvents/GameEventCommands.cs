@@ -173,13 +173,13 @@ namespace Rebellion.Gameplay.GameEvents
         /// <param name="trigger">The trigger to validate.</param>
         private static void ValidateTrigger(GameEvent gameEvent, GameTrigger trigger)
         {
-            MissionParticipantFilter participants = trigger switch
-            {
-                MissionCompletedTrigger completed => completed.Participants,
-                MissionStartedTrigger started => started.Participants,
-                _ => null,
-            };
-            ValidateMissionParticipantFilter(gameEvent, participants);
+            if (
+                trigger.Participants != null
+                && trigger.ResultType != typeof(MissionStartedResult)
+                && trigger.ResultType != typeof(MissionCompletedResult)
+            )
+                throw new InvalidOperationException("Participants requires a mission result.");
+            ValidateMissionParticipantFilter(gameEvent, trigger.Participants);
         }
 
         /// <summary>
@@ -833,13 +833,13 @@ namespace Rebellion.Gameplay.GameEvents
                 {
                     if (
                         !index.TryGetValue(
-                            GameTriggerMatcher.GetResultType(trigger),
+                            trigger.ResultType,
                             out List<(GameEvent, GameTrigger)> entries
                         )
                     )
                     {
                         entries = new List<(GameEvent, GameTrigger)>();
-                        index.Add(GameTriggerMatcher.GetResultType(trigger), entries);
+                        index.Add(trigger.ResultType, entries);
                     }
                     entries.Add((gameEvent, trigger));
                 }

@@ -400,7 +400,7 @@ namespace Rebellion.Tests.Multiplayer
             new()
             {
                 InstanceID = "event",
-                Triggers = { new UnitCreatedTrigger() },
+                Triggers = { new GameTrigger("UnitCreated") },
                 Conditionals = { new TickCountConditional { Ticks = 5 } },
             };
 
