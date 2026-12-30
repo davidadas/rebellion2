@@ -363,6 +363,88 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(expectedEmpireSupport, neighbor.GetPopularSupport(_empire.InstanceID));
         }
 
+        [TestCase(89, 79)]
+        [TestCase(90, 85)]
+        [TestCase(100, 96)]
+        public void Connect_BombardmentTransfersCapital_ChecksLimitsBeforeSectorPenalty(
+            int rebelSupport,
+            int expectedRebelSupport
+        )
+        {
+            ConfigureFixedCapital();
+            _game.Config.SupportShift.ControlChangeSupportShift = 1;
+            _game.Config.Combat.Bombardment.CivilianSupportPenalty = -20;
+            _rebels.Settings.CivilianBombardmentCoreSupportPenalty = -4;
+            _empirePlanet.GetParentOfType<PlanetSector>().SectorType = PlanetSectorType.Core;
+            _game.ChangeOwnership(_empirePlanet, null);
+            _empirePlanet.SetPopularSupport(_rebels.InstanceID, 45);
+            _empirePlanet.SetPopularSupport(_empire.InstanceID, 55);
+            _game.ChangeOwnership(_targetPlanet, _rebels.InstanceID);
+            _targetPlanet.SetPopularSupport(_rebels.InstanceID, rebelSupport);
+            _targetPlanet.SetPopularSupport(_empire.InstanceID, 100 - rebelSupport);
+            GameResultBus bus = new();
+            _observer.Connect(bus);
+
+            bus.Publish(
+                new BombardmentResult
+                {
+                    Planet = _empirePlanet,
+                    AttackingFaction = _rebels,
+                    Type = BombardmentType.Civilian,
+                    EnergyCapacityDamage = 1,
+                }
+            );
+
+            Assert.AreEqual(_empire.InstanceID, _empirePlanet.OwnerInstanceID);
+            Assert.AreEqual(
+                expectedRebelSupport,
+                _targetPlanet.GetPopularSupport(_rebels.InstanceID)
+            );
+        }
+
+        [TestCase(true, 68)]
+        [TestCase(false, 53)]
+        public void Connect_BattleSupportTransfersCapital_ChecksNeighborAtTransfer(
+            bool capitalFirst,
+            int expectedRebelSupport
+        )
+        {
+            ConfigureFixedCapital();
+            _game.Config.SupportShift.ControlChangeSupportShift = 1;
+            _game.ChangeOwnership(_empirePlanet, _rebels.InstanceID);
+            _empirePlanet.SetPopularSupport(_rebels.InstanceID, 60);
+            _empirePlanet.SetPopularSupport(_empire.InstanceID, 40);
+            _game.ChangeOwnership(_targetPlanet, _rebels.InstanceID);
+            _targetPlanet.SetPopularSupport(_rebels.InstanceID, 90);
+            _targetPlanet.SetPopularSupport(_empire.InstanceID, 10);
+            GameResultBus bus = new();
+            _observer.Connect(bus);
+            Planet[] planets = capitalFirst
+                ? new[] { _empirePlanet, _targetPlanet }
+                : new[] { _targetPlanet, _empirePlanet };
+
+            bus.Publish(
+                planets
+                    .Select(planet => new PopularSupportShiftResult
+                    {
+                        Planet = planet,
+                        Faction = _rebels,
+                        Shift = -20,
+                    })
+                    .ToArray()
+            );
+
+            Assert.AreEqual(_empire.InstanceID, _empirePlanet.OwnerInstanceID);
+            Assert.AreEqual(
+                expectedRebelSupport,
+                _targetPlanet.GetPopularSupport(_rebels.InstanceID)
+            );
+            Assert.AreEqual(
+                capitalFirst ? _rebels.InstanceID : null,
+                _targetPlanet.OwnerInstanceID
+            );
+        }
+
         [TestCase(true)]
         [TestCase(false)]
         public void HandleResults_MobileHeadquartersOrDisabledBonus_DoesNotShiftSupport(bool mobile)

@@ -444,7 +444,6 @@ namespace Rebellion.Gameplay
                     continue;
 
                 int previousSupport = planet.GetPopularSupport(faction.InstanceID);
-                Faction previousOwner = _queries.GetPlanetOwner(planet);
                 PlanetSupportChangedResult supportChange = _commands.ChangePopularSupport(
                     planet,
                     faction,
@@ -455,19 +454,7 @@ namespace Rebellion.Gameplay
                 if (previousSupport == planet.GetPopularSupport(faction.InstanceID))
                     continue;
 
-                Faction controller = _queries.GetPlanetController(planet);
-                if (previousOwner?.InstanceID == controller?.InstanceID)
-                    continue;
-
-                PlanetOwnershipChangedResult change = _commands.ChangePlanetOwner(
-                    planet,
-                    controller
-                );
-                if (change == null)
-                    continue;
-
-                change.Reason = PlanetOwnershipChangeReason.PopularSupport;
-                results.Add(change);
+                ReconcileSupportChange(planet, _game.CurrentTick, results);
             }
 
             return results;
@@ -510,18 +497,39 @@ namespace Rebellion.Gameplay
                 }
             );
 
-            Faction controller = _queries.GetPlanetController(request.Planet);
-            PlanetOwnershipChangedResult ownershipChange = _commands.ChangePlanetOwner(
-                request.Planet,
-                controller
-            );
-            if (ownershipChange == null)
-                return results;
-
-            ownershipChange.Reason = PlanetOwnershipChangeReason.PopularSupport;
-            ownershipChange.Tick = request.Tick;
-            results.Add(ownershipChange);
+            ReconcileSupportChange(request.Planet, request.Tick, results);
             return results;
+        }
+
+        /// <summary>
+        /// Resolves control and selects eligible neighbors before the next support change in the batch.
+        /// The selected shifts are applied when the ownership result is published.
+        /// </summary>
+        /// <param name="planet">Planet whose support changed.</param>
+        /// <param name="tick">Tick of the support change.</param>
+        /// <param name="results">Results receiving any ownership change.</param>
+        /// <param name="sourceEventInstanceID">Event responsible for a cascading transfer.</param>
+        /// <param name="populated">Populated planets already identified for the same sector.</param>
+        private void ReconcileSupportChange(
+            Planet planet,
+            int tick,
+            ICollection<GameResult> results,
+            string sourceEventInstanceID = null,
+            Planet[] populated = null
+        )
+        {
+            PlanetOwnershipChangedResult change = _commands.ChangePlanetOwner(
+                planet,
+                _queries.GetPlanetController(planet)
+            );
+            if (change == null)
+                return;
+
+            change.Reason = PlanetOwnershipChangeReason.PopularSupport;
+            change.Tick = tick;
+            change.SourceEventInstanceID = sourceEventInstanceID;
+            SelectSectorSupportRecipients(change, populated);
+            results.Add(change);
         }
 
         /// <summary>
@@ -694,19 +702,13 @@ namespace Rebellion.Gameplay
                     continue;
 
                 results.Add(supportChange);
-                PlanetOwnershipChangedResult reaction = _commands.ChangePlanetOwner(
+                ReconcileSupportChange(
                     planet,
-                    _queries.GetPlanetController(planet)
+                    change.Tick,
+                    results,
+                    change.SourceEventInstanceID,
+                    pending.Populated
                 );
-                if (reaction == null)
-                    continue;
-
-                reaction.Reason = PlanetOwnershipChangeReason.PopularSupport;
-                reaction.Tick = change.Tick;
-                reaction.SourceEventInstanceID = change.SourceEventInstanceID;
-                // The next wave delivers this transfer after the remaining shifts have run.
-                SelectSectorSupportRecipients(reaction, pending.Populated);
-                results.Add(reaction);
             }
         }
 
