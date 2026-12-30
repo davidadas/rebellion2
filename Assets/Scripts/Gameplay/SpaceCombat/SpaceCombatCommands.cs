@@ -1924,17 +1924,17 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="officers">The officers on participating ships.</param>
         /// <param name="ownerInstanceId">The controlling faction.</param>
-        /// <param name="arrivalTicks">Time for officers to arrive, or null for immediate departure.</param>
+        /// <param name="arrivesInTime">Tests projected arrivals, or null for immediate departure.</param>
         /// <param name="planetaryOfficers">Observed local officers when forecasting a defense.</param>
         /// <returns>The selected officers' effective ratings.</returns>
         internal static SpaceCombatCommandModifiers GetFleetCommandModifiers(
             IEnumerable<Officer> officers,
             string ownerInstanceId,
-            int? arrivalTicks = null,
+            Func<MovementState, bool> arrivesInTime = null,
             IEnumerable<Officer> planetaryOfficers = null
         ) =>
             CreateCommandModifiers(
-                GetCommandOfficers(officers, planetaryOfficers, ownerInstanceId, arrivalTicks)
+                GetCommandOfficers(officers, planetaryOfficers, ownerInstanceId, arrivesInTime)
             );
 
         /// <summary>
@@ -1943,13 +1943,13 @@ namespace Rebellion.Gameplay
         /// <param name="fleetOfficers">The fleet's officer candidates in ship order.</param>
         /// <param name="planetaryOfficers">The local commander candidates in station order.</param>
         /// <param name="ownerInstanceId">The controlling faction.</param>
-        /// <param name="arrivalTicks">The travel window, or null for current command.</param>
+        /// <param name="arrivesInTime">Tests projected arrivals, or null for current command.</param>
         /// <returns>The selected Admiral and Commander.</returns>
         private static (Officer Admiral, Officer Commander) GetCommandOfficers(
             IEnumerable<Officer> fleetOfficers,
             IEnumerable<Officer> planetaryOfficers,
             string ownerInstanceId,
-            int? arrivalTicks = null
+            Func<MovementState, bool> arrivesInTime = null
         )
         {
             Officer admiral = SelectBestCommandOfficer(
@@ -1957,7 +1957,7 @@ namespace Rebellion.Gameplay
                 OfficerRank.Admiral,
                 SkillRating.Leadership,
                 ownerInstanceId,
-                arrivalTicks
+                arrivesInTime
             );
 
             IEnumerable<Officer> commanderCandidates = (
@@ -1968,7 +1968,7 @@ namespace Rebellion.Gameplay
                 OfficerRank.Commander,
                 SkillRating.Combat,
                 ownerInstanceId,
-                arrivalTicks
+                arrivesInTime
             );
             return (admiral, commander);
         }
@@ -2023,14 +2023,14 @@ namespace Rebellion.Gameplay
         /// <param name="rank">The required command rank.</param>
         /// <param name="rating">The rating used to compare eligible officers.</param>
         /// <param name="ownerInstanceId">The required faction instance identifier.</param>
-        /// <param name="arrivalTicks">The travel window, or null for current command.</param>
+        /// <param name="arrivesInTime">Tests projected arrivals, or null for current command.</param>
         /// <returns>The selected officer, or null when no candidate is eligible.</returns>
         private static Officer SelectBestCommandOfficer(
             IEnumerable<Officer> officers,
             OfficerRank rank,
             SkillRating rating,
             string ownerInstanceId,
-            int? arrivalTicks
+            Func<MovementState, bool> arrivesInTime
         )
         {
             Officer selected = null;
@@ -2045,10 +2045,7 @@ namespace Rebellion.Gameplay
                     || candidate.IsCaptured
                     || candidate.IsRetired
                     || candidate.Movement != null
-                        && (
-                            !arrivalTicks.HasValue
-                            || candidate.Movement.TicksRemaining() > arrivalTicks.Value
-                        )
+                        && arrivesInTime?.Invoke(candidate.Movement) != true
                     || candidate.IsOnMission()
                 )
                     continue;

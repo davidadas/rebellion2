@@ -416,6 +416,27 @@ namespace Rebellion.AI
             SpaceCombatStrengthCalculator.IsArmedEscort(ship, _game.Config.Combat.SpaceCombat);
 
         /// <summary>
+        /// Checks the observed defenders for movements that can change combat strength before arrival.
+        /// </summary>
+        /// <param name="planet">The faction-visible target.</param>
+        /// <returns>True when the attacker's travel time can affect the defending force.</returns>
+        internal bool HasInboundOrbitalUnits(Planet planet)
+        {
+            foreach (Fleet fleet in GetHostileFleets(planet))
+                if (
+                    fleet.Movement != null
+                    || _observedFleetUnits[fleet].Any(unit => unit.Movement != null)
+                )
+                    return true;
+
+            return planet.DirectOrbitalStarfighters.Any(fighter => fighter.Movement != null)
+                || _observedPlanetCommanders.TryGetValue(
+                    planet.InstanceID,
+                    out List<Officer> commanders
+                ) && commanders.Any(officer => officer.Movement != null);
+        }
+
+        /// <summary>
         /// Measures the strongest hostile owner's combined orbital defenders expected at arrival.
         /// Each fleet is counted once using its latest indexed observation.
         /// </summary>
@@ -432,13 +453,8 @@ namespace Rebellion.AI
             planet = GetKnownPlanet(planet?.InstanceID);
             if (planet == null)
                 return default;
-            int age = GetPlanetOrbitalIntelAge(planet);
-            int horizon = (int)
-                Math.Min(
-                    int.MaxValue,
-                    (long)Math.Max(0, arrivalTicks) + (age == int.MaxValue ? 0 : age)
-                );
-            var key = (planet.InstanceID, horizon);
+            int travelTicks = Math.Max(0, arrivalTicks);
+            var key = (planet.InstanceID, travelTicks);
             if (_arrivalOrbitalCapabilities.TryGetValue(key, out var cached))
                 return cached;
             var observedFleets = GetHostileFleets(planet);
@@ -446,6 +462,17 @@ namespace Rebellion.AI
             {
                 _arrivalOrbitalCapabilities.Add(key, default);
                 return default;
+            }
+
+            // Partial reports can update a passenger and its carrier on different turns.
+            int orbitalAge = GetPlanetOrbitalIntelAge(planet);
+            int fallbackAge = orbitalAge == int.MaxValue ? 0 : orbitalAge;
+            bool ArrivesInTime(MovementState movement)
+            {
+                int age = movement is { IsObservation: true, ObservedAtTick: int tick }
+                    ? Math.Max(0, _game.CurrentTick - tick)
+                    : fallbackAge;
+                return movement.TicksRemaining() <= (long)travelTicks + age;
             }
 
             // Combat selects one command team for all forces on the same side.
@@ -458,7 +485,7 @@ namespace Rebellion.AI
             )
             {
                 Fleet fleet = reports.Last();
-                if (fleet.Movement != null && fleet.Movement.TicksRemaining() > horizon)
+                if (fleet.Movement != null && !ArrivesInTime(fleet.Movement))
                     continue;
                 GetOrAdd(forces, fleet.GetOwnerInstanceID(), static () => new List<IMovable>())
                     .AddRange(_observedFleetUnits[fleet]);
@@ -489,7 +516,7 @@ namespace Rebellion.AI
                     planetaryCommanders,
                     ownerId,
                     _game.Config.Combat.SpaceCombat,
-                    horizon
+                    ArrivesInTime
                 );
                 combat = Math.Max(combat, (int)Math.Min(int.MaxValue, force.Combat));
                 capitalFirepower = Math.Max(

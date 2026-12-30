@@ -96,7 +96,7 @@ namespace Rebellion.Gameplay
         /// <param name="planetaryOfficers">The officers observed on the planet.</param>
         /// <param name="ownerInstanceId">The fleet's controlling faction.</param>
         /// <param name="config">The space combat rules.</param>
-        /// <param name="arrivalTicks">The travel time available to each observed unit.</param>
+        /// <param name="arrivesInTime">Tests each observed journey against the encounter time.</param>
         /// <returns>The side's combat value, firepower and fighter count.</returns>
         internal static (
             long Combat,
@@ -108,12 +108,17 @@ namespace Rebellion.Gameplay
             IEnumerable<Officer> planetaryOfficers,
             string ownerInstanceId,
             GameConfig.SpaceCombatConfig config,
-            int arrivalTicks
+            Func<MovementState, bool> arrivesInTime
         )
         {
+            bool Ready(IManufacturable unit) =>
+                unit.ManufacturingStatus
+                    is ManufacturingStatus.Complete
+                        or ManufacturingStatus.Delivering
+                && (unit.Movement == null || arrivesInTime(unit.Movement));
+
             bool CanParticipate(CapitalShip ship) =>
-                IsReadyForArrival(ship, arrivalTicks)
-                && (ship.MaxHullStrength <= 0 || ship.CurrentHullStrength > 0);
+                Ready(ship) && (ship.MaxHullStrength <= 0 || ship.CurrentHullStrength > 0);
 
             IEnumerable<Officer> officers = units
                 .OfType<Officer>()
@@ -125,7 +130,7 @@ namespace Rebellion.Gameplay
             SpaceCombatCommandModifiers command = SpaceCombatCommands.GetFleetCommandModifiers(
                 officers,
                 ownerInstanceId,
-                arrivalTicks,
+                arrivesInTime,
                 planetaryOfficers
             );
             long combat = 0,
@@ -148,16 +153,17 @@ namespace Rebellion.Gameplay
                 else if (
                     unit is Starfighter fighter
                     && fighter.CurrentSquadronSize > 0
-                    && IsReadyForArrival(fighter, arrivalTicks)
+                    && Ready(fighter)
                 )
                 {
                     if (fighter.GetParent() is CapitalShip carrier)
                     {
                         if (!CanParticipate(carrier))
                             continue;
-                        capitalFirepower += GetStarfighterFirepowerAgainstCapitalShips(
+                        capitalFirepower += GetStarfighterFirepower(
                             fighter,
-                            arrivalTicks
+                            fighter.CurrentSquadronSize,
+                            targetsFighters: false
                         );
                     }
                     combat += GetCommandedStarfighterCombatValue(
@@ -166,44 +172,15 @@ namespace Rebellion.Gameplay
                         config,
                         command
                     );
-                    fighterFirepower += GetStarfighterFirepowerAgainstStarfighters(
+                    fighterFirepower += GetStarfighterFirepower(
                         fighter,
-                        arrivalTicks
+                        fighter.CurrentSquadronSize,
+                        targetsFighters: true
                     );
                     fighters++;
                 }
             }
             return (combat, capitalFirepower, fighterFirepower, fighters);
-        }
-
-        /// <summary>
-        /// Checks current readiness or completion of an observed movement.
-        /// </summary>
-        /// <param name="movement">The observed movement, if any.</param>
-        /// <param name="arrivalTicks">The available travel window, or null for current readiness only.</param>
-        /// <returns>True when movement does not prevent participation.</returns>
-        private static bool HasArrived(MovementState movement, int? arrivalTicks)
-        {
-            return movement == null
-                || arrivalTicks.HasValue && movement.TicksRemaining() <= arrivalTicks.Value;
-        }
-
-        /// <summary>
-        /// Checks readiness now or by the end of a projected travel window.
-        /// </summary>
-        /// <param name="unit">The manufactured unit.</param>
-        /// <param name="arrivalTicks">The travel window, or null for present readiness.</param>
-        /// <returns>True if the unit is ready or will finish its current journey in time.</returns>
-        private static bool IsReadyForArrival(IManufacturable unit, int? arrivalTicks)
-        {
-            if (unit == null)
-                return false;
-            if (!arrivalTicks.HasValue)
-                return unit.IsAtAssignedContainer();
-            return unit.ManufacturingStatus
-                    is ManufacturingStatus.Complete
-                        or ManufacturingStatus.Delivering
-                && HasArrived(unit.Movement, arrivalTicks);
         }
 
         /// <summary>
@@ -242,31 +219,27 @@ namespace Rebellion.Gameplay
         /// <param name="ship">The capital ship to inspect.</param>
         /// <param name="config">The space-combat rules.</param>
         /// <param name="command">The fleet's effective command ratings.</param>
-        /// <param name="arrivalTicks">The observed travel window, or null for current readiness.</param>
         /// <returns>The ship group's capital-target combat value.</returns>
         private static int GetCapitalShipCombatValueAgainstCapitalShips(
             CapitalShip ship,
             GameConfig.SpaceCombatConfig config,
-            SpaceCombatCommandModifiers command,
-            int? arrivalTicks = null
+            SpaceCombatCommandModifiers command
         )
         {
             if (
-                ship == null
-                || !IsReadyForArrival(ship, arrivalTicks)
+                !ship.IsAtAssignedContainer()
                 || (ship.MaxHullStrength > 0 && ship.CurrentHullStrength <= 0)
             )
                 return 0;
 
             return CalculateCapitalShipCombatValue(ship, ship.CurrentHullStrength, config, command)
-                + ship.GetChildren<Starfighter>()
-                    .Where(fighter => fighter != null)
+                + ship.GetEmbarkedUnits<Starfighter>()
                     .Sum(fighter =>
-                        GetReadyCarriedStarfighterCombatValue(
+                        GetCommandedStarfighterCombatValue(
                             fighter,
+                            fighter.CurrentSquadronSize,
                             config,
-                            command,
-                            arrivalTicks
+                            command
                         )
                     );
         }
@@ -445,14 +418,10 @@ namespace Rebellion.Gameplay
         /// Returns a ready starfighter squadron's firepower against capital ships.
         /// </summary>
         /// <param name="fighter">The starfighter squadron to inspect.</param>
-        /// <param name="arrivalTicks">The observed travel window, or null for current readiness.</param>
         /// <returns>The capital-target firepower.</returns>
-        internal static int GetStarfighterFirepowerAgainstCapitalShips(
-            Starfighter fighter,
-            int? arrivalTicks = null
-        )
+        internal static int GetStarfighterFirepowerAgainstCapitalShips(Starfighter fighter)
         {
-            return IsReadyForArrival(fighter, arrivalTicks)
+            return fighter.IsAtAssignedContainer()
                 ? GetStarfighterFirepower(
                     fighter,
                     fighter.CurrentSquadronSize,
@@ -465,14 +434,10 @@ namespace Rebellion.Gameplay
         /// Returns a ready starfighter squadron's firepower against starfighters.
         /// </summary>
         /// <param name="fighter">The starfighter squadron to inspect.</param>
-        /// <param name="arrivalTicks">The observed travel window, or null for current readiness.</param>
         /// <returns>The fighter-target firepower.</returns>
-        internal static int GetStarfighterFirepowerAgainstStarfighters(
-            Starfighter fighter,
-            int? arrivalTicks = null
-        )
+        internal static int GetStarfighterFirepowerAgainstStarfighters(Starfighter fighter)
         {
-            return IsReadyForArrival(fighter, arrivalTicks)
+            return fighter.IsAtAssignedContainer()
                 ? GetStarfighterFirepower(
                     fighter,
                     fighter.CurrentSquadronSize,
@@ -579,16 +544,14 @@ namespace Rebellion.Gameplay
         /// <param name="fighter">The fighter squadron to inspect.</param>
         /// <param name="config">The space-combat rules.</param>
         /// <param name="command">The fleet's effective command ratings.</param>
-        /// <param name="arrivalTicks">The observed travel window, or null for current readiness.</param>
         /// <returns>The squadron's ready combat value.</returns>
         private static int GetReadyCarriedStarfighterCombatValue(
             Starfighter fighter,
             GameConfig.SpaceCombatConfig config,
-            SpaceCombatCommandModifiers command,
-            int? arrivalTicks = null
+            SpaceCombatCommandModifiers command
         )
         {
-            if (!IsReadyForArrival(fighter, arrivalTicks))
+            if (!fighter.IsAtAssignedContainer())
                 return 0;
 
             return GetCommandedStarfighterCombatValue(

@@ -27,36 +27,18 @@ namespace Rebellion.AI.Demands
                 return;
             foreach (AIAttackDemand demand in demands)
             {
-                IReadOnlyList<Fleet> hostileFleets = context.Assessment.GetHostileFleets(
-                    demand.TargetPlanet
-                );
-                bool hasMultipleFleets =
-                    hostileFleets.Count > 1
-                    && hostileFleets.Any(fleet => fleet.InstanceID != hostileFleets[0].InstanceID);
-                bool hasInbound =
-                    hostileFleets.Count > 0
-                        && hostileFleets.Any(fleet =>
-                            fleet.Movement != null
-                            || fleet
-                                .GetChildren<CapitalShip>()
-                                .Any(ship =>
-                                    ship.Movement != null
-                                    || ship.GetChildren<Starfighter>()
-                                        .Any(fighter => fighter.Movement != null)
-                                )
-                        )
-                    || demand
-                        .TargetPlanet.GetAllBuildings()
+                Planet target = demand.TargetPlanet;
+                bool requiresForecast =
+                    context.Assessment.HasInboundOrbitalUnits(target)
+                    || target
+                        .GetAllBuildings()
                         .Any(building =>
                             building.IsPlanetaryShieldGenerator()
                             && !building.IsAtAssignedContainer()
-                        )
-                    || demand.TargetPlanet.DirectOrbitalStarfighters.Any(fighter =>
-                        fighter.Movement != null
-                    );
-                bool support = IsSupportOpportunityTarget(context, demand.TargetPlanet);
-                bool local = IsLocalAttackTarget(context, demand.TargetPlanet);
-                if (!hasInbound && !hasMultipleFleets && !support && !local)
+                        );
+                bool support = IsSupportOpportunityTarget(context, target);
+                bool local = IsLocalAttackTarget(context, target);
+                if (!requiresForecast && !support && !local)
                     continue;
 
                 foreach (Fleet fleet in context.Assessment.OwnedFleets)
@@ -194,35 +176,27 @@ namespace Rebellion.AI.Demands
             )
                 return Array.Empty<AIAttackDemand>();
 
-            AIAssessment assessment = context.Assessment;
-            Dictionary<string, int> orbitalStrengths = assessment.FactionViewPlanets.ToDictionary(
-                planet => planet.InstanceID,
-                planet => GetOrbitalStrength(context, planet),
-                StringComparer.Ordinal
-            );
-
-            return assessment
-                .KnownColonizedPlanets.Select(planet =>
-                    BuildDemand(context, planet, orbitalStrengths[planet.InstanceID])
-                )
+            return context
+                .Assessment.KnownColonizedPlanets.Select(planet => BuildDemand(context, planet))
                 .ToList();
         }
 
         /// <summary>
-        /// Builds one planet's attack demand from cached orbital facts.
+        /// Builds the current requirements shared by attacking fleets until a defender moves.
         /// </summary>
         /// <param name="context">The current AI turn context.</param>
         /// <param name="planet">The known target planet.</param>
-        /// <param name="orbitalStrength">The target's required orbital strength.</param>
         /// <returns>The target's attack demand.</returns>
-        private static AIAttackDemand BuildDemand(
-            AITurnContext context,
-            Planet planet,
-            int orbitalStrength
-        )
+        private static AIAttackDemand BuildDemand(AITurnContext context, Planet planet)
         {
             GameConfig config = context.Game.Config;
             AIAssessment assessment = context.Assessment;
+            var defense = assessment.GetHostileOrbitalCapabilitiesAtArrival(planet, 0);
+            int orbitalStrength = IntegerMath.ScaleByPercent(
+                defense.Combat,
+                config.AI.FleetDeployment.AttackStrengthPercentOfStrongestHostileFleet
+            );
+            int reserve = config.AI.FleetDeployment.AssaultFleetCompositionReservePercent;
             var shields = assessment.GetPlanetaryShieldsAtArrival(
                 planet,
                 0,
@@ -255,9 +229,9 @@ namespace Rebellion.AI.Demands
                 planet,
                 combatStrength,
                 orbitalStrength,
-                GetCapitalShipFirepower(context, planet),
-                GetStarfighterFirepower(context, planet),
-                GetStarfighterCount(context, planet),
+                IntegerMath.ScaleByPercent(defense.CapitalFirepower, reserve),
+                IntegerMath.ScaleByPercent(defense.FighterFirepower, reserve),
+                IntegerMath.ScaleByPercent(defense.Fighters, reserve),
                 Math.Max(
                     1,
                     IntegerMath.ScaleByPercent(
@@ -272,91 +246,6 @@ namespace Rebellion.AI.Demands
                 shields.Strength,
                 bombardmentOccupationRegimentCount: bombardmentOccupationCount
             );
-        }
-
-        /// <summary>
-        /// Calculates required carried-starfighter capacity at one planet.
-        /// </summary>
-        /// <param name="context">The current AI turn context.</param>
-        /// <param name="planet">The target planet.</param>
-        /// <returns>The required carried-starfighter capacity.</returns>
-        private static int GetStarfighterCount(AITurnContext context, Planet planet)
-        {
-            int fleetCount = context.Assessment.GetStrongestHostileFleetStarfighterCount(planet);
-            int planetaryCount = context.Assessment.GetHostilePlanetaryStarfighterCount(planet);
-            return IntegerMath.ScaleByPercent(
-                fleetCount + planetaryCount,
-                context.Game.Config.AI.FleetDeployment.AssaultFleetCompositionReservePercent
-            );
-        }
-
-        /// <summary>
-        /// Calculates required fighter-target strength at one planet.
-        /// </summary>
-        /// <param name="context">The current AI turn context.</param>
-        /// <param name="planet">The target planet.</param>
-        /// <returns>The required fighter-target strength.</returns>
-        private static int GetStarfighterFirepower(AITurnContext context, Planet planet)
-        {
-            int fleetFirepower =
-                context.Assessment.GetStrongestHostileFleetFirepowerAgainstStarfighters(planet);
-            int planetaryFirepower =
-                context.Assessment.GetHostilePlanetaryFirepowerAgainstStarfighters(planet);
-            return IntegerMath.ScaleByPercent(
-                    fleetFirepower,
-                    context.Game.Config.AI.FleetDeployment.AssaultFleetCompositionReservePercent
-                )
-                + IntegerMath.ScaleByPercent(
-                    planetaryFirepower,
-                    context.Game.Config.AI.FleetDeployment.AssaultFleetCompositionReservePercent
-                );
-        }
-
-        /// <summary>
-        /// Calculates required capital-ship firepower at one planet.
-        /// </summary>
-        /// <param name="context">The current AI turn context.</param>
-        /// <param name="planet">The target planet.</param>
-        /// <returns>The required capital-ship firepower.</returns>
-        private static int GetCapitalShipFirepower(AITurnContext context, Planet planet)
-        {
-            return IntegerMath.ScaleByPercent(
-                context.Assessment.GetStrongestHostileFleetFirepowerAgainstCapitalShips(planet),
-                context.Game.Config.AI.FleetDeployment.AssaultFleetCompositionReservePercent
-            );
-        }
-
-        /// <summary>
-        /// Calculates required orbital strength at one planet.
-        /// </summary>
-        /// <param name="context">The current AI turn context.</param>
-        /// <param name="planet">The target planet.</param>
-        /// <returns>The required orbital strength.</returns>
-        private static int GetOrbitalStrength(AITurnContext context, Planet planet)
-        {
-            int fighters = 0;
-            var starfighters = planet.DirectOrbitalStarfighters;
-            for (int i = 0; i < starfighters.Count; i++)
-            {
-                Starfighter fighter = starfighters[i];
-                string owner = fighter.GetOwnerInstanceID();
-                if (!string.IsNullOrEmpty(owner) && owner != context.Faction.InstanceID)
-                    fighters = checked(fighters + fighter.GetCombatValue());
-            }
-            int hostileStrength =
-                context.Assessment.GetStrongestHostileFleetCombatValueAgainstCapitalShips(planet)
-                + fighters;
-            return hostileStrength > 0
-                ? IntegerMath.ScaleByPercent(
-                    hostileStrength,
-                    context
-                        .Game
-                        .Config
-                        .AI
-                        .FleetDeployment
-                        .AttackStrengthPercentOfStrongestHostileFleet
-                )
-                : 0;
         }
 
         /// <summary>
