@@ -19,6 +19,8 @@ internal enum ContentEditorProjectState
 /// </summary>
 internal sealed class ContentEditorLocalProject
 {
+    private readonly DateTime folderCreated;
+
     internal string Folder { get; }
     internal string ContentID { get; }
     internal string BackupFolder { get; }
@@ -71,6 +73,26 @@ internal sealed class ContentEditorLocalProject
         (PackageID, DraftID) = listing;
         IsGamePack = isGamePack;
         State = state;
+        if (state == ContentEditorProjectState.Ready)
+            folderCreated = Directory.GetCreationTimeUtc(folder);
+    }
+
+    /// <summary>
+    /// Rejects a stale confirmation if the directory or its project identity has changed.
+    /// </summary>
+    internal void VerifyDeletionTarget()
+    {
+        ContentEditorLocalProject current = Read(Folder);
+        if (
+            State != ContentEditorProjectState.Ready
+            || current.State != ContentEditorProjectState.Ready
+            || current.folderCreated != folderCreated
+            || current.ContentID != ContentID
+            || current.IsGamePack != IsGamePack
+            || current.Version != Version
+            || current.Name != Name
+        )
+            throw new IOException("This project changed. Refresh Projects before deleting it.");
     }
 
     /// <summary>

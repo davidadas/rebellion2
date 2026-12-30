@@ -849,7 +849,11 @@ public sealed class ContentPackEditorController : MonoBehaviour
                     if (current != project)
                         return;
                     if (close)
-                        CloseProject(() => DeleteLocalProject(item));
+                        RunOperation(() =>
+                        {
+                            item.VerifyDeletionTarget();
+                            CloseProject(() => DeleteLocalProject(item));
+                        });
                     else
                         DeleteLocalProject(item);
                 },
@@ -867,7 +871,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
         {
             InstalledModContent removed = ContentPackEditorStorage.DeleteLocalProject(
                 contentRootPath,
-                item.Folder,
+                item,
                 packageStore,
                 project
             );

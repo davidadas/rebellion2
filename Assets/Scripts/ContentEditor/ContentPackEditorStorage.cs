@@ -22,23 +22,24 @@ public static class ContentPackEditorStorage
     /// Deletes a confirmed working project after verifying the folder and its ownership.
     /// </summary>
     /// <param name="contentRoot">The editor's installed content root.</param>
-    /// <param name="folder">The exact local project selected for deletion.</param>
+    /// <param name="selected">The project shown when the user requested deletion.</param>
     /// <param name="store">The inventory of files owned by downloaded packages.</param>
     /// <param name="openProject">The project still open in the editor, if any.</param>
     /// <returns>The native content definition removed with the project.</returns>
     internal static InstalledModContent DeleteLocalProject(
         string contentRoot,
-        string folder,
+        ContentEditorLocalProject selected,
         ModPackageStore store,
         ContentPackEditorProject openProject
     )
     {
         var (target, removed) = ValidateLocalProjectRemoval(
             contentRoot,
-            folder,
+            selected.Folder,
             store,
             openProject
         );
+        selected.VerifyDeletionTarget();
         Directory.Delete(target, recursive: true);
         return removed;
     }
@@ -220,12 +221,13 @@ public static class ContentPackEditorStorage
         ContentPackEditorProject replacement = null;
         try
         {
-            AtomicTextFile.UpdateAllText(
+            AtomicTextFile.UpdateIfReady(
                 path,
                 () =>
                 {
-                    string original = AtomicTextFile.ReadAllText(path);
-                    XElement root = XElement.Parse(original);
+                    byte[] original = File.ReadAllBytes(path);
+                    using var reader = new StreamReader(new MemoryStream(original));
+                    XElement root = XElement.Parse(reader.ReadToEnd());
                     if (!XNode.DeepEquals(root, XElement.Parse(project.ModManifest.SavedText)))
                         throw new IOException(
                             "The mod manifest changed on disk. Reopen the project before editing its settings."
@@ -274,7 +276,16 @@ public static class ContentPackEditorStorage
                             proposed
                         )
                     );
-                    return proposed;
+                    if (
+                        mod.SupportsAllPacks
+                        || (
+                            project.Mod.BasePackID == mod.BasePackID
+                            && project.Mod.BasePackVersion == mod.BasePackVersion
+                        )
+                    )
+                        return proposed;
+                    PublishCompatibility(project, mod, path, original, proposed);
+                    return null;
                 }
             );
             return replacement;
@@ -282,6 +293,67 @@ public static class ContentPackEditorStorage
         catch
         {
             replacement?.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Updates Library selections only for a directly playable copy. The manifest lock remains
+    /// held until settings are published so a failed settings write can restore the prior manifest.
+    /// </summary>
+    /// <param name="project">The open mod before changing its supported game packs.</param>
+    /// <param name="revised">The validated replacement definition.</param>
+    /// <param name="path">The locked manifest path.</param>
+    /// <param name="original">The previous manifest bytes, including any encoding marker.</param>
+    /// <param name="proposed">The verified manifest text.</param>
+    private static void PublishCompatibility(
+        ContentPackEditorProject project,
+        ContentModDefinition revised,
+        string path,
+        byte[] original,
+        string proposed
+    )
+    {
+        string root = project.ContentRootPath;
+        string folder = ContentEditorPaths.Resolve(project.ProjectRootPath);
+        string parent = Path.GetDirectoryName(folder);
+        bool development =
+            parent == ContentEditorPaths.Resolve(ContentFileResolver.ResolveProjectsRootPath(root));
+        if (
+            !development
+            && parent != ContentEditorPaths.Resolve(ContentFileResolver.ResolveModsRootPath(root))
+        )
+        {
+            AtomicTextFile.WriteAllText(path, proposed);
+            return;
+        }
+        var source = new InstalledModContent
+        {
+            ID = project.Mod.ID,
+            DisplayName = project.Mod.DisplayName,
+            Version = project.Mod.Version,
+            ProjectRoot = development ? folder : null,
+            BasePackID = project.Mod.BasePackID,
+            BasePackVersion = project.Mod.BasePackVersion,
+        };
+        bool published = false;
+        try
+        {
+            UserSettingsManager.UpdateModCompatibility(
+                root,
+                source,
+                revised,
+                () =>
+                {
+                    AtomicTextFile.WriteAllText(path, proposed);
+                    published = true;
+                }
+            );
+        }
+        catch
+        {
+            if (published)
+                WriteBytesAtomically(path, original);
             throw;
         }
     }

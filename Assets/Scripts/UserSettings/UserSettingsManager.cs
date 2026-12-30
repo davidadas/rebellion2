@@ -345,6 +345,7 @@ public sealed class UserSettingsManager
                     foreach (var order in settings.Content.ModLoadOrders.ToArray())
                         if (order != null)
                             RemoveModSelection(
+                                contentRoot,
                                 settings.Content,
                                 order.PackID,
                                 order.PackVersion,
@@ -357,6 +358,7 @@ public sealed class UserSettingsManager
                         .GroupBy(mod => (mod.BasePackID, mod.BasePackVersion))
                 )
                     RemoveModSelection(
+                        contentRoot,
                         settings.Content,
                         group.Key.BasePackID,
                         group.Key.BasePackVersion,
@@ -577,66 +579,183 @@ public sealed class UserSettingsManager
         if (!TryReadContentSelection(out var selection, out var error))
             throw new InvalidOperationException("Cannot verify the selected mods.", error);
         return removed =>
-        {
-            ILookup<string, ContentModDefinition> inventory = null;
-            foreach (var order in selection.ModLoadOrders)
+            ValidateModRemoval(
+                contentRoot,
+                selection.ModLoadOrders.Where(order =>
+                    order?.ModProjectFolders?.Any(folder => !string.IsNullOrEmpty(folder)) == true
+                ),
+                removed
+            );
+    }
+
+    /// <summary>
+    /// Publishes a change of supported packs while keeping enabled copies in compatible load orders.
+    /// </summary>
+    /// <param name="contentRoot">The installation containing the project.</param>
+    /// <param name="source">The editable copy before the change.</param>
+    /// <param name="revised">The validated mod with its new compatibility.</param>
+    /// <param name="publish">Writes the validated manifest under the caller's project lock.</param>
+    public static void UpdateModCompatibility(
+        string contentRoot,
+        InstalledModContent source,
+        ContentModDefinition revised,
+        Action publish
+    )
+    {
+        string path = Path.Combine(UserDataPaths.GameRoot, _settingsFileName);
+        AtomicTextFile.UpdateIfReady(
+            path,
+            () =>
             {
-                if (
-                    order?.ModProjectFolders == null
-                    || !order.ModProjectFolders.Any(folder => !string.IsNullOrEmpty(folder))
-                )
-                    continue;
-                var affected = removed
-                    .Where(item =>
-                        item.SupportsPack(order.PackID, order.PackVersion)
+                UserSettings settings = ReadSettingsForUpdate(path);
+                var affected = settings
+                    .Content.ModLoadOrders.Where(order =>
+                        order?.ModIDs != null
+                        && source.SupportsPack(order.PackID, order.PackVersion)
+                        && !revised.SupportsPack(order.PackID, order.PackVersion)
                         && MatchesSelection(
-                            item,
+                            source,
                             order.ModIDs,
                             order.ModVersions,
                             order.ModProjectFolders
                         )
                     )
                     .ToArray();
-                if (affected.Length == 0)
-                    continue;
-                inventory ??= ContentFileResolver
-                    .GetModInventory(contentRoot)
-                    .ToLookup(mod => mod.ID, StringComparer.Ordinal);
-                for (int index = 0; index < order.ModIDs.Length; index++)
+                string updated = null;
+                if (affected.Length > 0)
                 {
-                    string id = order.ModIDs[index];
-                    if (affected.Any(item => item.ID == id))
-                        continue;
-                    string folder = order.ModProjectFolders.ElementAtOrDefault(index);
-                    string version = order.ModVersions?.ElementAtOrDefault(index);
-                    var mod = inventory[id]
-                        .FirstOrDefault(candidate =>
-                            candidate.SupportsPack(order.PackID, order.PackVersion)
-                            && (
-                                string.IsNullOrEmpty(folder)
-                                    ? candidate.ProjectFolder == null
-                                        && (
-                                            string.IsNullOrEmpty(version)
-                                            || candidate.Version == version
-                                        )
-                                    : candidate.ProjectFolder == folder
-                            )
+                    ValidateModRemoval(contentRoot, affected, new[] { source });
+                    foreach (var order in affected)
+                    {
+                        // Leave the user's priority and global disabled list alone. Other packs
+                        // can still select a different copy with the same ID.
+                        int index = Array.IndexOf(order.ModIDs, source.ID);
+                        order.ModIDs = order.ModIDs.Where((_, i) => i != index).ToArray();
+                        order.ModVersions = order
+                            .ModVersions?.Where((_, i) => i != index)
+                            .ToArray();
+                        order.ModProjectFolders = order
+                            .ModProjectFolders?.Where((_, i) => i != index)
+                            .ToArray();
+                        ReconcileActiveScenario(
+                            contentRoot,
+                            settings.Content,
+                            order.PackID,
+                            order.PackVersion
                         );
-                    if (mod == null)
-                        continue;
-                    var required = affected.FirstOrDefault(item =>
-                        mod.Requires.Any(requirement => requirement.ID == item.ID)
-                    );
-                    if (required != null)
-                        throw new ModPackageStore.DependencyConflict(
-                            mod.ID,
-                            mod.DisplayName,
-                            $"{mod.DisplayName} requires {required.DisplayName}. Disable {mod.DisplayName} first.",
-                            mod.Version
-                        );
+                    }
+                    updated = JsonUtility.ToJson(settings, true);
                 }
+                publish();
+                return updated;
             }
-        };
+        );
+    }
+
+    /// <summary>
+    /// Keeps the chosen campaign unless the removed mod supplied its only definition.
+    /// </summary>
+    /// <param name="contentRoot">The installation containing the game packs and mods.</param>
+    /// <param name="selection">The saved selection being updated.</param>
+    /// <param name="packID">The game pack that lost a mod.</param>
+    /// <param name="packVersion">The affected release.</param>
+    /// <param name="remaining">The validated pack when changing enabled mods.</param>
+    private static void ReconcileActiveScenario(
+        string contentRoot,
+        UserContentSettings selection,
+        string packID,
+        string packVersion,
+        ContentPack remaining = null
+    )
+    {
+        if (
+            packID != selection.ActivePackID
+            || packVersion != selection.GetPackVersion(packID)
+            || string.IsNullOrWhiteSpace(selection.ActiveScenarioID)
+        )
+            return;
+
+        var ids = selection.GetModLoadOrder(packID, packVersion);
+        remaining ??= ContentPackLoader.OpenDefaultScenario(
+            contentRoot,
+            packID,
+            selection.DisabledModIDs,
+            ids,
+            appliedModVersions: selection.GetModVersions(packID, packVersion),
+            packVersion: packVersion,
+            modProjectFolders: selection.GetModProjectFolders(packID, packVersion)
+        );
+        if (ids != null && ids.Except(remaining.FileResolver.Mods.Select(mod => mod.ID)).Any())
+            return;
+        if (!remaining.Scenarios.Any(scenario => scenario.ID == selection.ActiveScenarioID))
+            selection.ActiveScenarioID = remaining.Scenario.ID;
+    }
+
+    /// <summary>
+    /// Prevents removing a selected copy while another enabled mod still requires it.
+    /// </summary>
+    /// <param name="contentRoot">The installation to inspect for dependent mods.</param>
+    /// <param name="orders">The load orders affected by the operation.</param>
+    /// <param name="removed">The copies being removed from those orders.</param>
+    private static void ValidateModRemoval(
+        string contentRoot,
+        IEnumerable<ContentModOrderPreference> orders,
+        IReadOnlyList<InstalledModContent> removed
+    )
+    {
+        ILookup<string, ContentModDefinition> inventory = null;
+        foreach (var order in orders)
+        {
+            var affected = removed
+                .Where(item =>
+                    item.SupportsPack(order.PackID, order.PackVersion)
+                    && MatchesSelection(
+                        item,
+                        order.ModIDs,
+                        order.ModVersions,
+                        order.ModProjectFolders
+                    )
+                )
+                .ToArray();
+            if (affected.Length == 0)
+                continue;
+            inventory ??= ContentFileResolver
+                .GetModInventory(contentRoot)
+                .ToLookup(mod => mod.ID, StringComparer.Ordinal);
+            for (int index = 0; index < order.ModIDs.Length; index++)
+            {
+                string id = order.ModIDs[index];
+                if (affected.Any(item => item.ID == id))
+                    continue;
+                string folder = order.ModProjectFolders?.ElementAtOrDefault(index);
+                string version = order.ModVersions?.ElementAtOrDefault(index);
+                var mod = inventory[id]
+                    .FirstOrDefault(candidate =>
+                        candidate.SupportsPack(order.PackID, order.PackVersion)
+                        && (
+                            string.IsNullOrEmpty(folder)
+                                ? candidate.ProjectFolder == null
+                                    && (
+                                        string.IsNullOrEmpty(version)
+                                        || candidate.Version == version
+                                    )
+                                : candidate.ProjectFolder == folder
+                        )
+                    );
+                if (mod == null)
+                    continue;
+                var required = affected.FirstOrDefault(item =>
+                    mod.Requires.Any(requirement => requirement.ID == item.ID)
+                );
+                if (required != null)
+                    throw new ModPackageStore.DependencyConflict(
+                        mod.ID,
+                        mod.DisplayName,
+                        $"{mod.DisplayName} requires {required.DisplayName}. Disable {mod.DisplayName} first.",
+                        mod.Version
+                    );
+            }
+        }
     }
 
     /// <summary>
@@ -800,13 +919,15 @@ public sealed class UserSettingsManager
     }
 
     /// <summary>
-    /// Clears removed releases from their own saved stacks without resolving unavailable content.
+    /// Clears removed releases from their own saved stacks even when content is unavailable.
     /// </summary>
+    /// <param name="contentRoot">The installation containing the remaining content.</param>
     /// <param name="selection">The preferences held under the settings publication lock.</param>
     /// <param name="packID">The affected game pack.</param>
     /// <param name="packVersion">The affected game-pack release.</param>
     /// <param name="removed">The native add-on releases removed from the installation.</param>
     private static void RemoveModSelection(
+        string contentRoot,
         UserContentSettings selection,
         string packID,
         string packVersion,
@@ -843,6 +964,14 @@ public sealed class UserSettingsManager
                 remaining.Select(mod => mod.ID).ToArray()
             )
         );
+        try
+        {
+            ReconcileActiveScenario(contentRoot, selection, packID, packVersion);
+        }
+        catch (Exception error) when (ContentPackLoader.IsContentDiscoveryException(error))
+        {
+            // Removal has already finished. Keep the campaign choice until the pack can be repaired.
+        }
     }
 
     /// <summary>
@@ -991,6 +1120,14 @@ public sealed class UserSettingsManager
             preferredOrder,
             ContentModDefinition.GetProjectFolders(candidate.FileResolver.Mods)
         );
+        if (!enabled)
+            ReconcileActiveScenario(
+                contentRoot,
+                selection,
+                packID,
+                candidate.Definition.Version,
+                candidate
+            );
         return candidate;
     }
 

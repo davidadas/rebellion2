@@ -232,6 +232,42 @@ namespace Rebellion.Tests.Managers
             );
         }
 
+        [Test]
+        public void UpdateContentSelection_DisabledCampaign_SelectsRemainingDefault()
+        {
+            WithInstalledSelection(
+                (path, pack) =>
+                {
+                    var mod = WriteSelectionMod(pack, "campaign", "campaign", "1.0.0");
+                    var selection = new UserContentSettings();
+                    selection.SetActivePack(pack.Definition.ID, pack.Definition.Version, "custom");
+                    selection.SetModLoadOrder(
+                        pack.Definition.ID,
+                        new[] { mod.ID },
+                        new[] { mod.Version },
+                        pack.Definition.Version
+                    );
+                    File.WriteAllText(
+                        path,
+                        JsonUtility.ToJson(new UserSettingsModel { Content = selection })
+                    );
+
+                    UserSettingsManager.UpdateContentSelection(
+                        pack.ContentRootPath,
+                        null,
+                        null,
+                        new[] { mod },
+                        false
+                    );
+
+                    Assert.That(
+                        UserSettingsManager.ReadContentSelection().ActiveScenarioID,
+                        Is.EqualTo(pack.Scenario.ID)
+                    );
+                }
+            );
+        }
+
         [TestCase("1.0.0", false, true)]
         [TestCase("2.0.0", false, false)]
         [TestCase(null, false, true)]

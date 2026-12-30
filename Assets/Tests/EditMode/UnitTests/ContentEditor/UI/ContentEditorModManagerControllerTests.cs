@@ -300,7 +300,12 @@ namespace Rebellion.Tests.ContentEditor.UI
                 "1.0.0"
             );
             OpenSelectionLibrary(root, store);
-            var removed = ContentPackEditorStorage.DeleteLocalProject(root, local, store, null);
+            var removed = ContentPackEditorStorage.DeleteLocalProject(
+                root,
+                ContentEditorLocalProject.Read(local),
+                store,
+                null
+            );
             controller.RefreshAfterRemoval(new[] { removed });
 
             Assert.That(
@@ -346,6 +351,59 @@ namespace Rebellion.Tests.ContentEditor.UI
             UserContentSettings saved = UserSettingsManager.ReadContentSelection();
             Assert.That(saved.ActivePackID, Is.Not.EqualTo(removed.ID));
             Assert.That(saved.GetPackVersion(removed.ID), Is.Empty);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void RefreshAfterRemoval_DeletedCampaignProject_ResetsOnlyAnUnavailableCampaign(
+            bool packAvailable
+        )
+        {
+            string root = Path.Combine(folder, "deleted-campaign", "Content");
+            ContentPack pack = TestPackFixture.Install(root);
+            string id = packAvailable ? pack.Definition.ID : "missing-pack";
+            string version = pack.Definition.Version;
+            string projects = ContentFileResolver.ResolveProjectsRootPath(root);
+            using var kept = ContentPackEditorStorage.CreateInFolder(
+                root,
+                pack.Definition.ID,
+                Path.Combine(projects, "kept"),
+                "other",
+                "Other",
+                "1.0.0",
+                asMod: true
+            );
+            var preferences = new UserContentSettings();
+            preferences.SetActivePack(id, version, "removed-campaign");
+            preferences.SetModLoadOrder(
+                id,
+                new[] { "campaign", "other" },
+                new[] { "1.0.0", "1.0.0" },
+                version,
+                modProjectFolders: new[] { "draft", "kept" }
+            );
+            File.WriteAllText(
+                settingsPath,
+                UnityEngine.JsonUtility.ToJson(new UserSettingsModel { Content = preferences })
+            );
+            OpenSelectionLibrary(root, new ModPackageStore(root, new ThunderstoreClient()));
+            var removed = new InstalledModContent
+            {
+                ID = "campaign",
+                Version = "1.0.0",
+                ProjectRoot = Path.Combine(projects, "draft"),
+                BasePackID = id,
+                BasePackVersion = version,
+            };
+
+            controller.RefreshAfterRemoval(new[] { removed });
+
+            var saved = UserSettingsManager.ReadContentSelection();
+            Assert.That(saved.GetModLoadOrder(id), Is.EqualTo(new[] { "other" }));
+            Assert.That(
+                saved.ActiveScenarioID,
+                Is.EqualTo(packAvailable ? pack.Scenario.ID : "removed-campaign")
+            );
         }
 
         [TestCase("healthy")]

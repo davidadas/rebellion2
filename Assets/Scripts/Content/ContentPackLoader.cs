@@ -1812,7 +1812,7 @@ public static class ContentPackLoader
     /// </summary>
     /// <param name="exception">The exception to classify.</param>
     /// <returns>True when the failure belongs to content discovery.</returns>
-    private static bool IsContentDiscoveryException(Exception exception)
+    internal static bool IsContentDiscoveryException(Exception exception)
     {
         return exception
             is InvalidDataException
