@@ -10,6 +10,33 @@ namespace Rebellion.Tests.Game.Scripting
     [TestFixture]
     public class GameTriggerTests
     {
+        [TestCase("UprisingStarted", "PlanetUprisingStarted")]
+        [TestCase("UprisingEnded", "PlanetUprisingEnded")]
+        [TestCase("ResearchAdvanced", "ResearchOrdered")]
+        [TestCase("ForceDiscoveryChanged", "ForceDiscovery")]
+        [TestCase("OfficerCaptureChanged", "OfficerCaptureState")]
+        [TestCase("UnitCreated", "GameObjectCreated")]
+        [TestCase("UnitDestroyed", "GameObjectDestroyed")]
+        [TestCase("DuelCompleted", "Duel")]
+        [TestCase("SpaceCombatCompleted", "SpaceCombat")]
+        [TestCase("BombardmentCompleted", "Bombardment")]
+        [TestCase("PlanetaryAssaultCompleted", "PlanetaryAssault")]
+        [TestCase("ManufacturingCompleted", "ManufacturingDeployed")]
+        public void Deserialize_DeprecatedName_WritesCanonicalName(string oldName, string name)
+        {
+            var definition = SerializationHelper.Deserialize<GameEvent>(
+                $"<GameEvent><Triggers><{oldName} SourceEventInstanceID='origin'/></Triggers></GameEvent>"
+            );
+            Assert.IsTrue(ResultContract.IsDeprecated(oldName));
+            Assert.IsFalse(ResultContract.IsDeprecated(name));
+            var trigger = definition.Triggers.Single();
+            Assert.AreEqual(ResultContract.All[name].ResultType, trigger.ResultType);
+            Assert.AreEqual("origin", trigger.SourceEventInstanceID);
+            var xml = SerializationHelper.Serialize(definition);
+            StringAssert.Contains("<" + name + " ", xml);
+            StringAssert.DoesNotContain("<" + oldName + " ", xml);
+        }
+
         [TestCase("<GameResult/>")]
         [TestCase("<ManufacturingIdle MinCount='1'/>")]
         [TestCase("<OfficerRankChanged Tick='2'/>")]
@@ -81,15 +108,15 @@ namespace Rebellion.Tests.Game.Scripting
                     {
                         Filters = { ["Outcome"] = HeadquartersLossOutcome.Destroyed },
                     },
-                    new GameTrigger("ResearchAdvanced"),
+                    new GameTrigger("ResearchOrdered"),
                     new GameTrigger("MissionStarted"),
                     new GameTrigger("MissionCompleted"),
-                    new GameTrigger("OfficerCaptureChanged"),
-                    new GameTrigger("ForceDiscoveryChanged"),
+                    new GameTrigger("OfficerCaptureState"),
+                    new GameTrigger("ForceDiscovery"),
                     new GameTrigger("UnitOwnershipChanged"),
-                    new GameTrigger("UnitDestroyed"),
-                    new GameTrigger("SpaceCombatCompleted"),
-                    new GameTrigger("ManufacturingCompleted")
+                    new GameTrigger("GameObjectDestroyed"),
+                    new GameTrigger("SpaceCombat"),
+                    new GameTrigger("ManufacturingDeployed")
                     {
                         Bindings = new List<GameBinding>
                         {

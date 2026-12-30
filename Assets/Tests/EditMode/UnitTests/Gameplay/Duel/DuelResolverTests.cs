@@ -34,15 +34,12 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(captured, encountered.IsCaptured);
             Assert.AreEqual(
                 captured,
-                results.OfType<DuelCompletedResult>().Single().EncounteredOfficerCaptured
+                results.OfType<DuelResult>().Single().EncounteredOfficerCaptured
             );
             Assert.AreEqual(10, encountered.InjuryPoints);
             Assert.AreEqual(1, results.OfType<OfficerInjuredResult>().Count());
             Assert.IsInstanceOf<OfficerInjuredResult>(results[0]);
-            Assert.AreEqual(
-                10,
-                results.OfType<DuelCompletedResult>().Single().EncounteredOfficerInjury
-            );
+            Assert.AreEqual(10, results.OfType<DuelResult>().Single().EncounteredOfficerInjury);
             Assert.AreEqual(51, opposing.GetBaseRating(SkillRating.Combat));
         }
 
@@ -85,10 +82,7 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.IsTrue(encountered.IsCaptured);
             Assert.AreEqual(10, encountered.InjuryPoints);
-            Assert.AreEqual(
-                10,
-                results.OfType<DuelCompletedResult>().Single().EncounteredOfficerInjury
-            );
+            Assert.AreEqual(10, results.OfType<DuelResult>().Single().EncounteredOfficerInjury);
             Assert.AreEqual(1, results.OfType<OfficerInjuredResult>().Count());
             Assert.AreEqual(51, opposing.GetBaseRating(SkillRating.Combat));
         }
@@ -119,7 +113,7 @@ namespace Rebellion.Tests.Gameplay
                 {
                     typeof(OfficerInjuredResult),
                     typeof(ForceExperienceResult),
-                    typeof(DuelCompletedResult),
+                    typeof(DuelResult),
                 },
                 results.Select(result => result.GetType())
             );
@@ -171,7 +165,7 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.IsTrue(encountered.IsKilled);
             Assert.IsFalse(encountered.IsCaptured);
-            Assert.IsEmpty(results.OfType<OfficerCaptureChangedResult>());
+            Assert.IsEmpty(results.OfType<OfficerCaptureStateResult>());
             Assert.AreSame(
                 encountered,
                 results.OfType<OfficerKilledResult>().Single().TargetOfficer
@@ -180,9 +174,7 @@ namespace Rebellion.Tests.Gameplay
                 encountered.GetParent(),
                 results.OfType<OfficerKilledResult>().Single().ParentAtDeath
             );
-            Assert.IsFalse(
-                results.OfType<DuelCompletedResult>().Single().EncounteredOfficerCaptured
-            );
+            Assert.IsFalse(results.OfType<DuelResult>().Single().EncounteredOfficerCaptured);
         }
 
         [Test]
@@ -239,10 +231,7 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.AreEqual(21, encountered.InjuryPoints);
             Assert.AreEqual(0, opposing.InjuryPoints);
-            Assert.AreEqual(
-                0,
-                results.OfType<DuelCompletedResult>().Single().OpposingOfficerInjury
-            );
+            Assert.AreEqual(0, results.OfType<DuelResult>().Single().OpposingOfficerInjury);
         }
 
         [Test]
@@ -273,7 +262,7 @@ namespace Rebellion.Tests.Gameplay
                 system.Resolve(encountered, opposing, sourceEventInstanceID: "second")
             );
 
-            Assert.AreEqual(1, results.OfType<DuelCompletedResult>().Count());
+            Assert.AreEqual(1, results.OfType<DuelResult>().Count());
             Assert.IsTrue(results.All(result => result.SourceEventInstanceID == "first"));
         }
 
@@ -296,13 +285,13 @@ namespace Rebellion.Tests.Gameplay
             );
 
             CollectionAssert.AreEqual(
-                new[] { typeof(OfficerCaptureChangedResult), typeof(DuelCompletedResult) },
+                new[] { typeof(OfficerCaptureStateResult), typeof(DuelResult) },
                 results.Select(result => result.GetType())
             );
             Assert.IsTrue(
                 results.All(result => result.Tick == 42 && result.SourceEventInstanceID == "event")
             );
-            DuelCompletedResult outcome = (DuelCompletedResult)results[1];
+            DuelResult outcome = (DuelResult)results[1];
             Assert.AreEqual("image", outcome.ImagePath);
             Assert.AreEqual("audio", outcome.AudioPath);
         }
@@ -325,16 +314,14 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsTrue(encountered.IsCaptured);
             Assert.AreEqual("empire", encountered.CaptorInstanceID);
             Assert.IsTrue(encountered.CanEscape);
-            OfficerCaptureChangedResult capture = results
-                .OfType<OfficerCaptureChangedResult>()
+            OfficerCaptureStateResult capture = results
+                .OfType<OfficerCaptureStateResult>()
                 .Single();
             Assert.AreSame(encountered, capture.TargetOfficer);
             Assert.AreSame(opposing, capture.CapturingUnit);
             Assert.AreSame(opposing, capture.LinkedOfficer);
             Assert.AreEqual("event", capture.SourceEventInstanceID);
-            Assert.IsTrue(
-                results.OfType<DuelCompletedResult>().Single().EncounteredOfficerCaptured
-            );
+            Assert.IsTrue(results.OfType<DuelResult>().Single().EncounteredOfficerCaptured);
         }
 
         [TestCase(0.5025, false)]
@@ -403,8 +390,10 @@ namespace Rebellion.Tests.Gameplay
 
             List<GameResult> results = system.Resolve(encountered, opposing);
 
-            UnitDestroyedResult destroyed = results.OfType<UnitDestroyedResult>().Single();
-            DuelCompletedResult duel = results.OfType<DuelCompletedResult>().Single();
+            GameObjectDestroyedResult destroyed = results
+                .OfType<GameObjectDestroyedResult>()
+                .Single();
+            DuelResult duel = results.OfType<DuelResult>().Single();
             Assert.IsNull(encountered.GetParent());
             Assert.AreSame(encountered, destroyed.DestroyedObject);
             Assert.AreSame(opposing, destroyed.DestroyedBy);
@@ -444,8 +433,10 @@ namespace Rebellion.Tests.Gameplay
 
             List<GameResult> results = system.Resolve(encountered, opposing);
 
-            UnitDestroyedResult destroyed = results.OfType<UnitDestroyedResult>().Single();
-            DuelCompletedResult duel = results.OfType<DuelCompletedResult>().Single();
+            GameObjectDestroyedResult destroyed = results
+                .OfType<GameObjectDestroyedResult>()
+                .Single();
+            DuelResult duel = results.OfType<DuelResult>().Single();
             Assert.IsNull(opposing.GetParent());
             Assert.AreSame(opposing, destroyed.DestroyedObject);
             Assert.AreSame(encountered, destroyed.DestroyedBy);

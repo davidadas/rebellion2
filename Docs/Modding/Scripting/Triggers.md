@@ -72,7 +72,7 @@ Activates when a blockade begins or ends.
 </Triggers>
 ```
 
-### UprisingStarted
+### PlanetUprisingStarted
 
 Activates when an uprising starts.
 
@@ -85,11 +85,11 @@ Activates when an uprising starts.
 
 ```xml
 <Triggers>
-  <UprisingStarted PlanetInstanceID="NABOO" InstigatorFactionInstanceID="FNALL1"/>
+  <PlanetUprisingStarted PlanetInstanceID="NABOO" InstigatorFactionInstanceID="FNALL1"/>
 </Triggers>
 ```
 
-### UprisingEnded
+### PlanetUprisingEnded
 
 Activates when an uprising ends.
 
@@ -102,7 +102,7 @@ Activates when an uprising ends.
 
 ```xml
 <Triggers>
-  <UprisingEnded PlanetInstanceID="NABOO" FactionInstanceID="FNALL1"/>
+  <PlanetUprisingEnded PlanetInstanceID="NABOO" FactionInstanceID="FNALL1"/>
 </Triggers>
 ```
 
@@ -178,7 +178,7 @@ it with a faction ID using `EvaluateBinding`. A neutralization has no `Attacker`
 </Triggers>
 ```
 
-### ResearchAdvanced
+### ResearchOrdered
 
 Activates when a faction advances a research discipline.
 
@@ -192,7 +192,7 @@ Activates when a faction advances a research discipline.
 
 ```xml
 <Triggers>
-  <ResearchAdvanced FactionInstanceID="FNALL1"
+  <ResearchOrdered FactionInstanceID="FNALL1"
                     Discipline="ShipDesign"/>
 </Triggers>
 ```
@@ -227,7 +227,7 @@ Activates when a mission completes.
 
 ## Officer
 
-### OfficerCaptureChanged
+### OfficerCaptureState
 
 Activates when an officer becomes captured or is released.
 
@@ -240,7 +240,7 @@ Activates when an officer becomes captured or is released.
 
 ```xml
 <Triggers>
-  <OfficerCaptureChanged OfficerInstanceID="HAN_SOLO" IsCaptured="true"/>
+  <OfficerCaptureState OfficerInstanceID="HAN_SOLO" IsCaptured="true"/>
 </Triggers>
 ```
 
@@ -294,7 +294,7 @@ Activates when an officer is recruited.
 </Triggers>
 ```
 
-### ForceDiscoveryChanged
+### ForceDiscovery
 
 Activates when an officer's Force discovery state changes.
 
@@ -308,7 +308,7 @@ Activates when an officer's Force discovery state changes.
 
 ```xml
 <Triggers>
-  <ForceDiscoveryChanged OfficerInstanceID="LEIA_ORGANA"
+  <ForceDiscovery OfficerInstanceID="LEIA_ORGANA"
                          EventType="ForceUserDiscovered"/>
 </Triggers>
 ```
@@ -404,7 +404,7 @@ Activates after a unit changes owner.
 </Triggers>
 ```
 
-### UnitCreated
+### GameObjectCreated
 
 Activates when a unit is created.
 
@@ -416,11 +416,11 @@ Activates when a unit is created.
 
 ```xml
 <Triggers>
-  <UnitCreated UnitInstanceID="ROGUE_SQUADRON"/>
+  <GameObjectCreated UnitInstanceID="ROGUE_SQUADRON"/>
 </Triggers>
 ```
 
-### UnitDestroyed
+### GameObjectDestroyed
 
 Activates when a unit is destroyed by any supported destruction path.
 
@@ -433,7 +433,7 @@ Activates when a unit is destroyed by any supported destruction path.
 
 ```xml
 <Triggers>
-  <UnitDestroyed UnitInstanceID="DEATH_STAR" Reason="Sabotage"/>
+  <GameObjectDestroyed UnitInstanceID="DEATH_STAR" Reason="Sabotage"/>
 </Triggers>
 ```
 
@@ -457,7 +457,7 @@ Activates when a unit finishes movement.
 
 ## Combat
 
-### SpaceCombatCompleted
+### SpaceCombat
 
 Activates after a space battle resolves.
 
@@ -472,11 +472,11 @@ Activates after a space battle resolves.
 
 ```xml
 <Triggers>
-  <SpaceCombatCompleted PlanetInstanceID="ENDOR" Winner="Attacker"/>
+  <SpaceCombat PlanetInstanceID="ENDOR" Winner="Attacker"/>
 </Triggers>
 ```
 
-### BombardmentCompleted
+### Bombardment
 
 Activates after bombardment resolves.
 
@@ -492,13 +492,13 @@ Activates after bombardment resolves.
 
 ```xml
 <Triggers>
-  <BombardmentCompleted PlanetInstanceID="ALDERAAN"
+  <Bombardment PlanetInstanceID="ALDERAAN"
                         Type="DestroyPlanet"
                         PlanetDestroyed="true"/>
 </Triggers>
 ```
 
-### PlanetaryAssaultCompleted
+### PlanetaryAssault
 
 Activates after a planetary assault resolves.
 
@@ -514,13 +514,13 @@ Activates after a planetary assault resolves.
 
 ```xml
 <Triggers>
-  <PlanetaryAssaultCompleted PlanetInstanceID="HOTH"
+  <PlanetaryAssault PlanetInstanceID="HOTH"
                              AttackerFactionInstanceID="FNEMP1"
                              Success="true"/>
 </Triggers>
 ```
 
-### DuelCompleted
+### Duel
 
 Activates after a duel resolves.
 
@@ -544,7 +544,7 @@ completion state.
 
 ```xml
 <Triggers>
-  <DuelCompleted FirstOfficerInstanceID="LUKE_SKYWALKER"
+  <Duel FirstOfficerInstanceID="LUKE_SKYWALKER"
                  SecondOfficerInstanceID="DARTH_VADER">
     <Bindings>
       <Bind Argument="EncounteredParticipant" As="$participant"/>
@@ -553,7 +553,7 @@ completion state.
       <Bind Argument="ImagePath" As="$imagePath"/>
       <Bind Argument="AudioPath" As="$audioPath"/>
     </Bindings>
-  </DuelCompleted>
+  </Duel>
 </Triggers>
 ```
 
@@ -597,7 +597,7 @@ The binding arguments are `ProductionPlanet`, `Faction`, and `ManufacturingType`
 </Triggers>
 ```
 
-### ManufacturingCompleted
+### ManufacturingDeployed
 
 Activates when a manufactured unit is deployed.
 
@@ -611,16 +611,36 @@ Activates when a manufactured unit is deployed.
 
 ```xml
 <Triggers>
-  <ManufacturingCompleted FactionInstanceID="FNALL1"
+  <ManufacturingDeployed FactionInstanceID="FNALL1"
                           LocationInstanceID="YAVIN">
     <Bindings>
       <Bind Argument="DeployedObject" As="$unit"/>
       <Bind Argument="Location" As="$location"/>
     </Bindings>
-  </ManufacturingCompleted>
+  </ManufacturingDeployed>
 </Triggers>
 ```
 
 ---
 
 <p align="center"><a href="Events/Schedules.md">← Schedules</a> · <a href="Events/Index.md">Event guide</a> · <a href="Conditionals.md">Conditionals →</a></p>
+
+## Deprecated trigger names
+
+Older XML still loads. The game writes the current names when serializing events.
+Use the current names in new content. Filters and bindings stay the same.
+
+| Deprecated | Current |
+| --- | --- |
+| `UprisingStarted` | `PlanetUprisingStarted` |
+| `UprisingEnded` | `PlanetUprisingEnded` |
+| `ResearchAdvanced` | `ResearchOrdered` |
+| `ForceDiscoveryChanged` | `ForceDiscovery` |
+| `OfficerCaptureChanged` | `OfficerCaptureState` |
+| `UnitCreated` | `GameObjectCreated` |
+| `UnitDestroyed` | `GameObjectDestroyed` |
+| `DuelCompleted` | `Duel` |
+| `SpaceCombatCompleted` | `SpaceCombat` |
+| `BombardmentCompleted` | `Bombardment` |
+| `PlanetaryAssaultCompleted` | `PlanetaryAssault` |
+| `ManufacturingCompleted` | `ManufacturingDeployed` |

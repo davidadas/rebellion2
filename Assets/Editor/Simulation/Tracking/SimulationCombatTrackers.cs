@@ -25,8 +25,8 @@ public static partial class HeadlessSimulationRunner
         public void Record(IReadOnlyList<GameResult> results)
         {
             foreach (
-                SpaceCombatCompletedResult result in results?.OfType<SpaceCombatCompletedResult>()
-                    ?? Enumerable.Empty<SpaceCombatCompletedResult>()
+                SpaceCombatResult result in results?.OfType<SpaceCombatResult>()
+                    ?? Enumerable.Empty<SpaceCombatResult>()
             )
             {
                 CombatStrengthSnapshot attacker = CalculateStrength(
@@ -62,8 +62,7 @@ public static partial class HeadlessSimulationRunner
                                 : double.PositiveInfinity,
                         AttackerLossPercent = GetLossPercent(attacker),
                         DefenderLossPercent = GetLossPercent(defender),
-                        AttackerWon =
-                            result.Winner == SpaceCombatCompletedResult.BattleOutcome.Attacker,
+                        AttackerWon = result.Winner == SpaceCombatResult.BattleOutcome.Attacker,
                         AttackerOutcome = result.AttackerOutcome.ToString(),
                         DefenderOutcome = result.DefenderOutcome.ToString(),
                     }
@@ -227,24 +226,18 @@ public static partial class HeadlessSimulationRunner
             if (results == null)
                 return;
 
-            BombardmentCompletedResult[] bombardments = results
-                .OfType<BombardmentCompletedResult>()
-                .ToArray();
+            BombardmentResult[] bombardments = results.OfType<BombardmentResult>().ToArray();
             PlanetOwnershipChangedResult[] ownershipChanges = results
                 .OfType<PlanetOwnershipChangedResult>()
                 .ToArray();
             HashSet<Planet> primaryTargets = bombardments
                 .Select(result => result.Planet)
-                .Concat(
-                    results
-                        .OfType<PlanetaryAssaultCompletedResult>()
-                        .Select(result => result.Planet)
-                )
+                .Concat(results.OfType<PlanetaryAssaultResult>().Select(result => result.Planet))
                 .Where(planet => planet != null)
                 .ToHashSet();
             HashSet<PlanetOwnershipChangedResult> recordedCascadeChanges = new();
 
-            foreach (BombardmentCompletedResult result in bombardments)
+            foreach (BombardmentResult result in bombardments)
             {
                 PlanetOwnershipChangedResult directChange = result.OwnershipChange;
                 if (
@@ -356,13 +349,11 @@ public static partial class HeadlessSimulationRunner
                 return;
 
             HashSet<Planet> uprisingPlanets = results
-                .OfType<UprisingStartedResult>()
+                .OfType<PlanetUprisingStartedResult>()
                 .Select(result => result.Planet)
                 .Where(planet => planet != null)
                 .ToHashSet();
-            foreach (
-                PlanetaryAssaultCompletedResult result in results.OfType<PlanetaryAssaultCompletedResult>()
-            )
+            foreach (PlanetaryAssaultResult result in results.OfType<PlanetaryAssaultResult>())
             {
                 string factionId = result.AttackerOwnerInstanceID ?? string.Empty;
                 int requiredGarrison = GetRequiredGarrison(result);
@@ -413,7 +404,7 @@ public static partial class HeadlessSimulationRunner
         /// </summary>
         /// <param name="result">The resolved planetary assault.</param>
         /// <returns>The attacking fleet's combat value when the assault began.</returns>
-        private static int GetAttackingCombatValue(PlanetaryAssaultCompletedResult result)
+        private static int GetAttackingCombatValue(PlanetaryAssaultResult result)
         {
             return result
                 .AttackingUnits.Where(snapshot => snapshot.WasOperational)
@@ -437,7 +428,7 @@ public static partial class HeadlessSimulationRunner
         /// <typeparam name="TUnit">The unit type to count.</typeparam>
         /// <param name="result">The resolved planetary assault.</param>
         /// <returns>The operational attacking-unit count.</returns>
-        private static int CountOperationalUnits<TUnit>(PlanetaryAssaultCompletedResult result)
+        private static int CountOperationalUnits<TUnit>(PlanetaryAssaultResult result)
             where TUnit : class
         {
             return result.AttackingUnits.Count(snapshot =>
@@ -450,7 +441,7 @@ public static partial class HeadlessSimulationRunner
         /// </summary>
         /// <param name="result">The resolved assault.</param>
         /// <returns>The required regiment count, or zero when the assault did not capture a planet.</returns>
-        private int GetRequiredGarrison(PlanetaryAssaultCompletedResult result)
+        private int GetRequiredGarrison(PlanetaryAssaultResult result)
         {
             if (!result.Success || result.Planet == null || result.AttackingFaction == null)
                 return 0;

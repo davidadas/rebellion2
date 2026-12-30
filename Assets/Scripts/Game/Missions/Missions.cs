@@ -230,7 +230,7 @@ namespace Rebellion.Game.Missions
                 return results;
 
             results.Add(
-                new OfficerCaptureChangedResult
+                new OfficerCaptureStateResult
                 {
                     TargetOfficer = target,
                     IsCaptured = true,
@@ -2300,7 +2300,7 @@ namespace Rebellion.Game.Missions
         /// <param name="game">The current game state.</param>
         /// <param name="provider">RNG provider (unused for rescue).</param>
         /// <param name="successfulParticipant">The participant whose rescue attempt succeeded.</param>
-        /// <returns>An OfficerCaptureChangedResult and an OfficerRescuedResult, or an empty list if the target was already removed.</returns>
+        /// <returns>An OfficerCaptureStateResult and an OfficerRescuedResult, or an empty list if the target was already removed.</returns>
         protected override List<GameResult> OnSuccess(
             GameRoot game,
             IRandomNumberProvider provider,
@@ -2314,7 +2314,7 @@ namespace Rebellion.Game.Missions
 
             return new List<GameResult>
             {
-                new OfficerCaptureChangedResult
+                new OfficerCaptureStateResult
                 {
                     TargetOfficer = target,
                     IsCaptured = false,
@@ -2604,7 +2604,7 @@ namespace Rebellion.Game.Missions
                 {
                     outcome = MissionOutcome.Success;
                     AwardAccumulatedPoints(faction, earnedPoints, game, results);
-                    completionReason = results.OfType<ResearchAdvancedResult>().Any()
+                    completionReason = results.OfType<ResearchOrderedResult>().Any()
                         ? MissionCompletionReason.ResearchBreakthrough
                         : MissionCompletionReason.ResearchProgress;
                 }
@@ -2719,20 +2719,20 @@ namespace Rebellion.Game.Missions
         }
 
         /// <summary>
-        /// Builds a <see cref="ResearchAdvancedResult"/> capturing the just-advanced
+        /// Builds a <see cref="ResearchOrderedResult"/> capturing the just-advanced
         /// research order and the technology that became available.
         /// </summary>
         /// <param name="faction">The owning faction.</param>
         /// <param name="advancement">The completed research advancement.</param>
         /// <param name="game">The current game state.</param>
         /// <returns>A populated ordered result.</returns>
-        private ResearchAdvancedResult BuildOrderedResult(
+        private ResearchOrderedResult BuildOrderedResult(
             Faction faction,
             ResearchAdvancement advancement,
             GameRoot game
         )
         {
-            return new ResearchAdvancedResult
+            return new ResearchOrderedResult
             {
                 Tick = game.CurrentTick,
                 Faction = faction,

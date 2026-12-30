@@ -100,3 +100,6 @@ Force rank threshold in gameplay.
 The editor and content loader both use the installed `game-events.xsd`.
 Update the companion media schema alongside published results, arguments and
 filters. Renaming a published result class changes the event XML contract.
+Keep the old XML name readable with `[PersistableReadAlias("OldName", Deprecated = true)]`
+on the result class and a matching XSD choice using the current trigger type.
+Update shipped events to use the current name.

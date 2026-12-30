@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Xml;
 using System.Xml.Schema;
+using Rebellion.Game.Scripting;
 
 /// <summary>
 /// Exposes the same event schema used when the project accepts a draft.
@@ -60,6 +61,8 @@ internal sealed class EventScriptCatalog
                 result.Add(new EventScriptField(attribute));
         int order = 0;
         ReadChildren(complex.ContentTypeParticle, result, ref order, false);
+        if (complex.Name == "TriggersType")
+            result.RemoveAll(field => ResultContract.IsDeprecated(field.Name));
         fields[type] = result;
         return result;
     }

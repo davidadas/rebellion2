@@ -42,7 +42,7 @@ namespace Rebellion.Tests.Gameplay
         public void ProcessResults_ReactionProduced_NotifiesSettledBatch()
         {
             PlanetGarrisonChangedResult initial = new PlanetGarrisonChangedResult();
-            UprisingStartedResult reaction = new UprisingStartedResult();
+            PlanetUprisingStartedResult reaction = new PlanetUprisingStartedResult();
             _bus.Subscribe<PlanetGarrisonChangedResult>(_ => new List<GameResult> { reaction });
             IReadOnlyList<GameResult> observed = null;
             _pipeline.ResultsResolved += results => observed = results;
@@ -66,7 +66,7 @@ namespace Rebellion.Tests.Gameplay
             _pipeline.ProcessResults(
                 new GameResult[]
                 {
-                    new PlanetaryAssaultCompletedResult(),
+                    new PlanetaryAssaultResult(),
                     new HeadquartersCapturedResult(),
                     new VictoryResult(),
                 },
@@ -242,7 +242,7 @@ namespace Rebellion.Tests.Gameplay
             _pipeline.BombardmentCompleted += _ => calls.Add("bombardment");
 
             _pipeline.ProcessImmediate(
-                new[] { new BombardmentCompletedResult { SourceEventInstanceID = "authored" } }
+                new[] { new BombardmentResult { SourceEventInstanceID = "authored" } }
             );
 
             CollectionAssert.AreEqual(new[] { "results", "bombardment" }, calls);

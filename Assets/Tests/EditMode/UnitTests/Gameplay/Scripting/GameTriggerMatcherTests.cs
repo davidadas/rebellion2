@@ -27,8 +27,8 @@ namespace Rebellion.Tests.Gameplay.Scripting
                 ResultContract.All["OfficerRankChanged"].ResultType
             );
             Assert.AreEqual(
-                typeof(SpaceCombatCompletedResult),
-                ResultContract.All["SpaceCombatCompleted"].ResultType
+                typeof(SpaceCombatResult),
+                ResultContract.All["SpaceCombat"].ResultType
             );
             Assert.IsFalse(ResultContract.All.ContainsKey("ForceTraining"));
             Assert.IsFalse(ResultContract.All.ContainsKey("HeadquartersCaptured"));
@@ -114,7 +114,7 @@ namespace Rebellion.Tests.Gameplay.Scripting
             trigger.Filters.Remove("ManufacturingType");
             result.ProductionPlanet = null;
             Assert.IsFalse(GameTriggerMatcher.Matches(trigger, result));
-            Assert.IsFalse(GameTriggerMatcher.Matches(trigger, new ManufacturingCompletedResult()));
+            Assert.IsFalse(GameTriggerMatcher.Matches(trigger, new ManufacturingDeployedResult()));
             var arguments = ResultContract.All["ManufacturingIdle"].Arguments;
             Assert.AreEqual(typeof(Planet), arguments["ProductionPlanet"]);
             Assert.AreEqual(typeof(ManufacturingType), arguments["ManufacturingType"]);
@@ -293,11 +293,11 @@ namespace Rebellion.Tests.Gameplay.Scripting
         [Test]
         public void Matches_OfficerCaptureChangedTrigger_AppliesOfficerAndStateFilters()
         {
-            GameTrigger trigger = new GameTrigger("OfficerCaptureChanged")
+            GameTrigger trigger = new GameTrigger("OfficerCaptureState")
             {
                 Filters = { ["OfficerInstanceID"] = "han", ["IsCaptured"] = true },
             };
-            OfficerCaptureChangedResult result = new OfficerCaptureChangedResult
+            OfficerCaptureStateResult result = new OfficerCaptureStateResult
             {
                 TargetOfficer = new Officer { InstanceID = "han" },
                 IsCaptured = true,
@@ -311,7 +311,7 @@ namespace Rebellion.Tests.Gameplay.Scripting
         [Test]
         public void Matches_ForceDiscoveryChangedTrigger_AppliesOfficerAndEventTypeFilters()
         {
-            GameTrigger trigger = new GameTrigger("ForceDiscoveryChanged")
+            GameTrigger trigger = new GameTrigger("ForceDiscovery")
             {
                 Filters =
                 {
@@ -319,7 +319,7 @@ namespace Rebellion.Tests.Gameplay.Scripting
                     ["EventType"] = ForceEventType.ForceUserDiscovered,
                 },
             };
-            ForceDiscoveryChangedResult result = new ForceDiscoveryChangedResult
+            ForceDiscoveryResult result = new ForceDiscoveryResult
             {
                 Officer = new Officer { InstanceID = "luke" },
                 EventType = ForceEventType.ForceUserDiscovered,
@@ -350,11 +350,11 @@ namespace Rebellion.Tests.Gameplay.Scripting
 
         [TestCaseSource(nameof(UnitDestructionResults))]
         public void Matches_UnitDestroyedTrigger_CoversEveryDestructionPath(
-            UnitDestroyedResult result,
+            GameObjectDestroyedResult result,
             UnitDestructionReason reason
         )
         {
-            GameTrigger trigger = new GameTrigger("UnitDestroyed")
+            GameTrigger trigger = new GameTrigger("GameObjectDestroyed")
             {
                 Filters = { ["UnitInstanceID"] = "unit", ["Reason"] = reason },
             };
@@ -365,7 +365,7 @@ namespace Rebellion.Tests.Gameplay.Scripting
         [Test]
         public void Matches_DuelCompletedTrigger_AppliesOfficerAndSourceFilters()
         {
-            GameTrigger trigger = new GameTrigger("DuelCompleted")
+            GameTrigger trigger = new GameTrigger("Duel")
             {
                 Filters =
                 {
@@ -374,7 +374,7 @@ namespace Rebellion.Tests.Gameplay.Scripting
                 },
                 SourceEventInstanceID = "encounter",
             };
-            DuelCompletedResult result = new DuelCompletedResult
+            DuelResult result = new DuelResult
             {
                 EncounteredOfficer = new Officer { InstanceID = "luke" },
                 OpposingOfficer = new Officer { InstanceID = "vader" },
@@ -389,7 +389,7 @@ namespace Rebellion.Tests.Gameplay.Scripting
         [Test]
         public void Matches_BombardmentCompletedTrigger_AppliesOutcomeFilters()
         {
-            GameTrigger trigger = new GameTrigger("BombardmentCompleted")
+            GameTrigger trigger = new GameTrigger("Bombardment")
             {
                 Filters =
                 {
@@ -398,7 +398,7 @@ namespace Rebellion.Tests.Gameplay.Scripting
                     ["PlanetDestroyed"] = true,
                 },
             };
-            BombardmentCompletedResult result = new BombardmentCompletedResult
+            BombardmentResult result = new BombardmentResult
             {
                 Planet = new Planet { InstanceID = "planet" },
                 Type = BombardmentType.DestroyPlanet,
@@ -418,7 +418,7 @@ namespace Rebellion.Tests.Gameplay.Scripting
         {
             Officer unit = new Officer { InstanceID = "unit" };
             yield return new TestCaseData(
-                new UnitDestroyedResult
+                new GameObjectDestroyedResult
                 {
                     DestroyedObject = unit,
                     Reason = UnitDestructionReason.Direct,

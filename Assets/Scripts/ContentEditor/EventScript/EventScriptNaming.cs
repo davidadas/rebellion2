@@ -45,11 +45,11 @@ internal static class EventScriptNaming
             "AfterAll" => "After all selected events activate",
             "AfterAny" => "After any selected event activates",
             "UnitArrived" => "Unit arrives",
-            "UnitCreated" => "Unit is created",
-            "UnitDestroyed" => "Unit is destroyed",
+            "GameObjectCreated" => "Unit is created",
+            "GameObjectDestroyed" => "Unit is destroyed",
             "UnitOwnershipChanged" => "Unit changes owner",
-            "OfficerCaptureChanged" => "Officer capture status changes",
-            "ForceDiscoveryChanged" => "Force discovery changes",
+            "OfficerCaptureState" => "Officer capture status changes",
+            "ForceDiscovery" => "Force discovery changes",
             "ForceRankChanged" => "Force rank changes",
             "OfficerCommandChanged" => "Officer command assignment changes",
             "OfficerRankChanged" => "Officer command rank changes",
@@ -225,24 +225,23 @@ internal static class EventScriptNaming
                 or "UnitOwnershipChanged"
                 or "IntelligenceRevealed"
                 or "HeadquartersLost" => "Factions",
-                "PlanetStatChanged" or "BlockadeChanged" or "UprisingStarted" or "UprisingEnded" =>
-                    "Planets",
-                "OfficerCaptureChanged"
+                "PlanetStatChanged"
+                or "BlockadeChanged"
+                or "PlanetUprisingStarted"
+                or "PlanetUprisingEnded" => "Planets",
+                "OfficerCaptureState"
                 or "OfficerKilled"
                 or "OfficerInjured"
                 or "OfficerRecruited"
                 or "OfficerCommandChanged"
                 or "OfficerRankChanged" => "Officers",
-                "ForceDiscoveryChanged" or "ForceRankChanged" => "The Force",
-                "SpaceCombatCompleted"
-                or "BombardmentCompleted"
-                or "PlanetaryAssaultCompleted"
-                or "DuelCompleted" => "Combat",
+                "ForceDiscovery" or "ForceRankChanged" => "The Force",
+                "SpaceCombat" or "Bombardment" or "PlanetaryAssault" or "Duel" => "Combat",
                 "MissionStarted" or "MissionCompleted" => "Missions",
-                "UnitCreated" or "UnitDestroyed" or "UnitArrived" => "Units",
+                "GameObjectCreated" or "GameObjectDestroyed" or "UnitArrived" => "Units",
                 "MaintenanceRequired" => "Maintenance",
-                "ResearchAdvanced" => "Research",
-                "ManufacturingCompleted" => "Manufacturing",
+                "ResearchOrdered" => "Research",
+                "ManufacturingDeployed" => "Manufacturing",
                 _ => "Other triggers",
             },
             "Conditionals" or "Until" or "All" or "Any" or "Not" or "Xor" => name switch

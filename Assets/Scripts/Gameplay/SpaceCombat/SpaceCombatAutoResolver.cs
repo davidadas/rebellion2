@@ -103,7 +103,7 @@ namespace Rebellion.Gameplay
         /// <param name="defenderUsesRetreatThreshold">Whether relative combat strength can trigger the defender's retreat.</param>
         /// <param name="airborneFighters">Squadrons already in flight when automatic combat begins.</param>
         /// <returns>The resolved tactical state for both forces.</returns>
-        public SpaceCombatCompletedResult Resolve(
+        public SpaceCombatResult Resolve(
             IReadOnlyList<CapitalShip> attackerShips,
             IReadOnlyList<Starfighter> attackerFighters,
             IReadOnlyList<CapitalShip> defenderShips,
@@ -323,10 +323,7 @@ namespace Rebellion.Gameplay
         /// <returns>Whether an automatic withdrawal can be attempted.</returns>
         private static bool CanWithdraw(CombatForce force, CombatForce opponent)
         {
-            if (
-                !force.CanWithdraw
-                || force.Outcome != SpaceCombatCompletedResult.SideOutcome.Active
-            )
+            if (!force.CanWithdraw || force.Outcome != SpaceCombatResult.SideOutcome.Active)
                 return false;
             foreach (CapitalShipState ship in opponent.Ships)
                 if (ship.IsTargetable && ship.HasGravityWell)
@@ -630,8 +627,8 @@ namespace Rebellion.Gameplay
         private static void CompleteForce(CombatForce force)
         {
             force.Outcome = force.HasWithdrawnUnits
-                ? SpaceCombatCompletedResult.SideOutcome.Withdrawn
-                : SpaceCombatCompletedResult.SideOutcome.Destroyed;
+                ? SpaceCombatResult.SideOutcome.Withdrawn
+                : SpaceCombatResult.SideOutcome.Destroyed;
         }
 
         /// <summary>
@@ -689,13 +686,13 @@ namespace Rebellion.Gameplay
         /// <param name="defender">The resolved defending force.</param>
         /// <param name="iterationsCompleted">The number of completed resolver iterations.</param>
         /// <returns>The resolved space-combat result.</returns>
-        private static SpaceCombatCompletedResult CreateResult(
+        private static SpaceCombatResult CreateResult(
             CombatForce attacker,
             CombatForce defender,
             int iterationsCompleted
         )
         {
-            SpaceCombatCompletedResult result = new SpaceCombatCompletedResult
+            SpaceCombatResult result = new SpaceCombatResult
             {
                 AttackerOutcome = attacker.Outcome,
                 DefenderOutcome = defender.Outcome,
@@ -732,7 +729,7 @@ namespace Rebellion.Gameplay
         /// <param name="result">The result receiving damage records.</param>
         /// <param name="ships">The resolved capital ships.</param>
         private static void AddShipResults(
-            SpaceCombatCompletedResult result,
+            SpaceCombatResult result,
             IReadOnlyList<CapitalShipState> ships
         )
         {
@@ -762,7 +759,7 @@ namespace Rebellion.Gameplay
         /// <param name="result">The result receiving damage records.</param>
         /// <param name="planetDestroyers">The resolved planet destroyers.</param>
         private static void AddPlanetDestroyerResults(
-            SpaceCombatCompletedResult result,
+            SpaceCombatResult result,
             IReadOnlyList<PlanetDestroyerState> planetDestroyers
         )
         {
@@ -801,7 +798,7 @@ namespace Rebellion.Gameplay
         /// <param name="result">The result receiving fighter-loss records.</param>
         /// <param name="fighters">The resolved fighter squadrons.</param>
         private static void AddFighterResults(
-            SpaceCombatCompletedResult result,
+            SpaceCombatResult result,
             IReadOnlyList<StarfighterState> fighters
         )
         {
@@ -876,17 +873,17 @@ namespace Rebellion.Gameplay
         /// <param name="attacker">The resolved attacking force.</param>
         /// <param name="defender">The resolved defending force.</param>
         /// <returns>The winning side, or a draw.</returns>
-        private static SpaceCombatCompletedResult.BattleOutcome DetermineWinner(
+        private static SpaceCombatResult.BattleOutcome DetermineWinner(
             CombatForce attacker,
             CombatForce defender
         )
         {
-            bool attackerActive = attacker.Outcome == SpaceCombatCompletedResult.SideOutcome.Active;
-            bool defenderActive = defender.Outcome == SpaceCombatCompletedResult.SideOutcome.Active;
+            bool attackerActive = attacker.Outcome == SpaceCombatResult.SideOutcome.Active;
+            bool defenderActive = defender.Outcome == SpaceCombatResult.SideOutcome.Active;
             if (attackerActive != defenderActive)
                 return attackerActive
-                    ? SpaceCombatCompletedResult.BattleOutcome.Attacker
-                    : SpaceCombatCompletedResult.BattleOutcome.Defender;
+                    ? SpaceCombatResult.BattleOutcome.Attacker
+                    : SpaceCombatResult.BattleOutcome.Defender;
 
             bool attackerSurvived =
                 attacker.Units.Any(unit => unit.IsAlive)
@@ -895,11 +892,11 @@ namespace Rebellion.Gameplay
                 defender.Units.Any(unit => unit.IsAlive)
                 || defender.PlanetDestroyers.Any(planetDestroyer => planetDestroyer.IsAlive);
             if (attackerSurvived == defenderSurvived)
-                return SpaceCombatCompletedResult.BattleOutcome.Draw;
+                return SpaceCombatResult.BattleOutcome.Draw;
 
             return attackerSurvived
-                ? SpaceCombatCompletedResult.BattleOutcome.Attacker
-                : SpaceCombatCompletedResult.BattleOutcome.Defender;
+                ? SpaceCombatResult.BattleOutcome.Attacker
+                : SpaceCombatResult.BattleOutcome.Defender;
         }
 
         /// <summary>
@@ -980,7 +977,7 @@ namespace Rebellion.Gameplay
             internal bool HasAttackRunUnderWay =>
                 Fighters.Any(fighter => fighter.IsAlive && fighter.AttackRunTarget != null);
             internal bool CanWithdraw { get; }
-            internal SpaceCombatCompletedResult.SideOutcome Outcome { get; set; }
+            internal SpaceCombatResult.SideOutcome Outcome { get; set; }
             internal bool WithdrawalOrdered { get; private set; }
 
             /// <summary>
@@ -1064,7 +1061,7 @@ namespace Rebellion.Gameplay
                 Units.AddRange(Ships);
                 Units.AddRange(Fighters);
                 CanWithdraw = canWithdraw;
-                Outcome = SpaceCombatCompletedResult.SideOutcome.Active;
+                Outcome = SpaceCombatResult.SideOutcome.Active;
             }
 
             /// <summary>

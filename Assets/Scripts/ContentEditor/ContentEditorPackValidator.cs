@@ -10,6 +10,7 @@ using System.Xml;
 using System.Xml.Linq;
 using Rebellion.Content;
 using Rebellion.Game;
+using Rebellion.Game.Scripting;
 using Rebellion.Game.Units;
 using Rebellion.Util.Serialization;
 
@@ -401,6 +402,11 @@ internal static class ContentEditorPackValidator
             }
             foreach (XElement owner in root.DescendantsAndSelf())
             {
+                if (
+                    owner.Parent?.Name == "Triggers"
+                    && ResultContract.IsDeprecated(owner.Name.LocalName)
+                )
+                    warnings.Add(CreateDeprecatedFieldWarning(source, owner.Name.LocalName, owner));
                 Type type = ContentPackEditorFieldSchema.GetRecordType(owner);
                 if (type == null)
                     continue;

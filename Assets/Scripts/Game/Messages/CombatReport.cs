@@ -151,9 +151,9 @@ namespace Rebellion.Game.Messages
         public string PlanetOwnerInstanceID { get; set; }
         public string AttackerOwnerInstanceID { get; set; }
         public string DefenderOwnerInstanceID { get; set; }
-        public SpaceCombatCompletedResult.BattleOutcome Winner { get; set; }
-        public SpaceCombatCompletedResult.SideOutcome AttackerOutcome { get; set; }
-        public SpaceCombatCompletedResult.SideOutcome DefenderOutcome { get; set; }
+        public SpaceCombatResult.BattleOutcome Winner { get; set; }
+        public SpaceCombatResult.SideOutcome AttackerOutcome { get; set; }
+        public SpaceCombatResult.SideOutcome DefenderOutcome { get; set; }
         public string AttackerRetreatPlanetInstanceID { get; set; }
         public string DefenderRetreatPlanetInstanceID { get; set; }
         public bool Success { get; set; }
@@ -243,9 +243,9 @@ namespace Rebellion.Game.Messages
         {
             CombatReport report = result switch
             {
-                SpaceCombatCompletedResult space => CaptureSpaceBattle(space),
-                BombardmentCompletedResult bombardment => CaptureBombardment(bombardment),
-                PlanetaryAssaultCompletedResult assault => CapturePlanetaryAssault(assault),
+                SpaceCombatResult space => CaptureSpaceBattle(space),
+                BombardmentResult bombardment => CaptureBombardment(bombardment),
+                PlanetaryAssaultResult assault => CapturePlanetaryAssault(assault),
                 _ => null,
             };
             if (report == null)
@@ -389,7 +389,7 @@ namespace Rebellion.Game.Messages
         /// </summary>
         /// <param name="result">The result.</param>
         /// <returns>The result of capture space battle.</returns>
-        private static CombatReport CaptureSpaceBattle(SpaceCombatCompletedResult result)
+        private static CombatReport CaptureSpaceBattle(SpaceCombatResult result)
         {
             return new CombatReport
             {
@@ -440,7 +440,7 @@ namespace Rebellion.Game.Messages
         /// </summary>
         /// <param name="result">The result.</param>
         /// <returns>The result of capture bombardment.</returns>
-        private static CombatReport CaptureBombardment(BombardmentCompletedResult result)
+        private static CombatReport CaptureBombardment(BombardmentResult result)
         {
             return new CombatReport
             {
@@ -483,7 +483,7 @@ namespace Rebellion.Game.Messages
         /// </summary>
         /// <param name="result">The result.</param>
         /// <returns>The result of capture planetary assault.</returns>
-        private static CombatReport CapturePlanetaryAssault(PlanetaryAssaultCompletedResult result)
+        private static CombatReport CapturePlanetaryAssault(PlanetaryAssaultResult result)
         {
             return new CombatReport
             {

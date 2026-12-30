@@ -105,7 +105,7 @@ namespace Rebellion.Gameplay
                 foreach (ResearchAdvancement advancement in advancements)
                 {
                     results.Add(
-                        new ResearchAdvancedResult
+                        new ResearchOrderedResult
                         {
                             Tick = game.CurrentTick,
                             Faction = faction,

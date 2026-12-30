@@ -73,7 +73,7 @@ namespace Rebellion.Gameplay
 
             Planet context =
                 capturingUnit?.GetParentOfType<Planet>() ?? liveOfficer.GetParentOfType<Planet>();
-            OfficerCaptureChangedResult result = CaptiveStateTransition.Capture(
+            OfficerCaptureStateResult result = CaptiveStateTransition.Capture(
                 liveOfficer,
                 liveCaptor,
                 capturingUnit,
@@ -109,7 +109,7 @@ namespace Rebellion.Gameplay
                 return true;
             }
 
-            OfficerCaptureChangedResult result = CaptiveStateTransition.Release(
+            OfficerCaptureStateResult result = CaptiveStateTransition.Release(
                 liveOfficer,
                 liveOfficer.GetParentOfType<Planet>(),
                 _game.CurrentTick,
@@ -227,7 +227,7 @@ namespace Rebellion.Gameplay
         /// <param name="officer">The officer to release.</param>
         /// <param name="planet">The planet the officer escaped from.</param>
         /// <returns>A release result when movement succeeds; otherwise null.</returns>
-        internal OfficerCaptureChangedResult TryReleaseToSafety(Officer officer, Planet planet)
+        internal OfficerCaptureStateResult TryReleaseToSafety(Officer officer, Planet planet)
         {
             string captorInstanceID = officer.CaptorInstanceID;
             officer.IsCaptured = false;

@@ -87,7 +87,7 @@ namespace Rebellion.Gameplay
                     case SceneNodeActivationChangedResult activation:
                         AddCurrentLocation(activation.Node, planets, sectors);
                         break;
-                    case UnitCreatedResult created:
+                    case GameObjectCreatedResult created:
                         AddCurrentLocation(created.GameObject, planets, sectors);
                         break;
                     case FleetFormedResult formed:
@@ -96,7 +96,7 @@ namespace Rebellion.Gameplay
                     case GameObjectDeployedResult deployed:
                         AddCurrentLocation(deployed.GameObject, planets, sectors);
                         break;
-                    case ManufacturingCompletedResult deployed:
+                    case ManufacturingDeployedResult deployed:
                         AddCurrentLocation(deployed.DeployedObject, planets, sectors);
                         break;
                     case UnitPlacedResult placed:
@@ -117,7 +117,7 @@ namespace Rebellion.Gameplay
                         AddCurrentLocation(arrived.Unit, planets, sectors);
                         planets.Add(arrived.Destination);
                         break;
-                    case UnitDestroyedResult { DestroyedObject: ISceneNode node } destroyed:
+                    case GameObjectDestroyedResult { DestroyedObject: ISceneNode node } destroyed:
                         AddLocations(
                             node,
                             destroyed.Location ?? destroyed.Context as Planet,
@@ -134,19 +134,19 @@ namespace Rebellion.Gameplay
                         if (evacuation.LostShips?.Any(ship => ship.SectorSuppression > 0) == true)
                             AddSector(evacuation.Location, planets, sectors);
                         break;
-                    case UprisingStartedResult started:
+                    case PlanetUprisingStartedResult started:
                         planets.Add(started.Planet);
                         break;
-                    case UprisingEndedResult ended:
+                    case PlanetUprisingEndedResult ended:
                         planets.Add(ended.Planet);
                         break;
-                    case BombardmentCompletedResult { PlanetDestroyed: true } bombardment:
+                    case BombardmentResult { PlanetDestroyed: true } bombardment:
                         AddSector(bombardment.Planet, planets, sectors);
                         break;
-                    case PlanetaryAssaultCompletedResult { Success: true } assault:
+                    case PlanetaryAssaultResult { Success: true } assault:
                         planets.Add(assault.Planet);
                         break;
-                    case SpaceCombatCompletedResult combat:
+                    case SpaceCombatResult combat:
                         planets.Add(combat.Planet);
                         break;
                 }

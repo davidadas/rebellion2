@@ -43,9 +43,9 @@ namespace Rebellion.Gameplay
 
             _subscriptions = new IDisposable[]
             {
-                results.Subscribe<SpaceCombatCompletedResult>(HandleResults),
-                results.Subscribe<PlanetaryAssaultCompletedResult>(HandleResults),
-                results.Subscribe<BombardmentCompletedResult>(HandleResults),
+                results.Subscribe<SpaceCombatResult>(HandleResults),
+                results.Subscribe<PlanetaryAssaultResult>(HandleResults),
+                results.Subscribe<BombardmentResult>(HandleResults),
             };
         }
 
@@ -63,12 +63,9 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="results">The completed space combats.</param>
         /// <returns>No additional results.</returns>
-        public List<GameResult> HandleResults(IReadOnlyList<SpaceCombatCompletedResult> results)
+        public List<GameResult> HandleResults(IReadOnlyList<SpaceCombatResult> results)
         {
-            foreach (
-                SpaceCombatCompletedResult result in results
-                    ?? Array.Empty<SpaceCombatCompletedResult>()
-            )
+            foreach (SpaceCombatResult result in results ?? Array.Empty<SpaceCombatResult>())
             {
                 if (result?.IsTacticalCombat == true)
                     continue;
@@ -95,13 +92,10 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="results">The completed planetary assaults.</param>
         /// <returns>No additional results.</returns>
-        public List<GameResult> HandleResults(
-            IReadOnlyList<PlanetaryAssaultCompletedResult> results
-        )
+        public List<GameResult> HandleResults(IReadOnlyList<PlanetaryAssaultResult> results)
         {
             foreach (
-                PlanetaryAssaultCompletedResult result in results
-                    ?? Array.Empty<PlanetaryAssaultCompletedResult>()
+                PlanetaryAssaultResult result in results ?? Array.Empty<PlanetaryAssaultResult>()
             )
             {
                 string controllerId = result?.Planet?.GetOwnerInstanceID();
@@ -132,12 +126,9 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="results">The completed bombardments.</param>
         /// <returns>No additional results.</returns>
-        public List<GameResult> HandleResults(IReadOnlyList<BombardmentCompletedResult> results)
+        public List<GameResult> HandleResults(IReadOnlyList<BombardmentResult> results)
         {
-            foreach (
-                BombardmentCompletedResult result in results
-                    ?? Array.Empty<BombardmentCompletedResult>()
-            )
+            foreach (BombardmentResult result in results ?? Array.Empty<BombardmentResult>())
             {
                 string controllerId =
                     result?.PlanetDestroyed == true
@@ -166,7 +157,7 @@ namespace Rebellion.Gameplay
         /// <param name="controllerId">Receives the surviving faction identifier.</param>
         /// <returns>True when exactly one combat side remains active; otherwise false.</returns>
         private static bool TryGetExclusiveSpaceController(
-            SpaceCombatCompletedResult result,
+            SpaceCombatResult result,
             out string controllerId
         )
         {
@@ -187,10 +178,7 @@ namespace Rebellion.Gameplay
         /// <param name="ownerInstanceId">The faction identifier to inspect.</param>
         /// <param name="result">The planetary-assault result.</param>
         /// <returns>True when the owner participated in the assault; otherwise false.</returns>
-        private static bool IsCombatant(
-            string ownerInstanceId,
-            PlanetaryAssaultCompletedResult result
-        )
+        private static bool IsCombatant(string ownerInstanceId, PlanetaryAssaultResult result)
         {
             return result != null
                 && !string.IsNullOrEmpty(ownerInstanceId)
@@ -206,7 +194,7 @@ namespace Rebellion.Gameplay
         /// <param name="ownerInstanceId">The faction identifier to inspect.</param>
         /// <param name="result">The bombardment result.</param>
         /// <returns>True when the owner participated in the bombardment; otherwise false.</returns>
-        private static bool IsCombatant(string ownerInstanceId, BombardmentCompletedResult result)
+        private static bool IsCombatant(string ownerInstanceId, BombardmentResult result)
         {
             return result != null
                 && !string.IsNullOrEmpty(ownerInstanceId)

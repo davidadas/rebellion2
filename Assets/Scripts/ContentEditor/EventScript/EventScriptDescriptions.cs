@@ -148,16 +148,16 @@ internal static class EventScriptDescriptions
                 "Checks this event when a planet's value changes, such as its energy or a faction's support.",
             ("BlockadeChanged", _) =>
                 "Checks this event when a blockade starts or is lifted. You can watch for either change.",
-            ("UprisingStarted", _) =>
+            ("PlanetUprisingStarted", _) =>
                 "Checks this event when a planet rises up. You can choose which faction started the uprising.",
-            ("UprisingEnded", _) => "Checks this event when an uprising ends on a planet.",
+            ("PlanetUprisingEnded", _) => "Checks this event when an uprising ends on a planet.",
             ("IntelligenceRevealed", _) =>
                 "Checks this event when a faction gains intel. Choose a faction or a specific piece of intel to watch for.",
             ("MaintenanceRequired", _) =>
                 "Checks this event when a faction falls short on maintenance.",
             ("HeadquartersLost", _) =>
                 "Checks this event when a faction's headquarters is captured, neutralized, or destroyed.",
-            ("ResearchAdvanced", _) =>
+            ("ResearchOrdered", _) =>
                 "Checks this event when a faction's research advances. You can watch for a specific technology.",
             ("MissionStarted", _) =>
                 "Checks this event when a mission starts. A team sent to a distant target is still on its way.",
@@ -165,7 +165,7 @@ internal static class EventScriptDescriptions
                 "Checks this event when a mission ends. You can choose an outcome or require someone to have taken part.",
             ("Participants", _) =>
                 "Matches a mission when at least one participant fits any of the rules here.",
-            ("OfficerCaptureChanged", _) =>
+            ("OfficerCaptureState", _) =>
                 "Checks this event when an officer is taken prisoner or released. You can choose which change to watch for.",
             ("OfficerKilled", _) =>
                 "Checks this event when an officer dies. You can choose a specific officer.",
@@ -181,25 +181,25 @@ internal static class EventScriptDescriptions
                 "Checks this event when an officer takes, changes or leaves a command. Choose None for the new rank to watch for relief from command.",
             ("HasOfficerRank", _) =>
                 "Checks the officer's current command rank. None means the officer has no command.",
-            ("ForceDiscoveryChanged", _) =>
+            ("ForceDiscovery", _) =>
                 "Checks this event when an officer discovers a Force user or is discovered as one.",
             ("UnitOwnershipChanged", _) =>
                 "Checks this event when a unit changes factions. You can choose the old or new owner.",
-            ("UnitCreated", _) =>
+            ("GameObjectCreated", _) =>
                 "Checks this event when a unit is created. You can choose a specific unit to watch for.",
-            ("UnitDestroyed", _) =>
+            ("GameObjectDestroyed", _) =>
                 "Checks this event when a unit is destroyed. You can watch for a cause such as sabotage.",
             ("UnitArrived", _) =>
                 "Checks this event when a unit finishes traveling. You can choose where it must arrive.",
-            ("SpaceCombatCompleted", _) =>
+            ("SpaceCombat", _) =>
                 "Checks this event after a space battle. You can watch for a particular winner.",
-            ("BombardmentCompleted", _) =>
+            ("Bombardment", _) =>
                 "Checks this event after bombardment. You can watch for whether the planet was destroyed.",
-            ("PlanetaryAssaultCompleted", _) =>
+            ("PlanetaryAssault", _) =>
                 "Checks this event after a planetary assault. You can watch for success, failure, or shields blocking the assault.",
-            ("DuelCompleted", _) =>
+            ("Duel", _) =>
                 "Checks this event after a duel. You can choose which officers must take part.",
-            ("ManufacturingCompleted", _) =>
+            ("ManufacturingDeployed", _) =>
                 "Checks this event when a newly built unit is deployed. You can choose where it must be deployed.",
 
             ("Bind", "TriggerArgumentBindingType") =>

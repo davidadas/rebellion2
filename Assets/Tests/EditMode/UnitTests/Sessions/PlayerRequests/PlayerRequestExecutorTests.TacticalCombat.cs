@@ -225,7 +225,7 @@ namespace Rebellion.Tests.PlayerRequests
                 battle.IsComplete,
                 "The battle must finish through its actual weapon and ending phases."
             );
-            SpaceCombatCompletedResult final = battle.CaptureSynchronizedResult();
+            SpaceCombatResult final = battle.CaptureSynchronizedResult();
             Assert.AreEqual(1000, hostShip.CurrentHullStrength);
             Assert.AreEqual(10, guestShip.CurrentHullStrength);
             string before = CaptureTacticalCampaignState();
@@ -259,7 +259,7 @@ namespace Rebellion.Tests.PlayerRequests
 
             Assert.IsTrue(accepted.Accepted);
             Assert.IsNotNull(accepted.SpaceCombatResult);
-            Assert.AreEqual(1, published.OfType<SpaceCombatCompletedResult>().Count());
+            Assert.AreEqual(1, published.OfType<SpaceCombatResult>().Count());
             Assert.IsNull(combat.ActiveTacticalCombat);
             Assert.IsFalse(combat.HasPendingDecision);
             Assert.IsFalse(
@@ -267,7 +267,7 @@ namespace Rebellion.Tests.PlayerRequests
                     .Execute(_opponentID, CreateTacticalCompletionRequest(pending, final))
                     .Accepted
             );
-            Assert.AreEqual(1, published.OfType<SpaceCombatCompletedResult>().Count());
+            Assert.AreEqual(1, published.OfType<SpaceCombatResult>().Count());
         }
 
         [TestCase("support", false)]
@@ -418,7 +418,7 @@ namespace Rebellion.Tests.PlayerRequests
         /// <returns>The completion request.</returns>
         private static CompleteTacticalCombatRequest CreateTacticalCompletionRequest(
             PendingCombatResult pending,
-            SpaceCombatCompletedResult outcome
+            SpaceCombatResult outcome
         ) =>
             new()
             {

@@ -560,7 +560,7 @@ namespace Rebellion.Tests.Gameplay
             IReadOnlyList<GameResult> results = CreateTickProcessor(_manager).ProcessTick(_game);
 
             CollectionAssert.AreEqual(
-                new[] { typeof(ManufacturingCompletedResult), typeof(UnitCreatedResult) },
+                new[] { typeof(ManufacturingDeployedResult), typeof(GameObjectCreatedResult) },
                 results.Select(result => result.GetType())
             );
             Assert.IsTrue(results.All(result => result.Tick == 42));
@@ -673,12 +673,14 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(0, queue[ManufacturingType.Building].Count);
             Assert.AreEqual(ManufacturingStatus.Complete, mine.ManufacturingStatus);
             Assert.AreEqual(0, mine.ManufacturingQueueSequence);
-            ManufacturingCompletedResult deployed = results
-                .OfType<ManufacturingCompletedResult>()
+            ManufacturingDeployedResult deployed = results
+                .OfType<ManufacturingDeployedResult>()
                 .FirstOrDefault();
             Assert.IsNotNull(deployed);
             Assert.AreEqual(mine, deployed.DeployedObject);
-            UnitCreatedResult created = results.OfType<UnitCreatedResult>().FirstOrDefault();
+            GameObjectCreatedResult created = results
+                .OfType<GameObjectCreatedResult>()
+                .FirstOrDefault();
             Assert.IsNotNull(created);
             Assert.AreEqual(mine, created.GameObject);
         }
@@ -3238,7 +3240,7 @@ namespace Rebellion.Tests.Gameplay
             _manager.Enqueue(_coruscant, mine, _coruscant);
             IReadOnlyList<GameResult> results = CreateTickProcessor(_manager).ProcessTick(_game);
 
-            Assert.IsTrue(results.OfType<ManufacturingCompletedResult>().Any());
+            Assert.IsTrue(results.OfType<ManufacturingDeployedResult>().Any());
         }
 
         [Test]
@@ -3258,8 +3260,8 @@ namespace Rebellion.Tests.Gameplay
             _manager.Enqueue(_coruscant, mine, _coruscant);
             IReadOnlyList<GameResult> results = CreateTickProcessor(_manager).ProcessTick(_game);
 
-            ManufacturingCompletedResult deployed = results
-                .OfType<ManufacturingCompletedResult>()
+            ManufacturingDeployedResult deployed = results
+                .OfType<ManufacturingDeployedResult>()
                 .First();
             Assert.AreEqual(_empire, deployed.Faction);
             Assert.AreEqual(mine, deployed.DeployedObject);
@@ -3317,7 +3319,7 @@ namespace Rebellion.Tests.Gameplay
             IReadOnlyList<GameResult> results = CreateTickProcessor(_manager).ProcessTick(_game);
 
             Assert.IsTrue(
-                results.OfType<ManufacturingCompletedResult>().Any(),
+                results.OfType<ManufacturingDeployedResult>().Any(),
                 "deployed should fire for completed item"
             );
             Assert.IsFalse(

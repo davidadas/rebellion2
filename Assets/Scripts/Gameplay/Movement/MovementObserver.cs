@@ -49,8 +49,8 @@ namespace Rebellion.Gameplay
                 results.Subscribe<BlockadeChangedResult>(HandleResults),
                 results.Subscribe<PlanetOwnershipChangedResult>(HandleLostDestinations),
                 results.Subscribe<UnitOwnershipChangedResult>(HandleCrewTransfers),
-                results.Subscribe<BombardmentCompletedResult>(HandleLostDestinations),
-                results.Subscribe<UnitDestroyedResult>(HandleResults),
+                results.Subscribe<BombardmentResult>(HandleLostDestinations),
+                results.Subscribe<GameObjectDestroyedResult>(HandleResults),
                 results.Subscribe<GameObjectScrappedResult>(HandleResults),
                 results.Subscribe<SceneNodeActivationChangedResult>(HandleResults),
             };
@@ -275,7 +275,7 @@ namespace Rebellion.Gameplay
                         change.Planet,
                         change.NewOwner
                     ),
-                    BombardmentCompletedResult { PlanetDestroyed: true } strike => (
+                    BombardmentResult { PlanetDestroyed: true } strike => (
                         strike.Planet,
                         strike.AttackingFaction
                     ),
@@ -384,7 +384,7 @@ namespace Rebellion.Gameplay
                 return;
             }
 
-            UnitDestroyedResult destroyed = CreateInboundLoss(
+            GameObjectDestroyedResult destroyed = CreateInboundLoss(
                 unit,
                 planet,
                 cause,
@@ -402,7 +402,7 @@ namespace Rebellion.Gameplay
         /// <param name="cause">The entity that interrupted the journey, if known.</param>
         /// <param name="sourceEventInstanceID">The interrupting event when the journey has none.</param>
         /// <returns>The unit's loss for the result bus.</returns>
-        private UnitDestroyedResult CreateInboundLoss(
+        private GameObjectDestroyedResult CreateInboundLoss(
             IMovable unit,
             Planet planet,
             IGameEntity cause = null,
@@ -410,7 +410,7 @@ namespace Rebellion.Gameplay
         )
         {
             string journeyEvent = unit.Movement?.SourceEventInstanceID;
-            return new UnitDestroyedResult
+            return new GameObjectDestroyedResult
             {
                 DestroyedObject = unit,
                 DestroyedBy = cause,
@@ -428,7 +428,7 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="results">The destruction results to inspect.</param>
         /// <returns>Movement and follow-up destruction results.</returns>
-        public List<GameResult> HandleResults(IReadOnlyList<UnitDestroyedResult> results)
+        public List<GameResult> HandleResults(IReadOnlyList<GameObjectDestroyedResult> results)
         {
             List<GameResult> reactions = new List<GameResult>();
             if (results == null)
@@ -440,7 +440,7 @@ namespace Rebellion.Gameplay
                 .ToHashSet(StringComparer.Ordinal);
             Dictionary<Officer, Planet> recoveries = new();
             Dictionary<Fleet, Planet> withdrawals = new();
-            foreach (UnitDestroyedResult result in results)
+            foreach (GameObjectDestroyedResult result in results)
             {
                 if (result?.DestroyedObject is not CapitalShip ship)
                     continue;
@@ -567,7 +567,7 @@ namespace Rebellion.Gameplay
             IDictionary<Fleet, Planet> withdrawals = null
         )
         {
-            var destruction = removal as UnitDestroyedResult;
+            var destruction = removal as GameObjectDestroyedResult;
             Fleet previousFleet =
                 removedShip.GetParent() as Fleet ?? removedShip.GetLastParent() as Fleet;
             Fleet liveFleet = string.IsNullOrEmpty(previousFleet?.InstanceID)
@@ -629,7 +629,7 @@ namespace Rebellion.Gameplay
 
                 if (occupant is SpecialForces team && !team.CanDivertFromCarrier())
                 {
-                    UnitDestroyedResult loss = CreateInboundLoss(
+                    GameObjectDestroyedResult loss = CreateInboundLoss(
                         team,
                         origin,
                         destruction?.DestroyedBy,

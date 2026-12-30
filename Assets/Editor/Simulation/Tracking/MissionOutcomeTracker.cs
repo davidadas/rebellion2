@@ -261,8 +261,8 @@ public static partial class HeadlessSimulationRunner
                 );
 
             foreach (
-                OfficerCaptureChangedResult result in results
-                    .OfType<OfficerCaptureChangedResult>()
+                OfficerCaptureStateResult result in results
+                    .OfType<OfficerCaptureStateResult>()
                     .Where(result => result.IsCaptured)
             )
                 RecordParticipantOutcome(

@@ -778,7 +778,9 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.AreEqual(
                 !aboardShip,
-                results.OfType<UnitDestroyedResult>().Any(result => result.DestroyedObject == decoy)
+                results
+                    .OfType<GameObjectDestroyedResult>()
+                    .Any(result => result.DestroyedObject == decoy)
             );
             Mission mission = results.OfType<MissionStartedResult>().Single().Mission;
             Assert.AreEqual(aboardShip, mission.GetDecoyParticipants(true).Contains(decoy));
@@ -833,7 +835,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(MissionCompletionReason.Foiled, completed.CompletionReason);
             Assert.IsNull(completed.FoilingFactionInstanceID);
             Assert.IsFalse(officer.IsCaptured);
-            Assert.IsFalse(results.OfType<OfficerCaptureChangedResult>().Any());
+            Assert.IsFalse(results.OfType<OfficerCaptureStateResult>().Any());
             Assert.IsNull(mission.GetParent());
         }
 
@@ -890,7 +892,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsFalse(decoy.IsCaptured);
             Assert.IsFalse(
                 results
-                    .OfType<OfficerCaptureChangedResult>()
+                    .OfType<OfficerCaptureStateResult>()
                     .Any(result => result.TargetOfficer == decoy)
             );
         }
@@ -1041,7 +1043,7 @@ namespace Rebellion.Tests.Gameplay
 
             MissionCompletedResult completed = results.OfType<MissionCompletedResult>().Single();
             Assert.IsFalse(completed.CanContinue);
-            Assert.IsFalse(results.OfType<ResearchAdvancedResult>().Any());
+            Assert.IsFalse(results.OfType<ResearchOrderedResult>().Any());
             Assert.IsNull(mission.GetParent());
         }
 
@@ -1172,7 +1174,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsNull(completed.ReturnDestination);
             Assert.IsTrue(
                 results.Any(result =>
-                    result is OfficerCaptureChangedResult capture
+                    result is OfficerCaptureStateResult capture
                     && capture.TargetOfficer == officer
                     && capture.IsCaptured
                     && capture.Context == planet
@@ -1492,7 +1494,7 @@ namespace Rebellion.Tests.Gameplay
             );
             Assert.IsTrue(
                 results
-                    .OfType<UnitDestroyedResult>()
+                    .OfType<GameObjectDestroyedResult>()
                     .Any(result => result.DestroyedObject == specialForces)
             );
         }
@@ -1538,7 +1540,7 @@ namespace Rebellion.Tests.Gameplay
 
             MissionCompletedResult completed = results.OfType<MissionCompletedResult>().Last();
             Assert.AreEqual(MissionOutcome.Failed, completed.Outcome);
-            Assert.IsTrue(results.OfType<UprisingStartedResult>().Any());
+            Assert.IsTrue(results.OfType<PlanetUprisingStartedResult>().Any());
             Assert.AreEqual(planet, diplomacyMission.GetParent());
             Assert.IsTrue(planet.IsInUprising);
             Assert.AreEqual(
@@ -1567,7 +1569,7 @@ namespace Rebellion.Tests.Gameplay
 
             List<GameResult> results = missionSystem.ProcessMissionTick(game);
 
-            Assert.IsTrue(results.OfType<UprisingStartedResult>().Any());
+            Assert.IsTrue(results.OfType<PlanetUprisingStartedResult>().Any());
             MissionCompletedResult diplomacyResult = results
                 .OfType<MissionCompletedResult>()
                 .Single(result => result.MissionInstanceID == diplomacyMission.InstanceID);
@@ -2673,8 +2675,8 @@ namespace Rebellion.Tests.Gameplay
                 "CaptorInstanceID should be set to the planet owner's faction"
             );
             Assert.IsTrue(
-                results.Any(r => r is OfficerCaptureChangedResult),
-                "Should produce OfficerCaptureChangedResult"
+                results.Any(r => r is OfficerCaptureStateResult),
+                "Should produce OfficerCaptureStateResult"
             );
             Assert.IsTrue(
                 results
@@ -2705,7 +2707,7 @@ namespace Rebellion.Tests.Gameplay
             );
             Assert.AreSame(
                 capturingUnit,
-                results.OfType<OfficerCaptureChangedResult>().Single().CapturingUnit
+                results.OfType<OfficerCaptureStateResult>().Single().CapturingUnit
             );
         }
 
@@ -2726,7 +2728,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual("rebels", spy.CaptorInstanceID);
             Assert.AreSame(
                 capturingUnit,
-                results.OfType<OfficerCaptureChangedResult>().Single().CapturingUnit
+                results.OfType<OfficerCaptureStateResult>().Single().CapturingUnit
             );
         }
 
@@ -2748,7 +2750,7 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.AreSame(
                 commander,
-                results.OfType<OfficerCaptureChangedResult>().Single().CapturingUnit
+                results.OfType<OfficerCaptureStateResult>().Single().CapturingUnit
             );
         }
 
@@ -2825,7 +2827,7 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.IsTrue(spy.IsCaptured);
             Assert.IsFalse(spy.IsKilled);
-            Assert.IsTrue(results.Any(r => r is OfficerCaptureChangedResult));
+            Assert.IsTrue(results.Any(r => r is OfficerCaptureStateResult));
             Assert.IsFalse(results.Any(r => r is OfficerKilledResult));
             Assert.IsTrue(
                 results
@@ -2858,7 +2860,7 @@ namespace Rebellion.Tests.Gameplay
 
             List<GameResult> results = system.ProcessMissionTick(game);
 
-            Assert.IsFalse(results.Any(result => result is OfficerCaptureChangedResult));
+            Assert.IsFalse(results.Any(result => result is OfficerCaptureStateResult));
             Assert.IsFalse(results.Any(result => result is OfficerKilledResult));
             Assert.IsTrue(
                 results
@@ -2941,7 +2943,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsFalse(spy.IsCaptured);
             Assert.AreEqual("empire-home", spy.GetParent()?.GetInstanceID());
             Assert.IsFalse(results.Any(result => result is OfficerKilledResult));
-            Assert.IsFalse(results.Any(result => result is OfficerCaptureChangedResult));
+            Assert.IsFalse(results.Any(result => result is OfficerCaptureStateResult));
             ForceExperienceResult growth = results.OfType<ForceExperienceResult>().Single();
             Assert.AreSame(spy, growth.Officer);
             Assert.AreEqual(10, growth.PreviousForceRank);
@@ -3006,8 +3008,8 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.IsTrue(spy.IsCaptured, "Officer should use the default evasion probability");
             Assert.IsTrue(
-                results.Any(r => r is OfficerCaptureChangedResult),
-                "Should produce OfficerCaptureChangedResult"
+                results.Any(r => r is OfficerCaptureStateResult),
+                "Should produce OfficerCaptureStateResult"
             );
         }
 
@@ -3152,7 +3154,7 @@ namespace Rebellion.Tests.Gameplay
 
             List<GameResult> results = system.ProcessMissionTick(game);
 
-            Assert.IsEmpty(results.OfType<DuelCompletedResult>());
+            Assert.IsEmpty(results.OfType<DuelResult>());
             Assert.IsTrue(
                 results
                     .OfType<MissionCompletedResult>()
@@ -3196,7 +3198,7 @@ namespace Rebellion.Tests.Gameplay
 
             List<GameResult> results = commands.ProcessMissionTick(game);
 
-            Assert.IsEmpty(results.OfType<DuelCompletedResult>());
+            Assert.IsEmpty(results.OfType<DuelResult>());
             Assert.IsTrue(
                 results
                     .OfType<MissionCompletedResult>()
@@ -3234,7 +3236,7 @@ namespace Rebellion.Tests.Gameplay
             List<GameResult> results = commands.ProcessMissionTick(game);
 
             Assert.IsTrue(traitor.IsCaptured);
-            Assert.IsNotEmpty(results.OfType<OfficerCaptureChangedResult>());
+            Assert.IsNotEmpty(results.OfType<OfficerCaptureStateResult>());
             MissionCompletedResult completed = results.OfType<MissionCompletedResult>().Single();
             Assert.AreEqual(MissionOutcome.Foiled, completed.Outcome);
             Assert.IsNull(completed.FoilingFactionInstanceID);
@@ -3274,7 +3276,7 @@ namespace Rebellion.Tests.Gameplay
 
             List<GameResult> results = system.ProcessMissionTick(game);
 
-            Assert.IsEmpty(results.OfType<DuelCompletedResult>());
+            Assert.IsEmpty(results.OfType<DuelResult>());
             Assert.IsTrue(
                 results
                     .OfType<MissionCompletedResult>()
@@ -3335,7 +3337,7 @@ namespace Rebellion.Tests.Gameplay
                     new GameEvent
                     {
                         InstanceID = "capture-participant",
-                        Triggers = new List<GameTrigger> { new GameTrigger("DuelCompleted") },
+                        Triggers = new List<GameTrigger> { new GameTrigger("Duel") },
                         Actions = new List<GameAction>
                         {
                             new SetCaptureStatusAction
@@ -3359,7 +3361,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsTrue(spy.IsCaptured);
             Assert.IsNull(mission.GetParent());
             Assert.AreSame(planet, spy.GetParent());
-            Assert.AreEqual(1, results.OfType<OfficerCaptureChangedResult>().Count());
+            Assert.AreEqual(1, results.OfType<OfficerCaptureStateResult>().Count());
             Assert.IsEmpty(results.OfType<MissionCompletedResult>());
         }
 
@@ -4134,7 +4136,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(
                 1,
                 results
-                    .OfType<OfficerCaptureChangedResult>()
+                    .OfType<OfficerCaptureStateResult>()
                     .Count(result =>
                         result.TargetOfficer == successfulDecoy
                         || result.TargetOfficer == failedDecoy
@@ -4216,10 +4218,10 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsNull(sf.GetParent(), "SpecialForces should be detached when detected");
             Assert.IsTrue(
                 results.Any(r =>
-                    r is UnitDestroyedResult destroyed
+                    r is GameObjectDestroyedResult destroyed
                     && destroyed.Reason == UnitDestructionReason.Detection
                 ),
-                "Should produce UnitDestroyedResult for destroyed SpecialForces"
+                "Should produce GameObjectDestroyedResult for destroyed SpecialForces"
             );
         }
 
@@ -4256,7 +4258,7 @@ namespace Rebellion.Tests.Gameplay
             );
             Assert.IsFalse(
                 results
-                    .OfType<UnitDestroyedResult>()
+                    .OfType<GameObjectDestroyedResult>()
                     .Any(result => result.DestroyedObject == specialForces)
             );
         }
@@ -4413,7 +4415,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(
                 1,
                 results
-                    .OfType<OfficerCaptureChangedResult>()
+                    .OfType<OfficerCaptureStateResult>()
                     .Count(result => result.TargetOfficer == decoy && result.IsCaptured)
             );
             Assert.IsEmpty(results.OfType<OfficerAssassinatedResult>());
@@ -4904,7 +4906,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreSame(missionPlanet, officer.GetParent());
             Assert.IsNull(officer.Movement);
             Assert.IsFalse(officer.IsCaptured);
-            Assert.IsFalse(results.OfType<OfficerCaptureChangedResult>().Any());
+            Assert.IsFalse(results.OfType<OfficerCaptureStateResult>().Any());
             Assert.IsNull(mission.GetParent());
         }
 
@@ -5029,7 +5031,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsNull(officer.CaptorInstanceID);
             Assert.AreSame(friendlyPlanet, officer.GetParent());
             Assert.IsNotNull(officer.Movement);
-            Assert.IsFalse(results.OfType<OfficerCaptureChangedResult>().Any());
+            Assert.IsFalse(results.OfType<OfficerCaptureStateResult>().Any());
         }
 
         [Test]
@@ -5138,8 +5140,8 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreSame(origin, officer.GetParent());
             Assert.IsNull(officer.Movement);
             Assert.IsFalse(game.GetSceneNodesByType<Mission>().Any());
-            OfficerCaptureChangedResult capture = results
-                .OfType<OfficerCaptureChangedResult>()
+            OfficerCaptureStateResult capture = results
+                .OfType<OfficerCaptureStateResult>()
                 .Single();
             MissionCompletedResult completed = results
                 .OfType<MissionCompletedResult>()
@@ -5716,8 +5718,8 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsTrue(officer.IsCaptured);
             Assert.IsNull(mission.GetParent());
 
-            OfficerCaptureChangedResult capture = results
-                .OfType<OfficerCaptureChangedResult>()
+            OfficerCaptureStateResult capture = results
+                .OfType<OfficerCaptureStateResult>()
                 .Single();
             Assert.AreSame(officer, capture.TargetOfficer);
             Assert.AreEqual(42, capture.Tick);
@@ -6375,7 +6377,7 @@ namespace Rebellion.Tests.Gameplay
                     new GameEvent
                     {
                         InstanceID = "encounter-observer",
-                        Triggers = new List<GameTrigger> { new GameTrigger("DuelCompleted") },
+                        Triggers = new List<GameTrigger> { new GameTrigger("Duel") },
                         Actions = new List<GameAction>
                         {
                             new SetEventVariableAction

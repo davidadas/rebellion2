@@ -3767,7 +3767,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                 ReplicaPlayback;
             public bool IsAuthoritative => false;
             public bool CompletionReady { get; set; }
-            public SpaceCombatCompletedResult CommittedResult => null;
+            public SpaceCombatResult CommittedResult => null;
             public int PreparationCount { get; private set; }
             public int DisposeCount { get; private set; }
             public ITacticalCombatEntry Entry { get; private set; }

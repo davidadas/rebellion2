@@ -18,7 +18,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
         [Test]
         public void GetSideForOwner_ResultOwnerIDs_ReturnsRepresentedSide()
         {
-            SpaceCombatCompletedResult result = new SpaceCombatCompletedResult
+            SpaceCombatResult result = new SpaceCombatResult
             {
                 AttackerOwnerInstanceID = _attackerId,
                 DefenderOwnerInstanceID = _defenderId,
@@ -33,21 +33,21 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
             Assert.IsNull(unknown);
         }
 
-        [TestCase(CombatSide.Attacker, SpaceCombatCompletedResult.SideOutcome.Withdrawn)]
-        [TestCase(CombatSide.Defender, SpaceCombatCompletedResult.SideOutcome.Destroyed)]
-        [TestCase(null, SpaceCombatCompletedResult.SideOutcome.Unknown)]
+        [TestCase(CombatSide.Attacker, SpaceCombatResult.SideOutcome.Withdrawn)]
+        [TestCase(CombatSide.Defender, SpaceCombatResult.SideOutcome.Destroyed)]
+        [TestCase(null, SpaceCombatResult.SideOutcome.Unknown)]
         public void GetOutcome_CombatSide_ReturnsConfiguredOutcome(
             CombatSide? side,
-            SpaceCombatCompletedResult.SideOutcome expected
+            SpaceCombatResult.SideOutcome expected
         )
         {
-            SpaceCombatCompletedResult result = new SpaceCombatCompletedResult
+            SpaceCombatResult result = new SpaceCombatResult
             {
-                AttackerOutcome = SpaceCombatCompletedResult.SideOutcome.Withdrawn,
-                DefenderOutcome = SpaceCombatCompletedResult.SideOutcome.Destroyed,
+                AttackerOutcome = SpaceCombatResult.SideOutcome.Withdrawn,
+                DefenderOutcome = SpaceCombatResult.SideOutcome.Destroyed,
             };
 
-            SpaceCombatCompletedResult.SideOutcome outcome = result.GetOutcome(side);
+            SpaceCombatResult.SideOutcome outcome = result.GetOutcome(side);
 
             Assert.AreEqual(expected, outcome);
         }
@@ -59,7 +59,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
             CombatSide expected
         )
         {
-            CombatSide? opposingSide = SpaceCombatCompletedResult.OpposingSide(side);
+            CombatSide? opposingSide = SpaceCombatResult.OpposingSide(side);
 
             Assert.AreEqual(expected, opposingSide);
         }
@@ -67,7 +67,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
         [Test]
         public void GetOpposingSide_Draw_ReturnsNull()
         {
-            CombatSide? opposingSide = SpaceCombatCompletedResult.OpposingSide(null);
+            CombatSide? opposingSide = SpaceCombatResult.OpposingSide(null);
 
             Assert.IsNull(opposingSide);
         }
@@ -75,12 +75,12 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
         [Test]
         public void GetFleetPlanetInstanceID_WithdrawnLiveFleet_ReturnsRetreatPlanet()
         {
-            SpaceCombatCompletedResult result = new SpaceCombatCompletedResult
+            SpaceCombatResult result = new SpaceCombatResult
             {
                 Planet = new Planet { InstanceID = "battle-planet" },
                 AttackerOwnerInstanceID = _attackerId,
                 DefenderOwnerInstanceID = _defenderId,
-                AttackerOutcome = SpaceCombatCompletedResult.SideOutcome.Withdrawn,
+                AttackerOutcome = SpaceCombatResult.SideOutcome.Withdrawn,
                 AttackerRetreatPlanetInstanceID = "retreat-planet",
             };
 
@@ -101,7 +101,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
                 PlanetInstanceID = "battle-planet",
                 AttackerOwnerInstanceID = _attackerId,
                 DefenderOwnerInstanceID = _defenderId,
-                DefenderOutcome = SpaceCombatCompletedResult.SideOutcome.Withdrawn,
+                DefenderOutcome = SpaceCombatResult.SideOutcome.Withdrawn,
                 DefenderRetreatPlanetInstanceID = "retreat-planet",
             };
 
@@ -115,12 +115,12 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
         [Test]
         public void GetFleetPlanetInstanceID_DestroyedFleet_ReturnsNull()
         {
-            SpaceCombatCompletedResult result = new SpaceCombatCompletedResult
+            SpaceCombatResult result = new SpaceCombatResult
             {
                 Planet = new Planet { InstanceID = "battle-planet" },
                 AttackerOwnerInstanceID = _attackerId,
                 DefenderOwnerInstanceID = _defenderId,
-                AttackerOutcome = SpaceCombatCompletedResult.SideOutcome.Destroyed,
+                AttackerOutcome = SpaceCombatResult.SideOutcome.Destroyed,
             };
 
             string planetInstanceId = BattleResultPresentation
@@ -184,10 +184,10 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
         public void GetSummaryImagePath_DestroyedDefender_ReturnsAttackerVictoryArtwork()
         {
             BattleAlertWindowTheme theme = CreateTheme();
-            SpaceCombatCompletedResult result = CreateResult(
-                SpaceCombatCompletedResult.BattleOutcome.Attacker,
-                SpaceCombatCompletedResult.SideOutcome.Active,
-                SpaceCombatCompletedResult.SideOutcome.Destroyed
+            SpaceCombatResult result = CreateResult(
+                SpaceCombatResult.BattleOutcome.Attacker,
+                SpaceCombatResult.SideOutcome.Active,
+                SpaceCombatResult.SideOutcome.Destroyed
             );
 
             string path = BattleResultPresentation.GetSummaryImagePath(
@@ -203,10 +203,10 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
         public void GetSummaryImagePath_WithdrawnDefender_ReturnsDefenderDefeatArtwork()
         {
             BattleAlertWindowTheme theme = CreateTheme();
-            SpaceCombatCompletedResult result = CreateResult(
-                SpaceCombatCompletedResult.BattleOutcome.Attacker,
-                SpaceCombatCompletedResult.SideOutcome.Active,
-                SpaceCombatCompletedResult.SideOutcome.Withdrawn
+            SpaceCombatResult result = CreateResult(
+                SpaceCombatResult.BattleOutcome.Attacker,
+                SpaceCombatResult.SideOutcome.Active,
+                SpaceCombatResult.SideOutcome.Withdrawn
             );
 
             string path = BattleResultPresentation.GetSummaryImagePath(
@@ -222,10 +222,10 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
         public void GetSummaryImagePath_Draw_ReturnsDefaultSummaryArtwork()
         {
             BattleAlertWindowTheme theme = CreateTheme();
-            SpaceCombatCompletedResult result = CreateResult(
-                SpaceCombatCompletedResult.BattleOutcome.Draw,
-                SpaceCombatCompletedResult.SideOutcome.Active,
-                SpaceCombatCompletedResult.SideOutcome.Active
+            SpaceCombatResult result = CreateResult(
+                SpaceCombatResult.BattleOutcome.Draw,
+                SpaceCombatResult.SideOutcome.Active,
+                SpaceCombatResult.SideOutcome.Active
             );
 
             string path = BattleResultPresentation.GetSummaryImagePath(
@@ -243,10 +243,10 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
             BattleAlertWindowTheme theme = CreateTheme();
             UIContext context = CreateContext();
             context.GetTheme(_defenderId).BattleParticipant.DefeatedImagePath = null;
-            SpaceCombatCompletedResult result = CreateResult(
-                SpaceCombatCompletedResult.BattleOutcome.Attacker,
-                SpaceCombatCompletedResult.SideOutcome.Active,
-                SpaceCombatCompletedResult.SideOutcome.Withdrawn
+            SpaceCombatResult result = CreateResult(
+                SpaceCombatResult.BattleOutcome.Attacker,
+                SpaceCombatResult.SideOutcome.Active,
+                SpaceCombatResult.SideOutcome.Withdrawn
             );
 
             string path = BattleResultPresentation.GetSummaryImagePath(context, theme, result);
@@ -322,13 +322,13 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
         /// <param name="attackerOutcome">The attacker outcome.</param>
         /// <param name="defenderOutcome">The defender outcome.</param>
         /// <returns>The created result.</returns>
-        private static SpaceCombatCompletedResult CreateResult(
-            SpaceCombatCompletedResult.BattleOutcome winner,
-            SpaceCombatCompletedResult.SideOutcome attackerOutcome,
-            SpaceCombatCompletedResult.SideOutcome defenderOutcome
+        private static SpaceCombatResult CreateResult(
+            SpaceCombatResult.BattleOutcome winner,
+            SpaceCombatResult.SideOutcome attackerOutcome,
+            SpaceCombatResult.SideOutcome defenderOutcome
         )
         {
-            return new SpaceCombatCompletedResult
+            return new SpaceCombatResult
             {
                 AttackerOwnerInstanceID = _attackerId,
                 DefenderOwnerInstanceID = _defenderId,

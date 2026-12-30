@@ -289,7 +289,7 @@ internal sealed class ContentEventReferences
         string name = trigger.Name.LocalName;
         if (triggerArguments.TryGetValue(name, out IReadOnlyDictionary<string, Type> arguments))
             return arguments;
-        arguments = ResultContract.All.TryGetValue(name, out var contract)
+        arguments = ResultContract.TryResolve(name, out var contract)
             ? contract.Arguments
             : new Dictionary<string, Type>();
         triggerArguments.Add(name, arguments);

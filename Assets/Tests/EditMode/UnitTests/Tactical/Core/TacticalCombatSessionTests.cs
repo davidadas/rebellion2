@@ -2022,7 +2022,7 @@ namespace Rebellion.Tests.Tactical
             CapitalShip defender = CreateShip("b", 10, 0);
             TacticalCombatSession session = CreateSession(CreateShip("a", 1000, 1000), defender);
             AdvanceSeconds(session, 30);
-            SpaceCombatCompletedResult result = session.CaptureResult();
+            SpaceCombatResult result = session.CaptureResult();
             Assert.AreEqual(
                 0,
                 result
@@ -2037,7 +2037,7 @@ namespace Rebellion.Tests.Tactical
         {
             TacticalCombatSession session = CreateCompletedExportSession();
             CombatUnit unit = session.GetUnit("exported");
-            SpaceCombatCompletedResult outcome = session.CaptureResult();
+            SpaceCombatResult outcome = session.CaptureResult();
             ShipDamageResult ship = outcome.ShipDamage.Single(item =>
                 item.Ship.InstanceID == unit.InstanceID
             );
@@ -2084,7 +2084,7 @@ namespace Rebellion.Tests.Tactical
             CombatUnit unit = session.GetUnit("exported");
             unit.RestorePools(hull, 0);
 
-            SpaceCombatCompletedResult result = session.CaptureResult();
+            SpaceCombatResult result = session.CaptureResult();
 
             Assert.AreEqual(
                 expected,
@@ -2106,7 +2106,7 @@ namespace Rebellion.Tests.Tactical
             unit.Status = CombatUnitStatus.Destroyed;
             unit.RestorePools(hull, 0);
 
-            SpaceCombatCompletedResult result = session.CaptureResult();
+            SpaceCombatResult result = session.CaptureResult();
 
             Assert.AreEqual(
                 0,
@@ -2137,7 +2137,7 @@ namespace Rebellion.Tests.Tactical
             CombatUnit unit = session.GetUnit("exported");
             unit.RestorePools(hull, 0);
 
-            SpaceCombatCompletedResult result = session.CaptureResult();
+            SpaceCombatResult result = session.CaptureResult();
 
             Assert.AreEqual(
                 expected,
@@ -2159,7 +2159,7 @@ namespace Rebellion.Tests.Tactical
             unit.Status = CombatUnitStatus.Destroyed;
             unit.RestorePools(hull, 0);
 
-            SpaceCombatCompletedResult result = session.CaptureResult();
+            SpaceCombatResult result = session.CaptureResult();
 
             Assert.AreEqual(
                 0,
@@ -2184,7 +2184,7 @@ namespace Rebellion.Tests.Tactical
             CombatUnit unit = session.GetUnit("exported");
             unit.RestorePools(hull, 0);
 
-            SpaceCombatCompletedResult result = session.CaptureResult();
+            SpaceCombatResult result = session.CaptureResult();
 
             Assert.AreEqual(
                 expected,
@@ -3106,7 +3106,7 @@ namespace Rebellion.Tests.Tactical
             session.AdvanceClocked(16);
 
             CollectionAssert.AreEqual(new[] { messageID }, output);
-            Assert.AreEqual(SpaceCombatCompletedResult.BattleOutcome.Attacker, session.Winner);
+            Assert.AreEqual(SpaceCombatResult.BattleOutcome.Attacker, session.Winner);
         }
 
         [TestCase(CombatSide.Attacker, "FleetDestroyed", "EnemyFleetDestroyed")]
@@ -3162,7 +3162,7 @@ namespace Rebellion.Tests.Tactical
             clock.Advance(16);
             session.AdvanceClocked(16);
 
-            Assert.AreEqual(SpaceCombatCompletedResult.BattleOutcome.Attacker, session.Winner);
+            Assert.AreEqual(SpaceCombatResult.BattleOutcome.Attacker, session.Winner);
             Assert.IsFalse(session.IsComplete);
             Assert.IsFalse(session.IsDirectControlEnabled);
         }
@@ -3183,7 +3183,7 @@ namespace Rebellion.Tests.Tactical
             AdvanceSeconds(session, 5);
 
             Assert.IsTrue(session.IsComplete);
-            Assert.AreEqual(SpaceCombatCompletedResult.BattleOutcome.Draw, session.Winner);
+            Assert.AreEqual(SpaceCombatResult.BattleOutcome.Draw, session.Winner);
             Assert.IsFalse(
                 messages.Any(message =>
                     message

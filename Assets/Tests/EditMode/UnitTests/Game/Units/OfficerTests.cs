@@ -78,7 +78,7 @@ namespace Rebellion.Tests.Game.Units
 
             officer.IsCaptured = true;
             _discoveryResults.Publish(
-                new OfficerCaptureChangedResult { TargetOfficer = officer, IsCaptured = true }
+                new OfficerCaptureStateResult { TargetOfficer = officer, IsCaptured = true }
             );
 
             Assert.IsFalse(officer.IsDiscoveringForceUser);
@@ -91,12 +91,12 @@ namespace Rebellion.Tests.Game.Units
             (GameRoot game, Officer officer) = RegisterDiscoveryOfficer(80);
             officer.IsCaptured = true;
             _discoveryResults.Publish(
-                new OfficerCaptureChangedResult { TargetOfficer = officer, IsCaptured = true }
+                new OfficerCaptureStateResult { TargetOfficer = officer, IsCaptured = true }
             );
             game.CurrentTick = 70;
 
             officer.IsCaptured = false;
-            _discoveryResults.Publish(new OfficerCaptureChangedResult { TargetOfficer = officer });
+            _discoveryResults.Publish(new OfficerCaptureStateResult { TargetOfficer = officer });
 
             Assert.IsTrue(officer.IsDiscoveringForceUser);
             Assert.AreEqual(71, officer.NextForceDiscoveryTick);
@@ -1364,7 +1364,7 @@ namespace Rebellion.Tests.Game.Units
             game.AttachNode(sector, game.Galaxy);
             game.AttachNode(planet, sector);
             game.AttachNode(officer, planet);
-            _discoveryResults.Publish(new UnitCreatedResult { GameObject = officer });
+            _discoveryResults.Publish(new GameObjectCreatedResult { GameObject = officer });
             return (game, officer);
         }
 

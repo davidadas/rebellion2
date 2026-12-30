@@ -33,7 +33,7 @@ namespace Rebellion.Game.Scripting
         {
             get => Contract.Name;
             set =>
-                Contract = ResultContract.All.TryGetValue(value, out var contract)
+                Contract = ResultContract.TryResolve(value, out var contract)
                     ? contract
                     : throw new InvalidOperationException($"Unknown result '{value}'.");
         }
@@ -95,6 +95,22 @@ namespace Rebellion.Game.Scripting
                 .Select(t => new ResultContract(t))
                 .ToDictionary(c => c.Name, StringComparer.Ordinal);
 
+        private static readonly Dictionary<
+            string,
+            (ResultContract Contract, bool Deprecated)
+        > _readNames = All
+            .Values.SelectMany(contract =>
+                contract
+                    .ResultType.GetCustomAttributes<PersistableReadAliasAttribute>(false)
+                    .Select(alias => (alias.Name, Contract: contract, alias.Deprecated))
+                    .Append((Name: contract.Name, Contract: contract, Deprecated: false))
+            )
+            .ToDictionary(
+                item => item.Name,
+                item => (item.Contract, item.Deprecated),
+                StringComparer.Ordinal
+            );
+
         public string Name { get; }
         internal Type ResultType { get; }
         internal bool SupportsParticipants =>
@@ -103,6 +119,27 @@ namespace Rebellion.Game.Scripting
         public IReadOnlyDictionary<string, Type> Arguments { get; }
         private readonly Dictionary<string, PropertyInfo> _arguments = new();
         internal Dictionary<string, (Type Type, PropertyInfo Property)> Filters { get; } = new();
+
+        /// <summary>
+        /// Resolves a current subscription name or a read alias from authored XML.
+        /// </summary>
+        /// <param name="name">The XML element name.</param>
+        /// <param name="contract">The matching result contract, if any.</param>
+        /// <returns>Whether the subscription is supported.</returns>
+        public static bool TryResolve(string name, out ResultContract contract)
+        {
+            bool found = _readNames.TryGetValue(name, out var entry);
+            contract = entry.Contract;
+            return found;
+        }
+
+        /// <summary>
+        /// Identifies names that should warn authors and stay out of new choices.
+        /// </summary>
+        /// <param name="name">The XML element name.</param>
+        /// <returns>Whether the name is explicitly deprecated.</returns>
+        public static bool IsDeprecated(string name) =>
+            _readNames.TryGetValue(name, out var entry) && entry.Deprecated;
 
         /// <summary>
         /// Indexes only explicitly published fields.

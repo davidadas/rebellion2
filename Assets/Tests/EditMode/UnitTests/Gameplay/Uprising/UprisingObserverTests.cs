@@ -59,7 +59,7 @@ namespace Rebellion.Tests.Gameplay
             );
 
             Assert.IsTrue(planet.IsInUprising);
-            Assert.AreEqual(1, results.OfType<UprisingStartedResult>().Count());
+            Assert.AreEqual(1, results.OfType<PlanetUprisingStartedResult>().Count());
         }
 
         /// <summary>

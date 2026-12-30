@@ -179,12 +179,12 @@ namespace Rebellion.Tests.ContentEditor.EventScript
             );
             EventScriptField triggers = catalog.Child(catalog.EventType, "Triggers");
             draft.SetActivation(triggers, catalog.Child(triggers.Type, "UnitArrived"));
-            draft.SetActivation(triggers, catalog.Child(triggers.Type, "UnitCreated"));
+            draft.SetActivation(triggers, catalog.Child(triggers.Type, "GameObjectCreated"));
 
             GameEvent result = Deserialize(draft);
             Assert.That(
                 result.Triggers.Select(item => item.Contract.Name),
-                Is.EqualTo(new[] { "UnitArrived", "UnitCreated" })
+                Is.EqualTo(new[] { "UnitArrived", "GameObjectCreated" })
             );
             Assert.That(result.Bindings.Single().As, Is.EqualTo("roll"));
         }

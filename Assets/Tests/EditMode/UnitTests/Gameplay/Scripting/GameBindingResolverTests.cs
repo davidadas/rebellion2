@@ -289,8 +289,8 @@ namespace Rebellion.Tests.Gameplay.Scripting
         public void Bind_LaterArgumentInvalid_RetainsEarlierBinding()
         {
             Officer officer = new Officer { InstanceID = "officer" };
-            DuelCompletedResult result = new DuelCompletedResult { EncounteredOfficer = officer };
-            GameTrigger trigger = new GameTrigger("DuelCompleted")
+            DuelResult result = new DuelResult { EncounteredOfficer = officer };
+            GameTrigger trigger = new GameTrigger("Duel")
             {
                 Bindings =
                 {
@@ -359,12 +359,12 @@ namespace Rebellion.Tests.Gameplay.Scripting
         {
             Officer first = new Officer { InstanceID = "first" };
             Officer second = new Officer { InstanceID = "second" };
-            DuelCompletedResult result = new DuelCompletedResult
+            DuelResult result = new DuelResult
             {
                 EncounteredOfficer = first,
                 OpposingOfficer = second,
             };
-            GameTrigger trigger = new GameTrigger("DuelCompleted")
+            GameTrigger trigger = new GameTrigger("Duel")
             {
                 Bindings =
                 {

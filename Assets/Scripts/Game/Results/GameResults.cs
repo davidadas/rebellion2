@@ -136,7 +136,8 @@ namespace Rebellion.Game.Results
     /// <summary>
     /// An uprising began on a planet.
     /// </summary>
-    public class UprisingStartedResult : GameResult
+    [PersistableReadAlias("UprisingStarted", Deprecated = true)]
+    public class PlanetUprisingStartedResult : GameResult
     {
         [ScriptField("Planet", "PlanetInstanceID")]
         public Planet Planet { get; set; }
@@ -156,7 +157,8 @@ namespace Rebellion.Game.Results
     /// <summary>
     /// An uprising ended on a planet.
     /// </summary>
-    public class UprisingEndedResult : GameResult
+    [PersistableReadAlias("UprisingEnded", Deprecated = true)]
+    public class PlanetUprisingEndedResult : GameResult
     {
         [ScriptField("Planet", "PlanetInstanceID")]
         public Planet Planet { get; set; }
@@ -298,7 +300,8 @@ namespace Rebellion.Game.Results
     /// <summary>
     /// A side research order advanced for one discipline.
     /// </summary>
-    public class ResearchAdvancedResult : GameResult
+    [PersistableReadAlias("ResearchAdvanced", Deprecated = true)]
+    public class ResearchOrderedResult : GameResult
     {
         [PersistableIgnore]
         [ScriptField(null, "TechnologyTypeID")]
@@ -446,7 +449,8 @@ namespace Rebellion.Game.Results
     /// A Force discovery state changed: either an officer began scanning for Force users,
     /// or a hidden Force user was discovered by a scanner.
     /// </summary>
-    public class ForceDiscoveryChangedResult : GameResult
+    [PersistableReadAlias("ForceDiscoveryChanged", Deprecated = true)]
+    public class ForceDiscoveryResult : GameResult
     {
         [ScriptField("EventType", "EventType")]
         public ForceEventType EventType { get; set; }
@@ -479,7 +483,8 @@ namespace Rebellion.Game.Results
     /// <summary>
     /// A character's capture state changed (captured or released).
     /// </summary>
-    public class OfficerCaptureChangedResult : GameResult
+    [PersistableReadAlias("OfficerCaptureChanged", Deprecated = true)]
+    public class OfficerCaptureStateResult : GameResult
     {
         [PersistableIgnore]
         [ScriptField("Officer", "OfficerInstanceID")]
@@ -705,7 +710,8 @@ namespace Rebellion.Game.Results
     /// <summary>
     /// A game object was created.
     /// </summary>
-    public class UnitCreatedResult : GameResult
+    [PersistableReadAlias("UnitCreated", Deprecated = true)]
+    public class GameObjectCreatedResult : GameResult
     {
         [ScriptField("Unit", "UnitInstanceID")]
         public IGameEntity GameObject { get; set; }
@@ -791,7 +797,8 @@ namespace Rebellion.Game.Results
     /// <summary>
     /// A game object was destroyed.
     /// </summary>
-    public class UnitDestroyedResult : GameResult
+    [PersistableReadAlias("UnitDestroyed", Deprecated = true)]
+    public class GameObjectDestroyedResult : GameResult
     {
         [ScriptField("Unit", "UnitInstanceID")]
         public IGameEntity DestroyedObject { get; set; }
@@ -815,7 +822,7 @@ namespace Rebellion.Game.Results
     /// <summary>
     /// A saved squadron was lost during load because it had no eligible recovery destination.
     /// </summary>
-    internal sealed class StrandedStarfighterLostResult : UnitDestroyedResult
+    internal sealed class StrandedStarfighterLostResult : GameObjectDestroyedResult
     {
         internal Starfighter Fighter => (Starfighter)DestroyedObject;
         internal Planet Planet => (Planet)Context;
@@ -846,7 +853,7 @@ namespace Rebellion.Game.Results
     /// <summary>
     /// A game object was destroyed on arrival at its destination.
     /// </summary>
-    public class GameObjectDestroyedOnArrivalResult : UnitDestroyedResult
+    public class GameObjectDestroyedOnArrivalResult : GameObjectDestroyedResult
     {
         public IGameEntity Ref { get; set; }
 
@@ -862,7 +869,7 @@ namespace Rebellion.Game.Results
     /// <summary>
     /// A game object was automatically scrapped.
     /// </summary>
-    public class GameObjectAutoscrappedResult : UnitDestroyedResult
+    public class GameObjectAutoscrappedResult : GameObjectDestroyedResult
     {
         public IGameEntity Ref { get; set; }
 
@@ -878,7 +885,7 @@ namespace Rebellion.Game.Results
     /// <summary>
     /// A game object was sabotaged and destroyed.
     /// </summary>
-    public class GameObjectSabotagedResult : UnitDestroyedResult
+    public class GameObjectSabotagedResult : GameObjectDestroyedResult
     {
         /// <summary>
         /// Creates a destruction result attributed to sabotage.
@@ -896,7 +903,8 @@ namespace Rebellion.Game.Results
     /// <summary>
     /// Records the complete outcome of a duel between two mission participants.
     /// </summary>
-    public class DuelCompletedResult : GameResult
+    [PersistableReadAlias("DuelCompleted", Deprecated = true)]
+    public class DuelResult : GameResult
     {
         [PersistableIgnore]
         [ScriptField("SecondOfficerOwnerInstanceID")]
@@ -1215,7 +1223,8 @@ namespace Rebellion.Game.Results
     /// Outcome of space combat between two fleets.
     /// </summary>
     [PersistableObject]
-    public class SpaceCombatCompletedResult : GameResult
+    [PersistableReadAlias("SpaceCombatCompleted", Deprecated = true)]
+    public class SpaceCombatResult : GameResult
     {
         // Names and numeric values are part of saved reports and synchronized battle results.
         public enum BattleOutcome
@@ -1417,7 +1426,8 @@ namespace Rebellion.Game.Results
     /// <summary>
     /// Full detail of a bombardment run against a planet.
     /// </summary>
-    public class BombardmentCompletedResult : GameResult
+    [PersistableReadAlias("BombardmentCompleted", Deprecated = true)]
+    public class BombardmentResult : GameResult
     {
         [ScriptField("Planet", "PlanetInstanceID")]
         public Planet Planet { get; set; }
@@ -1461,7 +1471,8 @@ namespace Rebellion.Game.Results
     /// <summary>
     /// Outcome of a ground assault on a planet.
     /// </summary>
-    public class PlanetaryAssaultCompletedResult : GameResult
+    [PersistableReadAlias("PlanetaryAssaultCompleted", Deprecated = true)]
+    public class PlanetaryAssaultResult : GameResult
     {
         [ScriptField("Planet", "PlanetInstanceID")]
         public Planet Planet { get; set; }
@@ -1563,7 +1574,8 @@ namespace Rebellion.Game.Results
     /// <summary>
     /// A manufactured item was deployed to its destination.
     /// </summary>
-    public class ManufacturingCompletedResult : GameResult
+    [PersistableReadAlias("ManufacturingCompleted", Deprecated = true)]
+    public class ManufacturingDeployedResult : GameResult
     {
         [ScriptField("Faction", "FactionInstanceID")]
         public Faction Faction { get; set; }

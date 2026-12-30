@@ -108,7 +108,7 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.IsFalse(captive.IsCaptured);
             Assert.AreSame(planet, captive.GetParent());
-            Assert.AreEqual(1, results.OfType<OfficerCaptureChangedResult>().Count());
+            Assert.AreEqual(1, results.OfType<OfficerCaptureStateResult>().Count());
         }
 
         [Test]
@@ -138,7 +138,7 @@ namespace Rebellion.Tests.Gameplay
                 new[]
                 {
                     CaptureResult(captive, planet),
-                    new OfficerCaptureChangedResult { TargetOfficer = captive, IsCaptured = false },
+                    new OfficerCaptureStateResult { TargetOfficer = captive, IsCaptured = false },
                     CaptureResult(captive, planet),
                 }
             );
@@ -161,7 +161,7 @@ namespace Rebellion.Tests.Gameplay
                     system,
                     new[]
                     {
-                        new OfficerCaptureChangedResult
+                        new OfficerCaptureStateResult
                         {
                             TargetOfficer = captive,
                             IsCaptured = capturedResult,
@@ -179,7 +179,7 @@ namespace Rebellion.Tests.Gameplay
             CaptiveObserver system = CreateObserver(game, movement);
 
             Assert.IsEmpty(
-                HandleResults(game, system, (IReadOnlyList<OfficerCaptureChangedResult>)null)
+                HandleResults(game, system, (IReadOnlyList<OfficerCaptureStateResult>)null)
             );
         }
 
@@ -205,7 +205,7 @@ namespace Rebellion.Tests.Gameplay
                 }
             );
 
-            Assert.AreEqual(4, results.OfType<OfficerCaptureChangedResult>().Single().Tick);
+            Assert.AreEqual(4, results.OfType<OfficerCaptureStateResult>().Single().Tick);
         }
 
         [Test]
@@ -464,7 +464,7 @@ namespace Rebellion.Tests.Gameplay
             (GameRoot game, _, Officer captive, MovementCommands movement) = BuildScene();
             Planet capturePlanet = game.GetSceneNodeByInstanceID<Planet>("emp_planet");
             game.MoveNode(captive, capturePlanet);
-            OfficerCaptureChangedResult capture = CaptureResult(captive, capturePlanet);
+            OfficerCaptureStateResult capture = CaptureResult(captive, capturePlanet);
             new PersonnelCommands(game, new PersonnelQueries(game)).KillOfficer(captive);
             CaptiveObserver observer = CreateObserver(game, movement);
 
@@ -481,7 +481,7 @@ namespace Rebellion.Tests.Gameplay
         {
             (GameRoot game, Planet planet, Officer captive, MovementCommands movement) =
                 BuildScene();
-            OfficerCaptureChangedResult capture = CaptureResult(captive, planet);
+            OfficerCaptureStateResult capture = CaptureResult(captive, planet);
             new PersonnelCommands(game, new PersonnelQueries(game)).KillOfficer(captive);
             CaptiveObserver observer = CreateObserver(game, movement);
 
@@ -571,8 +571,8 @@ namespace Rebellion.Tests.Gameplay
                 }
             );
 
-            OfficerCaptureChangedResult release = results
-                .OfType<OfficerCaptureChangedResult>()
+            OfficerCaptureStateResult release = results
+                .OfType<OfficerCaptureStateResult>()
                 .Single();
             Assert.IsFalse(captive.IsCaptured);
             Assert.IsNull(captive.CaptorInstanceID);
@@ -621,13 +621,13 @@ namespace Rebellion.Tests.Gameplay
         private static List<GameResult> HandleResults(
             GameRoot game,
             CaptiveObserver observer,
-            IReadOnlyList<OfficerCaptureChangedResult> results
+            IReadOnlyList<OfficerCaptureStateResult> results
         )
         {
             List<GameResult> reactions = observer.HandleResults(results);
             RecordKnowledge(
                 game,
-                (results ?? Array.Empty<OfficerCaptureChangedResult>())
+                (results ?? Array.Empty<OfficerCaptureStateResult>())
                     .Cast<GameResult>()
                     .Concat(reactions)
             );
@@ -697,14 +697,14 @@ namespace Rebellion.Tests.Gameplay
         /// <param name="tick">The tick.</param>
         /// <param name="capturingUnit">The capturing unit.</param>
         /// <returns>The result of capture result.</returns>
-        private static OfficerCaptureChangedResult CaptureResult(
+        private static OfficerCaptureStateResult CaptureResult(
             Officer officer,
             Planet context,
             int tick = 0,
             ISceneNode capturingUnit = null
         )
         {
-            return new OfficerCaptureChangedResult
+            return new OfficerCaptureStateResult
             {
                 TargetOfficer = officer,
                 IsCaptured = true,

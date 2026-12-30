@@ -826,7 +826,7 @@ fixed officer pair or a `Combatants` selector collection, but not both.
 </TriggerDuel>
 ```
 
-The duel produces a result consumed by the typed [`DuelCompleted`](Triggers.md#duelcompleted) trigger.
+The duel produces a result consumed by the typed [`Duel`](Triggers.md#duel) trigger.
 
 ### PlayVideo
 

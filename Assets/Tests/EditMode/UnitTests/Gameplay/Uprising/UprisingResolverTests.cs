@@ -167,7 +167,7 @@ namespace Rebellion.Tests.Gameplay
             IReadOnlyList<GameResult> results = new UprisingTickProcessor(system).ProcessTick(game);
 
             Assert.IsFalse(planet.IsInUprising);
-            Assert.IsInstanceOf<UprisingEndedResult>(results.Single());
+            Assert.IsInstanceOf<PlanetUprisingEndedResult>(results.Single());
         }
 
         [Test]
@@ -229,7 +229,7 @@ namespace Rebellion.Tests.Gameplay
                 planet.OwnerInstanceID,
                 "UprisingResolver must not change ownership"
             );
-            Assert.IsTrue(results.OfType<UprisingStartedResult>().Any());
+            Assert.IsTrue(results.OfType<PlanetUprisingStartedResult>().Any());
         }
 
         [Test]
@@ -340,7 +340,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(3 + expectedInjury, officer.InjuryPoints);
             Assert.IsFalse(officer.IsCaptured);
             Assert.IsNull(officer.CaptorInstanceID);
-            Assert.IsEmpty(results.OfType<OfficerCaptureChangedResult>());
+            Assert.IsEmpty(results.OfType<OfficerCaptureStateResult>());
             if (expectedInjury == 0)
                 Assert.IsEmpty(results.OfType<OfficerInjuredResult>());
             else
@@ -480,7 +480,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.That(captive.CanEscape, Is.EqualTo(!released));
             Assert.That(captive.NextEscapeAttemptTick, Is.EqualTo(released ? 0 : 10));
             Assert.That(
-                results.OfType<OfficerCaptureChangedResult>().Count(result => !result.IsCaptured),
+                results.OfType<OfficerCaptureStateResult>().Count(result => !result.IsCaptured),
                 Is.EqualTo(released ? 1 : 0)
             );
             if (released)
@@ -529,7 +529,7 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.AreEqual(
                 released,
-                results.OfType<OfficerCaptureChangedResult>().Count(result => !result.IsCaptured)
+                results.OfType<OfficerCaptureStateResult>().Count(result => !result.IsCaptured)
             );
             Assert.IsTrue(otherCaptive.IsCaptured);
         }
@@ -706,9 +706,9 @@ namespace Rebellion.Tests.Gameplay
             game.CurrentTick = 1;
             IReadOnlyList<GameResult> atTimer = new UprisingTickProcessor(system).ProcessTick(game);
 
-            Assert.IsEmpty(beforeTimer.OfType<UprisingEndedResult>());
+            Assert.IsEmpty(beforeTimer.OfType<PlanetUprisingEndedResult>());
             Assert.IsFalse(planet.IsInUprising);
-            Assert.AreEqual(1, atTimer.OfType<UprisingEndedResult>().Count());
+            Assert.AreEqual(1, atTimer.OfType<PlanetUprisingEndedResult>().Count());
         }
 
         [Test]
@@ -1127,7 +1127,7 @@ namespace Rebellion.Tests.Gameplay
             system.RecordGarrisonWarning(planet, results);
 
             Assert.AreEqual(1, results.OfType<PlanetNearUprisingResult>().Count());
-            Assert.IsEmpty(results.OfType<UprisingStartedResult>());
+            Assert.IsEmpty(results.OfType<PlanetUprisingStartedResult>());
             Assert.IsFalse(planet.IsInUprising);
         }
 
@@ -1153,7 +1153,7 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.IsTrue(planet.IsInUprising);
             Assert.AreEqual(0, planet.NextUprisingClearTick);
-            Assert.IsEmpty(results.OfType<UprisingEndedResult>());
+            Assert.IsEmpty(results.OfType<PlanetUprisingEndedResult>());
         }
 
         [Test]

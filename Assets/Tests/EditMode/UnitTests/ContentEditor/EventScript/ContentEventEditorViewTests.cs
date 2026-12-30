@@ -2675,9 +2675,9 @@ namespace Rebellion.Tests.ContentEditor.EventScript
             xml.Element("Schedule")
                 .ReplaceWith(
                     XElement.Parse(
-                        "<Triggers><DuelCompleted><Bindings>"
+                        "<Triggers><Duel><Bindings>"
                             + "<Bind Argument='FirstOfficerOwnerInstanceID' As='factionId'/>"
-                            + "</Bindings></DuelCompleted></Triggers>"
+                            + "</Bindings></Duel></Triggers>"
                     ),
                     XElement.Parse(
                         "<Bindings><Bind As='number'><RollDouble Minimum='0' Maximum='1'/></Bind></Bindings>"

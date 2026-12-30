@@ -56,7 +56,7 @@ namespace Rebellion.Tests.Multiplayer
         {
             var first = CreateEventDefinition();
             var second = CreateEventDefinition();
-            second.Triggers[0] = new GameTrigger("UnitDestroyed");
+            second.Triggers[0] = new GameTrigger("GameObjectDestroyed");
             _source.Game.GetEventPool().Add(first);
             _restored.Game.GetEventPool().Add(second);
             Assert.AreNotEqual(
@@ -466,7 +466,7 @@ namespace Rebellion.Tests.Multiplayer
             new()
             {
                 InstanceID = "event",
-                Triggers = { new GameTrigger("UnitCreated") },
+                Triggers = { new GameTrigger("GameObjectCreated") },
                 Conditionals = { new TickCountConditional { Ticks = 5 } },
             };
 

@@ -91,8 +91,8 @@ namespace Rebellion.Gameplay
                 .OfType<MissionCompletedResult>()
                 .ToArray();
             OfficerKilledResult[] killedResults = batch.OfType<OfficerKilledResult>().ToArray();
-            ForceDiscoveryChangedResult[] forceDiscoveryResults = batch
-                .OfType<ForceDiscoveryChangedResult>()
+            ForceDiscoveryResult[] forceDiscoveryResults = batch
+                .OfType<ForceDiscoveryResult>()
                 .ToArray();
             GameObjectSabotagedResult[] sabotageResults = batch
                 .OfType<GameObjectSabotagedResult>()
@@ -135,7 +135,7 @@ namespace Rebellion.Gameplay
             AddRecruitmentMessages(batch.OfType<RecruitmentExhaustedResult>(), deliveries);
             AddOfficerMessages(
                 batch.OfType<OfficerRecruitedResult>(),
-                batch.OfType<OfficerCaptureChangedResult>(),
+                batch.OfType<OfficerCaptureStateResult>(),
                 batch.OfType<OfficerInjuredResult>(),
                 killedResults,
                 missionResults,
@@ -151,21 +151,21 @@ namespace Rebellion.Gameplay
             );
             AddSabotageMessages(sabotageResults, game, deliveries);
             AddResearchMessages(
-                batch.OfType<ResearchAdvancedResult>(),
+                batch.OfType<ResearchOrderedResult>(),
                 batch.OfType<ResearchExhaustedResult>(),
                 deliveries
             );
             AddUprisingMessages(
                 batch.OfType<PlanetNearUprisingResult>(),
-                batch.OfType<UprisingStartedResult>(),
-                batch.OfType<UprisingEndedResult>(),
+                batch.OfType<PlanetUprisingStartedResult>(),
+                batch.OfType<PlanetUprisingEndedResult>(),
                 batch.OfType<PlanetUprisingIncidentResult>(),
                 game,
                 deliveries
             );
             AddOwnershipMessages(
                 batch.OfType<PlanetOwnershipChangedResult>(),
-                batch.OfType<UprisingEndedResult>(),
+                batch.OfType<PlanetUprisingEndedResult>(),
                 game,
                 deliveries
             );
@@ -189,9 +189,9 @@ namespace Rebellion.Gameplay
                 deliveries
             );
             AddCombatMessages(
-                batch.OfType<SpaceCombatCompletedResult>(),
-                batch.OfType<BombardmentCompletedResult>(),
-                batch.OfType<PlanetaryAssaultCompletedResult>(),
+                batch.OfType<SpaceCombatResult>(),
+                batch.OfType<BombardmentResult>(),
+                batch.OfType<PlanetaryAssaultResult>(),
                 game,
                 deliveries
             );
@@ -630,7 +630,7 @@ namespace Rebellion.Gameplay
         /// <returns>The Force discovery message, or null when the result is incomplete.</returns>
         private MessageDelivery CreateForceUserDiscovered(
             Faction faction,
-            ForceDiscoveryChangedResult result,
+            ForceDiscoveryResult result,
             GameRoot game
         )
         {
@@ -813,7 +813,7 @@ namespace Rebellion.Gameplay
         /// <param name="deliveries">The delivery list to append messages to.</param>
         private void AddOfficerMessages(
             IEnumerable<OfficerRecruitedResult> recruitedResults,
-            IEnumerable<OfficerCaptureChangedResult> captureResults,
+            IEnumerable<OfficerCaptureStateResult> captureResults,
             IEnumerable<OfficerInjuredResult> injuredResults,
             IEnumerable<OfficerKilledResult> killedResults,
             IEnumerable<MissionCompletedResult> missionResults,
@@ -862,7 +862,7 @@ namespace Rebellion.Gameplay
                 );
             }
 
-            foreach (OfficerCaptureChangedResult result in captureResults)
+            foreach (OfficerCaptureStateResult result in captureResults)
             {
                 Officer officer = GetCaptureStateOfficer(result);
                 Faction ownerFaction = GetOwnerFaction(game, officer);
@@ -922,7 +922,7 @@ namespace Rebellion.Gameplay
 
                 Faction faction = GetOwnerFaction(game, result.Officer);
                 Planet planet =
-                    (result.ReportContext as DuelCompletedResult)?.Location
+                    (result.ReportContext as DuelResult)?.Location
                     ?? GetOfficerPlanet(result.Officer, result.ParentAtInjury);
                 AddDelivery(
                     deliveries,
@@ -968,13 +968,13 @@ namespace Rebellion.Gameplay
         /// <param name="deliveries">The delivery list to append messages to.</param>
         private void AddForceMessages(
             IEnumerable<ForceRankChangedResult> experienceResults,
-            IEnumerable<ForceDiscoveryChangedResult> discoveryResults,
+            IEnumerable<ForceDiscoveryResult> discoveryResults,
             GameRoot game,
             List<MessageDelivery> deliveries
         )
         {
-            ForceDiscoveryChangedResult[] discoveryArray = (
-                discoveryResults ?? Enumerable.Empty<ForceDiscoveryChangedResult>()
+            ForceDiscoveryResult[] discoveryArray = (
+                discoveryResults ?? Enumerable.Empty<ForceDiscoveryResult>()
             ).ToArray();
             HashSet<string> discoveredOfficerIDs = discoveryArray
                 .Where(result => result.EventType == ForceEventType.ForceUserDiscovered)
@@ -983,7 +983,7 @@ namespace Rebellion.Gameplay
                 .ToHashSet();
 
             foreach (
-                ForceDiscoveryChangedResult result in discoveryArray.Where(result =>
+                ForceDiscoveryResult result in discoveryArray.Where(result =>
                     result.EventType == ForceEventType.ForceUserDiscovered
                 )
             )
@@ -1814,7 +1814,7 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="result">The capture state result.</param>
         /// <returns>The officer whose capture state changed, or null when none is available.</returns>
-        private static Officer GetCaptureStateOfficer(OfficerCaptureChangedResult result)
+        private static Officer GetCaptureStateOfficer(OfficerCaptureStateResult result)
         {
             return result?.TargetOfficer ?? result?.CapturedOfficer ?? result?.LinkedOfficer;
         }
@@ -2609,14 +2609,14 @@ namespace Rebellion.Gameplay
         /// <param name="game">The game.</param>
         /// <param name="deliveries">The deliveries.</param>
         private void AddCombatMessages(
-            IEnumerable<SpaceCombatCompletedResult> battles,
-            IEnumerable<BombardmentCompletedResult> bombardments,
-            IEnumerable<PlanetaryAssaultCompletedResult> assaults,
+            IEnumerable<SpaceCombatResult> battles,
+            IEnumerable<BombardmentResult> bombardments,
+            IEnumerable<PlanetaryAssaultResult> assaults,
             GameRoot game,
             ICollection<MessageDelivery> deliveries
         )
         {
-            foreach (SpaceCombatCompletedResult result in battles)
+            foreach (SpaceCombatResult result in battles)
             {
                 Faction attacker = GetCombatFaction(game, GetOwnerID(result, CombatSide.Attacker));
                 Faction defender = GetCombatFaction(game, GetOwnerID(result, CombatSide.Defender));
@@ -2633,7 +2633,7 @@ namespace Rebellion.Gameplay
                     );
             }
 
-            foreach (BombardmentCompletedResult result in bombardments)
+            foreach (BombardmentResult result in bombardments)
             {
                 if (result?.AttackingFaction == null || result.Planet == null)
                     continue;
@@ -2651,7 +2651,7 @@ namespace Rebellion.Gameplay
                     );
             }
 
-            foreach (PlanetaryAssaultCompletedResult result in assaults)
+            foreach (PlanetaryAssaultResult result in assaults)
             {
                 if (result?.AttackingFaction == null || result.Planet == null)
                     continue;
@@ -2682,7 +2682,7 @@ namespace Rebellion.Gameplay
         /// <returns>The created space battle.</returns>
         private MessageDelivery CreateSpaceBattle(
             Faction faction,
-            SpaceCombatCompletedResult result,
+            SpaceCombatResult result,
             Faction opponent,
             GameRoot game
         )
@@ -2725,7 +2725,7 @@ namespace Rebellion.Gameplay
         /// <returns>The created bombardment.</returns>
         private MessageDelivery CreateBombardment(
             Faction faction,
-            BombardmentCompletedResult result,
+            BombardmentResult result,
             Faction targetFaction
         )
         {
@@ -2760,7 +2760,7 @@ namespace Rebellion.Gameplay
         /// <returns>The created assault.</returns>
         private MessageDelivery CreateAssault(
             Faction faction,
-            PlanetaryAssaultCompletedResult result,
+            PlanetaryAssaultResult result,
             Faction targetFaction
         )
         {
@@ -2819,12 +2819,9 @@ namespace Rebellion.Gameplay
         /// <param name="faction">The faction.</param>
         /// <param name="result">The result.</param>
         /// <returns>The requested outcome.</returns>
-        private static MessageResultOutcome GetOutcome(
-            Faction faction,
-            SpaceCombatCompletedResult result
-        )
+        private static MessageResultOutcome GetOutcome(Faction faction, SpaceCombatResult result)
         {
-            if (result.Winner == SpaceCombatCompletedResult.BattleOutcome.Draw)
+            if (result.Winner == SpaceCombatResult.BattleOutcome.Draw)
                 return MessageResultOutcome.Stalemate;
             if (GetSide(faction, result) is not CombatSide side)
                 return MessageResultOutcome.None;
@@ -2839,7 +2836,7 @@ namespace Rebellion.Gameplay
         /// <param name="faction">The faction.</param>
         /// <param name="result">The result.</param>
         /// <returns>The requested side.</returns>
-        private static CombatSide? GetSide(Faction faction, SpaceCombatCompletedResult result)
+        private static CombatSide? GetSide(Faction faction, SpaceCombatResult result)
         {
             if (faction?.InstanceID == GetOwnerID(result, CombatSide.Attacker))
                 return CombatSide.Attacker;
@@ -2854,9 +2851,9 @@ namespace Rebellion.Gameplay
         /// <param name="faction">The faction.</param>
         /// <param name="result">The result.</param>
         /// <returns>The requested side outcome.</returns>
-        private static SpaceCombatCompletedResult.SideOutcome GetSideOutcome(
+        private static SpaceCombatResult.SideOutcome GetSideOutcome(
             Faction faction,
-            SpaceCombatCompletedResult result
+            SpaceCombatResult result
         ) => result.GetOutcome(GetSide(faction, result));
 
         /// <summary>
@@ -2867,7 +2864,7 @@ namespace Rebellion.Gameplay
         /// <returns>The requested retreat planet instance id.</returns>
         private static string GetRetreatPlanetInstanceID(
             Faction faction,
-            SpaceCombatCompletedResult result
+            SpaceCombatResult result
         ) =>
             GetSide(faction, result) switch
             {
@@ -2892,7 +2889,7 @@ namespace Rebellion.Gameplay
         /// <param name="faction">The faction.</param>
         /// <param name="result">The result.</param>
         /// <returns>The requested fleet.</returns>
-        private static Fleet GetFleet(Faction faction, SpaceCombatCompletedResult result) =>
+        private static Fleet GetFleet(Faction faction, SpaceCombatResult result) =>
             GetSide(faction, result) switch
             {
                 CombatSide.Attacker => result.AttackerFleet,
@@ -2906,7 +2903,7 @@ namespace Rebellion.Gameplay
         /// <param name="result">The result.</param>
         /// <param name="side">The side.</param>
         /// <returns>The requested owner id.</returns>
-        private static string GetOwnerID(SpaceCombatCompletedResult result, CombatSide side)
+        private static string GetOwnerID(SpaceCombatResult result, CombatSide side)
         {
             string ownerID = result?.GetOwner(side);
             if (!string.IsNullOrEmpty(ownerID))
@@ -2926,7 +2923,7 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="result">The result.</param>
         /// <returns>The requested bombardment outcome.</returns>
-        private static MessageResultOutcome GetBombardmentOutcome(BombardmentCompletedResult result)
+        private static MessageResultOutcome GetBombardmentOutcome(BombardmentResult result)
         {
             if (
                 result.PlanetDestroyed
@@ -2947,16 +2944,15 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="result">The result.</param>
         /// <returns>The requested bombardment ownership.</returns>
-        private static MessagePlanetOwnership GetBombardmentOwnership(
-            BombardmentCompletedResult result
-        ) => Ownership(GetBombardmentDefenderID(result));
+        private static MessagePlanetOwnership GetBombardmentOwnership(BombardmentResult result) =>
+            Ownership(GetBombardmentDefenderID(result));
 
         /// <summary>
         /// Resolves the defending owner captured before bombardment changed planetary control.
         /// </summary>
         /// <param name="result">The bombardment whose defending faction is required.</param>
         /// <returns>The captured defender ID, with ownership-state fallbacks for older results.</returns>
-        private static string GetBombardmentDefenderID(BombardmentCompletedResult result) =>
+        private static string GetBombardmentDefenderID(BombardmentResult result) =>
             !string.IsNullOrEmpty(result?.DefenderOwnerInstanceID) ? result.DefenderOwnerInstanceID
             : result?.OwnershipChange != null ? result.OwnershipChange.PreviousOwner?.InstanceID
             : result?.Planet?.OwnerInstanceID;
@@ -2966,9 +2962,7 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="result">The result.</param>
         /// <returns>The requested assault ownership.</returns>
-        private static MessagePlanetOwnership GetAssaultOwnership(
-            PlanetaryAssaultCompletedResult result
-        ) =>
+        private static MessagePlanetOwnership GetAssaultOwnership(PlanetaryAssaultResult result) =>
             result?.OwnershipChange != null
                 ? Ownership(result.OwnershipChange.PreviousOwner?.InstanceID)
                 : Ownership(result?.Planet?.OwnerInstanceID);
@@ -3676,8 +3670,8 @@ namespace Rebellion.Gameplay
         /// <param name="deliveries">The deliveries.</param>
         private void AddUprisingMessages(
             IEnumerable<PlanetNearUprisingResult> nearResults,
-            IEnumerable<UprisingStartedResult> startedResults,
-            IEnumerable<UprisingEndedResult> endedResults,
+            IEnumerable<PlanetUprisingStartedResult> startedResults,
+            IEnumerable<PlanetUprisingEndedResult> endedResults,
             IEnumerable<PlanetUprisingIncidentResult> incidentResults,
             GameRoot game,
             ICollection<MessageDelivery> deliveries
@@ -3693,7 +3687,7 @@ namespace Rebellion.Gameplay
                 );
             }
 
-            foreach (UprisingStartedResult result in startedResults)
+            foreach (PlanetUprisingStartedResult result in startedResults)
             {
                 Faction controller = GetPoliticalFaction(game, result.Planet?.OwnerInstanceID);
                 AddPoliticalDelivery(
@@ -3711,7 +3705,7 @@ namespace Rebellion.Gameplay
                 }
             }
 
-            foreach (UprisingEndedResult result in endedResults)
+            foreach (PlanetUprisingEndedResult result in endedResults)
             {
                 Faction controller =
                     GetPoliticalFaction(game, result.Planet?.OwnerInstanceID) ?? result.Faction;
@@ -3764,13 +3758,13 @@ namespace Rebellion.Gameplay
         /// <param name="deliveries">The deliveries.</param>
         private void AddOwnershipMessages(
             IEnumerable<PlanetOwnershipChangedResult> results,
-            IEnumerable<UprisingEndedResult> endedUprisings,
+            IEnumerable<PlanetUprisingEndedResult> endedUprisings,
             GameRoot game,
             ICollection<MessageDelivery> deliveries
         )
         {
             HashSet<Planet> endedUprisingPlanets = (
-                endedUprisings ?? Array.Empty<UprisingEndedResult>()
+                endedUprisings ?? Array.Empty<PlanetUprisingEndedResult>()
             )
                 .Where(result => result?.Planet != null)
                 .Select(result => result.Planet)
@@ -3832,7 +3826,7 @@ namespace Rebellion.Gameplay
         /// <returns>The created uprising started.</returns>
         private MessageDelivery CreateUprisingStarted(
             Faction faction,
-            UprisingStartedResult result,
+            PlanetUprisingStartedResult result,
             Faction controller
         )
         {
@@ -3864,7 +3858,7 @@ namespace Rebellion.Gameplay
         /// <returns>The created uprising ended.</returns>
         private MessageDelivery CreateUprisingEnded(
             Faction faction,
-            UprisingEndedResult result,
+            PlanetUprisingEndedResult result,
             Faction controller
         )
         {
@@ -4148,12 +4142,12 @@ namespace Rebellion.Gameplay
         /// <param name="exhaustedResults">The exhausted results.</param>
         /// <param name="deliveries">The deliveries.</param>
         private void AddResearchMessages(
-            IEnumerable<ResearchAdvancedResult> completedResults,
+            IEnumerable<ResearchOrderedResult> completedResults,
             IEnumerable<ResearchExhaustedResult> exhaustedResults,
             ICollection<MessageDelivery> deliveries
         )
         {
-            foreach (ResearchAdvancedResult result in completedResults)
+            foreach (ResearchOrderedResult result in completedResults)
             {
                 if (result?.Technology == null)
                     continue;

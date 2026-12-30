@@ -179,7 +179,7 @@ namespace Rebellion.Tests.Gameplay
             List<GameResult> results = observer.HandleResults(
                 new GameResult[]
                 {
-                    new OfficerCaptureChangedResult
+                    new OfficerCaptureStateResult
                     {
                         TargetOfficer = leader,
                         IsCaptured = true,
@@ -210,7 +210,7 @@ namespace Rebellion.Tests.Gameplay
             List<GameResult> results = observer.HandleResults(
                 new GameResult[]
                 {
-                    new OfficerCaptureChangedResult
+                    new OfficerCaptureStateResult
                     {
                         TargetOfficer = leader,
                         IsCaptured = false,
@@ -242,7 +242,7 @@ namespace Rebellion.Tests.Gameplay
             observer.Connect(bus);
 
             List<GameResult> results = bus.Publish(
-                new OfficerCaptureChangedResult
+                new OfficerCaptureStateResult
                 {
                     TargetOfficer = leader,
                     IsCaptured = true,
@@ -317,7 +317,7 @@ namespace Rebellion.Tests.Gameplay
             luke.CaptorInstanceID = empire.InstanceID;
 
             List<GameResult> results = bus.Publish(
-                new OfficerCaptureChangedResult
+                new OfficerCaptureStateResult
                 {
                     TargetOfficer = luke,
                     IsCaptured = true,

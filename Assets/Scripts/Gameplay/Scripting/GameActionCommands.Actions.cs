@@ -660,7 +660,7 @@ namespace Rebellion.Gameplay.Scripting
                 }
 
                 results.Add(
-                    new OfficerCaptureChangedResult
+                    new OfficerCaptureStateResult
                     {
                         TargetOfficer = officer,
                         IsCaptured = action.IsCaptured,
@@ -1814,7 +1814,7 @@ namespace Rebellion.Gameplay.Scripting
                 );
 
             List<GameResult> results = destroyed.ConvertAll<GameResult>(
-                loss => new UnitDestroyedResult
+                loss => new GameObjectDestroyedResult
                 {
                     DestroyedObject = loss.Unit,
                     Context = planet,
