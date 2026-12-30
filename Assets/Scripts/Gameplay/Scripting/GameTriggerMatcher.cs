@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using Rebellion.Game;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Results;
@@ -39,11 +40,11 @@ namespace Rebellion.Gameplay.Scripting
             foreach (var pair in definition.ActiveFilters)
             {
                 var filter = definition.Contract.Filters[pair.Key];
-                object actual = filter.Property.GetValue(result);
+                object actual = filter.Member is PropertyInfo field
+                    ? field.GetValue(result)
+                    : ((MethodInfo)filter.Member).Invoke(result, new object[] { game.GetConfig() });
                 if (actual is IGameEntity entity)
                     actual = entity.InstanceID;
-                else if (actual is int rankValue && filter.Type == typeof(ForceRankLabel))
-                    actual = game.GetConfig().Jedi.GetRankLabel(rankValue);
                 if (
                     actual is IEnumerable<IGameEntity> entities
                         ? !entities.Any(item => item?.InstanceID == (string)pair.Value)
@@ -60,10 +61,9 @@ namespace Rebellion.Gameplay.Scripting
             return result switch
             {
                 OfficerRankChangedResult rank => rank.Officer != null
-                    && rank.CommandKind != rank.Detail,
+                    && rank.Rank != rank.PreviousRank,
                 ForceRankChangedResult force => force.Officer != null
-                    && game.GetConfig().Jedi.GetRankLabel(force.PreviousForceRank)
-                        != game.GetConfig().Jedi.GetRankLabel(force.CurrentForceRank),
+                    && force.PreviousRank(game.GetConfig()) != force.Rank(game.GetConfig()),
                 MissionStartedResult started => Matches(
                     definition.Participants,
                     started.Participants,

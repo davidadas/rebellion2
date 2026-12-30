@@ -311,12 +311,12 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             OfficerRankChangedResult result = new()
             {
                 Officer = pilot,
-                Detail = (int)OfficerRank.Admiral,
-                CommandKind = (int)OfficerRank.Admiral,
+                PreviousRank = OfficerRank.Admiral,
+                Rank = OfficerRank.Admiral,
             };
             _system.ProcessTriggeredEvents(new[] { result });
             Assert.AreNotEqual("admiral", pilot.DisplayImagePath);
-            result.Detail = (int)OfficerRank.None;
+            result.PreviousRank = OfficerRank.None;
             _system.ProcessTriggeredEvents(new[] { result });
             Assert.AreEqual("admiral", pilot.DisplayImagePath);
             Assert.AreEqual("small", pilot.SmallDisplayImagePath);
@@ -341,12 +341,12 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             OfficerRankChangedResult result = new()
             {
                 Officer = officer,
-                Detail = (int)OfficerRank.Admiral,
-                CommandKind = (int)OfficerRank.General,
+                PreviousRank = OfficerRank.Admiral,
+                Rank = OfficerRank.General,
             };
             _system.ProcessTriggeredEvents(new[] { result });
             Assert.AreNotEqual("civilian", officer.DisplayImagePath);
-            result.CommandKind = (int)OfficerRank.None;
+            result.Rank = OfficerRank.None;
             _system.ProcessTriggeredEvents(new[] { result });
             Assert.AreEqual("civilian", officer.DisplayImagePath);
         }

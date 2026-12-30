@@ -89,19 +89,25 @@ namespace Rebellion.Game.Results
     /// </summary>
     public class PlanetStatChangedResult : GameResult
     {
-        [ScriptField("Planet", "PlanetInstanceID")]
+        [ScriptArgument, ScriptFilter]
         public Planet Planet { get; set; }
 
-        [ScriptField("Faction", "FactionInstanceID")]
+        [ScriptArgument, ScriptFilter]
         public Faction Faction { get; set; }
 
-        [ScriptField("Category", "Category")]
+        [ScriptArgument, ScriptFilter]
         public PlanetChangeCategory Category { get; set; }
 
-        [ScriptField("PreviousValue")]
+        [PersistableIgnore]
+        [ScriptArgument]
+        internal int PreviousValue => OldValue;
+
         public int OldValue { get; set; }
 
-        [ScriptField("CurrentValue")]
+        [PersistableIgnore]
+        [ScriptArgument]
+        internal int CurrentValue => NewValue;
+
         public int NewValue { get; set; }
     }
 
@@ -123,13 +129,16 @@ namespace Rebellion.Game.Results
     /// </summary>
     public class BlockadeChangedResult : GameResult
     {
-        [ScriptField("Planet", "PlanetInstanceID")]
+        [ScriptArgument, ScriptFilter]
         public Planet Planet { get; set; }
 
-        [ScriptField("BlockadingFleet")]
+        [ScriptArgument]
         public Fleet BlockadingFleet { get; set; }
 
-        [ScriptField("IsBlockaded", "IsBlockaded")]
+        [PersistableIgnore]
+        [ScriptArgument, ScriptFilter]
+        internal bool IsBlockaded => Blockaded;
+
         public bool Blockaded { get; set; }
     }
 
@@ -139,10 +148,10 @@ namespace Rebellion.Game.Results
     [PersistableReadAlias("UprisingStarted", Deprecated = true)]
     public class PlanetUprisingStartedResult : GameResult
     {
-        [ScriptField("Planet", "PlanetInstanceID")]
+        [ScriptArgument, ScriptFilter]
         public Planet Planet { get; set; }
 
-        [ScriptField("InstigatorFaction", "InstigatorFactionInstanceID")]
+        [ScriptArgument, ScriptFilter]
         public Faction InstigatorFaction { get; set; }
     }
 
@@ -160,10 +169,10 @@ namespace Rebellion.Game.Results
     [PersistableReadAlias("UprisingEnded", Deprecated = true)]
     public class PlanetUprisingEndedResult : GameResult
     {
-        [ScriptField("Planet", "PlanetInstanceID")]
+        [ScriptArgument, ScriptFilter]
         public Planet Planet { get; set; }
 
-        [ScriptField("Faction", "FactionInstanceID")]
+        [ScriptArgument, ScriptFilter]
         public Faction Faction { get; set; }
     }
 
@@ -184,16 +193,24 @@ namespace Rebellion.Game.Results
     /// </summary>
     public class PlanetOwnershipChangedResult : GameResult
     {
-        [ScriptField("Planet", "PlanetInstanceID")]
+        [ScriptArgument, ScriptFilter]
         public Planet Planet { get; set; }
 
-        [ScriptField("PreviousOwner", "PreviousOwnerFactionInstanceID")]
+        [PersistableIgnore]
+        [ScriptFilter]
+        internal string PreviousOwnerFactionInstanceID => PreviousOwner?.InstanceID;
+
+        [ScriptArgument]
         public Faction PreviousOwner { get; set; }
 
-        [ScriptField("NewOwner", "NewOwnerFactionInstanceID")]
+        [PersistableIgnore]
+        [ScriptFilter]
+        internal string NewOwnerFactionInstanceID => NewOwner?.InstanceID;
+
+        [ScriptArgument]
         public Faction NewOwner { get; set; }
 
-        [ScriptField("Reason", "Reason")]
+        [ScriptArgument, ScriptFilter]
         public PlanetOwnershipChangeReason Reason { get; set; }
         public List<string> ObserverFactionInstanceIDs { get; set; } = new List<string>();
         public List<string> BlockadedFactionInstanceIDs { get; set; }
@@ -213,12 +230,12 @@ namespace Rebellion.Game.Results
     public abstract class HeadquartersLostResult : GameResult
     {
         [PersistableIgnore]
-        [ScriptField("Headquarters")]
-        internal Building ScriptHeadquarters => (this as HeadquartersDestroyedResult)?.Headquarters;
+        [ScriptArgument]
+        public Building Headquarters { get; set; }
 
         [PersistableIgnore]
-        [ScriptField("Outcome", "Outcome")]
-        internal HeadquartersLossOutcome ScriptOutcome =>
+        [ScriptArgument, ScriptFilter]
+        internal HeadquartersLossOutcome Outcome =>
             this switch
             {
                 HeadquartersCapturedResult => HeadquartersLossOutcome.Captured,
@@ -230,13 +247,21 @@ namespace Rebellion.Game.Results
                 ),
             };
 
-        [ScriptField("Planet", "PlanetInstanceID")]
+        [ScriptArgument, ScriptFilter]
         public Planet Planet { get; set; }
 
-        [ScriptField("Defender", "DefenderFactionInstanceID")]
+        [PersistableIgnore]
+        [ScriptFilter]
+        internal string DefenderFactionInstanceID => Defender?.InstanceID;
+
+        [ScriptArgument]
         public Faction Defender { get; set; }
 
-        [ScriptField("Attacker", "AttackerFactionInstanceID")]
+        [PersistableIgnore]
+        [ScriptFilter]
+        internal string AttackerFactionInstanceID => Attacker?.InstanceID;
+
+        [ScriptArgument]
         public Faction Attacker { get; set; }
     }
 
@@ -253,10 +278,7 @@ namespace Rebellion.Game.Results
     /// <summary>
     /// A faction's headquarters was destroyed.
     /// </summary>
-    public sealed class HeadquartersDestroyedResult : HeadquartersLostResult
-    {
-        public Building Headquarters { get; set; }
-    }
+    public sealed class HeadquartersDestroyedResult : HeadquartersLostResult { }
 
     /// <summary>
     /// The active regiment garrison at a planet changed.
@@ -275,10 +297,18 @@ namespace Rebellion.Game.Results
     /// </summary>
     public class IntelligenceRevealedResult : GameResult
     {
-        [ScriptField("Recipient", "RecipientFactionInstanceID")]
+        [PersistableIgnore]
+        [ScriptFilter]
+        internal string RecipientFactionInstanceID => Recipient?.InstanceID;
+
+        [ScriptArgument]
         public Faction Recipient { get; set; }
 
-        [ScriptField("Observations", "ObservationInstanceID")]
+        [PersistableIgnore]
+        [ScriptFilter]
+        internal List<ISceneNode> Observation => Observations;
+
+        [ScriptArgument]
         public List<ISceneNode> Observations { get; set; } = new List<ISceneNode>();
         public PlanetIntelligenceCategory Category { get; set; }
         public bool IncludeDescendants { get; set; } = true;
@@ -289,11 +319,11 @@ namespace Rebellion.Game.Results
     /// </summary>
     public class MaintenanceRequiredResult : GameResult
     {
-        [ScriptField("Faction", "FactionInstanceID")]
+        [ScriptArgument, ScriptFilter]
         public Faction Faction { get; set; }
         public Planet Planet { get; set; }
 
-        [ScriptField("Amount")]
+        [ScriptArgument]
         public int Amount { get; set; }
     }
 
@@ -304,22 +334,22 @@ namespace Rebellion.Game.Results
     public class ResearchOrderedResult : GameResult
     {
         [PersistableIgnore]
-        [ScriptField(null, "TechnologyTypeID")]
-        internal string ScriptTechnologyTypeID => Technology?.Manufacturable?.GetTypeID();
+        [ScriptFilter]
+        internal string TechnologyTypeID => Technology?.Manufacturable?.GetTypeID();
 
-        [ScriptField("Faction", "FactionInstanceID")]
+        [ScriptArgument, ScriptFilter]
         public Faction Faction { get; set; }
 
-        [ScriptField("Discipline", "Discipline")]
+        [ScriptArgument, ScriptFilter]
         public ResearchDiscipline Discipline { get; set; }
 
-        [ScriptField("ResearchOrder")]
+        [ScriptArgument]
         public int ResearchOrder { get; set; }
 
-        [ScriptField("Capacity")]
+        [ScriptArgument]
         public int Capacity { get; set; }
 
-        [ScriptField("Technology")]
+        [ScriptArgument]
         public Technology Technology { get; set; }
     }
 
@@ -363,16 +393,16 @@ namespace Rebellion.Game.Results
     /// </summary>
     public class MissionStartedResult : GameResult
     {
-        [ScriptField("Mission")]
+        [ScriptArgument]
         public Mission Mission { get; set; }
 
-        [ScriptField("MissionTypeID", "MissionTypeID")]
+        [ScriptArgument, ScriptFilter]
         public string MissionTypeID { get; set; }
 
-        [ScriptField("Location")]
+        [ScriptArgument]
         public Planet Location { get; set; }
 
-        [ScriptField("Participants")]
+        [ScriptArgument]
         public List<IMissionParticipant> Participants { get; set; } =
             new List<IMissionParticipant>();
     }
@@ -384,32 +414,32 @@ namespace Rebellion.Game.Results
     {
         public string MissionInstanceID { get; set; }
 
-        [ScriptField("Mission")]
+        [ScriptArgument]
         public Mission Mission { get; set; }
 
-        [ScriptField("MissionName")]
+        [ScriptArgument]
         public string MissionName { get; set; }
 
-        [ScriptField("MissionTypeID", "MissionTypeID")]
+        [ScriptArgument, ScriptFilter]
         public string MissionTypeID { get; set; }
 
-        [ScriptField("TargetName")]
+        [ScriptArgument]
         public string TargetName { get; set; }
 
-        [ScriptField("Location")]
+        [ScriptArgument]
         public Planet Location { get; set; }
 
-        [ScriptField("ReturnDestination")]
+        [ScriptArgument]
         public ContainerNode ReturnDestination { get; set; }
 
-        [ScriptField("Participants")]
+        [ScriptArgument]
         public List<IMissionParticipant> Participants { get; set; } =
             new List<IMissionParticipant>();
 
-        [ScriptField("Outcome", "Outcome")]
+        [ScriptArgument, ScriptFilter]
         public MissionOutcome Outcome { get; set; }
 
-        [ScriptField("CompletionReason", "CompletionReason")]
+        [ScriptArgument, ScriptFilter]
         public MissionCompletionReason CompletionReason { get; set; }
 
         /// <summary>
@@ -419,7 +449,7 @@ namespace Rebellion.Game.Results
 
         public string FoilingFactionInstanceID { get; set; }
 
-        [ScriptField("CanContinue")]
+        [ScriptArgument]
         public bool CanContinue { get; set; }
     }
 
@@ -452,16 +482,16 @@ namespace Rebellion.Game.Results
     [PersistableReadAlias("ForceDiscoveryChanged", Deprecated = true)]
     public class ForceDiscoveryResult : GameResult
     {
-        [ScriptField("EventType", "EventType")]
+        [ScriptArgument, ScriptFilter]
         public ForceEventType EventType { get; set; }
 
-        [ScriptField("Officer", "OfficerInstanceID")]
+        [ScriptArgument, ScriptFilter]
         public Officer Officer { get; set; }
 
-        [ScriptField("Discoverer", "DiscovererInstanceID")]
+        [ScriptArgument, ScriptFilter]
         public Officer Discoverer { get; set; }
 
-        [ScriptField("ForceRank")]
+        [ScriptArgument]
         public int ForceRank { get; set; }
     }
 
@@ -470,13 +500,13 @@ namespace Rebellion.Game.Results
     /// </summary>
     public class OfficerRecruitedResult : GameResult
     {
-        [ScriptField("Officer", "OfficerInstanceID")]
+        [ScriptArgument, ScriptFilter]
         public Officer Officer { get; set; }
 
-        [ScriptField("Faction", "FactionInstanceID")]
+        [ScriptArgument, ScriptFilter]
         public Faction Faction { get; set; }
 
-        [ScriptField("Planet", "PlanetInstanceID")]
+        [ScriptArgument, ScriptFilter]
         public Planet Planet { get; set; }
     }
 
@@ -487,15 +517,15 @@ namespace Rebellion.Game.Results
     public class OfficerCaptureStateResult : GameResult
     {
         [PersistableIgnore]
-        [ScriptField("Officer", "OfficerInstanceID")]
-        internal Officer ScriptOfficer => TargetOfficer ?? CapturedOfficer;
+        [ScriptArgument, ScriptFilter]
+        internal Officer Officer => TargetOfficer ?? CapturedOfficer;
 
         public string MissionInstanceID { get; set; }
 
         public Officer TargetOfficer { get; set; }
         public ISceneNode ParentAtCapture { get; set; }
 
-        [ScriptField("IsCaptured", "IsCaptured")]
+        [ScriptArgument, ScriptFilter]
         public bool IsCaptured { get; set; }
         public string CaptorInstanceID { get; set; }
         public ISceneNode CapturingUnit { get; set; }
@@ -514,10 +544,10 @@ namespace Rebellion.Game.Results
 
         public Officer CapturedOfficer { get; set; }
 
-        [ScriptField("LinkedOfficer")]
+        [ScriptArgument]
         public Officer LinkedOfficer { get; set; }
 
-        [ScriptField("Context")]
+        [ScriptArgument]
         public IGameEntity Context { get; set; }
         public int Detail { get; set; }
     }
@@ -527,14 +557,17 @@ namespace Rebellion.Game.Results
     /// </summary>
     public class OfficerKilledResult : GameResult
     {
-        [ScriptField("Officer", "OfficerInstanceID")]
+        [PersistableIgnore]
+        [ScriptArgument, ScriptFilter]
+        internal Officer Officer => TargetOfficer;
+
         public Officer TargetOfficer { get; set; }
         public ISceneNode ParentAtDeath { get; set; }
 
-        [ScriptField("Assassin")]
+        [ScriptArgument]
         public IGameEntity Assassin { get; set; }
 
-        [ScriptField("Context")]
+        [ScriptArgument]
         public IGameEntity Context { get; set; }
     }
 
@@ -560,7 +593,7 @@ namespace Rebellion.Game.Results
     {
         public string MissionInstanceID { get; set; }
 
-        [ScriptField("Officer", "OfficerInstanceID")]
+        [ScriptArgument, ScriptFilter]
         public Officer Officer { get; set; }
         public ISceneNode ParentAtInjury { get; set; }
 
@@ -571,28 +604,24 @@ namespace Rebellion.Game.Results
         [PersistableIgnore]
         internal int? PreviousInjuryPoints { get; set; }
 
-        [ScriptField("Severity")]
+        [ScriptArgument]
         public int Severity { get; set; }
         public int Detail { get; set; }
     }
 
     /// <summary>
-    /// A character's command type changed.
+    /// An officer's military rank changed.
     /// </summary>
     public class OfficerRankChangedResult : GameResult
     {
-        [PersistableIgnore]
-        [ScriptField("Rank", "Rank")]
-        internal OfficerRank ScriptRank => (OfficerRank)CommandKind;
-
-        [PersistableIgnore]
-        [ScriptField("PreviousRank", "PreviousRank")]
-        internal OfficerRank ScriptPreviousRank => (OfficerRank)Detail;
-
-        [ScriptField("Officer", "OfficerInstanceID")]
+        [ScriptArgument, ScriptFilter]
         public Officer Officer { get; set; }
-        public int CommandKind { get; set; }
-        public int Detail { get; set; }
+
+        [ScriptArgument, ScriptFilter]
+        public OfficerRank Rank { get; set; }
+
+        [ScriptArgument, ScriptFilter]
+        public OfficerRank PreviousRank { get; set; }
     }
 
     /// <summary>
@@ -600,13 +629,13 @@ namespace Rebellion.Game.Results
     /// </summary>
     public class OfficerCommandChangedResult : GameResult
     {
-        [ScriptField("Officer", "OfficerInstanceID")]
+        [ScriptArgument, ScriptFilter]
         public Officer Officer { get; set; }
 
-        [ScriptField("CommandTarget")]
+        [ScriptArgument]
         public IGameEntity CommandTarget { get; set; }
 
-        [ScriptField("Context")]
+        [ScriptArgument]
         public IGameEntity Context { get; set; }
     }
 
@@ -633,14 +662,35 @@ namespace Rebellion.Game.Results
     /// </summary>
     public abstract class ForceRankChangedResult : GameResult
     {
-        [ScriptField("Officer", "OfficerInstanceID")]
+        [ScriptArgument, ScriptFilter]
         public Officer Officer { get; set; }
 
-        [ScriptField("PreviousForceRank", "PreviousRank", RankLabel = true)]
+        [ScriptArgument]
         public int PreviousForceRank { get; set; }
 
-        [ScriptField("ForceRank", "Rank", RankLabel = true)]
+        [PersistableIgnore]
+        [ScriptArgument]
+        internal int ForceRank => CurrentForceRank;
+
         public int CurrentForceRank { get; set; }
+
+        /// <summary>
+        /// Resolves the previous rank using the active campaign thresholds.
+        /// </summary>
+        /// <param name="config">The active campaign configuration.</param>
+        /// <returns>The rank before the change.</returns>
+        [ScriptFilter]
+        internal ForceRankLabel PreviousRank(GameConfig config) =>
+            config.Jedi.GetRankLabel(PreviousForceRank);
+
+        /// <summary>
+        /// Resolves the current rank using the active campaign thresholds.
+        /// </summary>
+        /// <param name="config">The active campaign configuration.</param>
+        /// <returns>The rank after the change.</returns>
+        [ScriptFilter]
+        internal ForceRankLabel Rank(GameConfig config) =>
+            config.Jedi.GetRankLabel(CurrentForceRank);
     }
 
     /// <summary>
@@ -683,7 +733,7 @@ namespace Rebellion.Game.Results
     /// </summary>
     public sealed class UnitOwnershipChangedResult : GameResult
     {
-        [ScriptField("Unit", "UnitInstanceID")]
+        [ScriptArgument, ScriptFilter]
         public ISceneNode Unit { get; set; }
 
         /// <summary>
@@ -691,10 +741,18 @@ namespace Rebellion.Game.Results
         /// </summary>
         internal Planet Location { get; set; }
 
-        [ScriptField("PreviousOwner", "PreviousOwnerFactionInstanceID")]
+        [PersistableIgnore]
+        [ScriptFilter]
+        internal string PreviousOwnerFactionInstanceID => PreviousOwner?.InstanceID;
+
+        [ScriptArgument]
         public Faction PreviousOwner { get; set; }
 
-        [ScriptField("NewOwner", "NewOwnerFactionInstanceID")]
+        [PersistableIgnore]
+        [ScriptFilter]
+        internal string NewOwnerFactionInstanceID => NewOwner?.InstanceID;
+
+        [ScriptArgument]
         public Faction NewOwner { get; set; }
     }
 
@@ -713,7 +771,10 @@ namespace Rebellion.Game.Results
     [PersistableReadAlias("UnitCreated", Deprecated = true)]
     public class GameObjectCreatedResult : GameResult
     {
-        [ScriptField("Unit", "UnitInstanceID")]
+        [PersistableIgnore]
+        [ScriptArgument, ScriptFilter]
+        internal IGameEntity Unit => GameObject;
+
         public IGameEntity GameObject { get; set; }
     }
 
@@ -758,20 +819,20 @@ namespace Rebellion.Game.Results
     public class UnitArrivedResult : GameResult
     {
         [PersistableIgnore]
-        [ScriptField(null, "DestinationInstanceID")]
-        internal string ScriptDestinationInstanceID =>
+        [ScriptFilter]
+        internal string DestinationInstanceID =>
             OffMapDestination?.InstanceID ?? Destination?.InstanceID;
 
-        [ScriptField("Unit", "UnitInstanceID")]
+        [ScriptArgument, ScriptFilter]
         public IGameEntity Unit { get; set; }
 
-        [ScriptField("Destination")]
+        [ScriptArgument]
         public Planet Destination { get; set; }
 
-        [ScriptField("OffMapDestination")]
+        [ScriptArgument]
         public OffMapLocation OffMapDestination { get; set; }
 
-        [ScriptField("MovementGroupID")]
+        [ScriptArgument]
         public string MovementGroupID { get; set; }
         public Fleet ArrivedFleet { get; set; }
     }
@@ -800,14 +861,17 @@ namespace Rebellion.Game.Results
     [PersistableReadAlias("UnitDestroyed", Deprecated = true)]
     public class GameObjectDestroyedResult : GameResult
     {
-        [ScriptField("Unit", "UnitInstanceID")]
+        [PersistableIgnore]
+        [ScriptArgument, ScriptFilter]
+        internal IGameEntity Unit => DestroyedObject;
+
         public IGameEntity DestroyedObject { get; set; }
 
-        [ScriptField("DestroyedBy")]
+        [ScriptArgument]
         public IGameEntity DestroyedBy { get; set; }
         internal bool CountsAsMilitaryLoss { get; set; }
 
-        [ScriptField("Context")]
+        [ScriptArgument]
         public IGameEntity Context { get; set; }
 
         /// <summary>
@@ -815,7 +879,7 @@ namespace Rebellion.Game.Results
         /// </summary>
         internal Planet Location { get; set; }
 
-        [ScriptField("Reason", "Reason")]
+        [ScriptArgument, ScriptFilter]
         public UnitDestructionReason Reason { get; set; }
     }
 
@@ -907,88 +971,101 @@ namespace Rebellion.Game.Results
     public class DuelResult : GameResult
     {
         [PersistableIgnore]
-        [ScriptField("SecondOfficerOwnerInstanceID")]
-        internal string ScriptSecondOfficerOwnerInstanceID => OpposingOfficer?.OwnerInstanceID;
+        [ScriptArgument]
+        internal string SecondOfficerOwnerInstanceID => OpposingOfficer?.OwnerInstanceID;
 
         [PersistableIgnore]
-        [ScriptField("FirstOfficerOwnerInstanceID")]
-        internal string ScriptFirstOfficerOwnerInstanceID => EncounteredOfficer?.OwnerInstanceID;
+        [ScriptArgument]
+        internal string FirstOfficerOwnerInstanceID => EncounteredOfficer?.OwnerInstanceID;
 
         [PersistableIgnore]
-        [ScriptField("SecondOfficerInstanceID")]
-        internal string ScriptSecondOfficerInstanceID => OpposingOfficer?.InstanceID;
+        [ScriptArgument]
+        internal string SecondOfficerInstanceID => OpposingOfficer?.InstanceID;
 
         [PersistableIgnore]
-        [ScriptField("FirstOfficerInstanceID")]
-        internal string ScriptFirstOfficerInstanceID => EncounteredOfficer?.InstanceID;
+        [ScriptArgument]
+        internal string FirstOfficerInstanceID => EncounteredOfficer?.InstanceID;
 
         [PersistableIgnore]
-        [ScriptField("OpposingParticipantOwnerInstanceID")]
-        internal string ScriptOpposingParticipantOwnerInstanceID =>
-            OpposingParticipant?.OwnerInstanceID;
+        [ScriptArgument]
+        internal string OpposingParticipantOwnerInstanceID => OpposingParticipant?.OwnerInstanceID;
 
         [PersistableIgnore]
-        [ScriptField("EncounteredParticipantOwnerInstanceID")]
-        internal string ScriptEncounteredParticipantOwnerInstanceID =>
+        [ScriptArgument]
+        internal string EncounteredParticipantOwnerInstanceID =>
             EncounteredParticipant?.OwnerInstanceID;
 
         [PersistableIgnore]
-        [ScriptField("OpposingParticipantInstanceID")]
-        internal string ScriptOpposingParticipantInstanceID => OpposingParticipant?.InstanceID;
+        [ScriptArgument]
+        internal string OpposingParticipantInstanceID => OpposingParticipant?.InstanceID;
 
         [PersistableIgnore]
-        [ScriptField("EncounteredParticipantInstanceID")]
-        internal string ScriptEncounteredParticipantInstanceID =>
-            EncounteredParticipant?.InstanceID;
+        [ScriptArgument]
+        internal string EncounteredParticipantInstanceID => EncounteredParticipant?.InstanceID;
 
-        [ScriptField("EncounteredParticipant")]
+        [ScriptArgument]
         public IMissionParticipant EncounteredParticipant { get; set; }
 
-        [ScriptField("OpposingParticipant")]
+        [ScriptArgument]
         public IMissionParticipant OpposingParticipant { get; set; }
+
+        [PersistableIgnore]
+        [ScriptArgument, ScriptFilter]
+        internal Officer FirstOfficer => EncounteredOfficer;
 
         /// <summary>
         /// Gets or sets the encountered participant when it is an officer.
         /// </summary>
-        [ScriptField("FirstOfficer", "FirstOfficerInstanceID")]
         public Officer EncounteredOfficer
         {
             get => EncounteredParticipant as Officer;
             set => EncounteredParticipant = value;
         }
 
+        [PersistableIgnore]
+        [ScriptArgument, ScriptFilter]
+        internal Officer SecondOfficer => OpposingOfficer;
+
         /// <summary>
         /// Gets or sets the opposing participant when it is an officer.
         /// </summary>
-        [ScriptField("SecondOfficer", "SecondOfficerInstanceID")]
         public Officer OpposingOfficer
         {
             get => OpposingParticipant as Officer;
             set => OpposingParticipant = value;
         }
 
-        [ScriptField("Location")]
+        [ScriptArgument]
         public Planet Location { get; set; }
 
-        [ScriptField("EncounteredParticipantDefeated")]
+        [ScriptArgument]
         public bool EncounteredParticipantDefeated { get; set; }
 
-        [ScriptField("OpposingParticipantDefeated")]
+        [ScriptArgument]
         public bool OpposingParticipantDefeated { get; set; }
 
-        [ScriptField("FirstOfficerCaptured")]
+        [PersistableIgnore]
+        [ScriptArgument]
+        internal bool FirstOfficerCaptured => EncounteredOfficerCaptured;
+
         public bool EncounteredOfficerCaptured { get; set; }
 
-        [ScriptField("FirstOfficerInjury")]
+        [PersistableIgnore]
+        [ScriptArgument]
+        internal int FirstOfficerInjury => EncounteredOfficerInjury;
+
         public int EncounteredOfficerInjury { get; set; }
 
-        [ScriptField("SecondOfficerInjury")]
+        [PersistableIgnore]
+        [ScriptArgument]
+        internal int SecondOfficerInjury => OpposingOfficerInjury;
+
         public int OpposingOfficerInjury { get; set; }
 
-        [ScriptField("ImagePath")]
+        [ScriptArgument]
         public string ImagePath { get; set; }
 
-        [ScriptField("AudioPath")]
+        [ScriptArgument]
         public string AudioPath { get; set; }
     }
 
@@ -1253,27 +1330,33 @@ namespace Rebellion.Game.Results
         public string ManualRetreatingFactionID { get; set; }
 
         [PersistableIgnore]
-        [ScriptField("AttackerFleet")]
+        [ScriptArgument]
         public Fleet AttackerFleet { get; set; }
 
         [PersistableIgnore]
-        [ScriptField("DefenderFleet")]
+        [ScriptArgument]
         public Fleet DefenderFleet { get; set; }
 
-        [ScriptField(null, "AttackerFactionInstanceID")]
+        [PersistableIgnore]
+        [ScriptFilter]
+        internal string AttackerFactionInstanceID => AttackerOwnerInstanceID;
+
         public string AttackerOwnerInstanceID { get; set; }
 
-        [ScriptField(null, "DefenderFactionInstanceID")]
+        [PersistableIgnore]
+        [ScriptFilter]
+        internal string DefenderFactionInstanceID => DefenderOwnerInstanceID;
+
         public string DefenderOwnerInstanceID { get; set; }
 
         [PersistableIgnore]
-        [ScriptField("Planet", "PlanetInstanceID")]
+        [ScriptArgument, ScriptFilter]
         public Planet Planet { get; set; }
         public string PlanetOwnerInstanceID { get; set; }
         public string AttackerRetreatPlanetInstanceID { get; set; }
         public string DefenderRetreatPlanetInstanceID { get; set; }
 
-        [ScriptField("Winner", "Winner")]
+        [ScriptArgument, ScriptFilter]
         public BattleOutcome Winner { get; set; }
         public SideOutcome AttackerOutcome { get; set; }
         public SideOutcome DefenderOutcome { get; set; }
@@ -1429,19 +1512,25 @@ namespace Rebellion.Game.Results
     [PersistableReadAlias("BombardmentCompleted", Deprecated = true)]
     public class BombardmentResult : GameResult
     {
-        [ScriptField("Planet", "PlanetInstanceID")]
+        [ScriptArgument, ScriptFilter]
         public Planet Planet { get; set; }
 
-        [ScriptField("AttackingFaction")]
+        [ScriptArgument]
         public Faction AttackingFaction { get; set; }
 
-        [ScriptField(null, "AttackerFactionInstanceID")]
+        [PersistableIgnore]
+        [ScriptFilter]
+        internal string AttackerFactionInstanceID => AttackerOwnerInstanceID;
+
         public string AttackerOwnerInstanceID { get; set; }
 
-        [ScriptField(null, "DefenderFactionInstanceID")]
+        [PersistableIgnore]
+        [ScriptFilter]
+        internal string DefenderFactionInstanceID => DefenderOwnerInstanceID;
+
         public string DefenderOwnerInstanceID { get; set; }
 
-        [ScriptField("Type", "Type")]
+        [ScriptArgument, ScriptFilter]
         public BombardmentType Type { get; set; }
         public int BombardmentStrength { get; set; }
         public int ShieldStrength { get; set; }
@@ -1451,7 +1540,7 @@ namespace Rebellion.Game.Results
         public int RawResourceDamage { get; set; }
         public bool HeadquartersDestroyed { get; set; }
 
-        [ScriptField("PlanetDestroyed", "PlanetDestroyed")]
+        [ScriptArgument, ScriptFilter]
         public bool PlanetDestroyed { get; set; }
         public string PlanetDestroyerTypeID { get; set; }
         public int DefenseFireAbsorbedByShields { get; set; }
@@ -1474,23 +1563,29 @@ namespace Rebellion.Game.Results
     [PersistableReadAlias("PlanetaryAssaultCompleted", Deprecated = true)]
     public class PlanetaryAssaultResult : GameResult
     {
-        [ScriptField("Planet", "PlanetInstanceID")]
+        [ScriptArgument, ScriptFilter]
         public Planet Planet { get; set; }
 
-        [ScriptField("AttackingFaction")]
+        [ScriptArgument]
         public Faction AttackingFaction { get; set; }
         public List<Fleet> AttackingFleets { get; set; } = new List<Fleet>();
 
-        [ScriptField(null, "AttackerFactionInstanceID")]
+        [PersistableIgnore]
+        [ScriptFilter]
+        internal string AttackerFactionInstanceID => AttackerOwnerInstanceID;
+
         public string AttackerOwnerInstanceID { get; set; }
 
-        [ScriptField(null, "DefenderFactionInstanceID")]
+        [PersistableIgnore]
+        [ScriptFilter]
+        internal string DefenderFactionInstanceID => DefenderOwnerInstanceID;
+
         public string DefenderOwnerInstanceID { get; set; }
 
-        [ScriptField("Success", "Success")]
+        [ScriptArgument, ScriptFilter]
         public bool Success { get; set; }
 
-        [ScriptField("BlockedByShields", "BlockedByShields")]
+        [ScriptArgument, ScriptFilter]
         public bool BlockedByShields { get; set; }
         public int InitialAttackerRegimentCount { get; set; }
         public int RemainingAttackerRegimentCount { get; set; }
@@ -1531,13 +1626,13 @@ namespace Rebellion.Game.Results
     /// </summary>
     public class ManufacturingIdleResult : GameResult
     {
-        [ScriptField("ProductionPlanet", "ProductionPlanetInstanceID")]
+        [ScriptArgument, ScriptFilter]
         public Planet ProductionPlanet { get; set; }
 
-        [ScriptField("Faction", "FactionInstanceID")]
+        [ScriptArgument, ScriptFilter]
         public Faction Faction { get; set; }
 
-        [ScriptField("ManufacturingType", "ManufacturingType")]
+        [ScriptArgument, ScriptFilter]
         public ManufacturingType ManufacturingType { get; set; }
     }
 
@@ -1577,13 +1672,17 @@ namespace Rebellion.Game.Results
     [PersistableReadAlias("ManufacturingCompleted", Deprecated = true)]
     public class ManufacturingDeployedResult : GameResult
     {
-        [ScriptField("Faction", "FactionInstanceID")]
+        [ScriptArgument, ScriptFilter]
         public Faction Faction { get; set; }
 
-        [ScriptField("DeployedObject", "UnitInstanceID")]
+        [PersistableIgnore]
+        [ScriptFilter]
+        internal IGameEntity Unit => DeployedObject;
+
+        [ScriptArgument]
         public IGameEntity DeployedObject { get; set; }
 
-        [ScriptField("Location", "LocationInstanceID")]
+        [ScriptArgument, ScriptFilter]
         public IGameEntity Location { get; set; }
     }
 

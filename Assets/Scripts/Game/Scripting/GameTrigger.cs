@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using Rebellion.Game.Results;
-using Rebellion.Game.Units;
 using Rebellion.SceneGraph;
 using Rebellion.Util.Serialization;
 
@@ -81,7 +80,7 @@ namespace Rebellion.Game.Scripting
     /// </summary>
     public sealed class ResultContract
     {
-        private const BindingFlags _instanceProperties =
+        private const BindingFlags _instanceMembers =
             BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
 
         public static IReadOnlyDictionary<string, ResultContract> All { get; } =
@@ -89,8 +88,11 @@ namespace Rebellion.Game.Scripting
                 .Assembly.GetTypes()
                 .Where(t =>
                     t.IsSubclassOf(typeof(GameResult))
-                    && t.GetProperties(_instanceProperties | BindingFlags.DeclaredOnly)
-                        .Any(p => p.IsDefined(typeof(ScriptFieldAttribute), false))
+                    && t.GetMembers(_instanceMembers | BindingFlags.DeclaredOnly)
+                        .Any(p =>
+                            p.IsDefined(typeof(ScriptArgumentAttribute), false)
+                            || p.IsDefined(typeof(ScriptFilterAttribute), false)
+                        )
                 )
                 .Select(t => new ResultContract(t))
                 .ToDictionary(c => c.Name, StringComparer.Ordinal);
@@ -118,7 +120,7 @@ namespace Rebellion.Game.Scripting
             || ResultType == typeof(MissionCompletedResult);
         public IReadOnlyDictionary<string, Type> Arguments { get; }
         private readonly Dictionary<string, PropertyInfo> _arguments = new();
-        internal Dictionary<string, (Type Type, PropertyInfo Property)> Filters { get; } = new();
+        internal Dictionary<string, (Type Type, MemberInfo Member)> Filters { get; } = new();
 
         /// <summary>
         /// Resolves a current subscription name or a read alias from authored XML.
@@ -154,30 +156,35 @@ namespace Rebellion.Game.Scripting
                     $"Published result '{type.Name}' must end in '{suffix}'."
                 );
             Name = type.Name.Substring(0, type.Name.Length - suffix.Length);
-            foreach (var property in type.GetProperties(_instanceProperties))
+            foreach (var property in type.GetProperties(_instanceMembers))
             {
-                var field = property.GetCustomAttribute<ScriptFieldAttribute>();
-                if (field == null)
+                if (property.IsDefined(typeof(ScriptArgumentAttribute), false))
+                    _arguments.Add(property.Name, property);
+                if (!property.IsDefined(typeof(ScriptFilterAttribute), false))
                     continue;
-                if (field.Argument != null)
-                    _arguments.Add(field.Argument, property);
-                if (field.Filter == null)
+                Type typeOfValue = property.PropertyType;
+                bool entity =
+                    typeof(IGameEntity).IsAssignableFrom(typeOfValue)
+                    || typeof(IEnumerable<IGameEntity>).IsAssignableFrom(typeOfValue);
+                Filters.Add(
+                    entity ? property.Name + "InstanceID" : property.Name,
+                    (entity ? typeof(string) : typeOfValue, property)
+                );
+            }
+            foreach (var method in type.GetMethods(_instanceMembers))
+            {
+                if (!method.IsDefined(typeof(ScriptFilterAttribute), false))
                     continue;
-                Type scalar = property.PropertyType;
-                if (field.RankLabel)
-                {
-                    if (scalar != typeof(int))
-                        throw new InvalidOperationException(
-                            $"Expected an integer force rank for '{field.Filter}'."
-                        );
-                    scalar = typeof(ForceRankLabel);
-                }
-                else if (
-                    typeof(IGameEntity).IsAssignableFrom(scalar)
-                    || typeof(IEnumerable<IGameEntity>).IsAssignableFrom(scalar)
+                var parameters = method.GetParameters();
+                if (
+                    parameters.Length != 1
+                    || parameters[0].ParameterType != typeof(GameConfig)
+                    || method.ReturnType == typeof(void)
                 )
-                    scalar = typeof(string);
-                Filters.Add(field.Filter, (scalar, property));
+                    throw new InvalidOperationException(
+                        $"Filter '{type.Name}.{method.Name}' must take a GameConfig and return a value."
+                    );
+                Filters.Add(method.Name, (method.ReturnType, method));
             }
             Arguments = _arguments.ToDictionary(p => p.Key, p => p.Value.PropertyType);
         }

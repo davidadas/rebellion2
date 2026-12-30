@@ -49,8 +49,8 @@ namespace Rebellion.Tests.Gameplay
             );
             OfficerRankChangedResult change = results.OfType<OfficerRankChangedResult>().Single();
             Assert.AreSame(officer, change.Officer);
-            Assert.AreEqual((int)rank, change.Detail);
-            Assert.AreEqual((int)OfficerRank.None, change.CommandKind);
+            Assert.AreEqual(rank, change.PreviousRank);
+            Assert.AreEqual(OfficerRank.None, change.Rank);
             var resignation = results.OfType<OfficerCommandChangedResult>().Single();
             Assert.AreSame(scene.fleet, resignation.Context);
             Assert.IsNull(resignation.CommandTarget);

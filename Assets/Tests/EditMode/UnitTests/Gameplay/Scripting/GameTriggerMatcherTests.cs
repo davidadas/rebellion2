@@ -18,6 +18,45 @@ namespace Rebellion.Tests.Gameplay.Scripting
     public class GameTriggerMatcherTests
     {
         [Test]
+        public void GetBindingArguments_PublishedRoles_ExcludeUnmarkedAndFilterOnlyProperties()
+        {
+            var combat = ResultContract.All["SpaceCombat"];
+            Assert.IsTrue(combat.Filters.ContainsKey("AttackerFactionInstanceID"));
+            Assert.IsFalse(combat.Arguments.ContainsKey("AttackerFactionInstanceID"));
+            Assert.IsFalse(combat.Arguments.ContainsKey(nameof(SpaceCombatResult.ShipDamage)));
+            Assert.IsFalse(combat.Filters.ContainsKey(nameof(SpaceCombatResult.ShipDamage)));
+            Assert.IsTrue(combat.Arguments.ContainsKey(nameof(SpaceCombatResult.AttackerFleet)));
+            Assert.IsFalse(combat.Filters.ContainsKey("AttackerFleetInstanceID"));
+        }
+
+        [Test]
+        public void Matches_OfficerRankChanged_UsesTypedRanksForMatchingAndBinding()
+        {
+            var trigger = SerializationHelper
+                .Deserialize<GameEvent>(
+                    "<GameEvent><Triggers><OfficerRankChanged OfficerInstanceID='pilot' PreviousRank='General' Rank='Admiral'/></Triggers></GameEvent>"
+                )
+                .Triggers.Single();
+            var result = new OfficerRankChangedResult
+            {
+                Officer = new Officer { InstanceID = "pilot" },
+                PreviousRank = OfficerRank.General,
+                Rank = OfficerRank.Admiral,
+            };
+            Assert.IsTrue(GameTriggerMatcher.Matches(trigger, result));
+            Assert.AreEqual(
+                OfficerRank.General,
+                trigger.Contract.Argument("PreviousRank").GetValue(result)
+            );
+            Assert.AreEqual(
+                OfficerRank.Admiral,
+                trigger.Contract.Argument("Rank").GetValue(result)
+            );
+            result.PreviousRank = OfficerRank.None;
+            Assert.IsFalse(GameTriggerMatcher.Matches(trigger, result));
+        }
+
+        [Test]
         public void GetBindingArguments_DeclaredFields_DeriveNamesWithoutPublishingInheritedFieldsAgain()
         {
             foreach (var contract in ResultContract.All.Values)

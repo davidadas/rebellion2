@@ -277,8 +277,8 @@ namespace Rebellion.Gameplay
                 new OfficerRankChangedResult
                 {
                     Officer = officer,
-                    CommandKind = (int)rank,
-                    Detail = (int)previousRank,
+                    Rank = rank,
+                    PreviousRank = previousRank,
                     Tick = tick,
                     SourceEventInstanceID = sourceEventInstanceID,
                 }

@@ -1777,7 +1777,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(!evades && !killed, officer.IsCaptured);
             Assert.AreEqual(OfficerRank.None, officer.CurrentRank);
             OfficerRankChangedResult rank = results.OfType<OfficerRankChangedResult>().Single();
-            Assert.AreEqual((int)OfficerRank.General, rank.Detail);
+            Assert.AreEqual(OfficerRank.General, rank.PreviousRank);
             OfficerCommandChangedResult resignation = results
                 .OfType<OfficerCommandChangedResult>()
                 .Single();

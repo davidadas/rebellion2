@@ -83,19 +83,21 @@ travel.
 
 ## Exposing simulation results to events
 
-Declare a `ScriptField` property on a `GameResult` subclass to expose it to scripts.
 The event name is the class name without the final `Result`. For example,
-`ManufacturingIdleResult` becomes `<ManufacturingIdle>`. Subscriptions also receive
-derived results. Inherited fields alone do not create additional subscriptions.
+`ManufacturingIdleResult` becomes `<ManufacturingIdle>`. A result publishes
+a subscription when it declares a binding or filter. Subscriptions also receive
+derived results. Inherited members alone do not publish another subscription.
 
-- `[ScriptField("ProductionPlanet", "ProductionPlanetInstanceID")]` binds the planet and compares its instance ID.
-- `[ScriptField("ManufacturingType", "ManufacturingType")]` binds and filters an enum.
-- Supply only the first name for a binding, or pass `null` first for a filter alone.
+- `[ScriptArgument]` exposes a property under its C# name for binding.
+- `[ScriptFilter]` allows matching by that name and type. Entity references
+  append `InstanceID`, so `Officer` matches `OfficerInstanceID`.
+- `[ScriptArgument, ScriptFilter]` permits both. Unmarked members stay private to gameplay.
 
-Use a read-only property with `[PersistableIgnore]` for a derived value.
-The game indexes these declarations once. Matching and binding read the
-delivered result directly. Keep campaign-specific rules such as crossing a
-Force rank threshold in gameplay.
+For an existing XML name that differs from the stored property, use a typed,
+read-only projection with `[PersistableIgnore]`. A campaign-dependent filter
+can instead mark a method taking one `GameConfig` and returning the filter value.
+For example, `ForceRankChangedResult.Rank` uses the campaign thresholds while
+the `ForceRank` binding provides the numeric score.
 
 The editor and content loader both use the installed `game-events.xsd`.
 Update the companion media schema alongside published results, arguments and

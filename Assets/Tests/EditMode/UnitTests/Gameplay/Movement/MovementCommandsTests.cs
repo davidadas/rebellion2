@@ -1594,8 +1594,8 @@ namespace Rebellion.Tests.Gameplay
                 .OfType<OfficerRankChangedResult>()
                 .Single();
             Assert.AreSame(officer, rankResult.Officer);
-            Assert.AreEqual((int)OfficerRank.None, rankResult.CommandKind);
-            Assert.AreEqual((int)OfficerRank.Admiral, rankResult.Detail);
+            Assert.AreEqual(OfficerRank.None, rankResult.Rank);
+            Assert.AreEqual(OfficerRank.Admiral, rankResult.PreviousRank);
             OfficerCommandChangedResult commandingResult = results
                 .OfType<OfficerCommandChangedResult>()
                 .Single();
@@ -1654,7 +1654,7 @@ namespace Rebellion.Tests.Gameplay
                 .OfType<OfficerRankChangedResult>()
                 .Single();
             Assert.AreSame(relocated, rankResult.Officer);
-            Assert.AreEqual((int)OfficerRank.General, rankResult.Detail);
+            Assert.AreEqual(OfficerRank.General, rankResult.PreviousRank);
             Assert.AreSame(origin, results.OfType<OfficerCommandChangedResult>().Single().Context);
         }
 

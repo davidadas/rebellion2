@@ -5870,8 +5870,8 @@ namespace Rebellion.Tests.Gameplay
             OfficerRankChangedResult rankChanged = rankResults
                 .OfType<OfficerRankChangedResult>()
                 .Single();
-            Assert.AreEqual((int)OfficerRank.None, rankChanged.CommandKind);
-            Assert.AreEqual((int)OfficerRank.Commander, rankChanged.Detail);
+            Assert.AreEqual(OfficerRank.None, rankChanged.Rank);
+            Assert.AreEqual(OfficerRank.Commander, rankChanged.PreviousRank);
             Assert.IsNull(rankResults.OfType<OfficerCommandChangedResult>().Single().CommandTarget);
         }
 
