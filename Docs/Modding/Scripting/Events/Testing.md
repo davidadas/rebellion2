@@ -1,34 +1,30 @@
-# Testing and Troubleshooting
+# Testing game events
 
-Run the content repository's build first. It validates the XML against `game-events.xsd` and catches
-invalid elements, attributes, nesting, and enum values.
+1. In the [event editor](Editor.md), choose **Apply event**. Fix any errors and connect or
+   remove loose cards.
+2. Choose **File > Save** and **File > Validate**.
+3. Open **Test** and choose **Play as** for the faction that should see the result. For the
+   [first event](Index.md#adding-an-event), play as the Alliance and check for the message
+   on tick 10.
+4. Save and reload the campaign. Check that one-time events stay complete and recurring
+   events resume on schedule.
 
-```bash
-cd /path/to/rebellion2-media
-./build.sh all
-```
+For a long delay, temporarily shorten the schedule in your working copy. Restore the intended
+values and validate again before sharing.
 
-Copy or install the updated content into `rebellion2/Assets/Content`, open the project in Unity, and
-start a new campaign using that content pack. For quick testing, temporarily use a small `At` tick,
-`RandomDelay`, or `RandomInterval`, then restore the intended schedule before committing.
+## If the event does not run
 
-If an event does not run:
+- Check that `GameEventsPath` points to the edited catalog and each event ID is unique.
+- Use either a [schedule](Schedules.md) or [triggers](../Triggers.md). Check the tick or
+  reproduce the gameplay result that starts the event.
+- Check the [binding names](../Bindings.md) against the trigger arguments. A top-level
+  `Bind` using `From` needs one matching object. A recurring event skips an empty selection.
+- Check whether all [conditions](../Conditionals.md) can pass at the same time. For a repeat
+  event, check `MaximumActivations` and the schedule's `Until` conditions.
+- Check dependencies for cycles, including actions that trigger each other.
 
-- Check the Unity log for content-load or runtime validation errors.
-- Confirm `pack.xml` points to the correct `GameEventsPath`.
-- Confirm every `InstanceID`, referenced event, faction, planet, unit, and media path exists.
-- Confirm `After`, `AfterAll`, and `AfterAny` dependencies do not form a cycle.
-- Confirm result-triggered events cannot produce an action/result cycle that continually activates
-  the same chain.
-- Confirm the event does not combine `Schedule` with `Triggers`.
-- Confirm trigger argument names and `$binding` aliases match exactly.
-- Confirm every top-level `Bind` resolves exactly one node.
-- Confirm conditionals can pass in the tested game state.
-- Confirm the event has not reached `MaximumActivations` or matched its recurring schedule's `Until`.
-
-Finally, save and reload after the event has run. Verify recurring schedules, activation counts,
-event variables, retained units, display changes, and multi-stage chains still behave correctly.
-Event `InstanceID` values and variable keys are persisted, so changing them can invalidate existing event state.
+Event IDs and variable keys are saved with the campaign. Start a fresh campaign when testing
+changes to them.
 
 ---
 

@@ -2,17 +2,15 @@
 
 ## XML events
 
-Game scripts select game objects, bind values, test conditions, match simulation results, and perform ordered actions.
+Start with the [event guide](Events/Index.md) or [use the visual editor](Events/Editor.md).
+The editor and game validate the event catalog against `Content/Application/Schemas/game-events.xsd`.
 
-- [Bindings](Bindings.md) name selected objects and values.
-- [Selectors](Selectors.md) find game objects.
-- [Conditionals](Conditionals.md) test game state and bindings.
-- [Triggers](Triggers.md) match simulation results and expose their arguments.
-- [Actions](Actions.md) apply ordered changes.
-
-[Game events](Events/Index.md) combine these scripting components with schedules and persistent activation history. This reference documents the existing event XML; other rule consumers are not yet exposed in content definitions.
-
-Shared XML types are defined in `Content/Application/Schemas/game-scripting.xsd`. The event schema includes those types and defines event schedules and the `GameEvents` document.
+- [Schedules](Events/Schedules.md) choose when an event runs.
+- [Triggers](Triggers.md) react to gameplay results.
+- [Bindings](Bindings.md) name objects and values.
+- [Selectors](Selectors.md) find objects.
+- [Conditionals](Conditionals.md) test whether an event should run.
+- [Actions](Actions.md) apply changes in order.
 
 ## C# gameplay mods
 
@@ -34,6 +32,8 @@ Keep a separate copy of your sources before distributing a ZIP. If you still hav
 lost `Source/RebellionMod.csproj`, restore it before testing or exporting. For a mod distributed
 without source, the editor checks the packaged DLL's entry point without running it or requiring
 the .NET SDK.
+
+### Mod lifecycle
 
 Provide one public, concrete subclass of `GameMod` with a public parameterless constructor.
 The game keeps one instance across campaigns. Override only the methods your mod needs.

@@ -3,9 +3,8 @@
 Actions change game state. They execute from top to bottom against one shared context, so later
 actions observe earlier state changes.
 
-Direct `InstanceID` and binding targets resolve retained inactive objects. Collection selectors are
-active-only unless `IncludeInactive="true"` is set. Actions that inherently require active
-participation, such as `SendUnits` and `TriggerDuel`, still reject inactive targets.
+Direct `InstanceID` and binding targets resolve retained inactive objects. See
+[selectors](Selectors.md) for collection filters. `SendUnits` and `TriggerDuel` require active units.
 
 Requests and results produced by event actions retain the source event's `InstanceID`. They can
 activate other result-triggered events, but they do not generate automatic strategy messages.
@@ -33,13 +32,8 @@ Every action belongs inside an event's `Actions` collection:
 
 Conditionally executes one action collection.
 
-**Required options**
-
 - `Conditionals` **[Required]:** The conditionals that determine which branch executes.
 - `Actions` **[Required]:** The actions to execute when every conditional passes.
-
-**Optional options**
-
 - `Else` **[Optional]:** The actions to execute when any conditional fails.
 
 ```xml
@@ -63,14 +57,9 @@ Conditionally executes one action collection.
 
 Executes one randomly selected eligible outcome.
 
-**Required options**
-
 - `Outcomes` **[Required]:** One or more outcomes from which to choose.
 - `Weight` **[Required]:** The positive relative selection weight assigned to an `Outcome`.
 - `Actions` **[Required]:** The actions to execute when an `Outcome` is selected.
-
-**Optional options**
-
 - `Conditionals` **[Optional]:** The conditionals an `Outcome` must satisfy to be eligible.
 
 Outcomes whose conditionals fail are excluded. Weights are relative, so weights `30` and `70` produce
@@ -102,8 +91,6 @@ a 30/70 split. The action does nothing when no outcome remains eligible.
 
 Executes an action collection when one probability roll succeeds.
 
-**Required options**
-
 - `Actions` **[Required]:** The actions executed when the probability roll succeeds.
 - Probability source **[Required]:** Provide exactly one:
   - `Probability`: A fixed probability from `0` through `1`.
@@ -125,14 +112,9 @@ Executes an action collection when one probability roll succeeds.
 
 Executes success or failure actions from an officer rating check.
 
-**Required options**
-
 - `OfficerInstanceID` **[Required]:** The `InstanceID` of the officer whose rating is checked.
 - `Rating` **[Required]:** The officer rating used for the check: `Diplomacy`, `Espionage`, `Combat`, `Leadership`, `ShipResearch`, `TroopResearch`, or `FacilityResearch`.
 - `ProbabilityTable` **[Required]:** The name of the mission probability table used for the check.
-
-**Optional options**
-
 - `RatingMultiplier` **[Optional]:** The nonzero multiplier applied to the effective rating; defaults to `1`.
 - `OnSuccess` **[Optional]:** The actions to execute when the check succeeds.
 - `OnFailure` **[Optional]:** The actions to execute when the check fails.
@@ -165,16 +147,11 @@ multiplied by `RatingMultiplier`. It does not emit a separate result.
 
 Updates a saved integer shared by all events.
 
-**Required options**
-
 - `Key` **[Required]:** The persistent key identifying the event variable.
 - Operand source **[Required]:** Provide exactly one:
   - `Operand`: The fixed integer used by the selected operation.
   - `OperandBinding`: A binding containing the operation's integer.
   - `RollInteger`: Generates the operation's integer from its inclusive `Minimum` and `Maximum`.
-
-**Optional options**
-
 - `Operation` **[Optional]:** The operation applied to the variable: `Set`, `Add`, `Minimum`, or `Maximum`; defaults to `Set`.
 
 ```xml
@@ -193,16 +170,11 @@ Use [`EvaluateEventVariable`](Conditionals.md) to read the value from a conditio
 
 Provides a faction with current intelligence about selected game objects.
 
-**Required options**
-
 - `FactionInstanceID` **[Required]:** The `InstanceID` of the faction receiving the intelligence.
 - Intelligence source **[Required]:** Provide exactly one:
   - `Targets`: Selectors identifying individual game objects to reveal.
   - `Category`: One of the intelligence categories listed below, with exactly one
     `PlanetInstanceID` or `PlanetBinding` identifying the planet to observe.
-
-**Optional options**
-
 - `PlanetInstanceID` **[Optional]:** The planet to observe when using `Category`; required when
   `PlanetBinding` is omitted. Do not supply both planet references.
 - `PlanetBinding` **[Optional]:** A bound planet to observe when using `Category`; required when
@@ -276,15 +248,10 @@ A scoped event can use its target binding instead of a literal planet ID:
 
 Delivers a strategy message to a faction identified directly or through a binding.
 
-**Required options**
-
 - Recipient **[Required]:** Provide `RecipientFactionInstanceID` or `RecipientFactionBinding`.
   The binding accepts a faction or its instance ID and takes precedence when both are provided.
   If an optional binding has no value, such as the attacker of a neutralized capital, the event
   skips that message and continues with the next action.
-
-**Optional options**
-
 - `SubjectInstanceID` **[Optional]:** The `InstanceID` of the message subject; `SubjectBinding` takes precedence when both are provided.
 - `SubjectBinding` **[Optional]:** A binding that resolves the message subject; takes precedence over `SubjectInstanceID`.
 - `ShowSubjectImage` **[Optional]:** Whether to use the subject officer's current message image as the overlay; defaults to `false`. Only officer subjects currently provide a subject image, and an explicit `OverlayImage` takes precedence.
@@ -319,13 +286,22 @@ Delivers a strategy message to a faction identified directly or through a bindin
 </SendMessage>
 ```
 
+### PlayVideo
+
+Queues a content-addressed video for strategy-scene playback after the current event result wave
+settles. Multiple requests retain their authored order.
+
+- `Path` **[Required]:** The content-relative path of the video to play.
+
+```xml
+<PlayVideo Path="Pack/Shared/Events/JediConfrontation/Videos/vader-defeated.mp4"/>
+```
+
 ## Planets and resources
 
 ### ChangeEnergyCapacity
 
 Adjusts the energy capacity of one or more planets without reducing it below zero.
-
-**Required options**
 
 - Planet source **[Required]:** Provide at least one:
   - `PlanetInstanceID`: The `InstanceID` of a planet to adjust; `PlanetBinding` takes precedence when both attributes are present.
@@ -346,8 +322,6 @@ Adjusts the energy capacity of one or more planets without reducing it below zer
 ### ChangePopularSupport
 
 Adjusts one faction's popular support on one or more planets and applies the planet's normal support-rebalancing rules.
-
-**Required options**
 
 - `FactionInstanceID` **[Required]:** The `InstanceID` of the faction whose support changes.
 - Planet source **[Required]:** Provide at least one:
@@ -380,8 +354,6 @@ Adjusts the raw-resource nodes of one or more planets without reducing them belo
 
 Randomly removes raw-resource nodes and energy capacity without reducing either below zero.
 
-**Required options**
-
 - Planet source **[Required]:** Provide exactly one:
   - `PlanetInstanceID`: The `InstanceID` of the affected planet.
   - `PlanetBinding`: A binding that resolves the affected planet.
@@ -389,9 +361,6 @@ Randomly removes raw-resource nodes and energy capacity without reducing either 
   - `LossProbabilityPerResource`: A fixed probability from `0` through `1`, rolled independently for each current point.
   - `ProbabilityBinding`: A binding containing the per-point probability.
   - `RollDouble`: Generates the per-point probability from its inclusive `Minimum` and exclusive `Maximum`.
-
-**Optional options**
-
 - `MinimumTotalLoss` **[Optional]:** The minimum combined loss, capped by the available points; defaults to `1`.
 
 ```xml
@@ -403,8 +372,6 @@ Randomly removes raw-resource nodes and energy capacity without reducing either 
 ### SetPopularSupport
 
 Sets one faction's popular support on one or more planets to an absolute value and applies the planet's normal support-rebalancing rules.
-
-**Required options**
 
 - `FactionInstanceID` **[Required]:** The `InstanceID` of the faction whose support is set.
 - Planet source **[Required]:** Provide at least one:
@@ -430,12 +397,7 @@ Permanently deletes the selected units. Destroying a fleet removes the ships pre
 
 Destroying a carrier also destroys the fighters, troops and special forces aboard it, along with special forces still training for that ship. Officers follow the normal relocation rules. Incoming units and unfinished fighter and regiment orders divert if another destination is available. Select them explicitly to destroy them too.
 
-**Required options**
-
 - `Units` **[Required]:** The selectors identifying the units to destroy.
-
-**Optional options**
-
 - `PlanetInstanceID` **[Optional]:** The `InstanceID` of the planet recorded as the destruction context; does not filter selected units.
 - `PlanetBinding` **[Optional]:** A binding that resolves the planet recorded as the destruction context; takes precedence over `PlanetInstanceID` and does not filter selected units.
 
@@ -456,8 +418,6 @@ Destroying a carrier also destroys the fighters, troops and special forces aboar
 
 Transfers selected planets or units to another faction.
 
-**Required options**
-
 - `FactionInstanceID` **[Required]:** The `InstanceID` of the faction receiving ownership.
 - Ownership target **[Required]:** Provide exactly one:
   - `Planets`: Selectors identifying planets to transfer.
@@ -475,21 +435,96 @@ locations. Only selected nodes change owner.
 </ChangeOwner>
 ```
 
+### PlaceUnits
+
+Immediately places existing or newly spawned units at one valid destination.
+
+- Unit source **[Required]:** Provide at least one:
+  - `UnitInstanceID`: The `InstanceID` of an existing unit to place.
+  - `Units`: Selectors and `SpawnUnits` entries producing units to place; may be combined with `UnitInstanceID`.
+- Destination source **[Required]:** Provide exactly one:
+  - `DestinationInstanceID`: The `InstanceID` of the destination.
+  - `Destination`: Selectors that must resolve exactly one destination.
+
+```xml
+<PlaceUnits DestinationInstanceID="NABOO">
+  <Units>
+    <SelectOfficers InstanceID="LUKE_SKYWALKER"/>
+    <SpawnUnits TypeID="SFAL02" Count="3" OwnerFactionInstanceID="FNALL1"/>
+    <SpawnUnits TypeID="REAL002" Count="2" OwnerFactionInstanceID="FNALL1"/>
+  </Units>
+</PlaceUnits>
+```
+
+Each spawned unit receives a new runtime instance ID and starts complete and stationary.
+
+### SendUnits
+
+Moves active, already-placed units through normal validation and transit.
+
+- Unit source **[Required]:** Provide at least one:
+  - `UnitInstanceID`: The `InstanceID` of an existing unit to send.
+  - `Units`: Selectors identifying existing units to send; may be combined with `UnitInstanceID`.
+- Destination source **[Required]:** Provide exactly one:
+  - `DestinationInstanceID`: The `InstanceID` of the destination.
+  - `Destination`: Selectors that must resolve exactly one destination.
+- `DepartureUnitInstanceID` **[Optional]:** An officer selected by this action whose current planet is
+  the shared departure for the group. This option supports scripted officer travel when the story
+  retains officers at different locations.
+
+```xml
+<SendUnits UnitInstanceID="DARTH_VADER" DestinationInstanceID="YAVIN"/>
+```
+
+Transfer actions submit requests to the normal movement rules. If no destination accepts the whole
+group, existing units remain where they were and newly spawned units are not retained; the event
+activation itself is still consumed. Use `SelectFirst` to provide ordered fallback destinations.
+
+### SetNodeState
+
+Activates or deactivates retained scene nodes. Inactive nodes remain
+attached to the scene graph and are preserved in saves, but ordinary gameplay queries ignore them.
+Deactivating an assigned participant withdraws them to the mission location if it can receive them,
+or to a valid return location. The mission continues if the remaining team still qualifies.
+Participants in transit must arrive before they can be withdrawn this way.
+Reactivate a returning unit before placing or sending it.
+When reactivated on a nonfriendly planet, a free officer who is stationary travels to the nearest
+safe friendly planet if one is available.
+
+- `State` **[Required]:** The gameplay state to apply. Accepts `Active` or `Inactive`.
+- Node source **[Required]:** Provide at least one:
+  - `InstanceID`: The `InstanceID` of a scene node to update.
+  - `Targets`: Selectors identifying scene nodes to update; may be combined with `InstanceID`.
+
+```xml
+<SetNodeState InstanceID="LUKE_SKYWALKER" State="Inactive"/>
+
+<SetNodeState State="Inactive">
+  <Targets>
+    <SelectOfficers OwnerFactionInstanceID="FNALL1"/>
+  </Targets>
+</SetNodeState>
+
+<SetNodeState InstanceID="LUKE_SKYWALKER" State="Active"/>
+<PlaceUnits UnitInstanceID="LUKE_SKYWALKER">
+  <Destination>
+    <SelectPreviousLocation UnitInstanceID="LUKE_SKYWALKER"/>
+  </Destination>
+</PlaceUnits>
+```
+
+## Officers
+
 ### AddOfficer
 
 Creates an officer on a planet owned by the receiving faction. Until the action runs, the
 officer is absent from the roster and encyclopedia. Event officers cannot be recruited.
-
-**Required options**
 
 - `Officer` **[Required]:** The officer definition, including these elements.
   - `TypeID` identifies the officer's template and encyclopedia entry.
   - `InstanceID` uniquely identifies the officer in the campaign.
   - `OwnerInstanceID` identifies the faction the officer joins.
   - `DisplayName` gives the officer's name.
-
-**Optional options**
-
 - `PlanetInstanceID` **[Optional]:** The planet where the officer joins. If omitted, the action uses faction headquarters or the first owned colony in ordinal `InstanceID` order if headquarters is unavailable.
 - Officer settings **[Optional]:** Within `Officer`, you can specify ranks, traits, ratings, research, loyalty, variance, Force settings, AI behavior, artwork, and encyclopedia details.
 - `VoiceSet` **[Optional]:** Voice lines within `Officer`, using the categories in [`SetOfficerVoiceSet`](#setofficervoiceset).
@@ -524,100 +559,12 @@ Only the faction that received the officer can see the encyclopedia entry after 
 officer joins. This also applies to a separately authored personnel entry with the same
 `TypeID`. Discovery stays with that faction if the officer later changes sides.
 
-### PlaceUnits
-
-Immediately places existing or newly spawned units at one valid destination.
-
-**Required options**
-
-- Unit source **[Required]:** Provide at least one:
-  - `UnitInstanceID`: The `InstanceID` of an existing unit to place.
-  - `Units`: Selectors and `SpawnUnits` entries producing units to place; may be combined with `UnitInstanceID`.
-- Destination source **[Required]:** Provide exactly one:
-  - `DestinationInstanceID`: The `InstanceID` of the destination.
-  - `Destination`: Selectors that must resolve exactly one destination.
-
-```xml
-<PlaceUnits DestinationInstanceID="NABOO">
-  <Units>
-    <SelectOfficers InstanceID="LUKE_SKYWALKER"/>
-    <SpawnUnits TypeID="SFAL02" Count="3" OwnerFactionInstanceID="FNALL1"/>
-    <SpawnUnits TypeID="REAL002" Count="2" OwnerFactionInstanceID="FNALL1"/>
-  </Units>
-</PlaceUnits>
-```
-
-Each spawned unit receives a new runtime instance ID and starts complete and stationary.
-
-### SendUnits
-
-Moves active, already-placed units through normal validation and transit.
-
-**Required options**
-
-- Unit source **[Required]:** Provide at least one:
-  - `UnitInstanceID`: The `InstanceID` of an existing unit to send.
-  - `Units`: Selectors identifying existing units to send; may be combined with `UnitInstanceID`.
-- Destination source **[Required]:** Provide exactly one:
-  - `DestinationInstanceID`: The `InstanceID` of the destination.
-  - `Destination`: Selectors that must resolve exactly one destination.
-- `DepartureUnitInstanceID` **[Optional]:** An officer selected by this action whose current planet is
-  the shared departure for the group. This option supports scripted officer travel when the story
-  retains officers at different locations.
-
-```xml
-<SendUnits UnitInstanceID="DARTH_VADER" DestinationInstanceID="YAVIN"/>
-```
-
-Transfer actions submit requests to the normal movement rules. If no destination accepts the whole
-group, existing units remain where they were and newly spawned units are not retained; the event
-activation itself is still consumed. Use `SelectFirst` to provide ordered fallback destinations.
-
-### SetNodeState
-
-Activates or deactivates retained scene nodes. Inactive nodes remain
-attached to the scene graph and are preserved in saves, but ordinary gameplay queries ignore them.
-Deactivating an assigned participant withdraws them to the mission location if it can receive them,
-or to a valid return location. The mission continues if the remaining team still qualifies.
-Participants in transit must arrive before they can be withdrawn this way.
-Reactivate a returning unit before placing or sending it.
-When reactivated on a nonfriendly planet, a free officer who is stationary travels to the nearest
-safe friendly planet if one is available.
-
-**Required options**
-
-- `State` **[Required]:** The gameplay state to apply. Accepts `Active` or `Inactive`.
-- Node source **[Required]:** Provide at least one:
-  - `InstanceID`: The `InstanceID` of a scene node to update.
-  - `Targets`: Selectors identifying scene nodes to update; may be combined with `InstanceID`.
-
-```xml
-<SetNodeState InstanceID="LUKE_SKYWALKER" State="Inactive"/>
-
-<SetNodeState State="Inactive">
-  <Targets>
-    <SelectOfficers OwnerFactionInstanceID="FNALL1"/>
-  </Targets>
-</SetNodeState>
-
-<SetNodeState InstanceID="LUKE_SKYWALKER" State="Active"/>
-<PlaceUnits UnitInstanceID="LUKE_SKYWALKER">
-  <Destination>
-    <SelectPreviousLocation UnitInstanceID="LUKE_SKYWALKER"/>
-  </Destination>
-</PlaceUnits>
-```
-
-## Officers
-
 ### SetCaptureStatus
 
 Captures or releases one or more officers. Capturing an officer immediately interrupts any mission
 containing them before the next event action executes; ending that mission may move its participants.
 Custody transfer is handled later, when the event's results are processed, and may then move the
 officer to a captor-controlled location.
-
-**Required options**
 
 - `IsCaptured` **[Required]:** Whether the selected officers are captured (`true`) or released (`false`).
 - Officer source **[Required]:** Provide at least one:
@@ -627,9 +574,6 @@ officer to a captor-controlled location.
 **Conditionally required options**
 
 - `CaptorFactionInstanceID` **[Conditionally required]:** The `InstanceID` of the capturing faction when `IsCaptured` is `true`; omit when releasing.
-
-**Optional options**
-
 - `CanEscape` **[Optional]:** Whether captured officers may escape; defaults to `true`. Releasing always resets it
   to `true`.
 
@@ -643,8 +587,6 @@ officer to a captor-controlled location.
 ### ChangeOfficerRating
 
 Adjusts one rating for one or more officers.
-
-**Required options**
 
 - `Rating` **[Required]:** The officer rating to adjust: `Diplomacy`, `Espionage`, `Combat`, `Leadership`, `ShipResearch`, `TroopResearch`, or `FacilityResearch`.
 - Officer source **[Required]:** Provide at least one:
@@ -661,9 +603,6 @@ Adjusts one rating for one or more officers.
 **Conditionally required options**
 
 - `ReferenceOfficerInstanceID` **[Conditionally required]:** The `InstanceID` of the comparison officer when using `PercentOfPositiveGap`.
-
-**Optional options**
-
 - `MinimumAmount` **[Optional]:** Non-negative lower bound used only with `PercentOfPositiveGap`.
 
 ```xml
@@ -675,8 +614,6 @@ Adjusts one rating for one or more officers.
 ### IncreaseForceRank
 
 Increases Force progression for one or more officers.
-
-**Required options**
 
 - Officer source **[Required]:** Provide at least one:
   - `OfficerInstanceID`: The `InstanceID` of an officer whose Force progression will increase.
@@ -692,9 +629,6 @@ Increases Force progression for one or more officers.
 **Conditionally required options**
 
 - `ReferenceOfficerInstanceID` **[Conditionally required]:** The `InstanceID` of the comparison officer when using `PercentOfPositiveGap`.
-
-**Optional options**
-
 - `MinimumAmount` **[Optional]:** Non-negative lower bound used only with `PercentOfPositiveGap`.
 
 Percentage calculations truncate toward zero. A zero adjustment leaves the rating unchanged;
@@ -713,8 +647,6 @@ Force values retain their signed 16-bit representation when arithmetic crosses i
 
 Marks an officer as having latent Force potential.
 
-**Required options**
-
 - `OfficerInstanceID` **[Required]:** The `InstanceID` of the officer whose Force sensitivity will be enabled.
 
 ```xml
@@ -728,8 +660,6 @@ Eligibility requires sensitivity, so use both actions when revealing a previousl
 On the first eligibility change, a zero `ForceValue` is initialized to `JediLevel` plus a uniformly
 rolled value from zero through `JediLevelVariance`. Existing nonzero values are preserved.
 
-**Required options**
-
 - `OfficerInstanceID` **[Required]:** The `InstanceID` of the officer whose Force eligibility will be enabled.
 
 ```xml
@@ -740,8 +670,6 @@ rolled value from zero through `JediLevelVariance`. Existing nonzero values are 
 
 Applies injury to one or more officers. The legacy inclusive range remains supported for existing
 content.
-
-**Required options**
 
 - Officer source **[Required]:** Provide at least one:
   - `OfficerInstanceID`: The `InstanceID` of an officer to injure.
@@ -764,8 +692,6 @@ content.
 
 Removes injury from one or more officers. Each officer that reaches zero injury produces a recovery
 result.
-
-**Required options**
 
 - Officer source **[Required]:** Provide at least one:
   - `OfficerInstanceID`: The `InstanceID` of an officer to heal.
@@ -803,8 +729,6 @@ fixed officer pair or a `Combatants` selector collection, but not both.
   `SelectSpecialForces` selectors. Every eligible selected participant fights. When unmatched
   combatants remain, the healthiest eligible opponent may fight again.
 
-**Optional options**
-
 - `ImagePath` **[Optional]:** The image shown when presenting this duel instead of the default image.
 - `AudioPath` **[Optional]:** The audio played when presenting this duel instead of the default audio.
 
@@ -828,29 +752,11 @@ fixed officer pair or a `Combatants` selector collection, but not both.
 
 The duel produces a result consumed by the typed [`DuelCompleted`](Triggers.md#duelcompleted) trigger.
 
-### PlayVideo
-
-Queues a content-addressed video for strategy-scene playback after the current event result wave
-settles. Multiple requests retain their authored order.
-
-**Required options**
-
-- `Path` **[Required]:** The content-relative path of the video to play.
-
-```xml
-<PlayVideo Path="Pack/Shared/Events/JediConfrontation/Videos/vader-defeated.mp4"/>
-```
-
 ### SetOfficerImages
 
 Updates the images used to present an officer.
 
-**Required options**
-
 - `OfficerInstanceID` **[Required]:** The `InstanceID` of the officer whose images will be updated.
-
-**Optional options**
-
 - `DisplayImagePath` **[Optional]:** The path to the officer's large display image; omission preserves the current path.
 - `SmallDisplayImagePath` **[Optional]:** The path to the officer's small display image; omission preserves the current path.
 - `MessageImagePath` **[Optional]:** The path to the officer image shown in messages; omission preserves the current path.
@@ -869,12 +775,7 @@ Updates the images used to present an officer.
 
 Updates the voice lines used to present an officer.
 
-**Required options**
-
 - `OfficerInstanceID` **[Required]:** The `InstanceID` of the officer whose voice lines will be updated.
-
-**Optional options**
-
 - `Order` **[Optional]:** The paths to voice lines played when the officer receives an order.
 - `PersonnelArrived` **[Optional]:** The paths to voice lines played when the officer arrives.
 - `MissionSuccess` **[Optional]:** The paths to voice lines played after mission success.
@@ -908,8 +809,6 @@ Updates the voice lines used to present an officer.
 
 Changes the display name of one or more scene nodes.
 
-**Required options**
-
 - `Name` **[Required]:** The display name assigned to every selected node.
 - Target source **[Required]:** Provide at least one:
   - `TargetInstanceID`: The `InstanceID` of a node to rename.
@@ -923,8 +822,6 @@ Changes the display name of one or more scene nodes.
 
 Changes the supplemental status text shown for one or more scene nodes.
 
-**Required options**
-
 - `Status` **[Required]:** The supplemental status text assigned to every selected node.
 - Target source **[Required]:** Provide at least one:
   - `TargetInstanceID`: The `InstanceID` of a node whose status will change.
@@ -937,8 +834,6 @@ Changes the supplemental status text shown for one or more scene nodes.
 ### ClearDisplayStatus
 
 Removes the supplemental status text shown for one or more scene nodes.
-
-**Required options**
 
 - Target source **[Required]:** Provide at least one:
   - `TargetInstanceID`: The `InstanceID` of a node whose status will be cleared.

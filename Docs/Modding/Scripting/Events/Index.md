@@ -1,39 +1,24 @@
-# Creating Game Events
+# Creating game events
 
-> **Note:** Game events are in active development and are likely to change.
-
-Game events let content authors react to campaign time and simulation results without adding new C# code. An event can select game objects, test current game state, perform ordered actions, and persist its activation history across saves.
-
-Events use shared [scripting components](../Index.md) for bindings, selectors, conditionals, triggers, and actions. Schedules and activation history belong to events.
-
-This guide explains the event lifecycle, where events are authored, and how each top-level part of a `GameEvent` works.
+An event can run on a schedule or react to a gameplay result. Use the
+[visual editor](Editor.md) or [edit the XML](#adding-an-event) in a gameplay mod or game pack.
+See [examples](Examples.md) and [testing](Testing.md) for complete events and ways to check them.
 
 ## How events work
 
-Event definitions are loaded with the rest of the game data when a campaign begins. Before play, the game validates event `InstanceID` values, schedules, trigger contracts, bindings, and dependencies. Runtime state is stored by `InstanceID`, including how many times an event has activated and when it may activate again.
-
-Events with schedules are considered on each campaign tick. Events with triggers enter evaluation
-after a matching simulation result is produced. Once selected, an event follows this pipeline:
-
-1. The event confirms that it is not already complete and initializes its schedule.
-2. A matched trigger exposes its result, then top-level bindings select any required scene nodes.
-3. A recurring schedule's `Until` conditionals may permanently complete the event.
-4. A scheduled event must have reached its next eligible tick.
-5. Every top-level conditional must pass.
-6. Actions execute from top to bottom.
-7. The activation count, last activation tick, and next eligible tick are persisted.
-
-An event with a `Schedule` is driven by campaign time. An event with `Triggers` reacts to typed simulation results. Every event requires exactly one of those activation sources.
+Each event has a unique `InstanceID`. A scheduled event checks campaign time. A triggered
+event waits for a matching result. The game resolves bindings, checks the schedule and
+conditions, then runs the actions in order. Saves track activations and the next eligible
+tick by event ID.
 
 ## Adding an event
 
-Open the standard game-event catalog:
+Find `GameEventsPath` in the game pack's `pack.xml`. For the classic pack it points to
+`Shared/Data/game-events.xml`. To change it in a mod, copy that file to
+`Content/Pack/Shared/Data/game-events.xml` inside the mod folder. Keep the existing events
+you want to use. The mod replaces the whole catalog.
 
-```text
-Assets/Content/Packs/ClassicGalacticCivilWar/Shared/Data/game-events.xml
-```
-
-Add a `GameEvent` inside the existing `GameEvents` root:
+This example sends the Alliance a message on tick 10. Add it inside the `GameEvents` root.
 
 ```xml
 <GameEvent>
@@ -50,47 +35,24 @@ Add a `GameEvent` inside the existing `GameEvents` root:
 </GameEvent>
 ```
 
-`InstanceID` is the event's permanent runtime and save-game identity. Keep it unique and do not rename it after a campaign has stored the event. Player-facing text belongs in messages, not in the ID.
-
 ## Event structure
 
-A complete event uses the following high-level shape. Most events only need some of these domains:
+Begin with `InstanceID`. The order of the next elements depends on how the event starts.
 
-```xml
-<GameEvent MaximumActivations="3">
-  <InstanceID>UNIQUE_EVENT_ID</InstanceID>
+- **Scheduled events** can include `ForEach` for recurring schedules and optional `Bindings`
+  before `Schedule`.
+- **Triggered events** put `Triggers` before any `Bindings` so bindings can use trigger results.
 
-  <!-- Recurring scheduled events may scope their schedule to selected targets. -->
-  <!-- <ForEach As="$planet"><From>...</From></ForEach> -->
-
-  <!-- Scheduled events put bindings before their schedule. -->
-  <Bindings>...</Bindings>
-  <Schedule>...</Schedule>
-
-  <!-- Triggered events instead put Triggers before optional Bindings. -->
-  <!-- <Triggers>...</Triggers> -->
-  <!-- <Bindings>...</Bindings> -->
-
-  <!-- Optional activation gates. -->
-  <Conditionals>...</Conditionals>
-
-  <!-- Optional authored behavior. -->
-  <Actions>
-    <!-- Add the actions that should run on each activation. -->
-  </Actions>
-</GameEvent>
-```
+Both forms can end with `Conditionals` followed by `Actions`.
 
 ### InstanceID
 
-Required stable identity used by runtime state, saves, and dependent events.
+Other events and saved campaigns refer to this ID. Keep it unique and stable across releases.
 
 ### MaximumActivations
 
-Optional positive maximum number of successful activations, regardless of whether the event uses a
-schedule or triggers. Omission adds no numerical cap. One-shot schedules still complete after one
-activation, recurring schedules can complete through `Until`, and triggered events remain active
-until their limit is reached.
+Set this attribute to limit how many times an event can activate. The example below runs
+every 50 ticks and completes after three activations.
 
 ```xml
 <GameEvent MaximumActivations="3">
@@ -104,18 +66,14 @@ until their limit is reached.
 </GameEvent>
 ```
 
-Do not add `MaximumActivations="1"` to a one-shot schedule; it is redundant. A one-shot schedule
-cannot specify a value greater than one.
-
-With `ForEach`, this remains a total across all targets, not a separate allowance for each target.
-Reaching the limit permanently completes the event and stops every target's schedule.
+Omit the attribute for a one-time schedule. Values above one are invalid for that schedule.
+A recurring event can also end through `Until`. With `ForEach`, the limit counts activations
+across all targets. Reaching it ends the event for everyone.
 
 ### ForEach
 
 Runs a recurring schedule independently for every selected scene node. Place `ForEach` immediately
 after `InstanceID`, before optional `Bindings` and the required `Schedule`.
-
-**Required options**
 
 - `As` **[Required]:** The exact, unique binding name assigned to the current target. Ordinary
   event bindings, conditionals, and actions may consume it.
@@ -166,32 +124,27 @@ shared values; they do not become target-local.
 
 ### Bindings
 
-Optionally assign names to selected scene nodes or matched trigger results and expose them throughout
-the current event evaluation. Scheduled events declare selection bindings before `Schedule`,
-allowing recurring `Until` conditionals to consume them. Triggered events bind their matched result
-before resolving optional selection bindings. Top-level selectors, conditionals, and actions may
-consume either kind. See [Bindings](../Bindings.md) and [Selectors](../Selectors.md).
+[Bindings](../Bindings.md) name selected objects, rolls, and values for this evaluation.
+A scheduled event can use them in `Until`. A triggered event can use the matched result
+in its bindings.
 
 ### Schedule
 
-Optionally activates the event according to campaign time or another event. See
-[Schedules](Schedules.md).
+Use a [schedule](Schedules.md) to start an event at a particular tick, after another event,
+or at intervals.
 
 ### Triggers
 
-Optionally activates the event in response to gameplay results and exposes result data. See
-[Triggers and bindings](../Triggers.md). An event cannot combine `Triggers` with `Schedule`.
+Use [triggers](../Triggers.md) to react to gameplay results and read their arguments.
 
 ### Conditionals
 
-Optional XML collection containing the conditionals that gate an activation against current game
-state and bindings. The collection is named `Conditionals`; the individual elements are called
-conditionals. See [Conditionals](../Conditionals.md).
+All top-level [conditions](../Conditionals.md) must pass for the event to activate.
 
 ### Actions
 
-Optional collection of game changes performed in authored order. An event without actions can still
-serve as a persistent timing or completion marker. See [Actions](../Actions.md).
+[Actions](../Actions.md) run in order. An event without actions can still mark a point in
+time for another event.
 
 ---
 

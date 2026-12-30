@@ -20,8 +20,6 @@ without `ForEach` retain the campaign-tick timing described below.
 
 `At` makes an event eligible at one absolute campaign tick. It is inherently one-shot.
 
-**Required options**
-
 - `Tick` **[Required]:** Non-negative campaign tick.
 
 ```xml
@@ -38,8 +36,6 @@ If the event's conditionals fail at tick 200, it remains eligible until they pas
 schedule values are measured from campaign tick zero; they are not added to the tick on which the
 event catalog happens to be evaluated.
 
-**Required options**
-
 - `MinimumTicks` **[Required]:** Positive minimum first eligible campaign tick.
 - `MaximumTicks` **[Required]:** Maximum first eligible campaign tick; cannot be lower than
   `MinimumTicks`.
@@ -55,12 +51,7 @@ event catalog happens to be evaluated.
 `Every` repeats at a fixed interval. `InitialDelayTicks` sets its first eligible campaign tick,
 measured from tick zero. Later intervals are measured from the event's previous activation.
 
-**Required options**
-
 - `Ticks` **[Required]:** Positive interval between activations.
-
-**Optional options**
-
 - `InitialDelayTicks` **[Optional]:** Non-negative initial delay; defaults to `0`.
 - `Until` **[Optional]:** Conditionals that permanently complete the schedule when all pass.
 
@@ -79,13 +70,8 @@ measured from tick zero. Later intervals are measured from the event's previous 
 `RandomInterval` rolls its first eligible campaign tick from the authored range, measured from tick
 zero. After each activation, it rolls a new inclusive delay from that activation tick.
 
-**Required options**
-
 - `MinimumTicks` **[Required]:** Positive minimum interval.
 - `MaximumTicks` **[Required]:** Maximum interval; cannot be lower than `MinimumTicks`.
-
-**Optional options**
-
 - `Until` **[Optional]:** Conditionals that permanently complete the schedule when all pass.
 
 ```xml
@@ -107,8 +93,6 @@ activation, but it does start the next interval.
 
 `After` makes a one-shot event eligible after another event activates, plus an authored delay.
 
-**Required options**
-
 - `EventInstanceID` **[Required]:** The `InstanceID` of the event in the loaded catalog.
 - `DelayTicks` **[Required]:** Non-negative delay after that activation.
 
@@ -121,8 +105,6 @@ activation, but it does start the next interval.
 ## AfterAll
 
 `AfterAll` waits for every listed event to activate. Its delay begins at the latest activation.
-
-**Required options**
 
 - `DelayTicks` **[Required]:** Non-negative delay.
 - `Events` **[Required]:** Contains one or more unique event `InstanceID` values.
@@ -143,8 +125,6 @@ activation, but it does start the next interval.
 `AfterAny` initializes once any listed event has activated. If several predecessors have already
 activated when it initializes, the delay uses the earliest of their recorded latest activation
 ticks.
-
-**Required options**
 
 - `DelayTicks` **[Required]:** Non-negative delay.
 - `Events` **[Required]:** Contains one or more unique event `InstanceID` values.

@@ -29,8 +29,6 @@ Sibling conditionals are ANDed. Use `Any` for OR, `Not` for negation, `All` for 
 `Conditionals` is the XML collection used at the top level of an event. It accepts zero or more
 conditionals and passes when all of them pass. An empty collection does not block execution.
 
-**Optional options**
-
 - Child conditionals **[Optional]:** Siblings are combined using AND.
 
 ```xml
@@ -42,8 +40,6 @@ conditionals and passes when all of them pass. An empty collection does not bloc
 ### All
 
 `All` passes when every nested conditional passes.
-
-**Required options**
 
 - Child conditionals **[Required]:** One or more; every child must pass.
 
@@ -58,8 +54,6 @@ conditionals and passes when all of them pass. An empty collection does not bloc
 
 `Any` passes when at least one nested conditional passes.
 
-**Required options**
-
 - Child conditionals **[Required]:** One or more; at least one child must pass.
 
 ```xml
@@ -73,8 +67,6 @@ conditionals and passes when all of them pass. An empty collection does not bloc
 
 `Not` passes when every nested conditional fails.
 
-**Required options**
-
 - Child conditionals **[Required]:** One or more; every child must fail.
 
 ```xml
@@ -87,8 +79,6 @@ conditionals and passes when all of them pass. An empty collection does not bloc
 ### Xor
 
 `Xor` passes when exactly one nested conditional passes.
-
-**Required options**
 
 - Child conditionals **[Required]:** One or more; exactly one child must pass.
 
@@ -105,8 +95,6 @@ conditionals and passes when all of them pass. An empty collection does not bloc
 
 Compares the current campaign tick.
 
-**Required options**
-
 - `Comparison` **[Required]:** `Equal`, `NotEqual`, `GreaterThan`, `GreaterThanOrEqual`, `LessThan`, or `LessThanOrEqual`.
 - `Ticks` **[Required]:** Non-negative integer.
 
@@ -117,8 +105,6 @@ Compares the current campaign tick.
 ### HasEventActivated
 
 Passes after the referenced event has activated at least once.
-
-**Required options**
 
 - `EventInstanceID` **[Required]:** The `InstanceID` of the event to evaluate.
 
@@ -131,8 +117,6 @@ Passes after the referenced event has activated at least once.
 Passes when the referenced event can no longer activate because it reached `MaximumActivations`,
 matched a recurring schedule's `Until`, or completed a one-shot schedule.
 
-**Required options**
-
 - `EventInstanceID` **[Required]:** The `InstanceID` of the event to evaluate.
 
 ```xml
@@ -142,8 +126,6 @@ matched a recurring schedule's `Until`, or completed a one-shot schedule.
 ### EvaluateEventVariable
 
 Compares a saved integer event variable.
-
-**Required options**
 
 - `Key` **[Required]:** The persistent key of the event variable to evaluate.
 - `Comparison` **[Required]:** `Equal`, `NotEqual`, `GreaterThan`, `GreaterThanOrEqual`, `LessThan`, or `LessThanOrEqual`.
@@ -162,8 +144,6 @@ Compares a saved integer event variable.
 Compares a scalar binding with an authored value or another scalar binding. The binding may come
 from a trigger or a top-level typed value source. Faction bindings compare by instance ID, so a
 faction can be compared with another faction or its ID. Ordered comparisons require numeric values.
-
-**Required options**
 
 - `Binding` **[Required]:** `$alias` reference.
 - `Comparison` **[Required]:** `Equal`, `NotEqual`, `GreaterThan`, `GreaterThanOrEqual`, `LessThan`, or `LessThanOrEqual`.
@@ -187,8 +167,6 @@ faction can be compared with another faction or its ID. Ordered comparisons requ
 
 Passes when a bound collection contains the named unit.
 
-**Required options**
-
 - `Binding` **[Required]:** `$alias` reference to a collection.
 - `UnitInstanceID` **[Required]:** The `InstanceID` of the unit to evaluate.
 
@@ -197,20 +175,15 @@ Passes when a bound collection contains the named unit.
 <BindingIncludesUnit Binding="$missionParticipants" UnitInstanceID="LUKE_SKYWALKER"/>
 ```
 
-## Ownership and support
+## Planet ownership, support, and buildings
 
 ### IsOwned
 
 Passes when the selected planet has a non-neutral owner.
 
-**Required options**
-
 - Planet source **[Required]:** Provide exactly one:
   - `PlanetInstanceID`: The `InstanceID` of the planet to evaluate.
   - `PlanetBinding`: A binding that resolves the planet to evaluate.
-
-**Optional options**
-
 - `FactionInstanceID` **[Optional]:** The `InstanceID` of the faction that must own the planet.
 
 ```xml
@@ -221,8 +194,6 @@ Passes when the selected planet has a non-neutral owner.
 
 Rolls a random percentage against the selected faction's current support on a planet.
 
-**Required options**
-
 - `FactionInstanceID` **[Required]:** The `InstanceID` of the faction whose support is evaluated.
 - Planet source **[Required]:** Provide exactly one:
   - `PlanetInstanceID`: The `InstanceID` of the planet to evaluate.
@@ -232,13 +203,26 @@ Rolls a random percentage against the selected faction's current support on a pl
 <RollAgainstPopularSupport PlanetBinding="$planet" FactionInstanceID="FNALL1"/>
 ```
 
+### HasBuildingType
+
+Passes when the selected planet contains a completed building of the requested type.
+
+- `Type` **[Required]:** `Mine`, `Refinery`, `Shipyard`, `TrainingFacility`, `ConstructionFacility`, `Defense`, `Weapon`, or `Headquarters`.
+- Planet source **[Required]:** Provide exactly one:
+  - `PlanetInstanceID`: The `InstanceID` of the planet to evaluate.
+  - `PlanetBinding`: A binding that resolves the planet to evaluate.
+
+```xml
+<Conditionals>
+  <HasBuildingType Type="Defense" PlanetInstanceID="NABOO"/>
+</Conditionals>
+```
+
 ## Location and scene relationships
 
 ### IsAtLocation
 
 Passes when the unit is the location itself or is contained anywhere beneath it.
-
-**Required options**
 
 - Unit source **[Required]:** Provide one child element:
   - `UnitInstanceID`: The `InstanceID` of the unit whose location is evaluated.
@@ -259,8 +243,6 @@ Passes when the unit is the location itself or is contained anywhere beneath it.
 Passes when a node's immediate parent is the specified scene node. Use this when containment through
 a fleet, ship, or mission should not count as a match.
 
-**Required options**
-
 - Unit source **[Required]:** Provide one:
   - `UnitInstanceID`: The `InstanceID` of the child unit to evaluate.
   - `UnitBinding`: A binding that resolves the child unit to evaluate.
@@ -275,8 +257,6 @@ a fleet, ship, or mission should not count as a match.
 ### ShareParent
 
 Passes when every listed unit has the exact same immediate parent.
-
-**Required options**
 
 - Unit sources **[Required]:** Supply at least two distinct units using either or both:
   - `Units`: Child containing `Unit` elements. Each `UnitInstanceID` identifies one unit.
@@ -293,8 +273,6 @@ Passes when every listed unit has the exact same immediate parent.
 
 Passes when every listed unit shares the same nearest ancestor of the requested scene type.
 
-**Required options**
-
 - `Type` **[Required]:** `Galaxy`, `PlanetSector`, `Planet`, `Fleet`, `Mission`, or `CapitalShip`.
 - Unit sources **[Required]:** Supply at least two distinct units using either or both:
   - `Units`: Child containing `Unit` elements. Each `UnitInstanceID` identifies one unit.
@@ -310,8 +288,6 @@ Passes when every listed unit shares the same nearest ancestor of the requested 
 ### AreOnOpposingFactions
 
 Passes when exactly two supplied units exist and have different owners.
-
-**Required options**
 
 - Unit sources **[Required]:** Supply exactly two distinct units using either or both:
   - `UnitInstanceIDs`: Contains `String` values holding unit `InstanceID` values.
@@ -330,8 +306,6 @@ Passes when exactly two supplied units exist and have different owners.
 
 Passes when the scene node participates in normal gameplay queries. Inactive nodes remain retained and can still be inspected by conditionals that explicitly support them.
 
-**Required options**
-
 - Node source **[Required]:** Provide one:
   - `NodeInstanceID`: The `InstanceID` of the scene node to evaluate.
   - `NodeBinding`: A binding that resolves the scene node to evaluate.
@@ -343,8 +317,6 @@ Passes when the scene node participates in normal gameplay queries. Inactive nod
 ### IsOnMission
 
 Passes when the unit has a mission parent.
-
-**Required options**
 
 - Unit source **[Required]:** Provide one:
   - `UnitInstanceID`: The `InstanceID` of the unit to evaluate.
@@ -358,8 +330,6 @@ Passes when the unit has a mission parent.
 
 Passes when the unit currently has movement state.
 
-**Required options**
-
 - Unit source **[Required]:** Provide one:
   - `UnitInstanceID`: The `InstanceID` of the unit to evaluate.
   - `UnitBinding`: A binding that resolves the unit to evaluate.
@@ -372,14 +342,9 @@ Passes when the unit currently has movement state.
 
 Passes when the officer is captured.
 
-**Required options**
-
 - Officer source **[Required]:** Provide exactly one:
   - `OfficerInstanceID`: The `InstanceID` of the officer to evaluate.
   - `OfficerBinding`: A binding that resolves the officer to evaluate.
-
-**Optional options**
-
 - `CaptorFactionInstanceID` **[Optional]:** The `InstanceID` of the faction that must have captured the officer.
 
 ```xml
@@ -390,8 +355,6 @@ Passes when the officer is captured.
 ### IsKilled
 
 Passes when the officer is killed.
-
-**Required options**
 
 - Officer source **[Required]:** Provide exactly one:
   - `OfficerInstanceID`: The `InstanceID` of the officer to evaluate.
@@ -405,8 +368,6 @@ Passes when the officer is killed.
 
 Passes when the officer is injured.
 
-**Required options**
-
 - Officer source **[Required]:** Provide exactly one:
   - `OfficerInstanceID`: The `InstanceID` of the officer to evaluate.
   - `OfficerBinding`: A binding that resolves the officer to evaluate.
@@ -418,8 +379,6 @@ Passes when the officer is injured.
 ### IsForceEligible
 
 Passes when the officer is eligible to use and develop Force ability.
-
-**Required options**
 
 - Officer source **[Required]:** Provide exactly one:
   - `OfficerInstanceID`: The `InstanceID` of the officer to evaluate.
@@ -433,8 +392,6 @@ Passes when the officer is eligible to use and develop Force ability.
 
 Passes when the officer has latent Force potential, whether or not that potential has been revealed.
 
-**Required options**
-
 - Officer source **[Required]:** Provide exactly one:
   - `OfficerInstanceID`: The `InstanceID` of the officer to evaluate.
   - `OfficerBinding`: A binding that resolves the officer to evaluate.
@@ -447,8 +404,6 @@ Passes when the officer has latent Force potential, whether or not that potentia
 
 Passes when an officer has the specified authored or event-granted trait.
 
-**Required options**
-
 - Officer source **[Required]:** Provide exactly one:
   - `OfficerInstanceID`: The `InstanceID` of the officer to evaluate.
   - `OfficerBinding`: A binding that resolves the officer to evaluate.
@@ -458,13 +413,9 @@ Passes when an officer has the specified authored or event-granted trait.
 <HasOfficerTrait OfficerBinding="$officer" TraitID="DUELIST"/>
 ```
 
-## Ratings, Force, and planet state
-
 ### HasForceRank
 
 Compares an officer's effective Force rank against a named rank.
-
-**Required options**
 
 - Officer source **[Required]:** Provide exactly one:
   - `OfficerInstanceID`: The `InstanceID` of the officer to evaluate.
@@ -476,44 +427,6 @@ Compares an officer's effective Force rank against a named rank.
 <HasForceRank OfficerInstanceID="LUKE_SKYWALKER"
               Comparison="GreaterThanOrEqual"
               Rank="ForceKnight"/>
-```
-
-### HasStarfighterTypes
-
-Passes when the selected faction has at least one completed squadron of each requested type at the selected planet. Squadrons aboard stationary carriers count. Squadrons in transit do not.
-
-**Required options**
-
-- `PlanetInstanceID` **[Required]:** The `InstanceID` of the planet to evaluate.
-- `OwnerFactionInstanceID` **[Required]:** The `InstanceID` of the faction that owns the squadrons.
-- `TypeIDs` **[Required]:** One or more `TypeID` elements identifying the required starfighter types.
-
-```xml
-<Conditionals>
-  <HasStarfighterTypes PlanetInstanceID="NABOO" OwnerFactionInstanceID="FNALL1">
-    <TypeIDs>
-      <TypeID>SFAL01</TypeID>
-      <TypeID>SFAL02</TypeID>
-    </TypeIDs>
-  </HasStarfighterTypes>
-</Conditionals>
-```
-
-### HasBuildingType
-
-Passes when the selected planet contains a completed building of the requested type.
-
-**Required options**
-
-- `Type` **[Required]:** `Mine`, `Refinery`, `Shipyard`, `TrainingFacility`, `ConstructionFacility`, `Defense`, `Weapon`, or `Headquarters`.
-- Planet source **[Required]:** Provide exactly one:
-  - `PlanetInstanceID`: The `InstanceID` of the planet to evaluate.
-  - `PlanetBinding`: A binding that resolves the planet to evaluate.
-
-```xml
-<Conditionals>
-  <HasBuildingType Type="Defense" PlanetInstanceID="NABOO"/>
-</Conditionals>
 ```
 
 ---

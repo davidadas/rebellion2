@@ -19,8 +19,6 @@ evaluation order.
 
 Activates after a planet changes owner.
 
-**Optional options**
-
 - `PlanetInstanceID` **[Optional]:** The `InstanceID` of the planet that must have changed ownership.
 - `PreviousOwnerFactionInstanceID` **[Optional]:** The `InstanceID` of the faction that must have previously owned the planet.
 - `NewOwnerFactionInstanceID` **[Optional]:** The `InstanceID` of the faction that must now own the planet.
@@ -39,8 +37,6 @@ Activates after a planet changes owner.
 
 Activates after a recorded planet value changes.
 
-**Optional options**
-
 - `PlanetInstanceID` **[Optional]:** The `InstanceID` of the planet whose statistic must have changed.
 - `FactionInstanceID` **[Optional]:** The `InstanceID` of the faction associated with the changed statistic.
 - `Category` **[Optional]:** Accepts `Energy`, `EnergyAllocated`, `Loyalty`, `ProductionModifier`, `RawMaterial`, `RawMaterialAllocated`, `Smuggling`, `TroopWithdrawPercent`, `TroopSurplus`, `TroopRequired`, or `ControlUprising`.
@@ -57,8 +53,6 @@ Activates after a recorded planet value changes.
 
 Activates when a blockade begins or ends.
 
-**Optional options**
-
 - `PlanetInstanceID` **[Optional]:** The `InstanceID` of the planet whose blockade state must have changed.
 - `IsBlockaded` **[Optional]:** Use `true` for a new blockade or `false` for a lifted blockade.
 - `SourceEventInstanceID` **[Optional]:** The `InstanceID` of the authored event that must have produced the result.
@@ -74,8 +68,6 @@ Activates when a blockade begins or ends.
 
 Activates when an uprising starts.
 
-**Optional options**
-
 - `PlanetInstanceID` **[Optional]:** The `InstanceID` of the planet where the uprising must have started.
 - `InstigatorFactionInstanceID` **[Optional]:** The `InstanceID` of the faction that must have instigated the uprising.
 - `SourceEventInstanceID` **[Optional]:** The `InstanceID` of the authored event that must have produced the result.
@@ -90,8 +82,6 @@ Activates when an uprising starts.
 ### UprisingEnded
 
 Activates when an uprising ends.
-
-**Optional options**
 
 - `PlanetInstanceID` **[Optional]:** The `InstanceID` of the planet where the uprising must have ended.
 - `FactionInstanceID` **[Optional]:** The `InstanceID` of the faction associated with the ended uprising.
@@ -109,8 +99,6 @@ Activates when an uprising ends.
 Activates when intelligence is revealed to a faction. Both forms of `RevealToFaction`
 activate this trigger. Category reports expose the observed planet in `Observations`.
 
-**Optional options**
-
 - `RecipientFactionInstanceID` **[Optional]:** The `InstanceID` of the faction that must have received the intelligence.
 - `ObservationInstanceID` **[Optional]:** The `InstanceID` of a scene node that must be among the revealed observations.
 - `SourceEventInstanceID` **[Optional]:** The `InstanceID` of the authored event that must have produced the result.
@@ -123,11 +111,11 @@ activate this trigger. Category reports expose the observed planet in `Observati
 </Triggers>
 ```
 
+## Faction
+
 ### MaintenanceRequired
 
 Activates when a faction cannot meet a maintenance obligation.
-
-**Optional options**
 
 - `FactionInstanceID` **[Optional]:** The `InstanceID` of the faction that must require maintenance.
 - `SourceEventInstanceID` **[Optional]:** The `InstanceID` of the authored event that must have produced the result.
@@ -138,8 +126,6 @@ Activates when a faction cannot meet a maintenance obligation.
   <MaintenanceRequired FactionInstanceID="FNALL1"/>
 </Triggers>
 ```
-
-## Faction
 
 ### HeadquartersLost
 
@@ -154,8 +140,6 @@ it. If the player sent it, the event that cut off the route can supply the ID in
 
 `Defender` and `Attacker` are faction bindings. Use either in `RecipientFactionBinding` or compare
 it with a faction ID using `EvaluateBinding`. A neutralization has no `Attacker`.
-
-**Optional options**
 
 - `PlanetInstanceID` **[Optional]:** The `InstanceID` of the headquarters planet.
 - `DefenderFactionInstanceID` **[Optional]:** The `InstanceID` of the faction that lost its headquarters.
@@ -180,8 +164,6 @@ it with a faction ID using `EvaluateBinding`. A neutralization has no `Attacker`
 
 Activates when a faction advances a research discipline.
 
-**Optional options**
-
 - `FactionInstanceID` **[Optional]:** The `InstanceID` of the faction whose research must have advanced.
 - `Discipline` **[Optional]:** Accepts `None`, `ShipDesign`, `FacilityDesign`, or `TroopTraining`.
 - `TechnologyTypeID` **[Optional]:** The `TypeID` of the technology that must have been researched.
@@ -197,11 +179,31 @@ Activates when a faction advances a research discipline.
 
 ## Mission
 
+### MissionStarted
+
+Activates after a mission is created and its participants are dispatched. For a remote mission,
+this occurs before its participants arrive at the target.
+
+- `MissionTypeID` **[Optional]:** The mission type that must have started.
+- `SourceEventInstanceID` **[Optional]:** The `InstanceID` of the authored event that must have started the mission.
+- `Participants` **[Optional]:** Activates when any main or decoy participant matches any direct
+  `SelectOfficers` or `SelectSpecialForces` selector. These selectors support `InstanceID`,
+  `OwnerFactionInstanceID`, and `PlanetInstanceID`; `SelectOfficers` also supports `IsCaptured`.
+- `Bindings` **[Optional]:** Supports `Mission`, `MissionTypeID`, `Location`, and `Participants`.
+
+```xml
+<Triggers>
+  <MissionStarted MissionTypeID="ESPIONAGE">
+    <Participants>
+      <SelectOfficers InstanceID="LUKE_SKYWALKER"/>
+    </Participants>
+  </MissionStarted>
+</Triggers>
+```
+
 ### MissionCompleted
 
 Activates when a mission completes.
-
-**Optional options**
 
 - `MissionTypeID` **[Optional]:** The `TypeID` of the mission that must have completed.
 - `Outcome` **[Optional]:** Accepts `Success`, `Failed`, or `Foiled`.
@@ -229,8 +231,6 @@ Activates when a mission completes.
 
 Activates when an officer becomes captured or is released.
 
-**Optional options**
-
 - `OfficerInstanceID` **[Optional]:** The `InstanceID` of the officer whose capture state must have changed.
 - `IsCaptured` **[Optional]:** Use `true` for capture or `false` for release.
 - `SourceEventInstanceID` **[Optional]:** The `InstanceID` of the authored event that must have produced the result.
@@ -246,8 +246,6 @@ Activates when an officer becomes captured or is released.
 
 Activates when an officer is killed.
 
-**Optional options**
-
 - `OfficerInstanceID` **[Optional]:** The `InstanceID` of the officer who must have been killed.
 - `SourceEventInstanceID` **[Optional]:** The `InstanceID` of the authored event that must have produced the result.
 - `Bindings` **[Optional]:** Supports `Officer`, `Assassin`, and `Context`.
@@ -262,8 +260,6 @@ Activates when an officer is killed.
 
 Activates when an officer is injured.
 
-**Optional options**
-
 - `OfficerInstanceID` **[Optional]:** The `InstanceID` of the officer who must have been injured.
 - `SourceEventInstanceID` **[Optional]:** The `InstanceID` of the authored event that must have produced the result.
 - `Bindings` **[Optional]:** Supports `Officer` and `Severity`.
@@ -277,8 +273,6 @@ Activates when an officer is injured.
 ### OfficerRecruited
 
 Activates when an officer is recruited.
-
-**Optional options**
 
 - `OfficerInstanceID` **[Optional]:** The `InstanceID` of the officer who must have been recruited.
 - `FactionInstanceID` **[Optional]:** The `InstanceID` of the faction that must have recruited the officer.
@@ -295,8 +289,6 @@ Activates when an officer is recruited.
 ### ForceDiscoveryChanged
 
 Activates when an officer's Force discovery state changes.
-
-**Optional options**
 
 - `OfficerInstanceID` **[Optional]:** The `InstanceID` of the officer whose Force discovery state must have changed.
 - `DiscovererInstanceID` **[Optional]:** The `InstanceID` of the officer who must have made the discovery.
@@ -317,8 +309,6 @@ Activates when an officer's Force discovery state changes.
 
 Activates after a unit changes owner.
 
-**Optional options**
-
 - `UnitInstanceID` **[Optional]:** The `InstanceID` of the unit whose ownership must have changed.
 - `PreviousOwnerFactionInstanceID` **[Optional]:** The `InstanceID` of the faction that must have previously owned the unit.
 - `NewOwnerFactionInstanceID` **[Optional]:** The `InstanceID` of the faction that must now own the unit.
@@ -336,8 +326,6 @@ Activates after a unit changes owner.
 
 Activates when a unit is created.
 
-**Optional options**
-
 - `UnitInstanceID` **[Optional]:** The `InstanceID` of the unit that must have been created.
 - `SourceEventInstanceID` **[Optional]:** The `InstanceID` of the authored event that must have produced the result.
 - `Bindings` **[Optional]:** Supports `Unit`.
@@ -351,8 +339,6 @@ Activates when a unit is created.
 ### UnitDestroyed
 
 Activates when a unit is destroyed by any supported destruction path.
-
-**Optional options**
 
 - `UnitInstanceID` **[Optional]:** The `InstanceID` of the unit that must have been destroyed.
 - `Reason` **[Optional]:** Accepts `Direct`, `Arrival`, `Maintenance`, or `Sabotage`.
@@ -368,8 +354,6 @@ Activates when a unit is destroyed by any supported destruction path.
 ### UnitArrived
 
 Activates when a unit finishes movement.
-
-**Optional options**
 
 - `UnitInstanceID` **[Optional]:** The `InstanceID` of the unit that must have arrived.
 - `DestinationInstanceID` **[Optional]:** The `InstanceID` of the destination where the unit must have arrived.
@@ -389,8 +373,6 @@ Activates when a unit finishes movement.
 
 Activates after a space battle resolves.
 
-**Optional options**
-
 - `PlanetInstanceID` **[Optional]:** The `InstanceID` of the planet where combat must have occurred.
 - `AttackerFactionInstanceID` **[Optional]:** The `InstanceID` of the faction that must have attacked.
 - `DefenderFactionInstanceID` **[Optional]:** The `InstanceID` of the faction that must have defended.
@@ -407,8 +389,6 @@ Activates after a space battle resolves.
 ### BombardmentCompleted
 
 Activates after bombardment resolves.
-
-**Optional options**
 
 - `PlanetInstanceID` **[Optional]:** The `InstanceID` of the planet that must have been bombarded.
 - `AttackerFactionInstanceID` **[Optional]:** The `InstanceID` of the faction that must have bombarded the planet.
@@ -429,8 +409,6 @@ Activates after bombardment resolves.
 ### PlanetaryAssaultCompleted
 
 Activates after a planetary assault resolves.
-
-**Optional options**
 
 - `PlanetInstanceID` **[Optional]:** The `InstanceID` of the planet where the assault must have occurred.
 - `AttackerFactionInstanceID` **[Optional]:** The `InstanceID` of the faction that must have launched the assault.
@@ -455,8 +433,6 @@ Activates after a duel resolves.
 Actions run synchronously before mission processing continues. When another event requests the
 duel, `HasEventActivated` and `IsEventComplete` can observe that event's committed activation and
 completion state.
-
-**Optional options**
 
 - `FirstOfficerInstanceID` **[Optional]:** The `InstanceID` of the first officer who must have participated in the duel.
 - `SecondOfficerInstanceID` **[Optional]:** The `InstanceID` of the second officer who must have participated in the duel.
@@ -485,37 +461,11 @@ completion state.
 </Triggers>
 ```
 
-### MissionStarted
-
-Activates after a mission is created and its participants are dispatched. For a remote mission,
-this occurs before its participants arrive at the target.
-
-**Optional options**
-
-- `MissionTypeID` **[Optional]:** The mission type that must have started.
-- `SourceEventInstanceID` **[Optional]:** The `InstanceID` of the authored event that must have started the mission.
-- `Participants` **[Optional]:** Activates when any main or decoy participant matches any direct
-  `SelectOfficers` or `SelectSpecialForces` selector. These selectors support `InstanceID`,
-  `OwnerFactionInstanceID`, and `PlanetInstanceID`; `SelectOfficers` also supports `IsCaptured`.
-- `Bindings` **[Optional]:** Supports `Mission`, `MissionTypeID`, `Location`, and `Participants`.
-
-```xml
-<Triggers>
-  <MissionStarted MissionTypeID="ESPIONAGE">
-    <Participants>
-      <SelectOfficers InstanceID="LUKE_SKYWALKER"/>
-    </Participants>
-  </MissionStarted>
-</Triggers>
-```
-
 ## Manufacturing
 
 ### ManufacturingCompleted
 
 Activates when a manufactured unit is deployed.
-
-**Optional options**
 
 - `FactionInstanceID` **[Optional]:** The `InstanceID` of the faction that must have completed manufacturing.
 - `UnitInstanceID` **[Optional]:** The `InstanceID` of the unit that must have been deployed.

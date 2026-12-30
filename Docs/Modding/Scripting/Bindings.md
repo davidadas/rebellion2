@@ -10,8 +10,7 @@ in the save game. A binding's `As` value is its exact name. Every option that co
 must use that same name exactly.
 
 An explicit `OfficerInstanceID`, `PlanetInstanceID`, or scene-node binding resolves retained
-inactive objects as well as active objects. Collection selectors remain active-only unless they set
-`IncludeInactive="true"`.
+inactive objects as well as active objects. See [selectors](Selectors.md) for collection filters.
 
 ## Top-level bindings
 
@@ -20,10 +19,9 @@ event evaluation. Bindings are resolved before schedules, so recurring `Until` c
 consume them. In a triggered event, top-level bindings are resolved after trigger bindings and may
 use those results.
 
-When `From` is used, its selector must resolve exactly one scene node. Resolving no nodes or
-multiple nodes raises a runtime authoring error.
-
-**Required options**
+A `From` selector must return a single object. Multiple matches are an error. If there are
+no matches, a recurring event skips that activation and schedules another attempt when due.
+An empty selection is an error for one-time and triggered events.
 
 - `As` **[Required]:** The exact, unique name assigned to the resolved value.
 - Binding source **[Required]:** Provide exactly one:
@@ -32,7 +30,7 @@ multiple nodes raises a runtime authoring error.
     selectors, plus `SelectRandom` and `SelectBinding`.
   - `RollInteger`: Produces an integer from its inclusive `Minimum` and `Maximum`.
   - `RollDouble`: Produces a double from its inclusive `Minimum` and exclusive `Maximum`.
-  - `OfficerRating`: Produces one officer's effective rating.
+  - `SkillRating`: Produces one officer's effective rating.
   - `OfficerForce`: Produces one officer's current Force rank.
   - `PlanetStat`: Produces one current planet statistic.
   - `SelectionCount`: Produces the number of distinct scene nodes returned by its selectors.
@@ -75,7 +73,7 @@ property that an event might compare:
 ```xml
 <Bindings>
   <Bind As="$hanCombat">
-    <OfficerRating OfficerInstanceID="HAN_SOLO" Rating="Combat"/>
+    <SkillRating OfficerInstanceID="HAN_SOLO" Rating="Combat"/>
   </Bind>
   <Bind As="$vaderForce">
     <OfficerForce OfficerInstanceID="DARTH_VADER"/>
@@ -93,7 +91,7 @@ property that an event might compare:
 </Bindings>
 ```
 
-`OfficerRating` options:
+`SkillRating` options:
 
 - Officer source **[Required]:** Provide exactly one:
   - `OfficerInstanceID`: The `InstanceID` of the officer to evaluate.
@@ -122,8 +120,6 @@ property that an event might compare:
 Every trigger accepts an optional `Bindings` collection. Each `Bind` selects one argument from the
 trigger's documented contract and assigns it a name before top-level selection bindings and
 conditionals are evaluated.
-
-**Required options**
 
 - `Argument` **[Required]:** The trigger argument to expose. Each trigger documents its supported arguments.
 - `As` **[Required]:** The exact, unique name assigned to that argument's value.
