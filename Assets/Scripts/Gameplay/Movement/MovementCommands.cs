@@ -1234,6 +1234,7 @@ namespace Rebellion.Gameplay
             if (firstReturnDestination != null)
                 returnLocation = MovementQueries.RequireDestinationPlanet(firstReturnDestination);
 
+            // Different ships in the same orbit have separate travel bonuses and detection rolls.
             var travelGroups = returnGroups
                 .SelectMany(group =>
                     group.Value.Select(unit => (Unit: unit, Destination: group.Key))
@@ -1243,11 +1244,14 @@ namespace Rebellion.Gameplay
                         Origin: move.Unit.GetParentOfType<Planet>(),
                         Position: move.Unit.Movement?.CurrentPosition
                             ?? move.Unit.GetParentOfType<Planet>().GetPosition(),
-                        Destination: MovementQueries.RequireDestinationPlanet(move.Destination)
+                        move.Destination
                     )
                 );
             foreach (var travelGroup in travelGroups)
             {
+                Planet destinationPlanet = MovementQueries.RequireDestinationPlanet(
+                    travelGroup.Key.Destination
+                );
                 List<IMovable> returningGroup = travelGroup.Select(move => move.Unit).ToList();
                 List<ContainerNode> destinations = travelGroup
                     .Select(move => move.Destination)
@@ -1269,17 +1273,13 @@ namespace Rebellion.Gameplay
                         accepted
                         && unit.Movement == null
                         && IsFreePersonnel(unit)
-                        && unit.GetParentOfType<Planet>() == travelGroup.Key.Destination
+                        && unit.GetParentOfType<Planet>() == destinationPlanet
                     )
                         immediatePersonnel.Add(unit);
                 }
 
                 if (immediatePersonnel.Count > 0)
-                    ResolvePersonnelEncounters(
-                        immediatePersonnel,
-                        travelGroup.Key.Destination,
-                        results
-                    );
+                    ResolvePersonnelEncounters(immediatePersonnel, destinationPlanet, results);
             }
 
             return strandedUnits.Distinct().ToList();

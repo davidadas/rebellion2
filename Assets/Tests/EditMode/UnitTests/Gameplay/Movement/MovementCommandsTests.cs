@@ -5545,6 +5545,75 @@ namespace Rebellion.Tests.Gameplay
             );
         }
 
+        [TestCase(true, 1)]
+        [TestCase(true, 2)]
+        [TestCase(false, 1)]
+        [TestCase(false, 2)]
+        public void ProcessTick_ReturnCarrierScrapped_UsesOriginalPartiesForDetection(
+            bool sameShip,
+            int fleetTicks
+        )
+        {
+            var (game, missionPlanet, home, movement) = BuildBlockadeScene(new FixedRNG(0));
+            ConfigurePersonnelTransitEncounter(game, evasionProbability: 100);
+            // The pair can evade detection together. Only the novice is detected when alone.
+            game.Config.ProbabilityTables.Mission.FoilFlatScoreAdjustment = 0;
+            game.Config.ProbabilityTables.Mission.Foil = new Dictionary<int, int>
+            {
+                { 0, 100 },
+                { 50, 0 },
+            };
+            Fleet fleet = EntityFactory.CreateFleet("return-fleet", "empire");
+            game.AttachNode(fleet, home);
+            CapitalShip spare = CreateMovableCapitalShip("spare");
+            CapitalShip doomed = CreateMovableCapitalShip("doomed");
+            game.AttachNode(spare, fleet);
+            game.AttachNode(doomed, fleet);
+            Officer spy = EntityFactory.CreateOfficer("spy", "empire");
+            Officer novice = EntityFactory.CreateOfficer("novice", "empire");
+            spy.Ratings[SkillRating.Espionage] = 100;
+            novice.Ratings[SkillRating.Espionage] = 0;
+            spy.MissionReturnParentInstanceID = sameShip ? doomed.InstanceID : spare.InstanceID;
+            novice.MissionReturnParentInstanceID = doomed.InstanceID;
+            foreach (Officer officer in new[] { spy, novice })
+            {
+                officer.IsMain = true;
+                officer.MissionReturnLocationInstanceID = home.InstanceID;
+                game.AttachNode(officer, missionPlanet);
+            }
+
+            movement.ReturnFromMission(
+                new IMissionParticipant[] { spy, novice },
+                Array.Empty<IMovable>(),
+                out _,
+                new List<GameResult>()
+            );
+            game.MoveNode(missionPlanet.GetChildren<Fleet>().Single(), home);
+            TestMovement.AdvanceTo(spy.Movement, spy.Movement.TransitTicks - 2);
+            TestMovement.AdvanceTo(novice.Movement, novice.Movement.TransitTicks - 2);
+            fleet.Movement = TestMovement.Create(
+                fleetTicks,
+                destinationPlanetInstanceID: home.InstanceID
+            );
+            doomed.IsAutoscrapRequested = true;
+            var results = new GameResultBus();
+            using var observer = new MovementObserver(game, movement, new MovementQueries(game));
+            observer.Connect(results);
+            var processor = new MovementTickProcessor(movement);
+            for (int tick = 0; tick < 2; tick++)
+            {
+                game.CurrentTick++;
+                results.Publish(processor.ProcessTick(game));
+            }
+
+            Assert.AreSame(spare, spy.GetParent());
+            Assert.AreSame(spare, novice.GetParent());
+            Assert.IsNull(spy.Movement);
+            Assert.IsNull(novice.Movement);
+            Assert.Zero(spy.InjuryPoints);
+            Assert.AreEqual(sameShip ? 0 : 1, novice.InjuryPoints);
+        }
+
         [Test]
         public void ProcessTick_ReturnGroupSplitAcrossPlanets_UsesEachDestination()
         {
