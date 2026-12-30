@@ -40,6 +40,21 @@ internal sealed class ContentInstallationRegistry
     }
 
     /// <summary>
+    /// Finds the assembly directories that the installer populated, including files now missing.
+    /// </summary>
+    /// <param name="contentRoot">The installed content directory.</param>
+    /// <returns>Absolute assembly folders from the package file receipts.</returns>
+    internal static HashSet<string> GetInstalledAssemblyDirectories(string contentRoot)
+    {
+        string root = ContentFileResolver.ResolveModsRootPath(contentRoot);
+        return (Read(contentRoot).Packages ?? Array.Empty<InstalledModPackage>())
+            .SelectMany(package => package?.Files ?? Array.Empty<InstalledModFile>())
+            .Where(file => file?.Path?.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) == true)
+            .Select(file => Path.GetDirectoryName(Path.Combine(root, file.Path)))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
     /// Publishes a complete installation snapshot atomically under the installer's publication lease.
     /// </summary>
     /// <param name="contentRoot">The installed content directory.</param>

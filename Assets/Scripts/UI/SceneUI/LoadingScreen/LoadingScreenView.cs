@@ -395,6 +395,19 @@ public sealed class LoadingScreenView : MonoBehaviour
     }
 
     /// <summary>
+    /// Leaves the running process before a different set of mods can execute.
+    /// </summary>
+    internal void ShowRestartRequired()
+    {
+        presentationState = PresentationState.TerminalFailure;
+        ShowFailureText(
+            "RESTART REQUIRED",
+            "Mod selection saved. Restart the game to apply the code changes."
+        );
+        ShowContinueButton("QUIT");
+    }
+
+    /// <summary>
     /// Presents a startup failure with an explicit exit action.
     /// </summary>
     /// <param name="details">The startup error and recovery instructions.</param>

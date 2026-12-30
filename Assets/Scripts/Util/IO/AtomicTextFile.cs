@@ -94,8 +94,28 @@ namespace Rebellion.Util.IO
         {
             if (getContents == null)
                 throw new ArgumentNullException(nameof(getContents));
+            UpdateIfReady(path, () => getContents() ?? string.Empty);
+        }
+
+        /// <summary>
+        /// Publishes a document only when the caller can complete the change under the lease.
+        /// </summary>
+        /// <param name="path">The destination document path.</param>
+        /// <param name="getContents">Returns the updated document or null to leave the file untouched.</param>
+        public static void UpdateIfReady(string path, Func<string> getContents)
+        {
+            if (getContents == null)
+                throw new ArgumentNullException(nameof(getContents));
             string destination = Path.GetFullPath(path);
-            WithPublicationLock(destination, () => WriteAllText(destination, getContents()));
+            WithPublicationLock(
+                destination,
+                () =>
+                {
+                    string contents = getContents();
+                    if (contents != null)
+                        WriteAllText(destination, contents);
+                }
+            );
         }
 
         /// <summary>

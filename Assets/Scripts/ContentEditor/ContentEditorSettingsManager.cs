@@ -94,6 +94,12 @@ public sealed class ContentEditorSettingsManager
         Update(settings => settings.AlphaNoticeAcknowledged = true);
 
     /// <summary>
+    /// Remembers the C# compatibility notice for this editor profile.
+    /// </summary>
+    internal void AcknowledgeCodeNotice() =>
+        Update(settings => settings.CodeNoticeAcknowledged = true);
+
+    /// <summary>
     /// Reads the latest preferences and atomically replaces their file after one change.
     /// </summary>
     /// <param name="change">The preference update.</param>
@@ -162,6 +168,7 @@ public sealed class ContentEditorSettings
     public float Zoom = 1;
     public float Split = 0.205f;
     public bool AlphaNoticeAcknowledged;
+    public bool CodeNoticeAcknowledged;
     public string ImageImportDirectory;
     public string[] ProjectFolders = Array.Empty<string>();
 

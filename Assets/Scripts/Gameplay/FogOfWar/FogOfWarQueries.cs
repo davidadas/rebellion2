@@ -178,7 +178,8 @@ namespace Rebellion.Gameplay
 
             foreach (PlanetSector masterSector in _game.Galaxy.GetChildren<PlanetSector>())
             {
-                PlanetSector viewSector = (PlanetSector)masterSector.CreateCopy();
+                PlanetSector viewSector = (PlanetSector)
+                    masterSector.CreateCopy(includeModData: false);
                 viewSector.SetProjectedSectorSuppression(
                     masterSector.GetSectorSuppressionDivisor()
                 );
@@ -258,7 +259,11 @@ namespace Rebellion.Gameplay
                     )
                     {
                         Mission viewMission = (Mission)
-                            mission.CreateCopy(recursive: true, includeDisabled: true);
+                            mission.CreateCopy(
+                                recursive: true,
+                                includeDisabled: true,
+                                includeModData: false
+                            );
                         viewMission.SetParent(viewPlanet);
                         viewPlanet.AddChild(viewMission);
                     }
@@ -550,7 +555,7 @@ namespace Rebellion.Gameplay
             if (masterPlanet.GetType() == typeof(Planet))
                 return masterPlanet.CreateProjection();
 
-            Planet viewPlanet = (Planet)masterPlanet.CreateCopy();
+            Planet viewPlanet = (Planet)masterPlanet.CreateCopy(includeModData: false);
             viewPlanet.SetChildren(
                 Enumerable.Empty<Fleet>(),
                 Enumerable.Empty<Officer>(),

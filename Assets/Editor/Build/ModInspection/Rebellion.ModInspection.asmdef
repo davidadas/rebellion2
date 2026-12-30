@@ -1,0 +1,16 @@
+{
+    "name": "Rebellion.ModInspection",
+    "references": [
+        "ContentPackEditorAssembly",
+        "Rebellion.Sessions"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "Mono.Cecil.dll"
+    ],
+    "autoReferenced": false,
+    "noEngineReferences": true
+}
