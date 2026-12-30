@@ -28,6 +28,40 @@ namespace Rebellion.Tests.ContentEditor.EventScript
         }
 
         [Test]
+        public void Fields_GeneratedEventSchema_ExposesAllRuntimeBindingsAndAcceptsRankArguments()
+        {
+            var triggers = catalog.Child(catalog.EventType, "Triggers");
+            var argumentType = (XmlSchemaSimpleType)
+                schemas.GlobalTypes[new System.Xml.XmlQualifiedName("TriggerArgumentType")];
+            var names = ((XmlSchemaSimpleTypeRestriction)argumentType.Content)
+                .Facets.OfType<XmlSchemaEnumerationFacet>()
+                .Select(facet => facet.Value)
+                .ToArray();
+            var choices = catalog.Fields(triggers.Type);
+            CollectionAssert.AreEquivalent(
+                typeof(GameTrigger)
+                    .Assembly.GetTypes()
+                    .Where(type => !type.IsAbstract && typeof(GameTrigger).IsAssignableFrom(type))
+                    .Select(type => type.Name.Substring(0, type.Name.Length - "Trigger".Length)),
+                choices.Select(choice => choice.Name)
+            );
+            foreach (var choice in choices)
+                CollectionAssert.IsSubsetOf(
+                    Rebellion
+                        .Gameplay.Scripting.GameTriggerMatcher.GetArgumentsByName(choice.Name)
+                        .Keys,
+                    names
+                );
+
+            var draft = MakeDraft(
+                "<Triggers><OfficerRankChanged Rank='Admiral'><Bindings>"
+                    + "<Bind Argument='Rank' As='$rank'/><Bind Argument='PreviousRank' As='$before'/>"
+                    + "</Bindings></OfficerRankChanged></Triggers>"
+            );
+            Assert.That(Deserialize(draft).Triggers.Single().Bindings.Count, Is.EqualTo(2));
+        }
+
+        [Test]
         public void Add_RankTriggers_OffersBothAndPreservesSharedOfficerBinding()
         {
             EventScriptAuthoring draft = MakeDraft(

@@ -229,6 +229,9 @@ jobs:
           sudo apt-get install --yes ripgrep
           dotnet tool restore
 
+      - name: Verify generated result subscriptions
+        run: dotnet run --project Tools/ResultContracts -- --check
+
       - name: Format check
         run: dotnet csharpier check Assets/
 

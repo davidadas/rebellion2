@@ -437,7 +437,7 @@ Activates when a unit finishes movement.
 - `UnitInstanceID` **[Optional]:** The `InstanceID` of the unit that must have arrived.
 - `DestinationInstanceID` **[Optional]:** The `InstanceID` of the destination where the unit must have arrived.
 - `SourceEventInstanceID` **[Optional]:** The `InstanceID` of the authored event that must have produced the result.
-- `Bindings` **[Optional]:** Supports `Unit`, `Destination`, and `MovementGroupID`.
+- `Bindings` **[Optional]:** Supports `Unit`, `Destination`, `OffMapDestination`, and `MovementGroupID`.
 
 ```xml
 <Triggers>
@@ -573,6 +573,20 @@ this occurs before its participants arrive at the target.
 ```
 
 ## Manufacturing
+
+### ManufacturingIdle
+
+Activates when a production queue becomes idle. Filter by `ProductionPlanetInstanceID`,
+`FactionInstanceID`, or `ManufacturingType` (`Ship`, `Troop`, or `Building`).
+The binding arguments are `ProductionPlanet`, `Faction`, and `ManufacturingType`.
+
+```xml
+<Triggers>
+  <ManufacturingIdle FactionInstanceID="FNALL1" ManufacturingType="Ship">
+    <Bindings><Bind Argument="ProductionPlanet" As="$shipyard"/></Bindings>
+  </ManufacturingIdle>
+</Triggers>
+```
 
 ### ManufacturingCompleted
 

@@ -289,17 +289,7 @@ internal sealed class ContentEventReferences
         string name = trigger.Name.LocalName;
         if (triggerArguments.TryGetValue(name, out IReadOnlyDictionary<string, Type> arguments))
             return arguments;
-        Type type = SerializationMetadata
-            .GetTypes(name)
-            .FirstOrDefault(candidate =>
-                !candidate.IsAbstract && typeof(GameTrigger).IsAssignableFrom(candidate)
-            );
-        arguments =
-            type == null
-                ? new Dictionary<string, Type>()
-                : GameTriggerMatcher.GetBindingArguments(
-                    (GameTrigger)Activator.CreateInstance(type)
-                );
+        arguments = GameTriggerMatcher.GetArgumentsByName(name);
         triggerArguments.Add(name, arguments);
         return arguments;
     }

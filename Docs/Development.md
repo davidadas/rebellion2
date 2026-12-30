@@ -55,3 +55,53 @@ The Create Mission planet preview displays the full-resolution `PlanetIconPath`
 artwork inside a centered 37 × 37 layout area. A 37 × 37 icon fills the area
 at its native size. Higher-resolution replacements fit the same area, preserving
 their aspect ratio and point sampling.
+
+## Exposing simulation results to events
+
+Add `ScriptResult` to a `GameResult` in the game assembly. Give each exported
+property a `ScriptField` with a stable binding name and an optional filter name.
+For example, the idle queue result declares its production planet like this.
+
+```csharp
+[ScriptResult("ManufacturingIdle")]
+public class ManufacturingIdleResult : GameResult
+{
+    [ScriptField("ProductionPlanet", "ProductionPlanetInstanceID")]
+    public Planet ProductionPlanet { get; set; }
+
+    [ScriptField("Faction", "FactionInstanceID")]
+    public Faction Faction { get; set; }
+
+    [ScriptField("ManufacturingType", "ManufacturingType")]
+    public ManufacturingType ManufacturingType { get; set; }
+}
+```
+
+A single argument exposes a binding only. Pass `null` as the first argument for
+a filter without a binding. The generator compares node references by instance ID
+and scalar fields by equality. Every subscription supports `SourceEventInstanceID`.
+Unmarked members stay private to the simulation. Keep the external names stable
+when renaming C# members. Result timing and the meaning of each exported value are
+also part of the modding API.
+
+For a derived value, annotate a static method on `GameTriggerMatcher` that takes
+one result and returns the value. For a rule that needs campaign state, set
+`Predicate = true`, declare extra inputs with `ScriptFilter`, and add a typed
+`Qualifies` overload. See `ForceProgressionResult` for a threshold crossing.
+
+From the game repository, run the following with the matching media checkout.
+
+```bash
+./build.sh contracts ../rebellion2-media/Content/Application/Schemas/game-events.xsd
+./build.sh contracts ../rebellion2-media/Content/Application/Schemas/game-events.xsd --check
+```
+
+Commit both generated C# files and the media schema together with the source change.
+Reinstall the schema for local editor tests. The generator only replaces the marked
+schema sections. It reuses existing enum simple types, so define a matching XSD type
+when introducing a new enum. The XML classes preserve existing event files and
+provide typed filters. Gameplay reads result members through compiled accessors.
+
+With no schema path the command generates just C#. The standalone build regenerates
+C# and the installed schema when present. CI checks the committed C# without
+requiring private media. Media tests check the editor schema against the runtime.

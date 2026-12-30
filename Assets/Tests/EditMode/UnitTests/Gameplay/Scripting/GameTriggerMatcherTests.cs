@@ -18,6 +18,73 @@ namespace Rebellion.Tests.Gameplay.Scripting
     public class GameTriggerMatcherTests
     {
         [Test]
+        public void GetBindingArguments_GeneratedSubscriptions_RoundTripAndOmitPrivateFields()
+        {
+            GameEvent definition = new()
+            {
+                Triggers = typeof(GameTrigger)
+                    .Assembly.GetTypes()
+                    .Where(type => !type.IsAbstract && typeof(GameTrigger).IsAssignableFrom(type))
+                    .Select(type => (GameTrigger)Activator.CreateInstance(type))
+                    .ToList(),
+            };
+            foreach (GameTrigger trigger in definition.Triggers)
+                trigger.SourceEventInstanceID = "origin";
+
+            GameEvent restored = SerializationHelper.Deserialize<GameEvent>(
+                SerializationHelper.Serialize(definition)
+            );
+
+            CollectionAssert.AreEqual(
+                definition.Triggers.Select(trigger => trigger.GetType()),
+                restored.Triggers.Select(trigger => trigger.GetType())
+            );
+            foreach (GameTrigger trigger in restored.Triggers)
+            {
+                Assert.AreEqual("origin", trigger.SourceEventInstanceID);
+                Assert.IsTrue(typeof(GameResult).IsAssignableFrom(trigger.ResultType));
+                var arguments = GameTriggerMatcher.GetBindingArguments(trigger);
+                Assert.IsFalse(arguments.ContainsKey(nameof(GameResult.ReportContext)));
+                Assert.IsFalse(arguments.ContainsKey(nameof(GameResult.Tick)));
+            }
+        }
+
+        [Test]
+        public void Matches_ManufacturingIdle_FiltersSourceAndEntityAndResolvesTypedArguments()
+        {
+            var trigger = new ManufacturingIdleTrigger
+            {
+                ProductionPlanetInstanceID = "base",
+                ManufacturingType = ManufacturingType.Troop,
+                SourceEventInstanceID = "order",
+            };
+            var result = new ManufacturingIdleResult
+            {
+                ProductionPlanet = new Planet { InstanceID = "base" },
+                ManufacturingType = ManufacturingType.Troop,
+                SourceEventInstanceID = "order",
+            };
+            Assert.IsTrue(GameTriggerMatcher.Matches(trigger, result));
+            result.SourceEventInstanceID = "other";
+            Assert.IsFalse(GameTriggerMatcher.Matches(trigger, result));
+            result.SourceEventInstanceID = "order";
+            result.ManufacturingType = ManufacturingType.Ship;
+            Assert.IsFalse(GameTriggerMatcher.Matches(trigger, result));
+            trigger.ManufacturingType = null;
+            result.ProductionPlanet = null;
+            Assert.IsFalse(GameTriggerMatcher.Matches(trigger, result));
+            Assert.IsFalse(GameTriggerMatcher.Matches(trigger, new ManufacturingDeployedResult()));
+            var arguments = GameTriggerMatcher.GetArgumentsByName("ManufacturingIdle");
+            Assert.AreEqual(typeof(Planet), arguments["ProductionPlanet"]);
+            Assert.AreEqual(typeof(ManufacturingType), arguments["ManufacturingType"]);
+            Assert.AreEqual(
+                ManufacturingType.Ship,
+                GameTriggerArguments.Get(trigger.ResultType, "ManufacturingType").Resolve(result)
+            );
+            Assert.IsEmpty(GameTriggerMatcher.GetArgumentsByName("GameResult"));
+        }
+
+        [Test]
         public void Matches_PlanetOwnershipChangedTrigger_AppliesOwnershipFilters()
         {
             PlanetOwnershipChangedTrigger trigger = new PlanetOwnershipChangedTrigger

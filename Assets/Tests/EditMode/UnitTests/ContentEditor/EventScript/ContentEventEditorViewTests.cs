@@ -1253,7 +1253,9 @@ namespace Rebellion.Tests.ContentEditor.EventScript
                 .GetComponentInChildren<TMP_Dropdown>();
             Assert.That(
                 argument.options.Skip(1).Select(option => option.text.Split('·')[0].Trim()),
-                Is.EquivalentTo(new[] { "Unit", "Destination", "Movement group ID" })
+                Is.EquivalentTo(
+                    new[] { "Unit", "Destination", "Off map destination", "Movement group ID" }
+                )
             );
         }
 
