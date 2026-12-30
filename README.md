@@ -82,17 +82,23 @@ The first phase of the project (parity with the original game + QoL upgrades) is
 
 ## Documentation
 
-Browse the [community wiki](https://github.com/davidadas/rebellion2/wiki) or edit a guide directly on GitHub.
+Browse the [community wiki](https://github.com/davidadas/rebellion2/wiki). Sign in to GitHub and choose **Edit** to improve a guide.
 
-- **Players** · [Install mods](https://github.com/davidadas/rebellion2/wiki/Installing-mods) ·
+- **Play** · [Your first campaign](https://github.com/davidadas/rebellion2/wiki/Your-first-campaign) ·
+  [Multiplayer](https://github.com/davidadas/rebellion2/wiki/Multiplayer)
+- **Get help** · [Troubleshooting](https://github.com/davidadas/rebellion2/wiki/Troubleshooting) ·
   [Load a modded save](https://github.com/davidadas/rebellion2/wiki/Loading-a-modded-save)
-- **Mod authors** · [Create a mod](https://github.com/davidadas/rebellion2/wiki/Creating-a-mod) ·
-  [Create a campaign event](https://github.com/davidadas/rebellion2/wiki/Creating-an-event) ·
-  [Build a C# mod](https://github.com/davidadas/rebellion2/wiki/Building-a-code-mod)
-- **Reference** · [Content packs](Docs/Modding/Index.md) ·
-  [Event XML](Docs/Modding/Scripting/Events/Index.md) ·
-  [C# API](Docs/Modding/Scripting/Index.md#c-gameplay-mods)
-- **Contributors** · [Development setup](Docs/Development.md)
+- **Use mods** · [Install and enable mods](https://github.com/davidadas/rebellion2/wiki/Installing-mods) ·
+  [Conflicts and load order](https://github.com/davidadas/rebellion2/wiki/Mod-conflicts)
+- **Make mods** · [Create a mod](https://github.com/davidadas/rebellion2/wiki/Creating-a-mod) ·
+  [Create an event](https://github.com/davidadas/rebellion2/wiki/Creating-an-event) ·
+  [Share a mod](https://github.com/davidadas/rebellion2/wiki/Sharing-a-mod)
+
+[Development setup](Docs/Development.md) · [Content packs](Docs/Modding/Index.md) ·
+[Event XML](Docs/Modding/Scripting/Events/Index.md)
+
+**Development builds only** · [Build a C# mod](https://github.com/davidadas/rebellion2/wiki/Building-a-code-mod) ·
+[C# API](Docs/Modding/Scripting/Index.md#c-gameplay-mods)
 
 Game assets and generated UI artifacts live outside this source repository. Development checkouts
 use the separate `rebellion2-media` repository and the ignored asset directories described in the
