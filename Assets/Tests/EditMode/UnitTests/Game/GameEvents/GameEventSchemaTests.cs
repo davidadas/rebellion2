@@ -1,7 +1,10 @@
+using System;
 using System.IO;
+using System.Linq;
 using System.Xml;
 using System.Xml.Schema;
 using NUnit.Framework;
+using Rebellion.Game.Scripting;
 using Rebellion.Game.Units;
 using UnityEngine;
 
@@ -11,6 +14,49 @@ namespace Rebellion.Tests.Game.GameEvents
     [Category("RequiresMedia")]
     public sealed class GameEventSchemaTests
     {
+        [Test]
+        public void Validate_StandaloneResultFilters_OfferOnlySupportedEnumValues()
+        {
+            XmlSchemaSet schema = new();
+            schema.Add(
+                null,
+                Path.Combine(
+                    Application.dataPath,
+                    "Content",
+                    "Application",
+                    "Schemas",
+                    "game-events.xsd"
+                )
+            );
+            schema.Compile();
+            foreach (var contract in ResultContract.All.Values)
+            {
+                var type = (XmlSchemaComplexType)
+                    schema.GlobalTypes[new XmlQualifiedName(contract.Name + "TriggerType")];
+                foreach (var filter in contract.Filters)
+                {
+                    var valueType = filter.Value.Type;
+                    if (!valueType.IsEnum)
+                        continue;
+                    var field = (XmlSchemaAttribute)
+                        type.AttributeUses[new XmlQualifiedName(filter.Key)];
+                    var restriction = (XmlSchemaSimpleTypeRestriction)
+                        field.AttributeSchemaType.Content;
+                    // Idle queues exist only for actual production categories.
+                    var expected = Enum.GetNames(valueType)
+                        .Where(name =>
+                            valueType != typeof(ManufacturingType)
+                            || name != nameof(ManufacturingType.None)
+                        );
+                    CollectionAssert.AreEquivalent(
+                        expected,
+                        restriction.Facets.OfType<XmlSchemaEnumerationFacet>().Select(f => f.Value),
+                        contract.Name + "." + filter.Key
+                    );
+                }
+            }
+        }
+
         /// <summary>
         /// Verifies that the category is optional and accepts only supported classifications.
         /// </summary>

@@ -26,7 +26,7 @@ Activates after a planet changes owner.
 - `PlanetInstanceID` **[Optional]:** The `InstanceID` of the planet that must have changed ownership.
 - `PreviousOwnerFactionInstanceID` **[Optional]:** The `InstanceID` of the faction that must have previously owned the planet.
 - `NewOwnerFactionInstanceID` **[Optional]:** The `InstanceID` of the faction that must now own the planet.
-- `Reason` **[Optional]:** Accepts `None` or `PopularSupport`.
+- `Reason` **[Optional]:** Accepts `None`, `PopularSupport`, `GarrisonRemoved`, or `Assault`.
 - `SourceEventInstanceID` **[Optional]:** The `InstanceID` of the authored event that must have produced the result.
 - `Bindings` **[Optional]:** Supports `Planet`, `PreviousOwner`, `NewOwner`, and `Reason`.
 
@@ -207,7 +207,7 @@ Activates when a mission completes.
 
 - `MissionTypeID` **[Optional]:** The `TypeID` of the mission that must have completed.
 - `Outcome` **[Optional]:** Accepts `Success`, `Failed`, or `Foiled`.
-- `CompletionReason` **[Optional]:** Accepts `None`, `Success`, `Failure`, `Foiled`, `TargetUnavailable`, `TargetChangedSides`, `NoResearchFacilities`, `ResearchProgress`, or `ResearchBreakthrough`.
+- `CompletionReason` **[Optional]:** Accepts `None`, `Success`, `Failure`, `Foiled`, `TargetUnavailable`, `TargetChangedSides`, `NoResearchFacilities`, `ResearchProgress`, `ResearchBreakthrough`, or `UprisingProgress`.
 - `SourceEventInstanceID` **[Optional]:** The `InstanceID` of the authored event that must have produced the result.
 - `Bindings` **[Optional]:** Supports `Mission`, `MissionName`, `MissionTypeID`, `TargetName`, `Location`, `ReturnDestination`, `Participants`, `Outcome`, `CompletionReason`, and `CanContinue`.
 - `Participants` **[Optional]:** Activates when any actual mission participant matches any direct
@@ -420,7 +420,7 @@ Activates when a unit is destroyed by any supported destruction path.
 **Optional options**
 
 - `UnitInstanceID` **[Optional]:** The `InstanceID` of the unit that must have been destroyed.
-- `Reason` **[Optional]:** Accepts `Direct`, `Arrival`, `Maintenance`, or `Sabotage`.
+- `Reason` **[Optional]:** Accepts `Direct`, `Arrival`, `Maintenance`, `Sabotage`, `Combat`, or `Detection`.
 - `SourceEventInstanceID` **[Optional]:** The `InstanceID` of the authored event that must have produced the result.
 - `Bindings` **[Optional]:** Supports `Unit`, `DestroyedBy`, `Context`, and `Reason`.
 
