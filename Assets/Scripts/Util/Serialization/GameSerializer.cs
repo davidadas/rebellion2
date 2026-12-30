@@ -1179,8 +1179,14 @@ namespace Rebellion.Util.Serialization
             {
                 if (reader.NodeType == XmlNodeType.Element)
                 {
-                    string elementName = reader.Name;
+                    // A record owns its element names, including aliases shared with persistable types.
+                    if (typeof(IXmlAttributeRecord).IsAssignableFrom(elementType))
+                    {
+                        collection.Add(ReadValue(elementType, reader, settings));
+                        continue;
+                    }
 
+                    string elementName = reader.Name;
                     bool usesReadAlias = ReflectionHelper
                         .GetPersistableTypes(elementName)
                         .Any(type =>
@@ -1201,8 +1207,6 @@ namespace Rebellion.Util.Serialization
                     else if (persistableMap.TryGetValue(elementName, out Type mappedType))
                         actualElementType = mappedType;
 
-                    if (typeof(IXmlAttributeRecord).IsAssignableFrom(elementType))
-                        actualElementType = elementType;
                     object value = ReadValue(actualElementType, reader, settings);
                     collection.Add(value);
                 }
