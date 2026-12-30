@@ -316,7 +316,7 @@ namespace Rebellion.Gameplay
             if (commandTarget is Planet planet)
             {
                 return planet
-                    .GetAssignedUnits<Officer>(recursive: true)
+                    .GetChildren<Officer>(recursive: true)
                     .Where(officer => officer.GetParentOfType<Fleet>() == null);
             }
 

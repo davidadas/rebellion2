@@ -63,14 +63,11 @@ A moving unit is assigned to its destination before it arrives. Use
 for passengers aboard a ship. Passengers stay aboard when the ship travels.
 Fleet rosters used for combat exclude ships that have yet to join the fleet.
 
-Use `GetAssignedUnits<T>()` for reservations and lists that include incoming
-units or unfinished construction. When forecasting a battle, check that
-both a passenger and its carrier will arrive in time. The AI uses the
-faction's observations for enemy forces.
-
-The REB0020 lint rule flags direct unit lookups through `GetChildren` in
-gameplay, AI, UI, missions, messages and results. Choose the query that
-matches what the caller needs.
+`GetChildren<T>()` includes incoming units and unfinished construction.
+Use that full list for capacity reservations. The AI estimates orbital
+defense from the faction's observations, combining fleets that will be
+present when the attacker arrives. A shipboard officer must arrive in
+time along with the ship to take command.
 
 ## Intelligence arrival estimates
 

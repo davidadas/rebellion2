@@ -697,7 +697,7 @@ internal sealed class BattleAlertWindowProjector
         if (planet == null)
             return;
 
-        foreach (Fleet fleet in planet.GetStationedUnits<Fleet>())
+        foreach (Fleet fleet in planet.GetChildren<Fleet>())
             AddFleet(rows, fleet, ownerInstanceId, addedFleetIds, uiContext);
 
         AddPlanetStarfighterRows(rows, planet, ownerInstanceId, uiContext);
@@ -719,7 +719,7 @@ internal sealed class BattleAlertWindowProjector
     {
         foreach (
             Starfighter fighter in planet
-                .GetStationedUnits<Starfighter>()
+                .GetChildren<Starfighter>()
                 .Where(fighter =>
                     fighter.GetOwnerInstanceID() == ownerInstanceId && IsActiveStarfighter(fighter)
                 )
@@ -780,8 +780,11 @@ internal sealed class BattleAlertWindowProjector
         if (planet == null)
             return;
 
-        foreach (ISceneNode child in planet.GetSurfaceAssets())
+        foreach (ISceneNode child in planet.GetChildren())
         {
+            if (child is Fleet or Starfighter || !ShouldIncludePendingUnit(child))
+                continue;
+
             rows.Add(
                 new BattleAlertRowRenderData(
                     child.GetDisplayName(),

@@ -162,10 +162,7 @@ namespace Rebellion.AI.Proposals
             Fleet fleet = node.GetParentOfType<Fleet>();
             if (fleet?.IsInCombat == true || fleet?.RoleType == FleetRoleType.Colonization)
                 return false;
-            if (
-                unit is CapitalShip ship
-                && ship.GetAssignedUnits<IMovable>(includeDisabled: true).Any()
-            )
+            if (unit is CapitalShip ship && ship.GetChildren<IMovable>(includeDisabled: true).Any())
                 return false;
             if (
                 unit is Building building

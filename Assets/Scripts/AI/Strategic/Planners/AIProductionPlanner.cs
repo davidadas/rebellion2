@@ -2875,7 +2875,7 @@ namespace Rebellion.AI.Planners
                     .Count(regiment => regiment.GetTypeID() == typeId);
             else if (typeof(T) == typeof(CapitalShip))
                 count = fleet
-                    .GetAssignedUnits<CapitalShip>()
+                    .GetChildren<CapitalShip>()
                     .Count(capitalShip => capitalShip.GetTypeID() == typeId);
 
             _fleetUnitCounts.Add(key, count);

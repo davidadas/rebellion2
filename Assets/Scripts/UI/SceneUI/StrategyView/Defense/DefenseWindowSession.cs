@@ -345,16 +345,16 @@ internal sealed class DefenseWindowSession
         return tab switch
         {
             DefenseWindowTab.Personnel => planet
-                .GetAssignedUnits<Officer>()
+                .GetChildren<Officer>()
                 .Cast<ISceneNode>()
-                .Concat(planet.GetAssignedUnits<SpecialForces>().Cast<ISceneNode>())
+                .Concat(planet.GetChildren<SpecialForces>().Cast<ISceneNode>())
                 .ToList(),
             DefenseWindowTab.Regiments => planet
-                .GetAssignedUnits<Regiment>()
+                .GetChildren<Regiment>()
                 .Cast<ISceneNode>()
                 .ToList(),
             DefenseWindowTab.Starfighters => planet
-                .GetAssignedUnits<Starfighter>()
+                .GetChildren<Starfighter>()
                 .Cast<ISceneNode>()
                 .ToList(),
             DefenseWindowTab.Shields => GetBuildings(planet, true),
@@ -429,7 +429,7 @@ internal sealed class DefenseWindowSession
     private static List<ISceneNode> GetBuildings(Planet planet, bool shields)
     {
         return planet
-            .GetAssignedUnits<Building>()
+            .GetChildren<Building>()
             .Where(building =>
                 shields
                     ? building.IsShieldGenerator()

@@ -572,7 +572,7 @@ namespace Rebellion.AI.Planners
                 return Enumerable.Empty<CapitalShip>();
 
             return fleet
-                .GetAssignedUnits<CapitalShip>()
+                .GetChildren<CapitalShip>()
                 .Where(ship => ship.HasRole(CapitalShipRole.Transport))
                 .OrderBy(ship => ship.InstanceID, StringComparer.Ordinal);
         }
@@ -1717,7 +1717,7 @@ namespace Rebellion.AI.Planners
 
             foreach (
                 CapitalShip capitalShip in sourceFleet
-                    .GetAssignedUnits<CapitalShip>()
+                    .GetChildren<CapitalShip>()
                     .Where(capitalShip =>
                         CanTransferCapitalShip(
                             context,
@@ -2026,7 +2026,7 @@ namespace Rebellion.AI.Planners
             AIAttackDemand demand = context.GetAttackDemand(targetPlanet, fleet);
             var required = context.GetAttackRegimentRequirements(targetPlanet, fleet, true);
 
-            if (demand == null || fleet?.GetAssignedUnits<CapitalShip>().Any() != true)
+            if (demand == null || fleet?.GetChildren<CapitalShip>().Any() != true)
                 return false;
             var force = context.GetProjectedAttackForce(fleet, targetPlanet);
             return force.Combat > 0

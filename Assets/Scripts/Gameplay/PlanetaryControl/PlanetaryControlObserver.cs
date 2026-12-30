@@ -667,7 +667,7 @@ namespace Rebellion.Gameplay
                     ? null
                     : GetDisplacedOfficers(change);
             List<IMovable> displacedUnits = change
-                .Planet.GetAssignedUnits<IMovable>()
+                .Planet.GetChildren<IMovable>()
                 .Where(unit =>
                     unit.GetOwnerInstanceID() != newOwnerInstanceId
                     && unit is not Fleet

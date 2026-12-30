@@ -630,7 +630,7 @@ namespace Rebellion.AI
                 return Array.Empty<Building>();
             }
             List<Building> candidates = planet
-                .GetAssignedUnits<Building>()
+                .GetChildren<Building>()
                 .Where(building =>
                     building.BuildingType is BuildingType.Mine or BuildingType.Refinery
                     && building.GetOwnerInstanceID() == planet.GetOwnerInstanceID()
@@ -1282,7 +1282,7 @@ namespace Rebellion.AI
                 IsInfrastructureType(buildingType)
                 && GetAllocatedInfrastructureTarget(planet, buildingType) > 0
                 && _resourceReclamationByPlanetId.TryGetValue(planet.InstanceID, out var resources)
-                    ? planet.GetAssignedUnits<Building>().Count(resources.Contains)
+                    ? planet.GetChildren<Building>().Count(resources.Contains)
                     : 0;
             return Math.Max(
                 0,

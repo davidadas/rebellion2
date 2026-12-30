@@ -190,7 +190,7 @@ namespace Rebellion.AI
             _bombardmentShips = new();
             List<Officer> officers = new();
             ILookup<CapitalShip, IMovable> passengers = _fleet
-                .GetAssignedUnits<IMovable>(recursive: true)
+                .GetChildren<IMovable>(recursive: true)
                 .Where(unit => unit.GetParent() is CapitalShip && unit.IsAtAssignedContainer())
                 .Select(unit => (Unit: unit, Receiver: (CapitalShip)unit.GetParent()))
                 .Concat(_transfers)

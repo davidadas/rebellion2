@@ -175,7 +175,7 @@ namespace Rebellion.Gameplay
                 {
                     Planet planet = _game.GetSceneNodeByInstanceID<Planet>(battle.PlanetInstanceID);
                     if (planet != null)
-                        foreach (Fleet fleet in planet.GetAssignedUnits<Fleet>())
+                        foreach (Fleet fleet in planet.GetChildren<Fleet>())
                             if (
                                 battle.AttackingFactionIDs.Contains(fleet.OwnerInstanceID)
                                 || battle.DefendingFactionIDs.Contains(fleet.OwnerInstanceID)
@@ -1674,10 +1674,10 @@ namespace Rebellion.Gameplay
             {
                 Fleet fleet = assignment.Key;
                 List<CapitalShip> escapingShips = fleet
-                    .GetAssignedUnits<CapitalShip>()
+                    .GetChildren<CapitalShip>()
                     .Where(ship => plan.Contains(ship))
                     .ToList();
-                if (escapingShips.Count != fleet.GetAssignedUnits<CapitalShip>().Count)
+                if (escapingShips.Count != fleet.GetChildren<CapitalShip>().Count)
                     fleet =
                         new FleetCommands(_game).CreateFleet(
                             escapingShips,
@@ -1912,36 +1912,42 @@ namespace Rebellion.Gameplay
                 .SelectMany(SpaceCombatQueries.GetActiveCapitalShips)
                 .SelectMany(ship => ship.GetEmbarkedUnits<Officer>())
                 .ToList();
-            return GetCommandOfficers(fleetOfficers, planet, ownerInstanceId);
+            return GetCommandOfficers(
+                fleetOfficers,
+                planet?.GetStationedUnits<Officer>(),
+                ownerInstanceId
+            );
         }
 
         /// <summary>
-        /// Computes command ratings from officers assigned to a projected fleet.
+        /// Computes command ratings for a projected force.
         /// </summary>
         /// <param name="officers">The officers on participating ships.</param>
         /// <param name="ownerInstanceId">The controlling faction.</param>
         /// <param name="arrivalTicks">Time for officers to arrive, or null for immediate departure.</param>
+        /// <param name="planetaryOfficers">Observed local officers when forecasting a defense.</param>
         /// <returns>The selected officers' effective ratings.</returns>
         internal static SpaceCombatCommandModifiers GetFleetCommandModifiers(
             IEnumerable<Officer> officers,
             string ownerInstanceId,
-            int? arrivalTicks = null
+            int? arrivalTicks = null,
+            IEnumerable<Officer> planetaryOfficers = null
         ) =>
             CreateCommandModifiers(
-                GetCommandOfficers(officers, null, ownerInstanceId, arrivalTicks)
+                GetCommandOfficers(officers, planetaryOfficers, ownerInstanceId, arrivalTicks)
             );
 
         /// <summary>
         /// Selects command officers from the supplied fleet and planet personnel.
         /// </summary>
         /// <param name="fleetOfficers">The fleet's officer candidates in ship order.</param>
-        /// <param name="planet">The encounter planet, if its officers are eligible.</param>
+        /// <param name="planetaryOfficers">The local commander candidates in station order.</param>
         /// <param name="ownerInstanceId">The controlling faction.</param>
         /// <param name="arrivalTicks">The travel window, or null for current command.</param>
         /// <returns>The selected Admiral and Commander.</returns>
         private static (Officer Admiral, Officer Commander) GetCommandOfficers(
             IEnumerable<Officer> fleetOfficers,
-            Planet planet,
+            IEnumerable<Officer> planetaryOfficers,
             string ownerInstanceId,
             int? arrivalTicks = null
         )
@@ -1955,7 +1961,7 @@ namespace Rebellion.Gameplay
             );
 
             IEnumerable<Officer> commanderCandidates = (
-                planet?.GetStationedUnits<Officer>() ?? Enumerable.Empty<Officer>()
+                planetaryOfficers ?? Enumerable.Empty<Officer>()
             ).Concat(fleetOfficers);
             Officer commander = SelectBestCommandOfficer(
                 commanderCandidates,
@@ -2476,8 +2482,7 @@ namespace Rebellion.Gameplay
                 Fleet fleet in attackerFleets
                     .Concat(defenderFleets)
                     .Where(fleet =>
-                        fleet?.GetParent() != null
-                        && fleet.GetAssignedUnits<CapitalShip>().Count == 0
+                        fleet?.GetParent() != null && fleet.GetChildren<CapitalShip>().Count == 0
                     )
                     .ToList()
             )

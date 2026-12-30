@@ -125,7 +125,7 @@ internal static class FleetWaypointRouteResolver
         {
             return sectors
                 .SelectMany(sector => sector.Planets)
-                .SelectMany(planet => planet.Planet.GetAssignedUnits<Fleet>())
+                .SelectMany(planet => planet.Planet.GetChildren<Fleet>())
                 .Where(fleet =>
                     string.Equals(fleet.OwnerInstanceID, playerFactionId, StringComparison.Ordinal)
                     && fleet.HasWaypoints()

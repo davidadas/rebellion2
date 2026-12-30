@@ -1014,7 +1014,7 @@ namespace Rebellion.AI.Demands
         private static bool IsCommittedBattleFleet(Fleet fleet)
         {
             return fleet?.RoleType == FleetRoleType.Battle
-                && fleet.GetAssignedUnits<CapitalShip>().Count > 0;
+                && fleet.GetChildren<CapitalShip>().Count > 0;
         }
 
         /// <summary>
@@ -1268,7 +1268,7 @@ namespace Rebellion.AI.Demands
             bool isColonizationOrder = fleet.Order?.OrderType == FleetOrderType.Colonize;
             if (
                 (isColonizationFleet || isColonizationOrder)
-                && fleet.GetAssignedUnits<CapitalShip>().Count > 0
+                && fleet.GetChildren<CapitalShip>().Count > 0
             )
                 return;
 
@@ -1466,7 +1466,7 @@ namespace Rebellion.AI.Demands
                 return 0;
 
             long pendingTransportCapacity = fleet
-                .GetAssignedUnits<CapitalShip>()
+                .GetChildren<CapitalShip>()
                 .Where(ship =>
                     ship.HasRole(CapitalShipRole.Transport) && !ship.IsAtAssignedContainer()
                 )
@@ -1705,7 +1705,7 @@ namespace Rebellion.AI.Demands
         /// <returns>True if the fleet has present or under-construction capital ships.</returns>
         private static bool HasPresentOrUnderConstructionCapitalShips(Fleet fleet)
         {
-            return fleet?.GetAssignedUnits<CapitalShip>().Count > 0;
+            return fleet?.GetChildren<CapitalShip>().Count > 0;
         }
 
         /// <summary>
@@ -2243,7 +2243,7 @@ namespace Rebellion.AI.Demands
         {
             return context
                 .Assessment.OwnedPlanets.Where(planet => planet.IsColonized && !planet.IsDestroyed)
-                .OrderBy(planet => planet.GetAssignedUnits<SpecialForces>().Count)
+                .OrderBy(planet => planet.GetChildren<SpecialForces>().Count)
                 .ThenByDescending(planet =>
                     context.Assessment.GetPlanetProductionRate(planet, ManufacturingType.Troop)
                 )

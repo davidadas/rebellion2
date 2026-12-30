@@ -162,7 +162,7 @@ namespace Rebellion.Gameplay
         )
         {
             var arrivals = fleets
-                .SelectMany(fleet => fleet.GetAssignedUnits<CapitalShip>(includeDisabled: true))
+                .SelectMany(fleet => fleet.GetChildren<CapitalShip>(includeDisabled: true))
                 .Where(ship =>
                     !ship.IsAtAssignedContainer() && explicitTargets?.Contains(ship) != true
                 )
@@ -192,7 +192,7 @@ namespace Rebellion.Gameplay
                 : _game.GetSceneNodeByInstanceID<Fleet>(fleet.InstanceID);
             if (
                 liveFleet?.GetParent() == null
-                || liveFleet.GetAssignedUnits<CapitalShip>(includeDisabled: true).Any()
+                || liveFleet.GetChildren<CapitalShip>(includeDisabled: true).Any()
             )
                 return false;
 

@@ -171,14 +171,12 @@ namespace Rebellion.Gameplay
                         nameof(recoveries)
                     );
 
-                ContainerNode origin = fighter.GetParent() as ContainerNode;
+                ISceneNode origin = fighter.GetParent();
                 if (ReferenceEquals(origin, destination))
                     continue;
                 if (
                     origin is not (Planet or CapitalShip)
-                    || !origin
-                        .GetAssignedUnits<Starfighter>(includeDisabled: true)
-                        .Contains(fighter)
+                    || !origin.GetChildren<Starfighter>(includeDisabled: true).Contains(fighter)
                 )
                     throw new InvalidOperationException(
                         "The squadron must belong to its current host."
@@ -2771,7 +2769,7 @@ namespace Rebellion.Gameplay
                 return false;
 
             return fleet
-                .GetAssignedUnits<CapitalShip>()
+                .GetChildren<CapitalShip>()
                 .Any(ship =>
                     ship.ManufacturingStatus == ManufacturingStatus.Building
                     || ship.Movement != null
@@ -3870,7 +3868,7 @@ namespace Rebellion.Gameplay
                 item.RecordManufacturingDestination(destination);
 
             foreach (Fleet source in sourceFleets)
-                if (!source.GetAssignedUnits<CapitalShip>(includeDisabled: true).Any())
+                if (!source.GetChildren<CapitalShip>(includeDisabled: true).Any())
                     _fleetSystem.RemoveEmptyFleet(source);
             return true;
         }
@@ -3952,7 +3950,7 @@ namespace Rebellion.Gameplay
             IEnumerable<Officer> officers =
                 movedNode is Officer officer ? new[] { officer }
                 : movedNode is ContainerNode container
-                    ? container.GetAssignedUnits<Officer>(recursive: true)
+                    ? container.GetChildren<Officer>(recursive: true)
                 : Enumerable.Empty<Officer>();
 
             return officers

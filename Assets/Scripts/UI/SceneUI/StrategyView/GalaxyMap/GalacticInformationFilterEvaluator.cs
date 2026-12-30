@@ -197,7 +197,7 @@ public static class GalacticInformationFilterEvaluator
     private static Dictionary<string, int> CountFleets(Planet planet, bool enroute)
     {
         Dictionary<string, int> counts = new Dictionary<string, int>(StringComparer.Ordinal);
-        foreach (Fleet fleet in planet.GetAssignedUnits<Fleet>())
+        foreach (Fleet fleet in planet.GetChildren<Fleet>())
         {
             if ((fleet.Movement != null) != enroute || !fleet.HasOperationalCapitalShips())
                 continue;
@@ -216,7 +216,7 @@ public static class GalacticInformationFilterEvaluator
     private static Dictionary<string, int> CountWaypointFleets(Planet planet)
     {
         Dictionary<string, int> counts = new Dictionary<string, int>(StringComparer.Ordinal);
-        foreach (Fleet fleet in planet.GetAssignedUnits<Fleet>())
+        foreach (Fleet fleet in planet.GetChildren<Fleet>())
         {
             if (fleet.HasWaypoints())
                 Increment(counts, fleet.OwnerInstanceID);
@@ -235,7 +235,7 @@ public static class GalacticInformationFilterEvaluator
     {
         Dictionary<string, int> counts = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (
-            IMissionParticipant participant in planet.GetAssignedUnits<IMissionParticipant>(
+            IMissionParticipant participant in planet.GetChildren<IMissionParticipant>(
                 recursive: true
             )
         )

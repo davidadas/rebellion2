@@ -288,7 +288,7 @@ internal sealed class FleetWindowSession
         bool changed = false;
         foreach (Fleet fleet in targetFleets)
         {
-            if (fleet.GetAssignedUnits<CapitalShip>().Count == 0)
+            if (fleet.GetChildren<CapitalShip>().Count == 0)
                 continue;
 
             if (!expandedFleetInstanceIds.Add(fleet.InstanceID))
@@ -587,7 +587,7 @@ internal sealed class FleetWindowSession
     /// <returns>Only units still present in the same list.</returns>
     internal List<ISceneNode> ResolveCurrentItems(IEnumerable<ISceneNode> displayed, bool fleetRows)
     {
-        List<ISceneNode> rows = GetFleetRows(Planet.Planet.GetAssignedUnits<Fleet>()).ToList();
+        List<ISceneNode> rows = GetFleetRows(Planet.Planet.GetChildren<Fleet>()).ToList();
         List<ISceneNode> current = fleetRows
             ? rows
             : GetSelectedFleetListSources()
@@ -670,11 +670,11 @@ internal sealed class FleetWindowSession
                     capacity += fleet.GetRegimentCapacity();
                     break;
                 case CapitalShip ship when tab == FleetWindowTab.Starfighters:
-                    current += ship.GetAssignedUnits<Starfighter>().Count;
+                    current += ship.GetChildren<Starfighter>().Count;
                     capacity += ship.GetStarfighterCapacity();
                     break;
                 case CapitalShip ship when tab == FleetWindowTab.Regiments:
-                    current += ship.GetAssignedUnits<Regiment>().Count;
+                    current += ship.GetChildren<Regiment>().Count;
                     capacity += ship.GetRegimentCapacity();
                     break;
             }
@@ -844,8 +844,8 @@ internal sealed class FleetWindowSession
     private void RefreshFleets()
     {
         fleets.Clear();
-        if (Planet?.Planet?.GetAssignedUnits<Fleet>() != null)
-            fleets.AddRange(Planet.Planet.GetAssignedUnits<Fleet>());
+        if (Planet?.Planet?.GetChildren<Fleet>() != null)
+            fleets.AddRange(Planet.Planet.GetChildren<Fleet>());
     }
 
     /// <summary>
@@ -854,7 +854,7 @@ internal sealed class FleetWindowSession
     private void ReconcileExpandedFleets()
     {
         HashSet<string> expandableFleetIds = fleets
-            .Where(fleet => fleet.GetAssignedUnits<CapitalShip>().Count > 0)
+            .Where(fleet => fleet.GetChildren<CapitalShip>().Count > 0)
             .Select(fleet => fleet.InstanceID)
             .ToHashSet(StringComparer.Ordinal);
         expandedFleetInstanceIds.RemoveWhere(id => !expandableFleetIds.Contains(id));
@@ -884,7 +884,7 @@ internal sealed class FleetWindowSession
         {
             yield return fleet;
             if (IsFleetExpanded(fleet))
-                foreach (CapitalShip ship in fleet.GetAssignedUnits<CapitalShip>())
+                foreach (CapitalShip ship in fleet.GetChildren<CapitalShip>())
                     yield return ship;
         }
     }
@@ -957,7 +957,7 @@ internal sealed class FleetWindowSession
     {
         return (source, tab) switch
         {
-            (Fleet fleet, FleetWindowTab.CapitalShips) => fleet.GetAssignedUnits<CapitalShip>(),
+            (Fleet fleet, FleetWindowTab.CapitalShips) => fleet.GetChildren<CapitalShip>(),
             (Fleet fleet, FleetWindowTab.Starfighters) => fleet.GetAssignedStarfighters(),
             (Fleet fleet, FleetWindowTab.Regiments) => fleet.GetAssignedRegiments(),
             (Fleet fleet, FleetWindowTab.Personnel) => fleet
@@ -965,11 +965,11 @@ internal sealed class FleetWindowSession
                 .Cast<ISceneNode>()
                 .Concat(fleet.GetAssignedSpecialForces()),
             (CapitalShip, FleetWindowTab.CapitalShips) => Enumerable.Empty<ISceneNode>(),
-            (CapitalShip ship, FleetWindowTab.Starfighters) => ship.GetAssignedUnits<Starfighter>(),
-            (CapitalShip ship, FleetWindowTab.Regiments) => ship.GetAssignedUnits<Regiment>(),
-            (CapitalShip ship, FleetWindowTab.Personnel) => ship.GetAssignedUnits<Officer>()
+            (CapitalShip ship, FleetWindowTab.Starfighters) => ship.GetChildren<Starfighter>(),
+            (CapitalShip ship, FleetWindowTab.Regiments) => ship.GetChildren<Regiment>(),
+            (CapitalShip ship, FleetWindowTab.Personnel) => ship.GetChildren<Officer>()
                 .Cast<ISceneNode>()
-                .Concat(ship.GetAssignedUnits<SpecialForces>()),
+                .Concat(ship.GetChildren<SpecialForces>()),
             _ => Enumerable.Empty<ISceneNode>(),
         };
     }

@@ -38,10 +38,10 @@ namespace Rebellion.AI.Demands
                         && hostileFleets.Any(fleet =>
                             fleet.Movement != null
                             || fleet
-                                .GetAssignedUnits<CapitalShip>()
+                                .GetChildren<CapitalShip>()
                                 .Any(ship =>
                                     ship.Movement != null
-                                    || ship.GetAssignedUnits<Starfighter>()
+                                    || ship.GetChildren<Starfighter>()
                                         .Any(fighter => fighter.Movement != null)
                                 )
                         )

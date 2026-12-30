@@ -253,7 +253,7 @@ namespace Rebellion.Gameplay
         /// <returns>True while the battle is active or at least two sides have combat units present.</returns>
         internal static bool HasContestedOrbit(Planet planet)
         {
-            IReadOnlyList<Fleet> fleets = planet.GetAssignedUnits<Fleet>();
+            IReadOnlyList<Fleet> fleets = planet.GetChildren<Fleet>();
             return fleets.Any(fleet => fleet.IsInCombat)
                 || GetSpaceForceOwners(
                         planet,

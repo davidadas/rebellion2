@@ -375,7 +375,7 @@ namespace Rebellion.Gameplay
                 facilities.AddRange(
                     GetActiveFacilities(
                         planet,
-                        planet.GetAssignedUnits<Building>(),
+                        planet.GetChildren<Building>(),
                         buildingType,
                         excluded
                     )
@@ -437,7 +437,7 @@ namespace Rebellion.Gameplay
                     continue;
 
                 IEnumerable<Building> planetFacilities = planet
-                    .GetAssignedUnits<Building>()
+                    .GetChildren<Building>()
                     .Where(building =>
                         building.BuildingType == buildingType
                         && !excluded.Contains(building.InstanceID)

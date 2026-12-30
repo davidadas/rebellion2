@@ -196,7 +196,7 @@ internal sealed class FleetWindowProjector
         {
             Fleet fleet = fleets[i];
             bool selected = session.IsFleetListItemSelected(fleet);
-            List<CapitalShip> capitalShips = fleet.GetAssignedUnits<CapitalShip>().ToList();
+            List<CapitalShip> capitalShips = fleet.GetChildren<CapitalShip>().ToList();
             bool expanded = session.IsFleetExpanded(fleet) && capitalShips.Count > 0;
             FactionTheme theme = uiContext.GetTheme(fleet.OwnerInstanceID);
             UnitTileIcons icons = theme?.PlanetOverlayTheme?.UnitTileIcons;
@@ -207,7 +207,7 @@ internal sealed class FleetWindowProjector
                     IsFleetInTransit(fleet)
                         ? uiContext.GetTexture(icons?.FleetListEnrouteIconImagePath)
                         : null,
-                    fleet.GetAssignedUnits<CapitalShip>().Any(ship => ship.NeedsRepair)
+                    fleet.GetChildren<CapitalShip>().Any(ship => ship.NeedsRepair)
                         ? uiContext.GetTexture(icons?.FleetListDamagedIconImagePath)
                         : null,
                     GetBadgeTexture(
@@ -264,19 +264,19 @@ internal sealed class FleetWindowProjector
                         GetBadgeTexture(
                             uiContext,
                             shipIcons,
-                            capitalShip.GetAssignedUnits<Starfighter>().Any(),
+                            capitalShip.GetChildren<Starfighter>().Any(),
                             badgeIcons => badgeIcons.FleetStarfightersBadgeImagePath
                         ),
                         GetBadgeTexture(
                             uiContext,
                             shipIcons,
-                            capitalShip.GetAssignedUnits<Regiment>().Any(),
+                            capitalShip.GetChildren<Regiment>().Any(),
                             badgeIcons => badgeIcons.FleetTroopsBadgeImagePath
                         ),
                         GetBadgeTexture(
                             uiContext,
                             shipIcons,
-                            capitalShip.GetAssignedUnits<IMissionParticipant>().Count > 0,
+                            capitalShip.GetChildren<IMissionParticipant>().Count > 0,
                             badgeIcons => badgeIcons.FleetPersonnelBadgeImagePath
                         ),
                         session.IsFleetListItemSelected(capitalShip)
@@ -409,19 +409,19 @@ internal sealed class FleetWindowProjector
                     starfighterBadgeTexture: GetBadgeTexture(
                         uiContext,
                         icons,
-                        capitalShip?.GetAssignedUnits<Starfighter>().Any() == true,
+                        capitalShip?.GetChildren<Starfighter>().Any() == true,
                         badgeIcons => badgeIcons.FleetStarfightersBadgeImagePath
                     ),
                     troopBadgeTexture: GetBadgeTexture(
                         uiContext,
                         icons,
-                        capitalShip?.GetAssignedUnits<Regiment>().Any() == true,
+                        capitalShip?.GetChildren<Regiment>().Any() == true,
                         badgeIcons => badgeIcons.FleetTroopsBadgeImagePath
                     ),
                     personnelBadgeTexture: GetBadgeTexture(
                         uiContext,
                         icons,
-                        capitalShip?.GetAssignedUnits<IMissionParticipant>().Count > 0,
+                        capitalShip?.GetChildren<IMissionParticipant>().Count > 0,
                         badgeIcons => badgeIcons.FleetPersonnelBadgeImagePath
                     ),
                     canDrag: true,
@@ -706,7 +706,7 @@ internal sealed class FleetWindowProjector
 
         if (
             bannerStatusSource is not Fleet fleet
-            || fleet.GetAssignedUnits<CapitalShip>().Any(ship => ship.NeedsRepair) != true
+            || fleet.GetChildren<CapitalShip>().Any(ship => ship.NeedsRepair) != true
         )
             return null;
 

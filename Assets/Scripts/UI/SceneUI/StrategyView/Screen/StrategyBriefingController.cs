@@ -380,7 +380,7 @@ public sealed class StrategyBriefingController : IDisposable
                 continue;
             if (planet.IsHeadquarters && planet.OwnerInstanceID == factionId)
                 return planet;
-            foreach (Building building in planet.GetAssignedUnits<Building>())
+            foreach (Building building in planet.GetChildren<Building>())
             {
                 if (
                     building.BuildingType != BuildingType.Headquarters

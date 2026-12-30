@@ -338,7 +338,7 @@ namespace Rebellion.Gameplay
                 return 0;
 
             return fleet
-                    .GetAssignedUnits<CapitalShip>()
+                    .GetChildren<CapitalShip>()
                     .Where(IsCommittedBombardmentUnit)
                     .Sum(GetProjectedCapitalShipBombardmentStrength)
                 * GetBombardmentMultiplier(fleet, config, projected: true);
@@ -470,7 +470,7 @@ namespace Rebellion.Gameplay
                 )
                 : capitalShip.Bombardment;
             int starfighterStrength = capitalShip
-                .GetAssignedUnits<Starfighter>()
+                .GetChildren<Starfighter>()
                 .Where(IsCommittedBombardmentUnit)
                 .Sum(starfighter =>
                     useCurrentCondition

@@ -576,7 +576,7 @@ public sealed class GalaxyMapProjector
         string playerFactionId = context.GetPlayerFactionInstanceID();
         bool receivesMovingHeadquarters =
             planet
-                .GetAssignedUnits<Building>()
+                .GetChildren<Building>()
                 .Any(building =>
                     building.BuildingType == BuildingType.Headquarters
                     && building.Movement != null

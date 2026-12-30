@@ -637,7 +637,7 @@ namespace Rebellion.Gameplay
         /// <param name="newOwner">The faction receiving the buildings, or null for neutral control.</param>
         private void AlignBuildingOwnership(Planet planet, Faction newOwner)
         {
-            foreach (Building building in planet.GetAssignedUnits<Building>(includeDisabled: true))
+            foreach (Building building in planet.GetChildren<Building>(includeDisabled: true))
             {
                 if (!building.IsAtAssignedContainer())
                     continue;

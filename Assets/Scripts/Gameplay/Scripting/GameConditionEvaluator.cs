@@ -525,7 +525,7 @@ namespace Rebellion.Gameplay.Scripting
                 return false;
 
             HashSet<string> missing = new(definition.TypeIDs, StringComparer.Ordinal);
-            foreach (Starfighter fighter in planet.GetAssignedUnits<Starfighter>(recursive: true))
+            foreach (Starfighter fighter in planet.GetChildren<Starfighter>(recursive: true))
                 if (
                     fighter.OwnerInstanceID == definition.OwnerFactionInstanceID
                     && fighter.IsPresentAtDestination()
@@ -554,7 +554,7 @@ namespace Rebellion.Gameplay.Scripting
                 "HasBuildingType"
             );
             return planet
-                    ?.GetAssignedUnits<Building>(includeDisabled: true)
+                    ?.GetChildren<Building>(includeDisabled: true)
                     .Any(building =>
                         building.IsEnabled
                         && building.BuildingType == definition.Type

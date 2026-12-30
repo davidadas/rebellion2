@@ -543,7 +543,7 @@ public sealed class PlanetSectorWindowController
             if (hit?.Icon != PlanetIcon.Fleet || hit.Planet == null)
                 continue;
 
-            foreach (Fleet fleet in hit.Planet.GetAssignedUnits<Fleet>())
+            foreach (Fleet fleet in hit.Planet.GetChildren<Fleet>())
                 fleetInstanceIds.Add(fleet.InstanceID);
         }
 
@@ -784,7 +784,7 @@ public sealed class PlanetSectorWindowController
         string playerFactionId = GetUIContext().GetPlayerFactionInstanceID();
 
         return hit
-            .Planet.GetAssignedUnits<Building>()
+            .Planet.GetChildren<Building>()
             .SingleOrDefault(building =>
                 building.BuildingType == BuildingType.Headquarters
                 && building.OwnerInstanceID == playerFactionId
@@ -1313,7 +1313,7 @@ public sealed class PlanetSectorWindowController
     /// <returns>The first fleet in fleet-window order, or null.</returns>
     private static Fleet GetFirstFleetTarget(Planet planet)
     {
-        return planet?.GetAssignedUnits<Fleet>().FirstOrDefault();
+        return planet?.GetChildren<Fleet>().FirstOrDefault();
     }
 
     /// <summary>
@@ -1340,7 +1340,7 @@ public sealed class PlanetSectorWindowController
     {
         string playerFactionId = GetUIContext().GetPlayerFactionInstanceID();
         return planet
-                ?.GetAssignedUnits<Fleet>()
+                ?.GetChildren<Fleet>()
                 .Cast<ISceneNode>()
                 .Where(fleet =>
                     StrategyContextMenuAvailability.PlayerControlsItem(fleet, playerFactionId)

@@ -50,10 +50,7 @@ namespace Rebellion.AI.Proposals
             if (!CanSeparate(context))
                 return;
 
-            CapitalShip[] stations = Fleet
-                .GetAssignedUnits<CapitalShip>()
-                .Where(IsStationary)
-                .ToArray();
+            CapitalShip[] stations = Fleet.GetChildren<CapitalShip>().Where(IsStationary).ToArray();
             Fleet separated = new FleetCommands(context.Game).CreateFleet(
                 stations,
                 context.Faction.InstanceID
@@ -78,9 +75,9 @@ namespace Rebellion.AI.Proposals
             && Fleet.Movement == null
             && !Fleet.IsInCombat
             && Fleet.GetParentOfType<Planet>() != null
-            && Fleet.GetAssignedUnits<CapitalShip>().Any(IsStationary)
+            && Fleet.GetChildren<CapitalShip>().Any(IsStationary)
             && Fleet
-                .GetAssignedUnits<CapitalShip>()
+                .GetChildren<CapitalShip>()
                 .Any(ship =>
                     ship.OwnerInstanceID == Fleet.OwnerInstanceID
                     && ship.IsAtAssignedContainer()

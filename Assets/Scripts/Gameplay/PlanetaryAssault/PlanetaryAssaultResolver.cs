@@ -511,7 +511,7 @@ namespace Rebellion.Gameplay
             return fleets
                 .SelectMany(fleet =>
                     projected
-                        ? fleet.GetAssignedUnits<CapitalShip>()
+                        ? fleet.GetChildren<CapitalShip>()
                         : fleet.GetOperationalCapitalShips()
                 )
                 .Where(ship =>
@@ -522,9 +522,7 @@ namespace Rebellion.Gameplay
                 )
                 .SelectMany(ship =>
                     (
-                        projected
-                            ? ship.GetAssignedUnits<Regiment>()
-                            : ship.GetEmbarkedUnits<Regiment>()
+                        projected ? ship.GetChildren<Regiment>() : ship.GetEmbarkedUnits<Regiment>()
                     ).Select(regiment => new AssaultTroop { Regiment = regiment, Ship = ship })
                 )
                 .ToList();

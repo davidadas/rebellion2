@@ -29,7 +29,7 @@ internal static class FacilityWindowInventory
             _ => BuildingType.None,
         };
         return planet
-            .GetAssignedUnits<Building>()
+            .GetChildren<Building>()
             .Where(building => building.GetBuildingType() == type)
             .OrderBy(building => building.GetDisplayName())
             .ToList();

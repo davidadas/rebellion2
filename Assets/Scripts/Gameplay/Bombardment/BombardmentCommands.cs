@@ -719,7 +719,7 @@ namespace Rebellion.Gameplay
 
             foreach (
                 IManufacturable unit in planet
-                    .GetAssignedUnits<IManufacturable>(includeDisabled: true)
+                    .GetChildren<IManufacturable>(includeDisabled: true)
                     .Where(unit =>
                         unit.IsActive()
                         || unit is Building { BuildingType: BuildingType.Headquarters }

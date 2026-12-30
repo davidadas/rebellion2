@@ -221,7 +221,7 @@ internal sealed class StrategyStatusInfoBuilder
     private void AddHeadquartersEtaRow(StrategyStatusInfo info, Planet planet)
     {
         MovementState movement = planet
-            ?.GetAssignedUnits<Building>()
+            ?.GetChildren<Building>()
             .FirstOrDefault(building =>
                 building.BuildingType == BuildingType.Headquarters
                 && building.Movement != null
@@ -545,7 +545,7 @@ internal sealed class StrategyStatusInfoBuilder
             "Fleet Status",
             fleet.GetDisplayName()
         );
-        IReadOnlyList<CapitalShip> ships = fleet.GetAssignedUnits<CapitalShip>();
+        IReadOnlyList<CapitalShip> ships = fleet.GetChildren<CapitalShip>();
         int damagedShips = ships.Count(ship => ship.NeedsRepair);
         info.Images.Clear();
         if (fleet.Movement != null)
@@ -647,19 +647,19 @@ internal sealed class StrategyStatusInfoBuilder
         info.Rows.Add(
             new StrategyStatusRow(
                 "Fighter Squadrons:",
-                capitalShip.GetAssignedUnits<Starfighter>().Count.ToString()
+                capitalShip.GetChildren<Starfighter>().Count.ToString()
             )
         );
         info.Rows.Add(
             new StrategyStatusRow(
                 "Trooper Regiments:",
-                capitalShip.GetAssignedUnits<Regiment>().Count.ToString()
+                capitalShip.GetChildren<Regiment>().Count.ToString()
             )
         );
         info.Rows.Add(
             new StrategyStatusRow(
                 "Personnel:",
-                capitalShip.GetAssignedUnits<IMissionParticipant>().Count.ToString()
+                capitalShip.GetChildren<IMissionParticipant>().Count.ToString()
             )
         );
         info.Rows.Add(
@@ -852,7 +852,7 @@ internal sealed class StrategyStatusInfoBuilder
     private static int GetFacilityCountForManufacturingType(Planet planet, ManufacturingType type)
     {
         return planet
-            .GetAssignedUnits<Building>()
+            .GetChildren<Building>()
             .Count(building =>
                 building.GetManufacturingStatus() == ManufacturingStatus.Complete
                 && building.GetProductionType() == type
@@ -1180,7 +1180,7 @@ internal sealed class StrategyStatusInfoBuilder
     private static string FindPlanetOfficerByRank(Planet planet, OfficerRank rank)
     {
         Officer officer = planet
-            .GetAssignedUnits<Officer>(recursive: true)
+            .GetChildren<Officer>(recursive: true)
             .FirstOrDefault(candidate =>
                 candidate.GetParentOfType<Fleet>() == null && candidate.CurrentRank == rank
             );

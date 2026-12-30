@@ -582,7 +582,7 @@ namespace Rebellion.Gameplay
                 return Array.Empty<IReadOnlyList<IMovable>>();
 
             List<IMovable> joiners = liveTransport
-                .GetAssignedUnits<IMovable>(recursive: true)
+                .GetChildren<IMovable>(recursive: true)
                 .Where(movable => movable.Movement != null)
                 .ToList();
             List<IReadOnlyList<IMovable>> groups = joiners
@@ -1097,12 +1097,12 @@ namespace Rebellion.Gameplay
                 {
                     if (
                         ReferenceEquals(fleet, destinationFleet)
-                        || fleet.GetAssignedUnits<CapitalShip>().Count == 0
+                        || fleet.GetChildren<CapitalShip>().Count == 0
                     )
                         return false;
 
                     sourceFleets.Add(fleet);
-                    foreach (CapitalShip capitalShip in fleet.GetAssignedUnits<CapitalShip>())
+                    foreach (CapitalShip capitalShip in fleet.GetChildren<CapitalShip>())
                     {
                         if (
                             !string.Equals(
@@ -1213,7 +1213,7 @@ namespace Rebellion.Gameplay
             if (unit is not Fleet fleet)
                 return false;
 
-            IReadOnlyList<CapitalShip> ships = fleet.GetAssignedUnits<CapitalShip>();
+            IReadOnlyList<CapitalShip> ships = fleet.GetChildren<CapitalShip>();
             return ships.Count > 0 && ships.All(IsUnderConstruction);
         }
 
@@ -1454,7 +1454,7 @@ namespace Rebellion.Gameplay
             // A friendly fleet can receive units even in hostile orbit.
             foreach (Planet planet in planets)
             {
-                foreach (Fleet candidate in planet.GetAssignedUnits<Fleet>())
+                foreach (Fleet candidate in planet.GetChildren<Fleet>())
                 {
                     ContainerNode destination = FindInboundDestination(unit, candidate);
                     if (destination != null)
@@ -1549,7 +1549,7 @@ namespace Rebellion.Gameplay
             return FindInboundCarrier(
                 unit,
                 context
-                    .GetAssignedUnits<CapitalShip>(recursive: true)
+                    .GetChildren<CapitalShip>(recursive: true)
                     .Where(ship => CanReceiveRelocatedUnit(unit, ship))
             );
         }
@@ -1668,7 +1668,7 @@ namespace Rebellion.Gameplay
         internal static bool CanFleetTravel(Fleet fleet, bool requireWorkingHyperdrive)
         {
             bool hasWorkingHyperdrive = false;
-            foreach (CapitalShip ship in fleet.GetAssignedUnits<CapitalShip>())
+            foreach (CapitalShip ship in fleet.GetChildren<CapitalShip>())
             {
                 if (!ship.IsAtAssignedContainer())
                     continue;
