@@ -2374,11 +2374,13 @@ namespace Rebellion.Gameplay
             if (TryRejectOverCapacityFacilityArrival(movable, destinationPlanet, results))
                 return;
 
-            if (!FinishTransit(movable, results, sourceEventInstanceID))
-                return;
-
             try
             {
+                // A blockade can divert the unit from a moving carrier to a stationary one.
+                MoveNode(movable, destination, results);
+                if (!FinishTransit(movable, results, sourceEventInstanceID))
+                    return;
+
                 CompleteArrival(movable, destination, destinationPlanet, results);
                 TransferArrivingBuildingOwnership(
                     movable,
@@ -2738,7 +2740,6 @@ namespace Rebellion.Gameplay
             ICollection<GameResult> results
         )
         {
-            MoveNode(movable, destination, results);
             // A diverted regiment may have had no friendly base left when it was rerouted.
             ClaimUncolonizedDestinationFromRegiment(movable, destination, results);
             GameLogger.Log($"{movable.GetDisplayName()} arrived at {destination.GetDisplayName()}");

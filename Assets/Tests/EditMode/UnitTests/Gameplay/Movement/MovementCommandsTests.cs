@@ -7491,6 +7491,47 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
+        public void ProcessTick_DivertedFromMovingCarrier_ScrapsFighterAtStationaryCarrier()
+        {
+            var scene = BuildBlockadeRetargetingScene();
+            GameRoot game = scene.game;
+            Planet destination = scene.fartherSafeDestination;
+            game.Config.Movement.DistanceDivisor = 1;
+            CapitalShip receiver = AddFriendlyCarrier(
+                game,
+                scene.blockadedDestination,
+                "receiver",
+                1
+            );
+            receiver.Hyperdrive = 100;
+            Fleet fleet = receiver.GetParentOfType<Fleet>();
+            AddFriendlyCarrier(game, destination, "local", 1);
+            Starfighter fighter = EntityFactory.CreateStarfighter("fighter", "empire");
+            fighter.ManufacturingStatus = ManufacturingStatus.Complete;
+            fighter.Hyperdrive = 10;
+            game.AttachNode(fighter, scene.origin);
+            Assert.IsTrue(scene.movement.TryRequestMove(fighter, receiver));
+            Assert.IsTrue(scene.movement.TryRequestMove(fleet, destination));
+            fighter.IsAutoscrapRequested = true;
+            AddFaction(game, "third-faction");
+            destination.OwnerInstanceID = "third-faction";
+            AddBlockadingFleet(game, destination);
+            int ticks = fighter.Movement.TicksRemaining();
+            Assert.Less(ticks, fleet.Movement.TicksRemaining());
+            var processor = new MovementTickProcessor(scene.movement);
+            var results = new List<GameResult>();
+            for (int tick = 0; tick < ticks; tick++)
+                results.AddRange(processor.ProcessTick(game));
+
+            Assert.IsNotNull(fleet.Movement);
+            var loss = results.OfType<GameObjectAutoscrappedResult>().Single();
+            Assert.AreSame(fighter, loss.DestroyedObject);
+            Assert.AreSame(destination, loss.Context);
+            Assert.IsNull(game.GetSceneNodeByInstanceID<Starfighter>(fighter.InstanceID, true));
+            Assert.IsEmpty(results.OfType<UnitArrivedResult>());
+        }
+
+        [Test]
         public void ProcessTick_BlockadedSystemHasLocalCarriers_LandsOnLargestOnArrivalTick()
         {
             var scene = BuildBlockadeRetargetingScene();
