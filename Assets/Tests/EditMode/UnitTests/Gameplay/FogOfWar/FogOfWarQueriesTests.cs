@@ -26,6 +26,350 @@ namespace Rebellion.Tests.Gameplay
             _queries = new FogOfWarQueries(_game);
         }
 
+        [TestCase(14, false)]
+        [TestCase(15, true)]
+        [TestCase(16, true)]
+        public void BuildFactionView_ReportedArrival_ProjectsAllUnitTypesWithoutChangingIntel(
+            int currentTick,
+            bool arrived
+        )
+        {
+            Fleet fleet = CreateFleet("FLEET", _empire);
+            _game.AttachNode(fleet, _coruscant);
+            CapitalShip ship = AddCapitalShip(fleet, _empire, "SHIP");
+            Officer cargo = CreateOfficer("CARGO", _empire);
+            _game.AttachNode(cargo, ship);
+            Officer officer = CreateOfficer("OFFICER", _empire);
+            Regiment regiment = CreateRegiment("REGIMENT", _empire);
+            SpecialForces specialForces = new()
+            {
+                InstanceID = "SPECIAL_FORCES",
+                OwnerInstanceID = _empire.InstanceID,
+                ManufacturingStatus = ManufacturingStatus.Complete,
+            };
+            Starfighter fighter = CreateStarfighter("FIGHTER", _empire);
+            Building building = CreateBuilding("BUILDING", _empire);
+            _coruscant.EnergyCapacity = 100;
+            _game.AttachNode(officer, _coruscant);
+            _game.AttachNode(regiment, _coruscant);
+            _game.AttachNode(specialForces, _coruscant);
+            _game.AttachNode(fighter, _coruscant);
+            _game.AttachNode(building, _coruscant);
+            IMovable[] units = { fleet, ship, officer, regiment, specialForces, fighter, building };
+            foreach (IMovable unit in units)
+            {
+                unit.Movement = TestMovement.Create(
+                    transitTicks: 20,
+                    ticksElapsed: 15,
+                    destinationPlanetInstanceID: _coruscant.InstanceID
+                );
+                if (unit is IManufacturable manufactured)
+                    manufactured.ManufacturingStatus = ManufacturingStatus.Delivering;
+            }
+            new FogOfWarRecorder().RecordEspionageSnapshot(_alliance, _coruscant, _coreSector, 10);
+            Officer ownOfficer = CreateOfficer("OWN_OFFICER", _alliance);
+            ownOfficer.Movement = TestMovement.Create(transitTicks: 20, ticksElapsed: 15);
+            _game.AttachNode(ownOfficer, _hoth);
+            _game.CurrentTick = currentTick;
+
+            GalaxyMap factionView = _queries.BuildFactionView(_alliance);
+            Planet view = factionView
+                .GetChildren<Planet>(recursive: true)
+                .Single(planet => planet.InstanceID == _coruscant.InstanceID);
+            List<IMovable> observed = view.GetChildren<IMovable>(recursive: true)
+                .Where(unit => unit.GetOwnerInstanceID() == _empire.InstanceID)
+                .ToList();
+
+            Assert.AreEqual(units.Length + 1, observed.Count);
+            foreach (IMovable unit in observed)
+            {
+                Assert.AreEqual(arrived, unit.GetTransitMovement() == null, unit.InstanceID);
+                if (unit is IManufacturable manufactured)
+                    Assert.AreEqual(
+                        arrived ? ManufacturingStatus.Complete : ManufacturingStatus.Delivering,
+                        manufactured.ManufacturingStatus,
+                        unit.InstanceID
+                    );
+            }
+            Assert.AreSame(
+                ownOfficer,
+                factionView
+                    .GetChildren<Officer>(recursive: true)
+                    .Single(unit => unit.InstanceID == ownOfficer.InstanceID)
+            );
+            Assert.IsNotNull(ownOfficer.Movement);
+            foreach (IMovable unit in units)
+            {
+                Assert.IsNotNull(unit.Movement);
+                Assert.AreEqual(15, unit.Movement.TicksElapsed);
+                Assert.IsFalse(unit.Movement.IsObservation);
+            }
+            PlanetSnapshot stored = _alliance.Fog.Snapshots[_coreSector.InstanceID].Planets[
+                _coruscant.InstanceID
+            ];
+            Assert.IsNotNull(stored.Fleets.Single().Movement);
+            Assert.AreEqual(10, stored.Fleets.Single().Movement.ObservedAtTick);
+            Assert.AreEqual(
+                ManufacturingStatus.Delivering,
+                stored.Buildings.Single().ManufacturingStatus
+            );
+        }
+
+        [TestCase(14, false, false, 2, 0)]
+        [TestCase(15, false, false, 0, 2)]
+        [TestCase(15, true, false, 0, 0)]
+        [TestCase(15, false, true, 0, 2)]
+        [TestCase(15, true, true, 0, 0)]
+        public void BuildFactionView_RedirectedOfficers_UsesFinalArrivalAndCurrentVisibility(
+            int tick,
+            bool destinationVisible,
+            bool destinationBuiltFirst,
+            int expectedAtFirstStop,
+            int expectedAtDestination
+        )
+        {
+            MakeTatooineImperial();
+            Planet firstStop = destinationBuiltFirst ? _tatooine : _coruscant;
+            Planet destination = destinationBuiltFirst ? _coruscant : _tatooine;
+            foreach (string id in new[] { "FIRST", "SECOND" })
+            {
+                Officer officer = CreateOfficer(id, _empire);
+                _game.AttachNode(officer, firstStop);
+                officer.Movement = TestMovement.Create(transitTicks: 2);
+                officer.Movement.Redirect(
+                    new MovementLeg(3, default, destination.InstanceID),
+                    firstStop.InstanceID,
+                    _hoth.InstanceID
+                );
+            }
+            FogOfWarRecorder recorder = new();
+            recorder.RecordEspionageSnapshot(_alliance, _coruscant, _coreSector, 10);
+            recorder.RecordEspionageSnapshot(_alliance, _tatooine, _outerRim, 10);
+            if (destinationVisible)
+            {
+                Fleet fleet = CreateFleet("OBSERVER", _alliance);
+                _game.AttachNode(fleet, destination);
+                AddCapitalShip(fleet, _alliance, "SHIP");
+            }
+            _game.CurrentTick = tick;
+
+            GalaxyMap view = _queries.BuildFactionView(_alliance);
+            var planets = view.GetChildren<Planet>(recursive: true).ToDictionary(p => p.InstanceID);
+            var incoming = planets[firstStop.InstanceID].GetChildren<Officer>();
+            var arrived = planets[destination.InstanceID].GetChildren<Officer>();
+
+            Assert.AreEqual(expectedAtFirstStop, incoming.Count);
+            Assert.AreEqual(expectedAtDestination, arrived.Count);
+            Assert.IsTrue(incoming.All(officer => officer.Movement != null));
+            Assert.IsTrue(
+                arrived.All(officer =>
+                    officer.Movement == null
+                    && officer.GetParent() == planets[destination.InstanceID]
+                )
+            );
+            Assert.AreEqual(2, firstStop.GetChildren<Officer>().Count);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void BuildFactionView_PassengerDueBeforeFleet_ProjectsOnlyPassenger(bool visible)
+        {
+            Fleet inbound = CreateFleet("INBOUND", _empire);
+            _game.AttachNode(inbound, _coruscant);
+            CapitalShip ship = AddCapitalShip(inbound, _empire, "SHIP");
+            Officer passenger = CreateOfficer("PASSENGER", _empire);
+            _game.AttachNode(passenger, ship);
+            inbound.Movement = TestMovement.Create(transitTicks: 10);
+            passenger.Movement = TestMovement.Create(transitTicks: 3);
+            new FogOfWarRecorder().RecordEspionageSnapshot(_alliance, _coruscant, _coreSector, 10);
+            if (visible)
+            {
+                Fleet scout = CreateFleet("SCOUT", _alliance);
+                _game.AttachNode(scout, _coruscant);
+                AddCapitalShip(scout, _alliance, "SCOUT_SHIP");
+            }
+            _game.CurrentTick = 13;
+
+            Fleet reported = _queries
+                .BuildFactionView(_alliance)
+                .GetChildren<Fleet>(recursive: true)
+                .Single(fleet => fleet.InstanceID == inbound.InstanceID);
+            IMovable observed = reported.GetChildren<Officer>(recursive: true).Single();
+
+            Assert.IsNull(observed.Movement);
+            Assert.AreSame(reported.Movement, observed.GetTransitMovement());
+            Assert.AreEqual(10, reported.Movement.ObservedAtTick);
+            Assert.IsNotNull(passenger.Movement);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void BuildFactionView_ReportedDecoyArrives_PreservesEarlierViewAndRoster(
+            bool disabled
+        )
+        {
+            Mission mission = CreateMission("MISSION", _empire, _coruscant);
+            _game.AttachNode(mission, _coruscant);
+            Officer officer = CreateOfficer("DECOY", _empire);
+            officer.IsEnabled = !disabled;
+            mission.AddDecoyParticipant(officer);
+            _game.AttachNode(officer, mission);
+            officer.Movement = TestMovement.Create(transitTicks: 3);
+            new FogOfWarRecorder().RecordEspionageSnapshot(_alliance, _coruscant, _coreSector, 10);
+
+            _game.CurrentTick = 12;
+            GalaxyMap earlier = _queries.BuildFactionView(_alliance);
+            _game.CurrentTick = 13;
+            GalaxyMap current = _queries.BuildFactionView(_alliance);
+
+            Officer Decoy(GalaxyMap view) =>
+                (Officer)
+                    view.GetChildren<Mission>(recursive: true)
+                        .Single()
+                        .GetDecoyParticipants(includeDisabled: true)
+                        .Single();
+            Assert.IsNull(Decoy(current).Movement);
+            Assert.AreEqual(!disabled, Decoy(current).IsActive());
+            Assert.AreEqual(10, Decoy(earlier).Movement.ObservedAtTick);
+            Assert.IsFalse(officer.Movement.IsObservation);
+        }
+
+        [TestCase(null, false)]
+        [TestCase(10, true)]
+        public void BuildFactionView_UnrelatedReport_PreservesKnownOrUnknownArrivalTime(
+            int? observedAtTick,
+            bool arrived
+        )
+        {
+            Officer officer = CreateOfficer("TRAVELLER", _empire);
+            officer.Movement = TestMovement.Create(transitTicks: 20, ticksElapsed: 15);
+            _game.AttachNode(officer, _coruscant);
+            FogOfWarRecorder recorder = new();
+            recorder.RecordEspionageSnapshot(_alliance, _coruscant, _coreSector, 10);
+            PlanetSnapshot stored = _alliance.Fog.Snapshots[_coreSector.InstanceID].Planets[
+                _coruscant.InstanceID
+            ];
+            stored.Officers.Single().Movement = TestMovement.Create(
+                transitTicks: 20,
+                ticksElapsed: 15,
+                isObservation: true,
+                observedAtTick: observedAtTick
+            );
+            Officer unrelated = CreateOfficer("UNRELATED", _empire);
+            _game.AttachNode(unrelated, _coruscant);
+            recorder.RecordSelectedObservations(_game, _alliance, new[] { unrelated }, 14);
+            _game.CurrentTick = 15;
+
+            Officer projected = _queries
+                .BuildFactionView(_alliance)
+                .GetChildren<Officer>(recursive: true)
+                .Single(unit => unit.InstanceID == officer.InstanceID);
+
+            Assert.AreEqual(arrived, projected.Movement == null);
+            Assert.AreEqual(14, stored.TickCaptured);
+            Assert.AreEqual(
+                observedAtTick,
+                stored
+                    .Officers.Single(unit => unit.InstanceID == officer.InstanceID)
+                    .Movement.ObservedAtTick
+            );
+        }
+
+        [Test]
+        public void BuildFactionView_DivertedFleet_OnlyHiddenPlanetUsesLastReport()
+        {
+            Fleet enemy = CreateFleet("ENEMY", _empire);
+            enemy.Movement = TestMovement.Create(transitTicks: 5);
+            _game.AttachNode(enemy, _coruscant);
+            AddCapitalShip(enemy, _empire, "ENEMY_SHIP");
+            new FogOfWarRecorder().RecordEspionageSnapshot(_alliance, _coruscant, _coreSector, 10);
+            _game.MoveNode(enemy, _tatooine);
+            _game.CurrentTick = 14;
+
+            Fleet known = _queries
+                .BuildFactionView(_alliance)
+                .GetChildren<Fleet>(recursive: true)
+                .Single(f => f.InstanceID == enemy.InstanceID);
+            Assert.AreEqual(_coruscant.InstanceID, known.GetParentOfType<Planet>().InstanceID);
+            Fleet scout = CreateFleet("SCOUT", _alliance);
+            _game.AttachNode(scout, _coruscant);
+            AddCapitalShip(scout, _alliance, "SCOUT_SHIP");
+
+            GalaxyMap visible = _queries.BuildFactionView(_alliance);
+
+            Assert.IsFalse(
+                visible
+                    .GetChildren<Fleet>(recursive: true)
+                    .Any(f => f.InstanceID == enemy.InstanceID)
+            );
+            Assert.AreEqual(
+                _coruscant.InstanceID,
+                _alliance.Fog.EntityLastSeenAt[enemy.InstanceID]
+            );
+        }
+
+        [Test]
+        public void BuildFactionView_PassengerSeenAshore_ShowsOnlyCurrentLocation()
+        {
+            Fleet enemy = CreateFleet("ENEMY", _empire);
+            _game.AttachNode(enemy, _coruscant);
+            CapitalShip ship = AddCapitalShip(enemy, _empire, "SHIP");
+            Officer passenger = CreateOfficer("PASSENGER", _empire);
+            _game.AttachNode(passenger, ship);
+            enemy.Movement = TestMovement.Create(transitTicks: 5);
+            new FogOfWarRecorder().RecordEspionageSnapshot(_alliance, _coruscant, _coreSector, 10);
+            _game.MoveNode(passenger, _coruscant);
+            Fleet scout = CreateFleet("SCOUT", _alliance);
+            _game.AttachNode(scout, _coruscant);
+            AddCapitalShip(scout, _alliance, "SCOUT_SHIP");
+            _game.CurrentTick = 14;
+
+            GalaxyMap visible = _queries.BuildFactionView(_alliance);
+
+            CollectionAssert.AreEqual(
+                new[] { _coruscant.InstanceID },
+                visible
+                    .GetChildren<Officer>(recursive: true)
+                    .Where(officer => officer.InstanceID == passenger.InstanceID)
+                    .Select(officer => officer.ParentInstanceID)
+            );
+            Fleet inbound = visible
+                .GetChildren<Fleet>(recursive: true)
+                .Single(fleet => fleet.InstanceID == enemy.InstanceID);
+            Assert.AreEqual(10, inbound.Movement.ObservedAtTick);
+            Assert.AreEqual(
+                ship.InstanceID,
+                _alliance
+                    .Fog.Snapshots[_coreSector.InstanceID]
+                    .Planets[_coruscant.InstanceID]
+                    .Fleets.Single()
+                    .GetChildren<Officer>(recursive: true)
+                    .Single()
+                    .ParentInstanceID
+            );
+        }
+
+        [Test]
+        public void BuildFactionView_CurrentVisibility_DoesNotInventArrivedEnemyFleet()
+        {
+            Fleet enemy = CreateFleet("ENEMY", _empire);
+            enemy.Movement = TestMovement.Create(transitTicks: 20, ticksElapsed: 15);
+            _game.AttachNode(enemy, _coruscant);
+            AddCapitalShip(enemy, _empire, "ENEMY_SHIP");
+            new FogOfWarRecorder().RecordEspionageSnapshot(_alliance, _coruscant, _coreSector, 10);
+            Fleet own = CreateFleet("OWN", _alliance);
+            _game.AttachNode(own, _coruscant);
+            AddCapitalShip(own, _alliance, "OWN_SHIP");
+            _game.CurrentTick = 15;
+
+            Assert.IsFalse(
+                _queries
+                    .BuildFactionView(_alliance)
+                    .GetChildren<Fleet>(recursive: true)
+                    .Any(fleet => fleet.InstanceID == enemy.InstanceID)
+            );
+        }
+
         [Test]
         public void IsPlanetControlVisible_UnexploredWorld_OnlyCorePoliticsArePublic()
         {
