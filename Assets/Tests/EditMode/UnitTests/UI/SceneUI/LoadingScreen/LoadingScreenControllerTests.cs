@@ -56,6 +56,25 @@ namespace Rebellion.Tests.UI.SceneUI.LoadingScreen
         }
 
         [Test]
+        public void ShowStartupFailure_CodeModInitializationFails_IdentifiesModToDisable()
+        {
+            var error = new InvalidDataException(
+                "Cannot initialize patrol. Bad configuration.",
+                new InvalidOperationException("Bad configuration.")
+            );
+
+            LoadingScreenController.ShowStartupFailure(error, codeMod: true);
+
+            string details = Object
+                .FindAnyObjectByType<LoadingScreenView>()
+                .transform.Find("Canvas/Background/FailureDetailTextField")
+                .GetComponent<TMP_Text>()
+                .text;
+            StringAssert.Contains("Disable the affected mod", details);
+            StringAssert.Contains(error.Message, details);
+        }
+
+        [Test]
         public void ShowStartupFailure_WithoutBootstrap_OffersQuit()
         {
             LoadingScreenController.ShowStartupFailure(new IOException("Content is unavailable."));

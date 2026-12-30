@@ -191,7 +191,7 @@ namespace Rebellion.Generation
                 if (planet.GetAvailableEnergy() <= 0)
                     break;
 
-                Building building = (Building)template.CreateCopy();
+                Building building = (Building)template.CreateCopy(includeModData: false);
                 building.InstanceID = null;
                 building.SetOwnerInstanceID(planet.OwnerInstanceID);
                 building.SetManufacturingStatus(ManufacturingStatus.Complete);
@@ -369,7 +369,7 @@ namespace Rebellion.Generation
                 if (!templateMap.TryGetValue(typeID, out Building template))
                     continue;
 
-                Building building = (Building)template.CreateCopy();
+                Building building = (Building)template.CreateCopy(includeModData: false);
                 building.InstanceID = null;
                 building.SetOwnerInstanceID(planet.OwnerInstanceID);
                 building.SetManufacturingStatus(ManufacturingStatus.Complete);

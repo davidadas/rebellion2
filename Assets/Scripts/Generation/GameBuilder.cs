@@ -204,7 +204,8 @@ namespace Rebellion.Generation
             return templates
                 .Select(template =>
                 {
-                    return (T)template.CreateCopy(recursive, includeDisabled);
+                    return (T)
+                        template.CreateCopy(recursive, includeDisabled, includeModData: false);
                 })
                 .ToArray();
         }

@@ -1,5 +1,6 @@
 using System;
 using NUnit.Framework;
+using Rebellion.Game;
 using Rebellion.Game.Units;
 
 namespace Rebellion.Tests.Game.Units
@@ -10,6 +11,18 @@ namespace Rebellion.Tests.Game.Units
     [TestFixture]
     public sealed class UnitFactoryTests
     {
+        [Test]
+        public void Create_TemplateWithModData_StartsWithNoRuntimeValues()
+        {
+            Starfighter template = new() { TypeID = "fighter" };
+            ModData data = new("patrol");
+            data.Set(template, "origin", "home");
+
+            Starfighter unit = CreateFactory(template).Create<Starfighter>("fighter", "FNALL1");
+
+            Assert.That(data.TryGet(unit, "origin", out _), Is.False);
+        }
+
         [Test]
         public void Create_KnownType_CreatesInitializedIndependentInstance()
         {

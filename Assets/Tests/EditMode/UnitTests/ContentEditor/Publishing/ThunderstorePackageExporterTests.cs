@@ -13,6 +13,75 @@ namespace Rebellion.Tests.ContentEditor.Publishing
     [TestFixture]
     public sealed class ThunderstorePackageExporterTests : ContentPackEditorTestBase
     {
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task WriteArchiveAsync_BackupSource_InstallsWithoutShippingSourceAsync(
+            bool thunderstore
+        )
+        {
+            using var baseline = CreateLoadableProject();
+            using var mod = ContentPackEditorStorage.CreateInFolder(
+                contentRoot,
+                baseline.BasePackID,
+                Path.Combine(contentRoot, "working"),
+                "backup-mod",
+                "Backup mod",
+                "1.0.0",
+                asMod: true
+            );
+            var code = new ContentEditorCodeProject(mod);
+            code.Create();
+            var obj = Directory.CreateDirectory(Path.Combine(code.Source, "obj"));
+            File.WriteAllText(Path.Combine(obj.FullName, "project.assets.json"), code.Source);
+            var bin = Directory.CreateDirectory(Path.Combine(code.Source, "bin", "Debug"));
+            File.WriteAllText(Path.Combine(bin.FullName, "draft.dll"), "IDE output");
+            var settings = Directory.CreateDirectory(Path.Combine(code.Source, "Properties"));
+            File.WriteAllText(Path.Combine(settings.FullName, "launchSettings.json"), code.Source);
+            File.WriteAllText(code.ProjectPath + ".user", code.Source);
+            Directory.Move(code.Source, Path.Combine(mod.ProjectRootPath, "Source-old"));
+            var sibling = Directory.CreateDirectory(
+                Path.Combine(mod.ProjectRootPath, "Source-old-art")
+            );
+            File.WriteAllText(Path.Combine(sibling.FullName, "credits.txt"), "mod artwork");
+            File.WriteAllText(Path.Combine(mod.ProjectRootPath, "Mod.CS"), "private draft");
+            File.WriteAllText(Path.Combine(mod.ProjectRootPath, "build.PS1"), "local build script");
+            await ContentPackEditorExporter.ValidateWorkingCopyAsync(
+                mod,
+                null,
+                CancellationToken.None
+            );
+            string archive = Path.Combine(contentRoot, "backup.zip");
+            if (thunderstore)
+                await ThunderstorePackageExporter.WriteArchiveAsync(
+                    mod,
+                    CreateSettings(mod),
+                    archive
+                );
+            else
+                await ContentPackEditorExporter.WriteArchiveAsync(mod, archive);
+
+            using var zip = ZipFile.OpenRead(archive);
+            Assert.IsFalse(
+                zip.Entries.Any(entry =>
+                    entry.Name.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)
+                    || entry.FullName.Contains("Source-old/")
+                    || entry.Name == "build.PS1"
+                )
+            );
+            Assert.IsTrue(
+                zip.Entries.Any(entry =>
+                    entry.FullName.EndsWith("Source-old-art/credits.txt", StringComparison.Ordinal)
+                )
+            );
+            var store = new ModPackageStore(contentRoot, new ThunderstoreClient());
+            await store.InstallLocalAsync(
+                archive,
+                Array.Empty<string>(),
+                null,
+                CancellationToken.None
+            );
+        }
+
         [Test]
         public async Task WriteArchiveAsync_PackageWithVideo_NeverPublishesUncheckedVideoAsync()
         {

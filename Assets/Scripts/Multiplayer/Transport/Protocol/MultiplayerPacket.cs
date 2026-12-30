@@ -47,6 +47,7 @@ namespace Rebellion.Multiplayer
         TacticalEffects = 41,
         TacticalResync = 42,
         PeerChat = 43,
+        PersistenceLoadRejected = 44,
     }
 
     /// <summary>

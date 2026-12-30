@@ -53,6 +53,16 @@ public sealed class ContentFileResolver
     public IReadOnlyList<ContentModIssue> ModIssues { get; }
 
     /// <summary>
+    /// Locates the code directory for an active layer in resolved order.
+    /// </summary>
+    /// <param name="index">The resolved layer index.</param>
+    /// <returns>The corresponding code directory, or null for a virtual layer.</returns>
+    internal string GetAssemblyDirectory(int index) =>
+        index < modContentRoots.Count
+            ? Path.Combine(Path.GetDirectoryName(modContentRoots[index]), "Assemblies")
+            : null;
+
+    /// <summary>
     /// Reports overlapping writes for the active mod list without scanning files during startup.
     /// </summary>
     /// <returns>Override warnings keyed by the mod whose edits are superseded.</returns>

@@ -115,6 +115,34 @@ namespace Rebellion.Tests.Gameplay
             );
         }
 
+        [Test]
+        public void BuildFactionView_ReportedFleetArrives_OmitsPrivateModDataFromShip()
+        {
+            Fleet fleet = CreateFleet("FLEET", _empire);
+            _game.AttachNode(fleet, _coruscant);
+            AddCapitalShip(fleet, _empire, "SHIP");
+            fleet.Movement = TestMovement.Create(transitTicks: 3);
+            new FogOfWarRecorder().RecordEspionageSnapshot(_alliance, _coruscant, _coreSector, 10);
+            PlanetSnapshot stored = _alliance.Fog.Snapshots[_coreSector.InstanceID].Planets[
+                _coruscant.InstanceID
+            ];
+            CapitalShip ship = stored.Fleets.Single().GetChildren<CapitalShip>().Single();
+            ModData data = new("patrol");
+            data.Set(ship, "origin", "secret");
+            _game.CurrentTick = 13;
+
+            Fleet arrived = _queries
+                .BuildFactionView(_alliance)
+                .GetChildren<Fleet>(recursive: true)
+                .Single(item => item.InstanceID == fleet.InstanceID);
+
+            Assert.IsNull(arrived.Movement);
+            Assert.IsFalse(
+                data.TryGet(arrived.GetChildren<CapitalShip>().Single(), "origin", out _)
+            );
+            Assert.IsTrue(data.TryGet(ship, "origin", out _));
+        }
+
         [TestCase(14, false, false, 2, 0)]
         [TestCase(15, false, false, 0, 2)]
         [TestCase(15, true, false, 0, 0)]

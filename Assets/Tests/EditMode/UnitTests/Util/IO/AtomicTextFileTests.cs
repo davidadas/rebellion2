@@ -40,6 +40,16 @@ namespace Rebellion.Tests.Util.IO
         }
 
         [Test]
+        public void UpdateIfReady_PendingDecision_DoesNotCreateOrOverwriteSettings()
+        {
+            AtomicTextFile.UpdateIfReady(_path, () => null);
+            Assert.IsFalse(File.Exists(_path));
+            File.WriteAllText(_path, "existing");
+            AtomicTextFile.UpdateIfReady(_path, () => null);
+            Assert.AreEqual("existing", File.ReadAllText(_path));
+        }
+
+        [Test]
         public async Task WriteAllText_ConcurrentInitialPublishers_PublishesOneCompleteDocumentAndCleansOwnedFilesAsync()
         {
             string[] documents = Enumerable

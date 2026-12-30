@@ -2182,7 +2182,7 @@ namespace Rebellion.Gameplay.Scripting
                 return;
             }
 
-            Officer officer = (Officer)template.CreateCopy();
+            Officer officer = (Officer)template.CreateCopy(includeModData: false);
 
             Faction faction = game.GetFactions()
                 .FirstOrDefault(f => f.InstanceID == officer.OwnerInstanceID);

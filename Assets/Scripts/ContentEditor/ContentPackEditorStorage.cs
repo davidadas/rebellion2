@@ -159,6 +159,9 @@ public static class ContentPackEditorStorage
             preview,
             root =>
             {
+                if (clientOnly && !project.Mod.ClientOnly)
+                    new ContentEditorCodeProject(project).ValidateVisualConversion();
+
                 root.SetElementValue("BasePackID", allPacks ? null : preview.ID);
                 root.SetElementValue("BasePackVersion", allPacks ? null : preview.Version);
                 root.SetElementValue("ClientOnly", clientOnly ? true : null);
