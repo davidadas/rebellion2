@@ -171,9 +171,20 @@ namespace Rebellion.Game.Factions
     [PersistableObject]
     public class HeadquartersSettings
     {
+        private int _lossPenalty;
+
         public string FacilityTypeID { get; set; }
         public bool IsMobile { get; set; }
         public bool IsBombardable { get; set; }
+
+        /// <summary>
+        /// Support points lost on each populated planet in the sector when the mobile headquarters is destroyed.
+        /// </summary>
+        public int LossPenalty
+        {
+            get => _lossPenalty;
+            set => _lossPenalty = Math.Clamp(value, 0, 100);
+        }
 
         /// <summary>
         /// Captures the headquarters rules for one faction.
@@ -185,6 +196,7 @@ namespace Rebellion.Game.Factions
                 FacilityTypeID = FacilityTypeID,
                 IsMobile = IsMobile,
                 IsBombardable = IsBombardable,
+                LossPenalty = LossPenalty,
             };
     }
 }
