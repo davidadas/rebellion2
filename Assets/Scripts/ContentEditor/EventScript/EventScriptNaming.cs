@@ -51,6 +51,7 @@ internal static class EventScriptNaming
             "OfficerCaptureChanged" => "Officer capture status changes",
             "ForceDiscoveryChanged" => "Force discovery changes",
             "ForceRankChanged" => "Force rank changes",
+            "OfficerCommandChanged" => "Officer command assignment changes",
             "OfficerRankChanged" => "Officer command rank changes",
             "HasOfficerRank" => "Officer holds a command rank",
             "PlanetOwnershipChanged" => "Planet changes owner",
@@ -230,6 +231,7 @@ internal static class EventScriptNaming
                 or "OfficerKilled"
                 or "OfficerInjured"
                 or "OfficerRecruited"
+                or "OfficerCommandChanged"
                 or "OfficerRankChanged" => "Officers",
                 "ForceDiscoveryChanged" or "ForceRankChanged" => "The Force",
                 "SpaceCombatCompleted"

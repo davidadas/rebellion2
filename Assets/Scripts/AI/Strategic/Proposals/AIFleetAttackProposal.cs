@@ -239,7 +239,7 @@ namespace Rebellion.AI.Proposals
             if (context.PlanetaryAssault == null)
                 return;
 
-            PlanetaryAssaultResult assaultResult = context.PlanetaryAssault.Execute(
+            PlanetaryAssaultCompletedResult assaultResult = context.PlanetaryAssault.Execute(
                 new List<Fleet> { Fleet },
                 liveTarget
             );

@@ -40,7 +40,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Screen
                 new GameResult[]
                 {
                     new VideoPlaybackRequestedResult { Path = "first.mp4" },
-                    new DuelResult(),
+                    new DuelCompletedResult(),
                     new VideoPlaybackRequestedResult { Path = "second.mp4" },
                 },
                 false

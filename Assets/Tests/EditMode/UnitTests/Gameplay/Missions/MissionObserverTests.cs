@@ -211,7 +211,7 @@ namespace Rebellion.Tests.Gameplay
             List<GameResult> results = observer.HandleResults(
                 new[]
                 {
-                    new OfficerCaptureStateResult { TargetOfficer = officer, IsCaptured = false },
+                    new OfficerCaptureChangedResult { TargetOfficer = officer, IsCaptured = false },
                 }
             );
 
@@ -234,7 +234,7 @@ namespace Rebellion.Tests.Gameplay
             game.DeleteNode(specialForces);
 
             List<GameResult> results = observer.HandleResults(
-                new[] { new GameObjectDestroyedResult { DestroyedObject = specialForces } }
+                new[] { new UnitDestroyedResult { DestroyedObject = specialForces } }
             );
 
             Assert.IsEmpty(results);
@@ -259,7 +259,7 @@ namespace Rebellion.Tests.Gameplay
             List<GameResult> results = observer.HandleResults(
                 new[]
                 {
-                    new GameObjectDestroyedResult { DestroyedObject = decoy, Context = planet },
+                    new UnitDestroyedResult { DestroyedObject = decoy, Context = planet },
                 }
             );
 
@@ -288,7 +288,7 @@ namespace Rebellion.Tests.Gameplay
             List<GameResult> results = observer.HandleResults(
                 new[]
                 {
-                    new GameObjectDestroyedResult { DestroyedObject = destroyed, Context = planet },
+                    new UnitDestroyedResult { DestroyedObject = destroyed, Context = planet },
                 }
             );
 
@@ -317,7 +317,7 @@ namespace Rebellion.Tests.Gameplay
             List<GameResult> results = resultBus.Publish(
                 new[]
                 {
-                    new GameObjectDestroyedResult { DestroyedObject = primary, Context = planet },
+                    new UnitDestroyedResult { DestroyedObject = primary, Context = planet },
                 }
             );
 
@@ -325,7 +325,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(
                 1,
                 results
-                    .OfType<GameObjectDestroyedResult>()
+                    .OfType<UnitDestroyedResult>()
                     .Count(result => ReferenceEquals(result.DestroyedObject, primary))
             );
             Assert.IsEmpty(mission.GetAllParticipants(includeDisabled: true));
@@ -346,7 +346,7 @@ namespace Rebellion.Tests.Gameplay
                 TestSystems.GetMissionResolver(commands)
             );
 
-            Assert.IsEmpty(observer.HandleResults(new OfficerCaptureStateResult[] { null }));
+            Assert.IsEmpty(observer.HandleResults(new OfficerCaptureChangedResult[] { null }));
         }
 
         [Test]
@@ -368,7 +368,11 @@ namespace Rebellion.Tests.Gameplay
             observer.HandleResults(
                 new[]
                 {
-                    new OfficerCaptureStateResult { IsCaptured = true, ParentAtCapture = mission },
+                    new OfficerCaptureChangedResult
+                    {
+                        IsCaptured = true,
+                        ParentAtCapture = mission,
+                    },
                 }
             );
 
@@ -407,7 +411,7 @@ namespace Rebellion.Tests.Gameplay
             MissionObserver observer = new MissionObserver(TestSystems.GetMissionResolver(system));
             observer.Connect(results);
             results.Publish(
-                new OfficerCaptureStateResult
+                new OfficerCaptureChangedResult
                 {
                     TargetOfficer = officer,
                     IsCaptured = true,
@@ -596,7 +600,7 @@ namespace Rebellion.Tests.Gameplay
             observer.HandleResults(
                 new[]
                 {
-                    new OfficerCaptureStateResult
+                    new OfficerCaptureChangedResult
                     {
                         TargetOfficer = captured,
                         IsCaptured = true,
@@ -646,7 +650,7 @@ namespace Rebellion.Tests.Gameplay
             observer.HandleResults(
                 new[]
                 {
-                    new OfficerCaptureStateResult
+                    new OfficerCaptureChangedResult
                     {
                         TargetOfficer = officer,
                         IsCaptured = true,
@@ -679,11 +683,11 @@ namespace Rebellion.Tests.Gameplay
                 movement
             );
             GameResultBus results = new GameResultBus();
-            results.Subscribe<OfficerCaptureStateResult>(_ => game.MoveNode(officer, planet));
+            results.Subscribe<OfficerCaptureChangedResult>(_ => game.MoveNode(officer, planet));
             new MissionObserver(TestSystems.GetMissionResolver(commands)).Connect(results);
 
             results.Publish(
-                new OfficerCaptureStateResult
+                new OfficerCaptureChangedResult
                 {
                     TargetOfficer = officer,
                     IsCaptured = true,
@@ -782,7 +786,7 @@ namespace Rebellion.Tests.Gameplay
             );
 
             results.Publish(
-                new OfficerCaptureStateResult
+                new OfficerCaptureChangedResult
                 {
                     TargetOfficer = officer,
                     IsCaptured = true,
@@ -834,7 +838,7 @@ namespace Rebellion.Tests.Gameplay
             observer.Dispose();
 
             results.Publish(
-                new OfficerCaptureStateResult
+                new OfficerCaptureChangedResult
                 {
                     TargetOfficer = officer,
                     IsCaptured = true,

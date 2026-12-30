@@ -43,7 +43,7 @@ namespace Rebellion.Tests.Gameplay
                         {
                             Unit = fleet,
                             Destination = new Planet { InstanceID = "planet" },
-                            ReportContext = new DuelResult(),
+                            ReportContext = new DuelCompletedResult(),
                         },
                     }
                 )
@@ -80,10 +80,10 @@ namespace Rebellion.Tests.Gameplay
                     Subject = type.ToString(),
                 })
             );
-            DuelResult duel = new() { EncounteredParticipant = officer };
+            DuelCompletedResult duel = new() { EncounteredParticipant = officer };
             List<GameResult> results = new()
             {
-                new OfficerCaptureStateResult
+                new OfficerCaptureChangedResult
                 {
                     TargetOfficer = officer,
                     IsCaptured = true,

@@ -514,13 +514,13 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
                 GameFleet PlayerFleet,
                 GameFleet OpponentFleet
             ) scene = CreateScene();
-            SpaceCombatResult result = CreateResult(
+            SpaceCombatCompletedResult result = CreateResult(
                 scene.Planet,
                 scene.PlayerFleet,
                 scene.OpponentFleet,
-                SpaceCombatResult.BattleOutcome.Defender,
-                SpaceCombatResult.SideOutcome.Destroyed,
-                SpaceCombatResult.SideOutcome.Active
+                SpaceCombatCompletedResult.BattleOutcome.Defender,
+                SpaceCombatCompletedResult.SideOutcome.Destroyed,
+                SpaceCombatCompletedResult.SideOutcome.Active
             );
             BattleAlertWindowProjector projector = new BattleAlertWindowProjector();
 
@@ -566,13 +566,13 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
                 GameFleet PlayerFleet,
                 GameFleet OpponentFleet
             ) scene = CreateScene();
-            SpaceCombatResult result = CreateResult(
+            SpaceCombatCompletedResult result = CreateResult(
                 scene.Planet,
                 scene.PlayerFleet,
                 scene.OpponentFleet,
-                SpaceCombatResult.BattleOutcome.Defender,
-                SpaceCombatResult.SideOutcome.Withdrawn,
-                SpaceCombatResult.SideOutcome.Active
+                SpaceCombatCompletedResult.BattleOutcome.Defender,
+                SpaceCombatCompletedResult.SideOutcome.Withdrawn,
+                SpaceCombatCompletedResult.SideOutcome.Active
             );
             BattleAlertWindowProjector projector = new BattleAlertWindowProjector();
 
@@ -604,13 +604,13 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
                 GameFleet PlayerFleet,
                 GameFleet OpponentFleet
             ) scene = CreateScene();
-            SpaceCombatResult result = CreateResult(
+            SpaceCombatCompletedResult result = CreateResult(
                 scene.Planet,
                 scene.PlayerFleet,
                 scene.OpponentFleet,
-                SpaceCombatResult.BattleOutcome.Draw,
-                SpaceCombatResult.SideOutcome.Active,
-                SpaceCombatResult.SideOutcome.Active
+                SpaceCombatCompletedResult.BattleOutcome.Draw,
+                SpaceCombatCompletedResult.SideOutcome.Active,
+                SpaceCombatCompletedResult.SideOutcome.Active
             );
             BattleAlertWindowProjector projector = new BattleAlertWindowProjector();
 
@@ -642,7 +642,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
                 GameFleet PlayerFleet,
                 GameFleet OpponentFleet
             ) scene = CreateScene();
-            SpaceCombatResult result = new SpaceCombatResult
+            SpaceCombatCompletedResult result = new SpaceCombatCompletedResult
             {
                 Planet = scene.Planet,
                 PlanetOwnerInstanceID = _playerFactionId,
@@ -650,9 +650,9 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
                 DefenderFleet = scene.PlayerFleet,
                 AttackerOwnerInstanceID = _opponentFactionId,
                 DefenderOwnerInstanceID = _playerFactionId,
-                Winner = SpaceCombatResult.BattleOutcome.Defender,
-                AttackerOutcome = SpaceCombatResult.SideOutcome.Withdrawn,
-                DefenderOutcome = SpaceCombatResult.SideOutcome.Active,
+                Winner = SpaceCombatCompletedResult.BattleOutcome.Defender,
+                AttackerOutcome = SpaceCombatCompletedResult.SideOutcome.Withdrawn,
+                DefenderOutcome = SpaceCombatCompletedResult.SideOutcome.Active,
             };
             result.AttackingUnits.AddRange(
                 CombatUnitSnapshot.CaptureFleetUnits(new[] { scene.OpponentFleet })
@@ -694,13 +694,13 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
                 GameFleet OpponentFleet
             ) scene = CreateScene();
             scene.Planet.OwnerInstanceID = _opponentFactionId;
-            SpaceCombatResult result = CreateResult(
+            SpaceCombatCompletedResult result = CreateResult(
                 scene.Planet,
                 scene.PlayerFleet,
                 scene.OpponentFleet,
-                SpaceCombatResult.BattleOutcome.Attacker,
-                SpaceCombatResult.SideOutcome.Active,
-                SpaceCombatResult.SideOutcome.Withdrawn
+                SpaceCombatCompletedResult.BattleOutcome.Attacker,
+                SpaceCombatCompletedResult.SideOutcome.Active,
+                SpaceCombatCompletedResult.SideOutcome.Withdrawn
             );
             BattleAlertWindowProjector projector = new BattleAlertWindowProjector();
 
@@ -735,13 +735,13 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
                 GameFleet OpponentFleet
             ) scene = CreateScene();
             scene.Planet.OwnerInstanceID = null;
-            SpaceCombatResult result = CreateResult(
+            SpaceCombatCompletedResult result = CreateResult(
                 scene.Planet,
                 scene.PlayerFleet,
                 scene.OpponentFleet,
-                SpaceCombatResult.BattleOutcome.Attacker,
-                SpaceCombatResult.SideOutcome.Active,
-                SpaceCombatResult.SideOutcome.Destroyed
+                SpaceCombatCompletedResult.BattleOutcome.Attacker,
+                SpaceCombatCompletedResult.SideOutcome.Active,
+                SpaceCombatCompletedResult.SideOutcome.Destroyed
             );
             BattleAlertWindowProjector projector = new BattleAlertWindowProjector();
 
@@ -776,7 +776,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
                 GameFleet OpponentFleet
             ) scene = CreateScene();
             scene.Planet.OwnerInstanceID = _opponentFactionId;
-            BombardmentResult result = new BombardmentResult
+            BombardmentCompletedResult result = new BombardmentCompletedResult
             {
                 Planet = scene.Planet,
                 AttackingFaction = scene.Game.GetFactionByOwnerInstanceID(_playerFactionId),
@@ -848,7 +848,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
                 GameFleet OpponentFleet
             ) scene = CreateScene();
             scene.Planet.OwnerInstanceID = _opponentFactionId;
-            PlanetaryAssaultResult result = new PlanetaryAssaultResult
+            PlanetaryAssaultCompletedResult result = new PlanetaryAssaultCompletedResult
             {
                 Planet = scene.Planet,
                 AttackingFaction = scene.Game.GetFactionByOwnerInstanceID(_playerFactionId),
@@ -940,13 +940,13 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
             ) scene = CreateScene();
             Officer officer = CreateOfficer("officer", _playerFactionId, "Field Officer");
             scene.PlayerFleet.GetChildren<CapitalShip>()[0].AddChild(officer);
-            SpaceCombatResult result = CreateResult(
+            SpaceCombatCompletedResult result = CreateResult(
                 scene.Planet,
                 scene.PlayerFleet,
                 scene.OpponentFleet,
-                SpaceCombatResult.BattleOutcome.Attacker,
-                SpaceCombatResult.SideOutcome.Active,
-                SpaceCombatResult.SideOutcome.Destroyed
+                SpaceCombatCompletedResult.BattleOutcome.Attacker,
+                SpaceCombatCompletedResult.SideOutcome.Active,
+                SpaceCombatCompletedResult.SideOutcome.Destroyed
             );
             BattleAlertWindowProjector projector = new BattleAlertWindowProjector();
 
@@ -987,16 +987,16 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
                 GameFleet PlayerFleet,
                 GameFleet OpponentFleet
             ) scene = CreateScene();
-            SpaceCombatResult result = new SpaceCombatResult
+            SpaceCombatCompletedResult result = new SpaceCombatCompletedResult
             {
                 Planet = scene.Planet,
                 AttackerFleet = scene.OpponentFleet,
                 DefenderFleet = scene.PlayerFleet,
                 AttackerOwnerInstanceID = _opponentFactionId,
                 DefenderOwnerInstanceID = _playerFactionId,
-                Winner = SpaceCombatResult.BattleOutcome.Attacker,
-                AttackerOutcome = SpaceCombatResult.SideOutcome.Active,
-                DefenderOutcome = SpaceCombatResult.SideOutcome.Destroyed,
+                Winner = SpaceCombatCompletedResult.BattleOutcome.Attacker,
+                AttackerOutcome = SpaceCombatCompletedResult.SideOutcome.Active,
+                DefenderOutcome = SpaceCombatCompletedResult.SideOutcome.Destroyed,
             };
             result.AttackingUnits.AddRange(
                 CombatUnitSnapshot.CaptureFleetUnits(new[] { scene.OpponentFleet })
@@ -1050,13 +1050,13 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
                 GameFleet PlayerFleet,
                 GameFleet OpponentFleet
             ) scene = CreateScene();
-            SpaceCombatResult result = CreateResult(
+            SpaceCombatCompletedResult result = CreateResult(
                 scene.Planet,
                 scene.PlayerFleet,
                 scene.OpponentFleet,
-                SpaceCombatResult.BattleOutcome.Attacker,
-                SpaceCombatResult.SideOutcome.Active,
-                SpaceCombatResult.SideOutcome.Destroyed
+                SpaceCombatCompletedResult.BattleOutcome.Attacker,
+                SpaceCombatCompletedResult.SideOutcome.Active,
+                SpaceCombatCompletedResult.SideOutcome.Destroyed
             );
             BattleAlertWindowProjector projector = new BattleAlertWindowProjector();
 
@@ -1091,13 +1091,13 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
                 GameFleet PlayerFleet,
                 GameFleet OpponentFleet
             ) scene = CreateScene();
-            SpaceCombatResult result = CreateResult(
+            SpaceCombatCompletedResult result = CreateResult(
                 scene.Planet,
                 scene.PlayerFleet,
                 scene.OpponentFleet,
-                SpaceCombatResult.BattleOutcome.Defender,
-                SpaceCombatResult.SideOutcome.Destroyed,
-                SpaceCombatResult.SideOutcome.Active
+                SpaceCombatCompletedResult.BattleOutcome.Defender,
+                SpaceCombatCompletedResult.SideOutcome.Destroyed,
+                SpaceCombatCompletedResult.SideOutcome.Active
             );
             BattleAlertWindowProjector projector = new BattleAlertWindowProjector();
 
@@ -1130,18 +1130,18 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
                 BombardmentTargetLossesImagePath = "target-loss",
                 BombardmentNoLossesImagePath = "no-loss",
             };
-            BombardmentResult attackerDestruction = new BombardmentResult();
+            BombardmentCompletedResult attackerDestruction = new BombardmentCompletedResult();
             attackerDestruction.AttackingUnits.Add(
                 new CombatUnitSnapshot(new CapitalShip { InstanceID = "ship" }) { Destroyed = true }
             );
-            BombardmentResult attackerDamage = new BombardmentResult();
+            BombardmentCompletedResult attackerDamage = new BombardmentCompletedResult();
             attackerDamage.AttackingUnits.Add(
                 new CombatUnitSnapshot(new CapitalShip { InstanceID = "damaged-ship" })
                 {
                     Damaged = true,
                 }
             );
-            BombardmentResult targetLoss = new BombardmentResult();
+            BombardmentCompletedResult targetLoss = new BombardmentCompletedResult();
             targetLoss.DefendingUnits.Add(
                 new CombatUnitSnapshot(new Building { InstanceID = "building" })
                 {
@@ -1163,7 +1163,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
             );
             string noLossPath = BattleAlertWindowProjector.GetBombardmentSummaryImagePath(
                 theme,
-                new BombardmentResult()
+                new BombardmentCompletedResult()
             );
 
             Assert.AreEqual("attacker-loss", attackerPath);
@@ -1399,16 +1399,16 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
         /// <param name="playerOutcome">The player outcome.</param>
         /// <param name="opponentOutcome">The opponent outcome.</param>
         /// <returns>The created result.</returns>
-        private static SpaceCombatResult CreateResult(
+        private static SpaceCombatCompletedResult CreateResult(
             Planet planet,
             GameFleet playerFleet,
             GameFleet opponentFleet,
-            SpaceCombatResult.BattleOutcome winner,
-            SpaceCombatResult.SideOutcome playerOutcome,
-            SpaceCombatResult.SideOutcome opponentOutcome
+            SpaceCombatCompletedResult.BattleOutcome winner,
+            SpaceCombatCompletedResult.SideOutcome playerOutcome,
+            SpaceCombatCompletedResult.SideOutcome opponentOutcome
         )
         {
-            SpaceCombatResult result = new SpaceCombatResult
+            SpaceCombatCompletedResult result = new SpaceCombatCompletedResult
             {
                 Planet = planet,
                 PlanetOwnerInstanceID = planet.OwnerInstanceID,

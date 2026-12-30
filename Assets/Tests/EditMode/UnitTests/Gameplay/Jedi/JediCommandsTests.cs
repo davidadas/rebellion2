@@ -91,7 +91,7 @@ namespace Rebellion.Tests.Gameplay
             officer.OwnerInstanceID = _alliance.InstanceID;
             officer.ForceValue = _game.Config.Jedi.DiscoveringForceUserThreshold;
             _game.AttachNode(officer, _tatooine);
-            _results.Publish(new GameObjectCreatedResult { GameObject = officer });
+            _results.Publish(new UnitCreatedResult { GameObject = officer });
 
             new JediTickProcessor(_system).ProcessTick(_game);
 
@@ -103,9 +103,9 @@ namespace Rebellion.Tests.Gameplay
         {
             Officer luke = CreateJediTrainer("LUKE", forceValue: 85);
 
-            List<ForceDiscoveryResult> results = new JediTickProcessor(_system)
+            List<ForceDiscoveryChangedResult> results = new JediTickProcessor(_system)
                 .ProcessTick(_game)
-                .OfType<ForceDiscoveryResult>()
+                .OfType<ForceDiscoveryChangedResult>()
                 .ToList();
 
             Assert.IsTrue(luke.IsDiscoveringForceUser);
@@ -120,9 +120,9 @@ namespace Rebellion.Tests.Gameplay
             // Default threshold is 80
             Officer luke = CreateJediTrainer("LUKE", forceValue: 80);
 
-            List<ForceDiscoveryResult> results = new JediTickProcessor(_system)
+            List<ForceDiscoveryChangedResult> results = new JediTickProcessor(_system)
                 .ProcessTick(_game)
-                .OfType<ForceDiscoveryResult>()
+                .OfType<ForceDiscoveryChangedResult>()
                 .ToList();
 
             Assert.IsTrue(luke.IsDiscoveringForceUser);
@@ -134,9 +134,9 @@ namespace Rebellion.Tests.Gameplay
         {
             Officer luke = CreateJediTrainer("LUKE", forceValue: 79);
 
-            List<ForceDiscoveryResult> results = new JediTickProcessor(_system)
+            List<ForceDiscoveryChangedResult> results = new JediTickProcessor(_system)
                 .ProcessTick(_game)
-                .OfType<ForceDiscoveryResult>()
+                .OfType<ForceDiscoveryChangedResult>()
                 .ToList();
 
             Assert.IsFalse(luke.IsDiscoveringForceUser);
@@ -149,14 +149,14 @@ namespace Rebellion.Tests.Gameplay
             Officer luke = CreateJediTrainer("LUKE", forceValue: 50);
             luke.IsCaptured = true;
             _results.Publish(
-                new OfficerCaptureStateResult { TargetOfficer = luke, IsCaptured = true }
+                new OfficerCaptureChangedResult { TargetOfficer = luke, IsCaptured = true }
             );
             luke.ForceValue = 100;
             _results.Publish(new ForceExperienceResult { Officer = luke });
 
-            List<ForceDiscoveryResult> results = new JediTickProcessor(_system)
+            List<ForceDiscoveryChangedResult> results = new JediTickProcessor(_system)
                 .ProcessTick(_game)
-                .OfType<ForceDiscoveryResult>()
+                .OfType<ForceDiscoveryChangedResult>()
                 .ToList();
 
             Assert.IsFalse(luke.IsDiscoveringForceUser);
@@ -170,9 +170,9 @@ namespace Rebellion.Tests.Gameplay
 
             new JediTickProcessor(_system).ProcessTick(_game);
 
-            List<ForceDiscoveryResult> results = new JediTickProcessor(_system)
+            List<ForceDiscoveryChangedResult> results = new JediTickProcessor(_system)
                 .ProcessTick(_game)
-                .OfType<ForceDiscoveryResult>()
+                .OfType<ForceDiscoveryChangedResult>()
                 .ToList();
 
             Assert.IsTrue(luke.IsDiscoveringForceUser);
@@ -205,9 +205,9 @@ namespace Rebellion.Tests.Gameplay
             };
             _game.AttachNode(han, _tatooine);
 
-            List<ForceDiscoveryResult> results = new JediTickProcessor(_system)
+            List<ForceDiscoveryChangedResult> results = new JediTickProcessor(_system)
                 .ProcessTick(_game)
-                .OfType<ForceDiscoveryResult>()
+                .OfType<ForceDiscoveryChangedResult>()
                 .ToList();
 
             Assert.IsFalse(han.IsDiscoveringForceUser);
@@ -219,9 +219,9 @@ namespace Rebellion.Tests.Gameplay
         {
             Officer luke = CreateKnownJedi("LUKE", forceValue: 100);
 
-            List<ForceDiscoveryResult> results = new JediTickProcessor(_system)
+            List<ForceDiscoveryChangedResult> results = new JediTickProcessor(_system)
                 .ProcessTick(_game)
-                .OfType<ForceDiscoveryResult>()
+                .OfType<ForceDiscoveryChangedResult>()
                 .ToList();
 
             Assert.IsFalse(luke.IsDiscoveringForceUser);
@@ -233,11 +233,11 @@ namespace Rebellion.Tests.Gameplay
         {
             Officer leia = CreateDormantJedi("LEIA");
             leia.IsJediTrainer = true;
-            _results.Publish(new GameObjectCreatedResult { GameObject = leia });
+            _results.Publish(new UnitCreatedResult { GameObject = leia });
 
-            List<ForceDiscoveryResult> results = new JediTickProcessor(_system)
+            List<ForceDiscoveryChangedResult> results = new JediTickProcessor(_system)
                 .ProcessTick(_game)
-                .OfType<ForceDiscoveryResult>()
+                .OfType<ForceDiscoveryChangedResult>()
                 .ToList();
 
             Assert.IsFalse(leia.IsDiscoveringForceUser);
@@ -247,9 +247,9 @@ namespace Rebellion.Tests.Gameplay
         [Test]
         public void ProcessTick_EmptyGame_NoEvents()
         {
-            List<ForceDiscoveryResult> results = new JediTickProcessor(_system)
+            List<ForceDiscoveryChangedResult> results = new JediTickProcessor(_system)
                 .ProcessTick(_game)
-                .OfType<ForceDiscoveryResult>()
+                .OfType<ForceDiscoveryChangedResult>()
                 .ToList();
 
             Assert.AreEqual(0, results.Count);
@@ -261,9 +261,9 @@ namespace Rebellion.Tests.Gameplay
             Officer luke = CreateJediTrainer("LUKE", forceValue: 85);
             Officer vader = CreateJediTrainer("VADER", forceValue: 120);
 
-            List<ForceDiscoveryResult> results = new JediTickProcessor(_system)
+            List<ForceDiscoveryChangedResult> results = new JediTickProcessor(_system)
                 .ProcessTick(_game)
-                .OfType<ForceDiscoveryResult>()
+                .OfType<ForceDiscoveryChangedResult>()
                 .ToList();
 
             Assert.IsTrue(luke.IsDiscoveringForceUser);
@@ -279,9 +279,9 @@ namespace Rebellion.Tests.Gameplay
             luke.ForceTrainingAdjustment = 15;
             _results.Publish(new ForceExperienceResult { Officer = luke });
 
-            List<ForceDiscoveryResult> results = new JediTickProcessor(_system)
+            List<ForceDiscoveryChangedResult> results = new JediTickProcessor(_system)
                 .ProcessTick(_game)
-                .OfType<ForceDiscoveryResult>()
+                .OfType<ForceDiscoveryChangedResult>()
                 .ToList();
 
             Assert.IsTrue(luke.IsDiscoveringForceUser);
@@ -299,9 +299,9 @@ namespace Rebellion.Tests.Gameplay
 
             _system?.Dispose();
             _system = new JediCommands(_game, new FixedRNG(0.0));
-            List<ForceDiscoveryResult> results = new JediTickProcessor(_system)
+            List<ForceDiscoveryChangedResult> results = new JediTickProcessor(_system)
                 .ProcessTick(_game)
-                .OfType<ForceDiscoveryResult>()
+                .OfType<ForceDiscoveryChangedResult>()
                 .Where(r => r.EventType == ForceEventType.ForceUserDiscovered)
                 .ToList();
 
@@ -339,9 +339,9 @@ namespace Rebellion.Tests.Gameplay
             _system?.Dispose();
             _system = new JediCommands(_game, new FixedRNG(0.0));
 
-            List<ForceDiscoveryResult> results = new JediTickProcessor(_system)
+            List<ForceDiscoveryChangedResult> results = new JediTickProcessor(_system)
                 .ProcessTick(_game)
-                .OfType<ForceDiscoveryResult>()
+                .OfType<ForceDiscoveryChangedResult>()
                 .Where(result => result.EventType == ForceEventType.ForceUserDiscovered)
                 .ToList();
 
@@ -360,9 +360,9 @@ namespace Rebellion.Tests.Gameplay
 
             Officer leia = CreateDormantJedi("LEIA");
 
-            List<ForceDiscoveryResult> results = new JediTickProcessor(_system)
+            List<ForceDiscoveryChangedResult> results = new JediTickProcessor(_system)
                 .ProcessTick(_game)
-                .OfType<ForceDiscoveryResult>()
+                .OfType<ForceDiscoveryChangedResult>()
                 .Where(r => r.EventType == ForceEventType.ForceUserDiscovered)
                 .ToList();
 
@@ -382,9 +382,9 @@ namespace Rebellion.Tests.Gameplay
 
             _system?.Dispose();
             _system = new JediCommands(_game, new FixedRNG(0.0));
-            List<ForceDiscoveryResult> results = new JediTickProcessor(_system)
+            List<ForceDiscoveryChangedResult> results = new JediTickProcessor(_system)
                 .ProcessTick(_game)
-                .OfType<ForceDiscoveryResult>()
+                .OfType<ForceDiscoveryChangedResult>()
                 .Where(r => r.EventType == ForceEventType.ForceUserDiscovered)
                 .ToList();
 
@@ -403,9 +403,9 @@ namespace Rebellion.Tests.Gameplay
 
             _system?.Dispose();
             _system = new JediCommands(_game, new FixedRNG(0.0));
-            List<ForceDiscoveryResult> results = new JediTickProcessor(_system)
+            List<ForceDiscoveryChangedResult> results = new JediTickProcessor(_system)
                 .ProcessTick(_game)
-                .OfType<ForceDiscoveryResult>()
+                .OfType<ForceDiscoveryChangedResult>()
                 .Where(r => r.EventType == ForceEventType.ForceUserDiscovered)
                 .ToList();
 
@@ -421,14 +421,14 @@ namespace Rebellion.Tests.Gameplay
             Officer leia = CreateDormantJedi("LEIA");
             leia.IsCaptured = true;
             _results.Publish(
-                new OfficerCaptureStateResult { TargetOfficer = leia, IsCaptured = true }
+                new OfficerCaptureChangedResult { TargetOfficer = leia, IsCaptured = true }
             );
 
             _system?.Dispose();
             _system = new JediCommands(_game, new FixedRNG(0.0));
-            List<ForceDiscoveryResult> results = new JediTickProcessor(_system)
+            List<ForceDiscoveryChangedResult> results = new JediTickProcessor(_system)
                 .ProcessTick(_game)
-                .OfType<ForceDiscoveryResult>()
+                .OfType<ForceDiscoveryChangedResult>()
                 .Where(r => r.EventType == ForceEventType.ForceUserDiscovered)
                 .ToList();
 
@@ -451,9 +451,9 @@ namespace Rebellion.Tests.Gameplay
 
             _system?.Dispose();
             _system = new JediCommands(_game, new FixedRNG(0.0));
-            List<ForceDiscoveryResult> results = new JediTickProcessor(_system)
+            List<ForceDiscoveryChangedResult> results = new JediTickProcessor(_system)
                 .ProcessTick(_game)
-                .OfType<ForceDiscoveryResult>()
+                .OfType<ForceDiscoveryChangedResult>()
                 .Where(r => r.EventType == ForceEventType.ForceUserDiscovered)
                 .ToList();
 
@@ -471,9 +471,9 @@ namespace Rebellion.Tests.Gameplay
             _system = new JediCommands(_game, new FixedRNG(0.0));
             _game.CurrentTick++;
 
-            List<ForceDiscoveryResult> results = new JediTickProcessor(_system)
+            List<ForceDiscoveryChangedResult> results = new JediTickProcessor(_system)
                 .ProcessTick(_game)
-                .OfType<ForceDiscoveryResult>()
+                .OfType<ForceDiscoveryChangedResult>()
                 .Where(result => result.EventType == ForceEventType.ForceUserDiscovered)
                 .ToList();
 
@@ -504,9 +504,9 @@ namespace Rebellion.Tests.Gameplay
             _system = new JediCommands(_game, new FixedRNG(0.0));
             _game.CurrentTick++;
 
-            List<ForceDiscoveryResult> results = new JediTickProcessor(_system)
+            List<ForceDiscoveryChangedResult> results = new JediTickProcessor(_system)
                 .ProcessTick(_game)
-                .OfType<ForceDiscoveryResult>()
+                .OfType<ForceDiscoveryChangedResult>()
                 .Where(result => result.EventType == ForceEventType.ForceUserDiscovered)
                 .ToList();
 
@@ -524,9 +524,9 @@ namespace Rebellion.Tests.Gameplay
             _system = new JediCommands(_game, new FixedRNG(0.0));
             _game.CurrentTick++;
 
-            List<ForceDiscoveryResult> results = new JediTickProcessor(_system)
+            List<ForceDiscoveryChangedResult> results = new JediTickProcessor(_system)
                 .ProcessTick(_game)
-                .OfType<ForceDiscoveryResult>()
+                .OfType<ForceDiscoveryChangedResult>()
                 .Where(result => result.EventType == ForceEventType.ForceUserDiscovered)
                 .ToList();
 
@@ -545,9 +545,9 @@ namespace Rebellion.Tests.Gameplay
 
             _system?.Dispose();
             _system = new JediCommands(_game, new MaximumRNG());
-            List<ForceDiscoveryResult> results = new JediTickProcessor(_system)
+            List<ForceDiscoveryChangedResult> results = new JediTickProcessor(_system)
                 .ProcessTick(_game)
-                .OfType<ForceDiscoveryResult>()
+                .OfType<ForceDiscoveryChangedResult>()
                 .Where(r => r.EventType == ForceEventType.ForceUserDiscovered)
                 .ToList();
 
@@ -704,9 +704,9 @@ namespace Rebellion.Tests.Gameplay
             _system?.Dispose();
             _system = new JediCommands(_game, new SequenceRNG(intValues: new[] { 1, 2, 3 }));
 
-            List<ForceDiscoveryResult> results = new JediTickProcessor(_system)
+            List<ForceDiscoveryChangedResult> results = new JediTickProcessor(_system)
                 .ProcessTick(_game)
-                .OfType<ForceDiscoveryResult>()
+                .OfType<ForceDiscoveryChangedResult>()
                 .Where(result => result.EventType == ForceEventType.ForceUserDiscovered)
                 .ToList();
 
@@ -792,8 +792,8 @@ namespace Rebellion.Tests.Gameplay
             _results.Publish(
                 new GameResult[]
                 {
-                    new OfficerCaptureStateResult { TargetOfficer = trainer, IsCaptured = true },
-                    new OfficerCaptureStateResult { TargetOfficer = trainer },
+                    new OfficerCaptureChangedResult { TargetOfficer = trainer, IsCaptured = true },
+                    new OfficerCaptureChangedResult { TargetOfficer = trainer },
                 }
             );
 
@@ -811,9 +811,9 @@ namespace Rebellion.Tests.Gameplay
             Officer candidate = CreateDormantJedi("STUDENT");
             _game.CurrentTick = 1;
 
-            ForceDiscoveryResult discovery = new JediTickProcessor(_system)
+            ForceDiscoveryChangedResult discovery = new JediTickProcessor(_system)
                 .ProcessTick(_game)
-                .OfType<ForceDiscoveryResult>()
+                .OfType<ForceDiscoveryChangedResult>()
                 .Single(result => result.Officer == candidate);
 
             Assert.AreSame(second, discovery.Discoverer);
@@ -830,9 +830,9 @@ namespace Rebellion.Tests.Gameplay
             Officer candidate = CreateDormantJedi("STUDENT");
             _game.CurrentTick = 3;
 
-            ForceDiscoveryResult discovery = new JediTickProcessor(_system)
+            ForceDiscoveryChangedResult discovery = new JediTickProcessor(_system)
                 .ProcessTick(_game)
-                .OfType<ForceDiscoveryResult>()
+                .OfType<ForceDiscoveryChangedResult>()
                 .Single(result => result.Officer == candidate);
 
             Assert.AreSame(second, discovery.Discoverer);
@@ -855,9 +855,9 @@ namespace Rebellion.Tests.Gameplay
             );
             _game.CurrentTick = 3;
 
-            List<ForceDiscoveryResult> discovered = new JediTickProcessor(_system)
+            List<ForceDiscoveryChangedResult> discovered = new JediTickProcessor(_system)
                 .ProcessTick(_game)
-                .OfType<ForceDiscoveryResult>()
+                .OfType<ForceDiscoveryChangedResult>()
                 .Where(result => result.EventType == ForceEventType.ForceUserDiscovered)
                 .ToList();
 
@@ -880,9 +880,9 @@ namespace Rebellion.Tests.Gameplay
             Officer candidate = CreateDormantJedi("STUDENT");
             _game.CurrentTick = 2;
 
-            ForceDiscoveryResult discovery = new JediTickProcessor(_system)
+            ForceDiscoveryChangedResult discovery = new JediTickProcessor(_system)
                 .ProcessTick(_game)
-                .OfType<ForceDiscoveryResult>()
+                .OfType<ForceDiscoveryChangedResult>()
                 .Single(result => result.Officer == candidate);
 
             Assert.AreSame(second, discovery.Discoverer);
@@ -910,7 +910,7 @@ namespace Rebellion.Tests.Gameplay
             Officer second = CreateJediTrainer("SECOND", forceValue: 80);
             Officer newTrainer = CreateDormantJedi("NEW_TRAINER");
             newTrainer.IsJediTrainer = true;
-            _results.Publish(new GameObjectCreatedResult { GameObject = newTrainer });
+            _results.Publish(new UnitCreatedResult { GameObject = newTrainer });
             newTrainer.JediLevel = 80;
             Officer candidate = CreateDormantJedi("STUDENT");
             candidate.ForceDiscoveryConditionals.Add(
@@ -944,9 +944,9 @@ namespace Rebellion.Tests.Gameplay
             restored.CurrentTick = 1;
             using JediCommands commands = new(restored, new FixedRNG());
 
-            ForceDiscoveryResult discovery = new JediTickProcessor(commands)
+            ForceDiscoveryChangedResult discovery = new JediTickProcessor(commands)
                 .ProcessTick(restored)
-                .OfType<ForceDiscoveryResult>()
+                .OfType<ForceDiscoveryChangedResult>()
                 .Single(result => result.Officer.InstanceID == "STUDENT");
 
             Assert.AreEqual(legacySave ? "FIRST" : "SECOND", discovery.Discoverer.InstanceID);
@@ -971,9 +971,9 @@ namespace Rebellion.Tests.Gameplay
             restored.CurrentTick = 1;
             using JediCommands commands = new(restored, new FixedRNG());
 
-            ForceDiscoveryResult discovery = new JediTickProcessor(commands)
+            ForceDiscoveryChangedResult discovery = new JediTickProcessor(commands)
                 .ProcessTick(restored)
-                .OfType<ForceDiscoveryResult>()
+                .OfType<ForceDiscoveryChangedResult>()
                 .Single(result => result.Officer.InstanceID == "STUDENT");
 
             Assert.AreEqual(second.InstanceID, restored.RegisteredOfficers[0].InstanceID);
@@ -1009,12 +1009,12 @@ namespace Rebellion.Tests.Gameplay
                 newTrainer,
                 restored.GetSceneNodeByInstanceID<Planet>(_tatooine.InstanceID)
             );
-            results.Publish(new GameObjectCreatedResult { GameObject = newTrainer });
+            results.Publish(new UnitCreatedResult { GameObject = newTrainer });
             restored.CurrentTick = 1;
 
-            ForceDiscoveryResult discovery = new JediTickProcessor(commands)
+            ForceDiscoveryChangedResult discovery = new JediTickProcessor(commands)
                 .ProcessTick(restored)
-                .OfType<ForceDiscoveryResult>()
+                .OfType<ForceDiscoveryChangedResult>()
                 .Single(result => result.Officer.InstanceID == candidate.InstanceID);
 
             Assert.AreSame(newTrainer, discovery.Discoverer);
@@ -1082,7 +1082,7 @@ namespace Rebellion.Tests.Gameplay
         {
             Officer officer = CreateKnownJedi(id, forceValue);
             officer.IsJediTrainer = true;
-            _results.Publish(new GameObjectCreatedResult { GameObject = officer });
+            _results.Publish(new UnitCreatedResult { GameObject = officer });
             return officer;
         }
 

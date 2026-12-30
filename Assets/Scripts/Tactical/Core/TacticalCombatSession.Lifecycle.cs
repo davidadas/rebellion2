@@ -29,7 +29,7 @@ namespace Rebellion.Tactical
         ITacticalCombatPresentationTimeline ReplicaPlayback { get; }
         bool IsAuthoritative { get; }
         bool CompletionReady { get; }
-        SpaceCombatResult CommittedResult { get; }
+        SpaceCombatCompletedResult CommittedResult { get; }
 
         /// <summary>
         /// Begins local entry presentation after the required combat assets are ready.

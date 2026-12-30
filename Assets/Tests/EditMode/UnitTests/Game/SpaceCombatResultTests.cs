@@ -22,11 +22,11 @@ namespace Rebellion.Tests.Game.Results
                 InstanceID = "fighter",
                 DisplayName = "Live fighter details",
             };
-            SpaceCombatResult result = new()
+            SpaceCombatCompletedResult result = new()
             {
-                Winner = SpaceCombatResult.BattleOutcome.Attacker,
-                AttackerOutcome = SpaceCombatResult.SideOutcome.Withdrawn,
-                DefenderOutcome = SpaceCombatResult.SideOutcome.Destroyed,
+                Winner = SpaceCombatCompletedResult.BattleOutcome.Attacker,
+                AttackerOutcome = SpaceCombatCompletedResult.SideOutcome.Withdrawn,
+                DefenderOutcome = SpaceCombatCompletedResult.SideOutcome.Destroyed,
                 IterationsCompleted = 19,
                 ShipDamage = new()
                 {
@@ -87,9 +87,8 @@ namespace Rebellion.Tests.Game.Results
             Assert.That(payload, Does.Not.Contain("Live capital details"));
             Assert.That(payload, Does.Not.Contain("Live fighter details"));
 
-            SpaceCombatResult restored = SerializationHelper.Deserialize<SpaceCombatResult>(
-                payload
-            );
+            SpaceCombatCompletedResult restored =
+                SerializationHelper.Deserialize<SpaceCombatCompletedResult>(payload);
             ShipDamageResult damage = restored.ShipDamage.Single();
             Assert.AreEqual("capital", damage.ShipInstanceID);
             Assert.AreEqual(90, damage.HullBefore);

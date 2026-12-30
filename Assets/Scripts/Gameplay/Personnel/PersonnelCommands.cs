@@ -274,7 +274,7 @@ namespace Rebellion.Gameplay
             OfficerRank previousRank = officer.CurrentRank;
             officer.CurrentRank = rank;
             results.Add(
-                new CommandKindChangedResult
+                new OfficerRankChangedResult
                 {
                     Officer = officer,
                     CommandKind = (int)rank,
@@ -284,7 +284,7 @@ namespace Rebellion.Gameplay
                 }
             );
             results.Add(
-                new OfficerCommandingResult
+                new OfficerCommandChangedResult
                 {
                     Officer = officer,
                     CommandTarget = rank == OfficerRank.None ? null : commandTarget,

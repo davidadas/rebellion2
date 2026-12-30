@@ -81,12 +81,16 @@ namespace Rebellion.Game.Scripting
     /// </summary>
     public sealed class ResultContract
     {
+        private const BindingFlags InstanceProperties =
+            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+
         public static IReadOnlyDictionary<string, ResultContract> All { get; } =
             typeof(GameResult)
                 .Assembly.GetTypes()
                 .Where(t =>
-                    typeof(GameResult).IsAssignableFrom(t)
-                    && t.IsDefined(typeof(ScriptResultAttribute), false)
+                    t.IsSubclassOf(typeof(GameResult))
+                    && t.GetProperties(InstanceProperties | BindingFlags.DeclaredOnly)
+                        .Any(p => p.IsDefined(typeof(ScriptFieldAttribute), false))
                 )
                 .Select(t => new ResultContract(t))
                 .ToDictionary(c => c.Name, StringComparer.Ordinal);
@@ -107,12 +111,13 @@ namespace Rebellion.Game.Scripting
         private ResultContract(Type type)
         {
             ResultType = type;
-            Name = type.GetCustomAttribute<ScriptResultAttribute>().Name;
-            foreach (
-                var property in type.GetProperties(
-                    BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic
-                )
-            )
+            const string suffix = "Result";
+            if (!type.Name.EndsWith(suffix, StringComparison.Ordinal))
+                throw new InvalidOperationException(
+                    $"Published result '{type.Name}' must end in '{suffix}'."
+                );
+            Name = type.Name.Substring(0, type.Name.Length - suffix.Length);
+            foreach (var property in type.GetProperties(InstanceProperties))
             {
                 var field = property.GetCustomAttribute<ScriptFieldAttribute>();
                 if (field == null)

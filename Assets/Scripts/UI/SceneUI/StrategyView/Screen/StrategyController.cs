@@ -1306,7 +1306,7 @@ public sealed class StrategyController
     /// </summary>
     /// <param name="retreat">Whether the local side requests withdrawal.</param>
     /// <returns>The completed battle result, or null while waiting or when the response was rejected.</returns>
-    private async Task<SpaceCombatResult> ResolvePendingCombatAsync(bool retreat)
+    private async Task<SpaceCombatCompletedResult> ResolvePendingCombatAsync(bool retreat)
     {
         if (
             !session
@@ -2225,7 +2225,7 @@ public sealed class StrategyController
     /// Pauses after an enemy bombardment against the player's faction when configured.
     /// </summary>
     /// <param name="result">The result.</param>
-    private void HandleBombardmentCompleted(BombardmentResult result)
+    private void HandleBombardmentCompleted(BombardmentCompletedResult result)
     {
         string playerFactionId = session?.Game.GetPlayerFaction()?.InstanceID;
         if (
@@ -2244,7 +2244,9 @@ public sealed class StrategyController
     /// Plays the planetary-assault alert when an opposing faction invades a player-owned planet.
     /// </summary>
     /// <param name="results">The planetary assaults resolved in the current result batch.</param>
-    private void HandlePlanetaryAssaultsResolved(IReadOnlyList<PlanetaryAssaultResult> results)
+    private void HandlePlanetaryAssaultsResolved(
+        IReadOnlyList<PlanetaryAssaultCompletedResult> results
+    )
     {
         string playerFactionId = session?.Game.GetPlayerFaction()?.InstanceID;
         if (
@@ -4618,7 +4620,7 @@ public sealed class StrategyController
         ITacticalCombatPresentationDriver driver
     )
     {
-        SpaceCombatResult result =
+        SpaceCombatCompletedResult result =
             driver == null
                 ? session.Tick.CompleteTacticalCombat(battle)
                 : driver.CommittedResult

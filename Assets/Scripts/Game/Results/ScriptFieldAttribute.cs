@@ -4,21 +4,6 @@ using UnityEngine.Scripting;
 namespace Rebellion.Game.Results
 {
     /// <summary>
-    /// Opts a result into authored events under a permanent XML name.
-    /// </summary>
-    [AttributeUsage(AttributeTargets.Class, Inherited = false)]
-    internal sealed class ScriptResultAttribute : PreserveAttribute
-    {
-        internal string Name { get; }
-
-        /// <summary>
-        /// Names the result contract.
-        /// </summary>
-        /// <param name="name">Stable XML element name.</param>
-        public ScriptResultAttribute(string name) => Name = name;
-    }
-
-    /// <summary>
     /// Exposes a result property or a typed projection to the binding and filter catalogs.
     /// </summary>
     [AttributeUsage(AttributeTargets.Property)]

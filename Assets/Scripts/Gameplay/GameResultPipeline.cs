@@ -17,12 +17,14 @@ namespace Rebellion.Gameplay
         private readonly Func<MessageObserver> _getMessageObserver;
 
         public event Action<IReadOnlyList<GameResult>> ResultsResolved;
-        public event Action<IReadOnlyList<PlanetaryAssaultResult>> PlanetaryAssaultsResolved;
+        public event Action<
+            IReadOnlyList<PlanetaryAssaultCompletedResult>
+        > PlanetaryAssaultsResolved;
         public event Action<IReadOnlyList<VictoryResult>> VictoriesResolved;
         public event Action<MessageDeliveredResult> MessageDelivered;
         public event Action<HeadquartersLostResult> HeadquartersLost;
         public event Action<VictoryResult> VictoryDeclared;
-        public event Action<BombardmentResult> BombardmentCompleted;
+        public event Action<BombardmentCompletedResult> BombardmentCompleted;
 
         /// <summary>
         /// Creates ordered delivery against the current components during in-place replacement.
@@ -99,8 +101,8 @@ namespace Rebellion.Gameplay
                 .Publish(results, collectPending, afterReactions);
             if (resolvedResults.Count > 0)
                 ResultsResolved?.Invoke(resolvedResults);
-            List<PlanetaryAssaultResult> assaultResults = resolvedResults
-                .OfType<PlanetaryAssaultResult>()
+            List<PlanetaryAssaultCompletedResult> assaultResults = resolvedResults
+                .OfType<PlanetaryAssaultCompletedResult>()
                 .ToList();
             if (assaultResults.Count > 0)
                 PlanetaryAssaultsResolved?.Invoke(assaultResults);
@@ -221,7 +223,9 @@ namespace Rebellion.Gameplay
         private void ProcessImmediateCore(IReadOnlyList<GameResult> results)
         {
             List<GameResult> resolvedResults = ProcessResults(results);
-            foreach (BombardmentResult result in resolvedResults.OfType<BombardmentResult>())
+            foreach (
+                BombardmentCompletedResult result in resolvedResults.OfType<BombardmentCompletedResult>()
+            )
                 BombardmentCompleted?.Invoke(result);
         }
     }

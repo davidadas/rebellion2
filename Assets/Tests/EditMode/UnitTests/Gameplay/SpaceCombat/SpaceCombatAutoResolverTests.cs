@@ -19,8 +19,8 @@ namespace Rebellion.Tests.Gameplay
         [Test]
         public void Resolve_EquivalentBattles_ReturnsDeterministicResults()
         {
-            SpaceCombatResult first = ResolveSymmetricBattle();
-            SpaceCombatResult second = ResolveSymmetricBattle();
+            SpaceCombatCompletedResult first = ResolveSymmetricBattle();
+            SpaceCombatCompletedResult second = ResolveSymmetricBattle();
 
             Assert.AreEqual(first.AttackerOutcome, second.AttackerOutcome);
             Assert.AreEqual(first.DefenderOutcome, second.DefenderOutcome);
@@ -41,7 +41,7 @@ namespace Rebellion.Tests.Gameplay
             var mountUnderFire = new Hardpoint { ComponentID = "turret" };
             target.Components.Hardpoints.Add(mountUnderFire);
 
-            SpaceCombatResult result = ResolveSingleStep(
+            SpaceCombatCompletedResult result = ResolveSingleStep(
                 CreateConfig(),
                 new[] { attacker },
                 Array.Empty<Starfighter>(),
@@ -89,7 +89,7 @@ namespace Rebellion.Tests.Gameplay
             target.Components.Items.Add(firstBeam);
             target.Components.Items.Add(secondBeam);
 
-            SpaceCombatResult result = ResolveSingleStep(
+            SpaceCombatCompletedResult result = ResolveSingleStep(
                 CreateConfig(),
                 new[] { attacker },
                 Array.Empty<Starfighter>(),
@@ -142,7 +142,7 @@ namespace Rebellion.Tests.Gameplay
             CapitalShip target = CreatePassiveTarget("target", 1000);
             target.MaxShieldStrength = 5;
 
-            SpaceCombatResult result = ResolveSingleStep(
+            SpaceCombatCompletedResult result = ResolveSingleStep(
                 CreateConfig(),
                 new[] { attacker },
                 Array.Empty<Starfighter>(),
@@ -175,7 +175,7 @@ namespace Rebellion.Tests.Gameplay
             target.SublightEngine = new SublightEngine();
             target.Components.Hardpoints.Add(new Hardpoint());
 
-            SpaceCombatResult result = ResolveSingleStep(
+            SpaceCombatCompletedResult result = ResolveSingleStep(
                 CreateConfig(),
                 new[] { attacker },
                 Array.Empty<Starfighter>(),
@@ -211,7 +211,7 @@ namespace Rebellion.Tests.Gameplay
             };
             target.Hyperdrives = new[] { primary, backup };
 
-            SpaceCombatResult result = ResolveSingleStep(
+            SpaceCombatCompletedResult result = ResolveSingleStep(
                 CreateConfig(),
                 new[] { attacker },
                 Array.Empty<Starfighter>(),
@@ -237,7 +237,7 @@ namespace Rebellion.Tests.Gameplay
             CapitalShip target = CreatePassiveTarget("target", 1000);
             target.MaxShieldStrength = 100;
 
-            SpaceCombatResult result = ResolveSingleStep(
+            SpaceCombatCompletedResult result = ResolveSingleStep(
                 CreateConfig(),
                 new[] { attacker },
                 Array.Empty<Starfighter>(),
@@ -266,7 +266,7 @@ namespace Rebellion.Tests.Gameplay
             target.ShieldRechargeRate = 20;
             target.ShieldGenerator.CurrentHealth = 0;
 
-            SpaceCombatResult result = ResolveSingleStep(
+            SpaceCombatCompletedResult result = ResolveSingleStep(
                 CreateConfig(),
                 new[] { attacker },
                 Array.Empty<Starfighter>(),
@@ -293,7 +293,7 @@ namespace Rebellion.Tests.Gameplay
             attacker.GetHardpoints()[0].CurrentHealth = 0;
             CapitalShip target = CreatePassiveTarget("target", 100);
 
-            SpaceCombatResult result = ResolveSingleStep(
+            SpaceCombatCompletedResult result = ResolveSingleStep(
                 CreateConfig(),
                 new[] { attacker },
                 Array.Empty<Starfighter>(),
@@ -327,7 +327,7 @@ namespace Rebellion.Tests.Gameplay
             fighter.BackupHyperdrive = count > 1 ? 130 : 0;
             ISceneNode target = starfighter ? fighter : ship;
 
-            SpaceCombatResult result = Resolve(
+            SpaceCombatCompletedResult result = Resolve(
                 CreateConfig(),
                 new[] { opponent },
                 Array.Empty<Starfighter>(),
@@ -348,7 +348,7 @@ namespace Rebellion.Tests.Gameplay
             attacker.WeaponRecharge = 0;
             CapitalShip target = CreatePassiveTarget("target", 100);
 
-            SpaceCombatResult result = ResolveSingleStep(
+            SpaceCombatCompletedResult result = ResolveSingleStep(
                 CreateConfig(),
                 new[] { attacker },
                 Array.Empty<Starfighter>(),
@@ -395,7 +395,7 @@ namespace Rebellion.Tests.Gameplay
             config.AdmiralLeadershipDivisor = divisor;
             config.AutoResolveFighterHullPerCraft = 1;
 
-            SpaceCombatResult result = ResolveSingleStep(
+            SpaceCombatCompletedResult result = ResolveSingleStep(
                 config,
                 new[] { attacker },
                 Array.Empty<Starfighter>(),
@@ -426,7 +426,7 @@ namespace Rebellion.Tests.Gameplay
             target.Agility = 8;
             target.ShieldStrength = 0;
 
-            SpaceCombatResult result = ResolveSingleStep(
+            SpaceCombatCompletedResult result = ResolveSingleStep(
                 CreateConfig(),
                 new[] { attacker },
                 Array.Empty<Starfighter>(),
@@ -464,7 +464,7 @@ namespace Rebellion.Tests.Gameplay
             config.AdmiralLeadershipDivisor = 25;
             config.AutoResolveFighterHullPerCraft = 1;
 
-            SpaceCombatResult result = ResolveSingleStep(
+            SpaceCombatCompletedResult result = ResolveSingleStep(
                 config,
                 carrierParticipates ? new[] { flagship, escort } : new[] { escort },
                 Array.Empty<Starfighter>(),
@@ -486,7 +486,7 @@ namespace Rebellion.Tests.Gameplay
             config.LaserCannonCapitalDamageMultiplier = 1;
             config.AutoResolveFighterWeaponRechargeMultiplier = 1;
 
-            SpaceCombatResult result = ResolveSingleStep(
+            SpaceCombatCompletedResult result = ResolveSingleStep(
                 config,
                 Array.Empty<CapitalShip>(),
                 new[] { attacker },
@@ -515,7 +515,7 @@ namespace Rebellion.Tests.Gameplay
             GameConfig.SpaceCombatConfig config = CreateConfig();
             config.AutoResolveFighterHullPerCraft = 1;
 
-            SpaceCombatResult result = ResolveSingleStep(
+            SpaceCombatCompletedResult result = ResolveSingleStep(
                 config,
                 new[] { attacker },
                 Array.Empty<Starfighter>(),
@@ -535,7 +535,7 @@ namespace Rebellion.Tests.Gameplay
             attacker.WeaponRecharge = 20;
             CapitalShip target = CreatePassiveTarget("target", 1000);
 
-            SpaceCombatResult result = ResolveSingleStep(
+            SpaceCombatCompletedResult result = ResolveSingleStep(
                 CreateConfig(),
                 new[] { attacker },
                 Array.Empty<Starfighter>(),
@@ -566,7 +566,7 @@ namespace Rebellion.Tests.Gameplay
             GameConfig.SpaceCombatConfig config = CreateConfig();
             config.LaserCannonCapitalDamageMultiplier = multiplier;
 
-            SpaceCombatResult result = ResolveSingleStep(
+            SpaceCombatCompletedResult result = ResolveSingleStep(
                 config,
                 new[] { attacker },
                 Array.Empty<Starfighter>(),
@@ -594,7 +594,7 @@ namespace Rebellion.Tests.Gameplay
             config.TurbolaserFighterDamageMultiplier = 0.5;
             config.AutoResolveFighterHullPerCraft = 1;
 
-            SpaceCombatResult result = ResolveSingleStep(
+            SpaceCombatCompletedResult result = ResolveSingleStep(
                 config,
                 new[] { attacker },
                 Array.Empty<Starfighter>(),
@@ -622,7 +622,7 @@ namespace Rebellion.Tests.Gameplay
             config.AutoResolveFighterHullPerCraft = 1;
             config.LaserCannonCapitalDamageMultiplier = 0.1;
 
-            SpaceCombatResult result = ResolveSingleStep(
+            SpaceCombatCompletedResult result = ResolveSingleStep(
                 config,
                 new[] { attacker },
                 Array.Empty<Starfighter>(),
@@ -647,7 +647,7 @@ namespace Rebellion.Tests.Gameplay
             config.AutoResolveFighterWeaponRechargeMultiplier = 1;
             config.LaserCannonCapitalDamageMultiplier = 1;
 
-            SpaceCombatResult result = ResolveSingleStep(
+            SpaceCombatCompletedResult result = ResolveSingleStep(
                 config,
                 Array.Empty<CapitalShip>(),
                 new[] { attacker },
@@ -737,7 +737,7 @@ namespace Rebellion.Tests.Gameplay
             CapitalShip target = CreatePassiveTarget("target", 100);
             GameConfig.SpaceCombatConfig config = CreateConfig();
 
-            SpaceCombatResult result = ResolveSingleStep(
+            SpaceCombatCompletedResult result = ResolveSingleStep(
                 config,
                 new[] { attacker },
                 Array.Empty<Starfighter>(),
@@ -755,7 +755,7 @@ namespace Rebellion.Tests.Gameplay
             attacker.WeaponRecharge = 5;
             CapitalShip target = CreatePassiveTarget("target", 100);
             GameConfig.SpaceCombatConfig config = CreateConfig();
-            SpaceCombatResult result = ResolveSingleStep(
+            SpaceCombatCompletedResult result = ResolveSingleStep(
                 config,
                 new[] { attacker },
                 Array.Empty<Starfighter>(),
@@ -792,7 +792,7 @@ namespace Rebellion.Tests.Gameplay
                 .ToArray();
             CapitalShip target = CreatePassiveTarget("target", 1000);
 
-            SpaceCombatResult result = ResolveSingleStep(
+            SpaceCombatCompletedResult result = ResolveSingleStep(
                 config,
                 Array.Empty<CapitalShip>(),
                 fighters,
@@ -803,7 +803,10 @@ namespace Rebellion.Tests.Gameplay
             );
 
             Assert.AreEqual(1, result.IterationsCompleted);
-            Assert.AreEqual(SpaceCombatResult.SideOutcome.Withdrawn, result.DefenderOutcome);
+            Assert.AreEqual(
+                SpaceCombatCompletedResult.SideOutcome.Withdrawn,
+                result.DefenderOutcome
+            );
             Assert.IsEmpty(result.FighterLosses);
         }
 
@@ -821,7 +824,7 @@ namespace Rebellion.Tests.Gameplay
             }
             CapitalShip target = CreatePassiveTarget("target", 100);
 
-            SpaceCombatResult result = ResolveSingleStep(
+            SpaceCombatCompletedResult result = ResolveSingleStep(
                 CreateConfig(),
                 Array.Empty<CapitalShip>(),
                 new[] { first, second },
@@ -847,7 +850,7 @@ namespace Rebellion.Tests.Gameplay
             };
             CapitalShip target = CreatePassiveTarget("target", 100);
 
-            SpaceCombatResult result = ResolveSingleStep(
+            SpaceCombatCompletedResult result = ResolveSingleStep(
                 CreateConfig(),
                 Array.Empty<CapitalShip>(),
                 new[] { fighter },
@@ -885,14 +888,14 @@ namespace Rebellion.Tests.Gameplay
             CapitalShip firstTarget = CreatePassiveTarget("target", 100);
             CapitalShip secondTarget = CreatePassiveTarget("target", 100);
 
-            SpaceCombatResult withoutUnused = ResolveSingleStep(
+            SpaceCombatCompletedResult withoutUnused = ResolveSingleStep(
                 CreateConfig(),
                 Array.Empty<CapitalShip>(),
                 fighters,
                 new[] { firstTarget },
                 Array.Empty<Starfighter>()
             );
-            SpaceCombatResult withUnused = ResolveSingleStep(
+            SpaceCombatCompletedResult withUnused = ResolveSingleStep(
                 CreateConfig(),
                 Array.Empty<CapitalShip>(),
                 fighters,
@@ -922,7 +925,7 @@ namespace Rebellion.Tests.Gameplay
                 ship.CurrentHullStrength = 1;
             CapitalShip target = CreatePassiveTarget("target", 100);
 
-            SpaceCombatResult result = ResolveSingleStep(
+            SpaceCombatCompletedResult result = ResolveSingleStep(
                 CreateConfig(),
                 attackers,
                 Array.Empty<Starfighter>(),
@@ -944,7 +947,7 @@ namespace Rebellion.Tests.Gameplay
             CapitalShip attacker = CreateShip("attacker", 100, 100);
             CapitalShip defender = CreateShip("defender", 100, 100);
 
-            SpaceCombatResult result = Resolve(
+            SpaceCombatCompletedResult result = Resolve(
                 CreateConfig(),
                 new[] { attacker },
                 Array.Empty<Starfighter>(),
@@ -980,7 +983,7 @@ namespace Rebellion.Tests.Gameplay
             config.AutoResolveFighterWeaponRechargeMultiplier = 1;
             config.LaserCannonCapitalDamageMultiplier = 1;
 
-            SpaceCombatResult result = ResolveSingleStep(
+            SpaceCombatCompletedResult result = ResolveSingleStep(
                 config,
                 Array.Empty<CapitalShip>(),
                 new[] { attacker },
@@ -1005,7 +1008,7 @@ namespace Rebellion.Tests.Gameplay
             config.AutoResolveFighterWeaponRechargeMultiplier = 1;
             config.LaserCannonCapitalDamageMultiplier = multiplier;
 
-            SpaceCombatResult result = ResolveSingleStep(
+            SpaceCombatCompletedResult result = ResolveSingleStep(
                 config,
                 Array.Empty<CapitalShip>(),
                 new[] { attacker },
@@ -1029,7 +1032,7 @@ namespace Rebellion.Tests.Gameplay
             config.AutoResolveTorpedoDamagePerStrength = 0.5;
             config.LaserCannonCapitalDamageMultiplier = 0.25;
 
-            SpaceCombatResult result = ResolveSingleStep(
+            SpaceCombatCompletedResult result = ResolveSingleStep(
                 config,
                 Array.Empty<CapitalShip>(),
                 new[] { attacker },
@@ -1049,7 +1052,7 @@ namespace Rebellion.Tests.Gameplay
             GameConfig.SpaceCombatConfig config = CreateConfig();
             config.AutoResolveFighterWeaponRechargeMultiplier = 1;
 
-            SpaceCombatResult result = ResolveSingleStep(
+            SpaceCombatCompletedResult result = ResolveSingleStep(
                 config,
                 Array.Empty<CapitalShip>(),
                 new[] { attacker },
@@ -1072,7 +1075,7 @@ namespace Rebellion.Tests.Gameplay
             CapitalShip target = CreatePassiveTarget("target", 100);
             target.MaxShieldStrength = shields;
 
-            SpaceCombatResult result = ResolveSingleStep(
+            SpaceCombatCompletedResult result = ResolveSingleStep(
                 CreateConfig(),
                 new[] { attacker },
                 Array.Empty<Starfighter>(),
@@ -1090,7 +1093,7 @@ namespace Rebellion.Tests.Gameplay
             attacker.CurrentHullStrength = 50;
             CapitalShip target = CreatePassiveTarget("target", 100);
 
-            SpaceCombatResult result = ResolveSingleStep(
+            SpaceCombatCompletedResult result = ResolveSingleStep(
                 CreateConfig(),
                 new[] { attacker },
                 Array.Empty<Starfighter>(),
@@ -1117,7 +1120,7 @@ namespace Rebellion.Tests.Gameplay
             GameConfig.SpaceCombatConfig config = CreateConfig();
             config.AutoResolveStagnationIterations = 5;
 
-            SpaceCombatResult result = Resolve(
+            SpaceCombatCompletedResult result = Resolve(
                 config,
                 new[] { attacker },
                 Array.Empty<Starfighter>(),
@@ -1130,7 +1133,10 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.AreEqual(expectedIterations, result.IterationsCompleted);
             Assert.AreEqual(100, GetShipOutcome(result, target).HullAfter);
-            Assert.AreEqual(SpaceCombatResult.SideOutcome.Withdrawn, result.DefenderOutcome);
+            Assert.AreEqual(
+                SpaceCombatCompletedResult.SideOutcome.Withdrawn,
+                result.DefenderOutcome
+            );
         }
 
         [Test]
@@ -1143,7 +1149,7 @@ namespace Rebellion.Tests.Gameplay
             GameConfig.SpaceCombatConfig config = CreateConfig();
             config.AutoResolveStagnationIterations = 5;
 
-            SpaceCombatResult result = Resolve(
+            SpaceCombatCompletedResult result = Resolve(
                 config,
                 new[] { attacker },
                 Array.Empty<Starfighter>(),
@@ -1157,7 +1163,10 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(4, result.IterationsCompleted);
             Assert.AreEqual(100, GetShipOutcome(result, attacker).HullAfter);
             Assert.AreEqual(960, GetShipOutcome(result, defender).HullAfter);
-            Assert.AreEqual(SpaceCombatResult.SideOutcome.Withdrawn, result.DefenderOutcome);
+            Assert.AreEqual(
+                SpaceCombatCompletedResult.SideOutcome.Withdrawn,
+                result.DefenderOutcome
+            );
         }
 
         [TestCase(120, 6)]
@@ -1175,7 +1184,7 @@ namespace Rebellion.Tests.Gameplay
             config.AutoResolveWeaponDamagePerStrength = incomingDamage / 10.0;
             config.AutoResolveFighterShieldRechargePerCraft = 0;
 
-            SpaceCombatResult result = ResolveSingleStep(
+            SpaceCombatCompletedResult result = ResolveSingleStep(
                 config,
                 new[] { attacker },
                 Array.Empty<Starfighter>(),
@@ -1196,7 +1205,7 @@ namespace Rebellion.Tests.Gameplay
             GameConfig.SpaceCombatConfig config = CreateConfig();
             config.AutoResolveFighterHullPerCraft = hullPerCraft;
 
-            SpaceCombatResult result = ResolveSingleStep(
+            SpaceCombatCompletedResult result = ResolveSingleStep(
                 config,
                 new[] { attacker },
                 Array.Empty<Starfighter>(),
@@ -1223,7 +1232,7 @@ namespace Rebellion.Tests.Gameplay
             config.AutoResolveFighterShieldRechargePerCraft = recharge;
             config.AutoResolveStagnationIterations = 3;
 
-            SpaceCombatResult result = Resolve(
+            SpaceCombatCompletedResult result = Resolve(
                 config,
                 new[] { attacker },
                 Array.Empty<Starfighter>(),
@@ -1253,7 +1262,7 @@ namespace Rebellion.Tests.Gameplay
             GameConfig.SpaceCombatConfig config = CreateConfig();
             config.AutoResolveWeaponDamagePerStrength = damage / 10;
 
-            SpaceCombatResult result = ResolveSingleStep(
+            SpaceCombatCompletedResult result = ResolveSingleStep(
                 config,
                 new[] { attacker },
                 Array.Empty<Starfighter>(),
@@ -1275,10 +1284,13 @@ namespace Rebellion.Tests.Gameplay
             };
             CapitalShip lineShip = CreateHeavyLineShip("line-ship");
 
-            SpaceCombatResult result = Resolve(escorts, new[] { lineShip });
+            SpaceCombatCompletedResult result = Resolve(escorts, new[] { lineShip });
 
-            Assert.AreEqual(SpaceCombatResult.SideOutcome.Destroyed, result.AttackerOutcome);
-            Assert.AreEqual(SpaceCombatResult.SideOutcome.Active, result.DefenderOutcome);
+            Assert.AreEqual(
+                SpaceCombatCompletedResult.SideOutcome.Destroyed,
+                result.AttackerOutcome
+            );
+            Assert.AreEqual(SpaceCombatCompletedResult.SideOutcome.Active, result.DefenderOutcome);
             Assert.Greater(GetShipOutcome(result, lineShip).HullAfter, 0);
         }
 
@@ -1291,8 +1303,8 @@ namespace Rebellion.Tests.Gameplay
             CapitalShip firstTarget = CreatePassiveTarget("first-target", hull: 1000);
             CapitalShip secondTarget = CreatePassiveTarget("second-target", hull: 1000);
 
-            SpaceCombatResult first = Resolve(new[] { undamaged }, new[] { firstTarget });
-            SpaceCombatResult second = Resolve(new[] { damaged }, new[] { secondTarget });
+            SpaceCombatCompletedResult first = Resolve(new[] { undamaged }, new[] { firstTarget });
+            SpaceCombatCompletedResult second = Resolve(new[] { damaged }, new[] { secondTarget });
 
             Assert.Less(first.IterationsCompleted, second.IterationsCompleted);
         }
@@ -1304,7 +1316,7 @@ namespace Rebellion.Tests.Gameplay
             attacker.CurrentHullStrength = 1;
             CapitalShip defender = CreatePassiveTarget("defender", hull: 100);
             GameConfig.SpaceCombatConfig config = CreateConfig();
-            SpaceCombatResult result = ResolveSingleStep(
+            SpaceCombatCompletedResult result = ResolveSingleStep(
                 config,
                 new[] { attacker },
                 new List<Starfighter>(),
@@ -1323,7 +1335,7 @@ namespace Rebellion.Tests.Gameplay
             defender.MaxShieldStrength = 100;
             defender.ShieldRechargeRate = 1;
 
-            SpaceCombatResult result = Resolve(
+            SpaceCombatCompletedResult result = Resolve(
                 CreateConfig(),
                 new[] { attacker },
                 Array.Empty<Starfighter>(),
@@ -1344,7 +1356,7 @@ namespace Rebellion.Tests.Gameplay
             defender.MaxShieldStrength = 0;
             defender.ShieldRechargeRate = 100;
 
-            SpaceCombatResult result = ResolveSingleStep(
+            SpaceCombatCompletedResult result = ResolveSingleStep(
                 CreateConfig(),
                 new[] { attacker },
                 Array.Empty<Starfighter>(),
@@ -1362,9 +1374,12 @@ namespace Rebellion.Tests.Gameplay
             CapitalShip defender = CreateShip("defender", hull: 100, weaponStrength: 0);
             defender.MaxShieldStrength = 500;
 
-            SpaceCombatResult result = Resolve(new[] { attacker }, new[] { defender });
+            SpaceCombatCompletedResult result = Resolve(new[] { attacker }, new[] { defender });
 
-            Assert.AreEqual(SpaceCombatResult.SideOutcome.Destroyed, result.DefenderOutcome);
+            Assert.AreEqual(
+                SpaceCombatCompletedResult.SideOutcome.Destroyed,
+                result.DefenderOutcome
+            );
             Assert.AreEqual(0, GetShipOutcome(result, defender).HullAfter);
         }
 
@@ -1378,7 +1393,7 @@ namespace Rebellion.Tests.Gameplay
             CapitalShip defender = CreateShip("defender", hull: 6000, weaponStrength: 1);
             GameConfig.SpaceCombatConfig config = CreateConfig();
             config.AutoResolveStagnationIterations = 8000;
-            SpaceCombatResult result = Resolve(
+            SpaceCombatCompletedResult result = Resolve(
                 config,
                 new[] { reverseSides ? defender : attacker },
                 new List<Starfighter>(),
@@ -1410,7 +1425,7 @@ namespace Rebellion.Tests.Gameplay
             GameConfig.SpaceCombatConfig config = CreateConfig();
             config.AutoResolveStagnationIterations = 5;
 
-            SpaceCombatResult result = Resolve(
+            SpaceCombatCompletedResult result = Resolve(
                 config,
                 new[] { attacker },
                 new List<Starfighter>(),
@@ -1422,8 +1437,11 @@ namespace Rebellion.Tests.Gameplay
             );
 
             Assert.AreEqual(1, result.IterationsCompleted);
-            Assert.AreEqual(SpaceCombatResult.SideOutcome.Withdrawn, result.AttackerOutcome);
-            Assert.AreEqual(SpaceCombatResult.SideOutcome.Active, result.DefenderOutcome);
+            Assert.AreEqual(
+                SpaceCombatCompletedResult.SideOutcome.Withdrawn,
+                result.AttackerOutcome
+            );
+            Assert.AreEqual(SpaceCombatCompletedResult.SideOutcome.Active, result.DefenderOutcome);
             Assert.AreEqual(100, GetShipOutcome(result, attacker).HullAfter);
             Assert.AreEqual(100, GetShipOutcome(result, defender).HullAfter);
         }
@@ -1436,7 +1454,7 @@ namespace Rebellion.Tests.Gameplay
             GameConfig.SpaceCombatConfig config = CreateConfig();
             config.AutoResolveStagnationIterations = 7;
 
-            SpaceCombatResult result = Resolve(
+            SpaceCombatCompletedResult result = Resolve(
                 config,
                 new[] { attacker },
                 new List<Starfighter>(),
@@ -1447,7 +1465,7 @@ namespace Rebellion.Tests.Gameplay
             );
 
             Assert.AreEqual(1, result.IterationsCompleted);
-            Assert.AreEqual(SpaceCombatResult.BattleOutcome.Draw, result.Winner);
+            Assert.AreEqual(SpaceCombatCompletedResult.BattleOutcome.Draw, result.Winner);
             Assert.AreEqual(100, GetShipOutcome(result, attacker).HullAfter);
             Assert.AreEqual(100, GetShipOutcome(result, defender).HullAfter);
         }
@@ -1463,7 +1481,7 @@ namespace Rebellion.Tests.Gameplay
             config.AutoResolveStagnationIterations = 1;
             config.AutoResolveRetreatStrengthRatio = 0.34;
 
-            SpaceCombatResult result = Resolve(
+            SpaceCombatCompletedResult result = Resolve(
                 config,
                 new[] { attacker },
                 new List<Starfighter>(),
@@ -1473,7 +1491,10 @@ namespace Rebellion.Tests.Gameplay
                 random: new FixedCombatRNG(0)
             );
 
-            Assert.AreEqual(SpaceCombatResult.SideOutcome.Withdrawn, result.DefenderOutcome);
+            Assert.AreEqual(
+                SpaceCombatCompletedResult.SideOutcome.Withdrawn,
+                result.DefenderOutcome
+            );
             Assert.AreEqual(968, GetShipOutcome(result, attacker).HullAfter);
             Assert.AreEqual(1, result.IterationsCompleted);
         }
@@ -1488,7 +1509,7 @@ namespace Rebellion.Tests.Gameplay
             config.AutoResolveStagnationIterations = 1;
             config.AutoResolveRetreatStrengthRatio = 0.33;
 
-            SpaceCombatResult result = Resolve(
+            SpaceCombatCompletedResult result = Resolve(
                 config,
                 new[] { attacker },
                 new List<Starfighter>(),
@@ -1511,7 +1532,7 @@ namespace Rebellion.Tests.Gameplay
             config.AutoResolveStagnationIterations = 1;
             config.AutoResolveRetreatStrengthRatio = 0.33;
 
-            SpaceCombatResult result = Resolve(
+            SpaceCombatCompletedResult result = Resolve(
                 config,
                 new[] { attacker },
                 new List<Starfighter>(),
@@ -1520,7 +1541,10 @@ namespace Rebellion.Tests.Gameplay
                 defenderCanWithdraw: true
             );
 
-            Assert.AreEqual(SpaceCombatResult.SideOutcome.Withdrawn, result.DefenderOutcome);
+            Assert.AreEqual(
+                SpaceCombatCompletedResult.SideOutcome.Withdrawn,
+                result.DefenderOutcome
+            );
             Assert.AreEqual(1000, GetShipOutcome(result, defender).HullAfter);
         }
 
@@ -1534,7 +1558,7 @@ namespace Rebellion.Tests.Gameplay
             config.AutoResolveStagnationIterations = 1;
             config.AutoResolveRetreatStrengthRatio = 1.01;
 
-            SpaceCombatResult result = Resolve(
+            SpaceCombatCompletedResult result = Resolve(
                 config,
                 new[] { attacker },
                 new List<Starfighter>(),
@@ -1570,7 +1594,7 @@ namespace Rebellion.Tests.Gameplay
             config.AutoResolveStagnationIterations = 1;
             config.AutoResolveRetreatStrengthRatio = 0.33;
 
-            SpaceCombatResult result = Resolve(
+            SpaceCombatCompletedResult result = Resolve(
                 config,
                 new[] { attacker },
                 new[] { attackerFighter },
@@ -1580,7 +1604,10 @@ namespace Rebellion.Tests.Gameplay
                 random: new FixedCombatRNG(0)
             );
 
-            Assert.AreEqual(SpaceCombatResult.SideOutcome.Withdrawn, result.DefenderOutcome);
+            Assert.AreEqual(
+                SpaceCombatCompletedResult.SideOutcome.Withdrawn,
+                result.DefenderOutcome
+            );
             Assert.AreEqual(6, GetFighterOutcome(result, attackerFighter).SquadronSizeAfter);
         }
 
@@ -1597,7 +1624,7 @@ namespace Rebellion.Tests.Gameplay
             GameConfig.SpaceCombatConfig config = CreateConfig();
             config.AutoResolveRetreatStrengthRatio = 0.33;
 
-            SpaceCombatResult result = Resolve(
+            SpaceCombatCompletedResult result = Resolve(
                 config,
                 new[] { attacker },
                 new List<Starfighter>(),
@@ -1609,8 +1636,8 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.AreEqual(
                 expectsWithdrawal
-                    ? SpaceCombatResult.SideOutcome.Withdrawn
-                    : SpaceCombatResult.SideOutcome.Destroyed,
+                    ? SpaceCombatCompletedResult.SideOutcome.Withdrawn
+                    : SpaceCombatCompletedResult.SideOutcome.Destroyed,
                 result.DefenderOutcome
             );
         }
@@ -1626,7 +1653,7 @@ namespace Rebellion.Tests.Gameplay
             config.LaserCannonCapitalDamageMultiplier = 1;
             config.AutoResolveRetreatStrengthRatio = 0.33;
 
-            SpaceCombatResult result = Resolve(
+            SpaceCombatCompletedResult result = Resolve(
                 config,
                 new[] { attacker },
                 new List<Starfighter>(),
@@ -1636,7 +1663,10 @@ namespace Rebellion.Tests.Gameplay
                 defenderCanWithdraw: true
             );
 
-            Assert.AreEqual(SpaceCombatResult.SideOutcome.Withdrawn, result.DefenderOutcome);
+            Assert.AreEqual(
+                SpaceCombatCompletedResult.SideOutcome.Withdrawn,
+                result.DefenderOutcome
+            );
             Assert.That(GetFighterOutcome(result, defender).SquadronSizeAfter, Is.InRange(1, 11));
         }
 
@@ -1651,7 +1681,7 @@ namespace Rebellion.Tests.Gameplay
             GameConfig.SpaceCombatConfig config = CreateConfig();
             config.AutoResolveRetreatStrengthRatio = 0.33;
 
-            SpaceCombatResult result = Resolve(
+            SpaceCombatCompletedResult result = Resolve(
                 config,
                 new List<CapitalShip>(),
                 new[] { attacker },
@@ -1661,8 +1691,11 @@ namespace Rebellion.Tests.Gameplay
                 defenderCanWithdraw: false
             );
 
-            Assert.AreEqual(SpaceCombatResult.SideOutcome.Withdrawn, result.AttackerOutcome);
-            Assert.AreEqual(SpaceCombatResult.SideOutcome.Active, result.DefenderOutcome);
+            Assert.AreEqual(
+                SpaceCombatCompletedResult.SideOutcome.Withdrawn,
+                result.AttackerOutcome
+            );
+            Assert.AreEqual(SpaceCombatCompletedResult.SideOutcome.Active, result.DefenderOutcome);
         }
 
         [Test]
@@ -1687,7 +1720,7 @@ namespace Rebellion.Tests.Gameplay
             strandedShip.SublightSpeed = 1;
             GameConfig.SpaceCombatConfig config = CreateConfig();
             config.AutoResolveRetreatStrengthRatio = 1.01;
-            SpaceCombatResult result = CreateResolver(config, new FixedCombatRNG(0))
+            SpaceCombatCompletedResult result = CreateResolver(config, new FixedCombatRNG(0))
                 .Resolve(
                     new[] { attacker },
                     new List<Starfighter>(),
@@ -1702,7 +1735,10 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsFalse(GetShipOutcome(result, strandedShip).Withdrew);
             Assert.AreEqual(0, GetShipOutcome(result, strandedShip).HullAfter);
             Assert.AreEqual(997, GetShipOutcome(result, attacker).HullAfter);
-            Assert.AreEqual(SpaceCombatResult.SideOutcome.Withdrawn, result.DefenderOutcome);
+            Assert.AreEqual(
+                SpaceCombatCompletedResult.SideOutcome.Withdrawn,
+                result.DefenderOutcome
+            );
             Assert.AreEqual(1, result.IterationsCompleted);
         }
 
@@ -1728,7 +1764,7 @@ namespace Rebellion.Tests.Gameplay
             fastFleetShip.AddChild(carriedFighter);
             GameConfig.SpaceCombatConfig config = CreateConfig();
             config.AutoResolveRetreatStrengthRatio = 1.01;
-            SpaceCombatResult result = CreateResolver(config, new FixedCombatRNG(0))
+            SpaceCombatCompletedResult result = CreateResolver(config, new FixedCombatRNG(0))
                 .Resolve(
                     new[] { attacker },
                     new List<Starfighter>(),
@@ -1738,8 +1774,11 @@ namespace Rebellion.Tests.Gameplay
                     defenderCanWithdraw: true
                 );
 
-            Assert.AreEqual(SpaceCombatResult.SideOutcome.Destroyed, result.AttackerOutcome);
-            Assert.AreEqual(SpaceCombatResult.SideOutcome.Active, result.DefenderOutcome);
+            Assert.AreEqual(
+                SpaceCombatCompletedResult.SideOutcome.Destroyed,
+                result.AttackerOutcome
+            );
+            Assert.AreEqual(SpaceCombatCompletedResult.SideOutcome.Active, result.DefenderOutcome);
             Assert.IsFalse(GetShipOutcome(result, fastFleetShip).Withdrew);
             Assert.IsFalse(GetShipOutcome(result, slowFleetShip).Withdrew);
             Assert.IsFalse(GetFighterOutcome(result, carriedFighter).Withdrew);
@@ -1754,7 +1793,7 @@ namespace Rebellion.Tests.Gameplay
             GameConfig.SpaceCombatConfig config = CreateConfig();
             config.AutoResolveRetreatStrengthRatio = 1.01;
 
-            SpaceCombatResult result = Resolve(
+            SpaceCombatCompletedResult result = Resolve(
                 config,
                 new[] { attacker },
                 new List<Starfighter>(),
@@ -1765,7 +1804,10 @@ namespace Rebellion.Tests.Gameplay
                 attackerHasInitiative: true
             );
 
-            Assert.AreEqual(SpaceCombatResult.SideOutcome.Withdrawn, result.DefenderOutcome);
+            Assert.AreEqual(
+                SpaceCombatCompletedResult.SideOutcome.Withdrawn,
+                result.DefenderOutcome
+            );
             Assert.AreEqual(95, GetShipOutcome(result, defender).HullAfter);
             Assert.AreEqual(99, GetShipOutcome(result, attacker).HullAfter);
             Assert.AreEqual(1, result.IterationsCompleted);
@@ -1783,7 +1825,7 @@ namespace Rebellion.Tests.Gameplay
             config.AutoResolveStagnationIterations = 1;
             config.AutoResolveRetreatStrengthRatio = 1.01;
 
-            SpaceCombatResult result = Resolve(
+            SpaceCombatCompletedResult result = Resolve(
                 config,
                 new[] { attacker },
                 new List<Starfighter>(),
@@ -1795,7 +1837,10 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsTrue(GetShipOutcome(result, fastDefender).Withdrew);
             Assert.IsTrue(GetShipOutcome(result, slowDefender).Withdrew);
             Assert.AreEqual(100, GetShipOutcome(result, slowDefender).HullAfter);
-            Assert.AreEqual(SpaceCombatResult.SideOutcome.Withdrawn, result.DefenderOutcome);
+            Assert.AreEqual(
+                SpaceCombatCompletedResult.SideOutcome.Withdrawn,
+                result.DefenderOutcome
+            );
             Assert.AreEqual(1, result.IterationsCompleted);
         }
 
@@ -1811,7 +1856,7 @@ namespace Rebellion.Tests.Gameplay
             config.AutoResolveStagnationIterations = 2;
             config.AutoResolveRetreatStrengthRatio = 0.33;
 
-            SpaceCombatResult result = Resolve(
+            SpaceCombatCompletedResult result = Resolve(
                 config,
                 new[] { attacker },
                 new List<Starfighter>(),
@@ -1820,9 +1865,12 @@ namespace Rebellion.Tests.Gameplay
                 defenderCanWithdraw: true
             );
 
-            Assert.AreEqual(SpaceCombatResult.SideOutcome.Active, result.AttackerOutcome);
+            Assert.AreEqual(SpaceCombatCompletedResult.SideOutcome.Active, result.AttackerOutcome);
             Assert.IsFalse(GetShipOutcome(result, attacker).Withdrew);
-            Assert.AreEqual(SpaceCombatResult.SideOutcome.Destroyed, result.DefenderOutcome);
+            Assert.AreEqual(
+                SpaceCombatCompletedResult.SideOutcome.Destroyed,
+                result.DefenderOutcome
+            );
         }
 
         [Test]
@@ -1842,7 +1890,7 @@ namespace Rebellion.Tests.Gameplay
             fighter.SetParent(carrier);
             GameConfig.SpaceCombatConfig config = CreateConfig();
             config.AutoResolveRetreatStrengthRatio = 1.01;
-            SpaceCombatResult result = CreateResolver(config)
+            SpaceCombatCompletedResult result = CreateResolver(config)
                 .Resolve(
                     new[] { attacker },
                     new List<Starfighter>(),
@@ -1890,7 +1938,7 @@ namespace Rebellion.Tests.Gameplay
             otherFleetCarrier.SetParent(recoveryFleet);
             GameConfig.SpaceCombatConfig config = CreateConfig();
             config.AutoResolveRetreatStrengthRatio = 1.01;
-            SpaceCombatResult result = CreateResolver(config, new FixedCombatRNG(0))
+            SpaceCombatCompletedResult result = CreateResolver(config, new FixedCombatRNG(0))
                 .Resolve(
                     new[] { attacker },
                     new List<Starfighter>(),
@@ -1930,7 +1978,7 @@ namespace Rebellion.Tests.Gameplay
             fighter.SetParent(carrier);
             GameConfig.SpaceCombatConfig config = CreateConfig();
             config.AutoResolveRetreatStrengthRatio = 1.01;
-            SpaceCombatResult result = CreateResolver(config, new FixedCombatRNG(0))
+            SpaceCombatCompletedResult result = CreateResolver(config, new FixedCombatRNG(0))
                 .Resolve(
                     new[] { attacker },
                     new List<Starfighter>(),
@@ -1983,7 +2031,7 @@ namespace Rebellion.Tests.Gameplay
             secondFighter.SetParent(secondCarrier);
             GameConfig.SpaceCombatConfig config = CreateConfig();
             config.AutoResolveRetreatStrengthRatio = 1.01;
-            SpaceCombatResult result = CreateResolver(config, new FixedCombatRNG(0))
+            SpaceCombatCompletedResult result = CreateResolver(config, new FixedCombatRNG(0))
                 .Resolve(
                     new[] { attacker },
                     new List<Starfighter>(),
@@ -2046,7 +2094,7 @@ namespace Rebellion.Tests.Gameplay
             inTransitFighter.SetParent(recoveryCarrier);
             GameConfig.SpaceCombatConfig config = CreateConfig();
             config.AutoResolveRetreatStrengthRatio = 1.01;
-            SpaceCombatResult result = CreateResolver(config, new FixedCombatRNG(0))
+            SpaceCombatCompletedResult result = CreateResolver(config, new FixedCombatRNG(0))
                 .Resolve(
                     new[] { attacker },
                     new List<Starfighter>(),
@@ -2094,7 +2142,7 @@ namespace Rebellion.Tests.Gameplay
             fighter.SetParent(destroyedCarrier);
             GameConfig.SpaceCombatConfig config = CreateConfig();
             config.AutoResolveRetreatStrengthRatio = 1.01;
-            SpaceCombatResult result = CreateResolver(config, new FixedCombatRNG(0))
+            SpaceCombatCompletedResult result = CreateResolver(config, new FixedCombatRNG(0))
                 .Resolve(
                     new[] { attacker },
                     new List<Starfighter>(),
@@ -2142,7 +2190,7 @@ namespace Rebellion.Tests.Gameplay
             GameConfig.SpaceCombatConfig config = CreateConfig();
             config.AutoResolveRetreatStrengthRatio = 1.01;
 
-            SpaceCombatResult result = CreateResolver(config, new FixedCombatRNG(0))
+            SpaceCombatCompletedResult result = CreateResolver(config, new FixedCombatRNG(0))
                 .Resolve(
                     new[] { attacker },
                     new List<Starfighter>(),
@@ -2204,7 +2252,7 @@ namespace Rebellion.Tests.Gameplay
             hyperdriveFighter.SetParent(recoveryCarrier);
             GameConfig.SpaceCombatConfig config = CreateConfig();
             config.AutoResolveRetreatStrengthRatio = 1.01;
-            SpaceCombatResult result = CreateResolver(config, new FixedCombatRNG(0))
+            SpaceCombatCompletedResult result = CreateResolver(config, new FixedCombatRNG(0))
                 .Resolve(
                     new[] { attacker },
                     new List<Starfighter>(),
@@ -2226,10 +2274,16 @@ namespace Rebellion.Tests.Gameplay
             CapitalShip attacker = CreateShip("attacker", hull: 100, weaponStrength: 0);
             CapitalShip defender = CreateShip("defender", hull: 100, weaponStrength: 0);
 
-            SpaceCombatResult result = Resolve(new[] { attacker }, new[] { defender });
+            SpaceCombatCompletedResult result = Resolve(new[] { attacker }, new[] { defender });
 
-            Assert.AreEqual(SpaceCombatResult.SideOutcome.Destroyed, result.AttackerOutcome);
-            Assert.AreEqual(SpaceCombatResult.SideOutcome.Destroyed, result.DefenderOutcome);
+            Assert.AreEqual(
+                SpaceCombatCompletedResult.SideOutcome.Destroyed,
+                result.AttackerOutcome
+            );
+            Assert.AreEqual(
+                SpaceCombatCompletedResult.SideOutcome.Destroyed,
+                result.DefenderOutcome
+            );
             Assert.AreEqual(0, GetShipOutcome(result, attacker).HullAfter);
             Assert.AreEqual(0, GetShipOutcome(result, defender).HullAfter);
             Assert.AreEqual(1200, result.IterationsCompleted);
@@ -2249,7 +2303,7 @@ namespace Rebellion.Tests.Gameplay
             GameConfig.SpaceCombatConfig config = CreateConfig();
             config.AutoResolveStagnationIterations = 2;
 
-            SpaceCombatResult result = Resolve(
+            SpaceCombatCompletedResult result = Resolve(
                 config,
                 new[] { attacker },
                 new List<Starfighter>(),
@@ -2257,8 +2311,14 @@ namespace Rebellion.Tests.Gameplay
                 new List<Starfighter>()
             );
 
-            Assert.AreEqual(SpaceCombatResult.SideOutcome.Destroyed, result.AttackerOutcome);
-            Assert.AreEqual(SpaceCombatResult.SideOutcome.Destroyed, result.DefenderOutcome);
+            Assert.AreEqual(
+                SpaceCombatCompletedResult.SideOutcome.Destroyed,
+                result.AttackerOutcome
+            );
+            Assert.AreEqual(
+                SpaceCombatCompletedResult.SideOutcome.Destroyed,
+                result.DefenderOutcome
+            );
             Assert.AreEqual(0, GetShipOutcome(result, attacker).HullAfter);
             Assert.AreEqual(0, GetShipOutcome(result, defender).HullAfter);
             Assert.AreEqual(2, result.IterationsCompleted);
@@ -2277,7 +2337,7 @@ namespace Rebellion.Tests.Gameplay
                 CreatePassiveTarget("third", 100000),
             };
 
-            SpaceCombatResult result = Resolve(
+            SpaceCombatCompletedResult result = Resolve(
                 config,
                 new[] { planetDestroyer },
                 new List<Starfighter>(),
@@ -2285,9 +2345,12 @@ namespace Rebellion.Tests.Gameplay
                 new List<Starfighter>()
             );
 
-            Assert.AreEqual(SpaceCombatResult.BattleOutcome.Attacker, result.Winner);
-            Assert.AreEqual(SpaceCombatResult.SideOutcome.Active, result.AttackerOutcome);
-            Assert.AreEqual(SpaceCombatResult.SideOutcome.Destroyed, result.DefenderOutcome);
+            Assert.AreEqual(SpaceCombatCompletedResult.BattleOutcome.Attacker, result.Winner);
+            Assert.AreEqual(SpaceCombatCompletedResult.SideOutcome.Active, result.AttackerOutcome);
+            Assert.AreEqual(
+                SpaceCombatCompletedResult.SideOutcome.Destroyed,
+                result.DefenderOutcome
+            );
             Assert.IsTrue(targets.All(target => GetShipOutcome(result, target).HullAfter == 0));
             Assert.IsFalse(result.ShipDamage.Any(damage => damage.Ship == planetDestroyer));
             Assert.AreEqual(9, result.IterationsCompleted);
@@ -2301,7 +2364,7 @@ namespace Rebellion.Tests.Gameplay
             CapitalShip firstTarget = CreatePassiveTarget("first-target", 100000);
             CapitalShip secondTarget = CreatePassiveTarget("second-target", 100000);
 
-            SpaceCombatResult result = Resolve(
+            SpaceCombatCompletedResult result = Resolve(
                 new[] { firstPlanetDestroyer, secondPlanetDestroyer },
                 new[] { firstTarget, secondTarget }
             );
@@ -2319,7 +2382,7 @@ namespace Rebellion.Tests.Gameplay
             CapitalShip planetDestroyer = CreatePlanetDestroyer("planet-destroyer");
             Starfighter torpedoFighter = CreateTorpedoFighter("y-wing", 12);
 
-            SpaceCombatResult result = Resolve(
+            SpaceCombatCompletedResult result = Resolve(
                 config,
                 new List<CapitalShip>(),
                 new[] { torpedoFighter },
@@ -2328,8 +2391,11 @@ namespace Rebellion.Tests.Gameplay
                 random: new SequenceRNG(new[] { 1, 1 })
             );
 
-            Assert.AreEqual(SpaceCombatResult.BattleOutcome.Attacker, result.Winner);
-            Assert.AreEqual(SpaceCombatResult.SideOutcome.Destroyed, result.DefenderOutcome);
+            Assert.AreEqual(SpaceCombatCompletedResult.BattleOutcome.Attacker, result.Winner);
+            Assert.AreEqual(
+                SpaceCombatCompletedResult.SideOutcome.Destroyed,
+                result.DefenderOutcome
+            );
             Assert.AreEqual(
                 0,
                 result.ShipDamage.Single(damage => damage.Ship == planetDestroyer).HullAfter
@@ -2344,7 +2410,7 @@ namespace Rebellion.Tests.Gameplay
             CapitalShip planetDestroyer = CreatePlanetDestroyer("planet-destroyer");
             Starfighter torpedoFighter = CreateTorpedoFighter("y-wing", 12);
 
-            SpaceCombatResult result = Resolve(
+            SpaceCombatCompletedResult result = Resolve(
                 CreateConfig(),
                 new List<CapitalShip>(),
                 new[] { torpedoFighter },
@@ -2370,7 +2436,7 @@ namespace Rebellion.Tests.Gameplay
                 .SelectMany(_ => new[] { 1, 10 })
                 .ToArray();
 
-            SpaceCombatResult result = Resolve(
+            SpaceCombatCompletedResult result = Resolve(
                 config,
                 new List<CapitalShip>(),
                 new[] { torpedoFighter },
@@ -2396,7 +2462,7 @@ namespace Rebellion.Tests.Gameplay
             Starfighter firstFighter = CreateTorpedoFighter("first-fighter", 12);
             Starfighter secondFighter = CreateTorpedoFighter("second-fighter", 12);
 
-            SpaceCombatResult singleEvaluationResult = Resolve(
+            SpaceCombatCompletedResult singleEvaluationResult = Resolve(
                 singleEvaluationConfig,
                 new List<CapitalShip>(),
                 new[] { firstFighter },
@@ -2404,7 +2470,7 @@ namespace Rebellion.Tests.Gameplay
                 new List<Starfighter>(),
                 random: new SequenceRNG(new[] { 1, 100, 1, 1 })
             );
-            SpaceCombatResult retryResult = Resolve(
+            SpaceCombatCompletedResult retryResult = Resolve(
                 retryConfig,
                 new List<CapitalShip>(),
                 new[] { secondFighter },
@@ -2434,7 +2500,7 @@ namespace Rebellion.Tests.Gameplay
             Starfighter firstFighter = CreateTorpedoFighter("first-fighter", 12);
             Starfighter secondFighter = CreateTorpedoFighter("second-fighter", 12);
 
-            SpaceCombatResult lowThresholdResult = Resolve(
+            SpaceCombatCompletedResult lowThresholdResult = Resolve(
                 lowThresholdConfig,
                 new List<CapitalShip>(),
                 new[] { firstFighter },
@@ -2442,7 +2508,7 @@ namespace Rebellion.Tests.Gameplay
                 new List<Starfighter>(),
                 random: new SequenceRNG(new[] { 1, 2 })
             );
-            SpaceCombatResult highThresholdResult = Resolve(
+            SpaceCombatCompletedResult highThresholdResult = Resolve(
                 highThresholdConfig,
                 new List<CapitalShip>(),
                 new[] { secondFighter },
@@ -2476,7 +2542,7 @@ namespace Rebellion.Tests.Gameplay
             Starfighter firstFighter = CreateTorpedoFighter("first-fighter", 12);
             Starfighter secondFighter = CreateTorpedoFighter("second-fighter", 12);
 
-            SpaceCombatResult lowBudgetResult = Resolve(
+            SpaceCombatCompletedResult lowBudgetResult = Resolve(
                 lowBudgetConfig,
                 new List<CapitalShip>(),
                 new[] { firstFighter },
@@ -2484,7 +2550,7 @@ namespace Rebellion.Tests.Gameplay
                 new List<Starfighter>(),
                 random: new SequenceRNG(new[] { 1, 2 })
             );
-            SpaceCombatResult highBudgetResult = Resolve(
+            SpaceCombatCompletedResult highBudgetResult = Resolve(
                 highBudgetConfig,
                 new List<CapitalShip>(),
                 new[] { secondFighter },
@@ -2507,7 +2573,7 @@ namespace Rebellion.Tests.Gameplay
             first.Torpedoes = 1;
             second.Torpedoes = 1;
 
-            SpaceCombatResult result = Resolve(
+            SpaceCombatCompletedResult result = Resolve(
                 config,
                 new List<CapitalShip>(),
                 new[] { first, second },
@@ -2519,8 +2585,11 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(2, result.FighterLosses.Count);
             Assert.IsTrue(result.FighterLosses.All(loss => loss.SquadsAfter == 0));
             Assert.IsFalse(result.ShipDamage.Any(damage => damage.Ship == planetDestroyer));
-            Assert.AreEqual(SpaceCombatResult.BattleOutcome.Defender, result.Winner);
-            Assert.AreEqual(SpaceCombatResult.SideOutcome.Destroyed, result.AttackerOutcome);
+            Assert.AreEqual(SpaceCombatCompletedResult.BattleOutcome.Defender, result.Winner);
+            Assert.AreEqual(
+                SpaceCombatCompletedResult.SideOutcome.Destroyed,
+                result.AttackerOutcome
+            );
             Assert.AreEqual(120, result.IterationsCompleted);
         }
 
@@ -2534,7 +2603,7 @@ namespace Rebellion.Tests.Gameplay
             Starfighter third = CreateTorpedoFighter("third", 12);
             Starfighter fourth = CreateTorpedoFighter("fourth", 12);
 
-            SpaceCombatResult result = Resolve(
+            SpaceCombatCompletedResult result = Resolve(
                 config,
                 new List<CapitalShip>(),
                 new[] { first, second, third, fourth },
@@ -2558,7 +2627,7 @@ namespace Rebellion.Tests.Gameplay
             CapitalShip planetDestroyer = CreatePlanetDestroyer("planet-destroyer");
             Starfighter torpedoFighter = CreateTorpedoFighter("y-wing", 12);
 
-            SpaceCombatResult result = Resolve(
+            SpaceCombatCompletedResult result = Resolve(
                 config,
                 new List<CapitalShip>(),
                 new[] { torpedoFighter },
@@ -2571,7 +2640,7 @@ namespace Rebellion.Tests.Gameplay
                 0,
                 result.ShipDamage.Single(damage => damage.Ship == planetDestroyer).HullAfter
             );
-            Assert.AreEqual(SpaceCombatResult.BattleOutcome.Attacker, result.Winner);
+            Assert.AreEqual(SpaceCombatCompletedResult.BattleOutcome.Attacker, result.Winner);
             Assert.AreEqual(120, result.IterationsCompleted);
         }
 
@@ -2581,7 +2650,7 @@ namespace Rebellion.Tests.Gameplay
             CapitalShip planetDestroyer = CreatePlanetDestroyer("planet-destroyer");
             Starfighter torpedoFighter = CreateTorpedoFighter("y-wing", 12);
 
-            SpaceCombatResult result = CreateResolver()
+            SpaceCombatCompletedResult result = CreateResolver()
                 .Resolve(
                     new List<CapitalShip>(),
                     new[] { torpedoFighter },
@@ -2594,8 +2663,11 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.IsFalse(result.FighterLosses.Any());
             Assert.IsFalse(result.ShipDamage.Any());
-            Assert.AreEqual(SpaceCombatResult.SideOutcome.Withdrawn, result.AttackerOutcome);
-            Assert.AreEqual(SpaceCombatResult.BattleOutcome.Defender, result.Winner);
+            Assert.AreEqual(
+                SpaceCombatCompletedResult.SideOutcome.Withdrawn,
+                result.AttackerOutcome
+            );
+            Assert.AreEqual(SpaceCombatCompletedResult.BattleOutcome.Defender, result.Winner);
             Assert.Less(result.IterationsCompleted, 30);
         }
 
@@ -2607,7 +2679,7 @@ namespace Rebellion.Tests.Gameplay
             CapitalShip planetDestroyer = CreatePlanetDestroyer("planet-destroyer");
             Starfighter fighter = CreateFighter("fighter", squadronSize: 12, weaponStrength: 10);
 
-            SpaceCombatResult result = Resolve(
+            SpaceCombatCompletedResult result = Resolve(
                 config,
                 new List<CapitalShip>(),
                 new[] { fighter },
@@ -2615,9 +2687,9 @@ namespace Rebellion.Tests.Gameplay
                 new List<Starfighter>()
             );
 
-            Assert.AreEqual(SpaceCombatResult.SideOutcome.Active, result.AttackerOutcome);
-            Assert.AreEqual(SpaceCombatResult.SideOutcome.Active, result.DefenderOutcome);
-            Assert.AreEqual(SpaceCombatResult.BattleOutcome.Draw, result.Winner);
+            Assert.AreEqual(SpaceCombatCompletedResult.SideOutcome.Active, result.AttackerOutcome);
+            Assert.AreEqual(SpaceCombatCompletedResult.SideOutcome.Active, result.DefenderOutcome);
+            Assert.AreEqual(SpaceCombatCompletedResult.BattleOutcome.Draw, result.Winner);
             Assert.IsFalse(result.FighterLosses.Any());
             Assert.IsFalse(result.ShipDamage.Any());
         }
@@ -2631,7 +2703,7 @@ namespace Rebellion.Tests.Gameplay
             CapitalShip planetDestroyer = CreatePlanetDestroyer("planet-destroyer");
             Starfighter fighter = CreateFighter("fighter", squadronSize: 12, weaponStrength: 10);
 
-            SpaceCombatResult result = Resolve(
+            SpaceCombatCompletedResult result = Resolve(
                 config,
                 new List<CapitalShip>(),
                 new[] { fighter },
@@ -2640,9 +2712,12 @@ namespace Rebellion.Tests.Gameplay
                 defenderCanWithdraw: true
             );
 
-            Assert.AreEqual(SpaceCombatResult.SideOutcome.Active, result.AttackerOutcome);
-            Assert.AreEqual(SpaceCombatResult.SideOutcome.Withdrawn, result.DefenderOutcome);
-            Assert.AreEqual(SpaceCombatResult.BattleOutcome.Attacker, result.Winner);
+            Assert.AreEqual(SpaceCombatCompletedResult.SideOutcome.Active, result.AttackerOutcome);
+            Assert.AreEqual(
+                SpaceCombatCompletedResult.SideOutcome.Withdrawn,
+                result.DefenderOutcome
+            );
+            Assert.AreEqual(SpaceCombatCompletedResult.BattleOutcome.Attacker, result.Winner);
             Assert.IsTrue(result.WithdrawnUnits.Contains(planetDestroyer));
             Assert.AreEqual(4, result.IterationsCompleted);
         }
@@ -2659,7 +2734,7 @@ namespace Rebellion.Tests.Gameplay
             escort.SublightSpeed = 10;
             CapitalShip raider = CreateShip("raider", hull: 100000, weaponStrength: 500);
 
-            SpaceCombatResult result = Resolve(
+            SpaceCombatCompletedResult result = Resolve(
                 config,
                 new[] { raider },
                 new List<Starfighter>(),
@@ -2668,7 +2743,10 @@ namespace Rebellion.Tests.Gameplay
                 defenderCanWithdraw: true
             );
 
-            Assert.AreEqual(SpaceCombatResult.SideOutcome.Withdrawn, result.DefenderOutcome);
+            Assert.AreEqual(
+                SpaceCombatCompletedResult.SideOutcome.Withdrawn,
+                result.DefenderOutcome
+            );
             Assert.IsTrue(GetShipOutcome(result, planetDestroyer).Withdrew);
             Assert.AreEqual(
                 4,
@@ -2691,7 +2769,7 @@ namespace Rebellion.Tests.Gameplay
             fighter.BackupHyperdrive = 0;
             CapitalShip raider = CreateShip("raider", hull: 100000, weaponStrength: 500);
 
-            SpaceCombatResult result = Resolve(
+            SpaceCombatCompletedResult result = Resolve(
                 config,
                 new[] { raider },
                 new List<Starfighter>(),
@@ -2700,7 +2778,10 @@ namespace Rebellion.Tests.Gameplay
                 defenderCanWithdraw: true
             );
 
-            Assert.AreEqual(SpaceCombatResult.SideOutcome.Withdrawn, result.DefenderOutcome);
+            Assert.AreEqual(
+                SpaceCombatCompletedResult.SideOutcome.Withdrawn,
+                result.DefenderOutcome
+            );
             Assert.IsTrue(GetShipOutcome(result, planetDestroyer).Withdrew);
             Assert.IsTrue(GetFighterOutcome(result, fighter).Withdrew);
             Assert.AreEqual(12, GetFighterOutcome(result, fighter).SquadronSizeAfter);
@@ -2721,7 +2802,7 @@ namespace Rebellion.Tests.Gameplay
             picket.WeaponRecharge = 500;
             Starfighter torpedoFighter = CreateTorpedoFighter("y-wing", 12);
 
-            SpaceCombatResult result = Resolve(
+            SpaceCombatCompletedResult result = Resolve(
                 config,
                 new List<CapitalShip>(),
                 new[] { torpedoFighter },
@@ -2732,7 +2813,7 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.AreEqual(0, GetFighterOutcome(result, torpedoFighter).SquadronSizeAfter);
             Assert.AreEqual(0, GetShipOutcome(result, planetDestroyer).HullAfter);
-            Assert.AreEqual(SpaceCombatResult.BattleOutcome.Defender, result.Winner);
+            Assert.AreEqual(SpaceCombatCompletedResult.BattleOutcome.Defender, result.Winner);
             Assert.AreEqual(
                 config.PlanetDestroyerAttackRunIterations + 1,
                 result.IterationsCompleted
@@ -2749,7 +2830,7 @@ namespace Rebellion.Tests.Gameplay
             second.SublightSpeed = 4;
             CapitalShip[] fleet = { first, second };
 
-            SpaceCombatResult result = Resolve(
+            SpaceCombatCompletedResult result = Resolve(
                 CreateConfig(),
                 fleet,
                 new List<Starfighter>(),
@@ -2758,7 +2839,10 @@ namespace Rebellion.Tests.Gameplay
                 attackerCanWithdraw: true
             );
 
-            Assert.AreEqual(SpaceCombatResult.SideOutcome.Withdrawn, result.AttackerOutcome);
+            Assert.AreEqual(
+                SpaceCombatCompletedResult.SideOutcome.Withdrawn,
+                result.AttackerOutcome
+            );
             Assert.AreEqual(0, fleet.Count(ship => GetShipOutcome(result, ship).HullAfter == 0));
             Assert.AreEqual(2, fleet.Count(ship => GetShipOutcome(result, ship).Withdrew));
             Assert.IsFalse(result.ShipDamage.Any(damage => damage.Ship == planetDestroyer));
@@ -2772,7 +2856,7 @@ namespace Rebellion.Tests.Gameplay
             CapitalShip planetDestroyer = CreatePlanetDestroyer("planet-destroyer");
             CapitalShip target = CreatePassiveTarget("target", 100000);
 
-            SpaceCombatResult result = Resolve(
+            SpaceCombatCompletedResult result = Resolve(
                 config,
                 new[] { planetDestroyer },
                 new List<Starfighter>(),
@@ -2780,9 +2864,12 @@ namespace Rebellion.Tests.Gameplay
                 new List<Starfighter>()
             );
 
-            Assert.AreEqual(SpaceCombatResult.SideOutcome.Active, result.AttackerOutcome);
-            Assert.AreEqual(SpaceCombatResult.SideOutcome.Destroyed, result.DefenderOutcome);
-            Assert.AreEqual(SpaceCombatResult.BattleOutcome.Attacker, result.Winner);
+            Assert.AreEqual(SpaceCombatCompletedResult.SideOutcome.Active, result.AttackerOutcome);
+            Assert.AreEqual(
+                SpaceCombatCompletedResult.SideOutcome.Destroyed,
+                result.DefenderOutcome
+            );
+            Assert.AreEqual(SpaceCombatCompletedResult.BattleOutcome.Attacker, result.Winner);
             Assert.IsFalse(result.WithdrawnUnits.Contains(planetDestroyer));
             Assert.AreEqual(302, result.IterationsCompleted);
         }
@@ -2819,7 +2906,7 @@ namespace Rebellion.Tests.Gameplay
         /// Resolves symmetric battle.
         /// </summary>
         /// <returns>The resolved symmetric battle.</returns>
-        private static SpaceCombatResult ResolveSymmetricBattle()
+        private static SpaceCombatCompletedResult ResolveSymmetricBattle()
         {
             CapitalShip attacker = CreateShip("attacker", hull: 100, weaponStrength: 10);
             CapitalShip defender = CreateShip("defender", hull: 100, weaponStrength: 10);
@@ -2834,7 +2921,7 @@ namespace Rebellion.Tests.Gameplay
         /// <param name="attackerCanWithdraw">Whether attacker can withdraw.</param>
         /// <param name="defenderCanWithdraw">Whether defender can withdraw.</param>
         /// <returns>The resolved value.</returns>
-        private static SpaceCombatResult Resolve(
+        private static SpaceCombatCompletedResult Resolve(
             IReadOnlyList<CapitalShip> attackerShips,
             IReadOnlyList<CapitalShip> defenderShips,
             bool attackerCanWithdraw = false,
@@ -2861,7 +2948,7 @@ namespace Rebellion.Tests.Gameplay
         /// <param name="attackerCanWithdraw">Whether attacker can withdraw.</param>
         /// <param name="defenderCanWithdraw">Whether defender can withdraw.</param>
         /// <returns>The resolved value.</returns>
-        private static SpaceCombatResult Resolve(
+        private static SpaceCombatCompletedResult Resolve(
             IReadOnlyList<CapitalShip> attackerShips,
             IReadOnlyList<Starfighter> attackerFighters,
             IReadOnlyList<CapitalShip> defenderShips,
@@ -2897,7 +2984,7 @@ namespace Rebellion.Tests.Gameplay
         /// <param name="attackerHasInitiative">Whether the attacker acts first.</param>
         /// <param name="starfighterTypes">Optional fighter designs defining fixed formation slots.</param>
         /// <returns>The resolved value.</returns>
-        private static SpaceCombatResult Resolve(
+        private static SpaceCombatCompletedResult Resolve(
             GameConfig.SpaceCombatConfig config,
             IReadOnlyList<CapitalShip> attackerShips,
             IReadOnlyList<Starfighter> attackerFighters,
@@ -3090,7 +3177,7 @@ namespace Rebellion.Tests.Gameplay
         /// <param name="configureCargo">Populates the later target before tactical state is captured.</param>
         /// <returns>The battle result and its earlier and later targets.</returns>
         private static (
-            SpaceCombatResult Result,
+            SpaceCombatCompletedResult Result,
             CapitalShip First,
             CapitalShip Second
         ) ResolveCargoPriorityBattle(Action<CapitalShip> configureCargo)
@@ -3104,7 +3191,7 @@ namespace Rebellion.Tests.Gameplay
             }
             configureCargo(second);
 
-            SpaceCombatResult result = ResolveSingleStep(
+            SpaceCombatCompletedResult result = ResolveSingleStep(
                 CreateConfig(),
                 new[] { CreateShip("attacker", 100, 10) },
                 Array.Empty<Starfighter>(),
@@ -3147,7 +3234,7 @@ namespace Rebellion.Tests.Gameplay
         /// <param name="ship">The ship.</param>
         /// <returns>The requested ship outcome.</returns>
         private static (int HullAfter, bool Withdrew) GetShipOutcome(
-            SpaceCombatResult result,
+            SpaceCombatCompletedResult result,
             CapitalShip ship
         )
         {
@@ -3167,7 +3254,7 @@ namespace Rebellion.Tests.Gameplay
         /// <param name="fighter">The fighter.</param>
         /// <returns>The requested fighter outcome.</returns>
         private static (int SquadronSizeAfter, bool Withdrew) GetFighterOutcome(
-            SpaceCombatResult result,
+            SpaceCombatCompletedResult result,
             Starfighter fighter
         )
         {
@@ -3185,7 +3272,7 @@ namespace Rebellion.Tests.Gameplay
         /// </summary>
         /// <param name="result">The resolved combat result.</param>
         /// <returns>The committed post-combat hull values.</returns>
-        private static IEnumerable<int> GetResolvedShipHulls(SpaceCombatResult result)
+        private static IEnumerable<int> GetResolvedShipHulls(SpaceCombatCompletedResult result)
         {
             return result.ShipDamage.Select(damage => damage.HullAfter);
         }
@@ -3203,7 +3290,7 @@ namespace Rebellion.Tests.Gameplay
         /// <param name="random">Optional rolls that isolate the behavior under test.</param>
         /// <param name="starfighterTypes">Optional fighter designs defining fixed formation slots.</param>
         /// <returns>The resolved step.</returns>
-        private static SpaceCombatResult ResolveSingleStep(
+        private static SpaceCombatCompletedResult ResolveSingleStep(
             GameConfig.SpaceCombatConfig config,
             IReadOnlyList<CapitalShip> ships,
             IReadOnlyList<Starfighter> fighters,

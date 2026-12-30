@@ -329,7 +329,9 @@ namespace Rebellion.Tests.Game
             _game.DeleteNode(officer);
 
             Assert.IsEmpty(
-                new JediTickProcessor(commands).ProcessTick(_game).OfType<ForceDiscoveryResult>()
+                new JediTickProcessor(commands)
+                    .ProcessTick(_game)
+                    .OfType<ForceDiscoveryChangedResult>()
             );
         }
 
@@ -342,7 +344,9 @@ namespace Rebellion.Tests.Game
             _game.DetachNode(officer);
 
             Assert.IsEmpty(
-                new JediTickProcessor(commands).ProcessTick(_game).OfType<ForceDiscoveryResult>()
+                new JediTickProcessor(commands)
+                    .ProcessTick(_game)
+                    .OfType<ForceDiscoveryChangedResult>()
             );
         }
 

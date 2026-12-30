@@ -35,9 +35,9 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
         private GameRoot _game;
         private PendingCombatResult _pending;
         private int _pendingSnapshotReads;
-        private SpaceCombatResult _resolveResult;
+        private SpaceCombatCompletedResult _resolveResult;
         private GameResultPipeline _pipeline;
-        private TaskCompletionSource<SpaceCombatResult> _resolutionCompletion;
+        private TaskCompletionSource<SpaceCombatCompletedResult> _resolutionCompletion;
         private GameObject _rootObject;
         private int _stopMusicCount;
         private UIContext _uiContext;
@@ -88,16 +88,16 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
                 IsColonized = true,
             };
             _game.AttachNode(_retreatPlanet, planet.GetParent());
-            _resolveResult = new SpaceCombatResult
+            _resolveResult = new SpaceCombatCompletedResult
             {
                 Planet = planet,
                 AttackerFleet = playerFleet,
                 DefenderFleet = opponentFleet,
                 AttackerOwnerInstanceID = _playerFactionId,
                 DefenderOwnerInstanceID = _opponentFactionId,
-                Winner = SpaceCombatResult.BattleOutcome.Defender,
-                AttackerOutcome = SpaceCombatResult.SideOutcome.Withdrawn,
-                DefenderOutcome = SpaceCombatResult.SideOutcome.Active,
+                Winner = SpaceCombatCompletedResult.BattleOutcome.Defender,
+                AttackerOutcome = SpaceCombatCompletedResult.SideOutcome.Withdrawn,
+                DefenderOutcome = SpaceCombatCompletedResult.SideOutcome.Active,
                 AttackerRetreatPlanetInstanceID = _retreatPlanet.InstanceID,
             };
             _rootObject = UIComponentTestHelper.InstantiatePrefab(_strategyViewPrefabPath);
@@ -224,7 +224,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
         public void SyncPendingCombatWindow_OpenResultWithQueuedOutcome_DoesNotBuildCombatSnapshot()
         {
             _controller.OpenResult(
-                new BombardmentResult
+                new BombardmentCompletedResult
                 {
                     Planet = _resolveResult.Planet,
                     AttackerOwnerInstanceID = _playerFactionId,
@@ -554,7 +554,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
             BattleAlertWindowView view = OpenWindow(out UIWindow window);
             _controller.RenderWindow(view, window);
             Button autoResolve = FindButton(view, "AutoResolveButtonImage");
-            _resolutionCompletion = new TaskCompletionSource<SpaceCombatResult>();
+            _resolutionCompletion = new TaskCompletionSource<SpaceCombatCompletedResult>();
 
             autoResolve.onClick.Invoke();
 
@@ -673,7 +673,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
         )
         {
             BattleAlertWindowView view = OpenWindow(out UIWindow _);
-            _resolutionCompletion = new TaskCompletionSource<SpaceCombatResult>();
+            _resolutionCompletion = new TaskCompletionSource<SpaceCombatCompletedResult>();
             view.RequestChoice(choice);
             _pending = null;
             _resolveResult.ManualRetreatingFactionID =
@@ -759,7 +759,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
         {
             _pending = null;
             _controller.OpenResult(
-                new BombardmentResult
+                new BombardmentCompletedResult
                 {
                     Planet = _resolveResult.Planet,
                     AttackerOwnerInstanceID = _playerFactionId,
@@ -790,7 +790,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
         {
             _pending = null;
             _controller.OpenResult(
-                new BombardmentResult
+                new BombardmentCompletedResult
                 {
                     Planet = _resolveResult.Planet,
                     AttackerOwnerInstanceID = _playerFactionId,
@@ -828,14 +828,14 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
             planet.DisplayName = "Replacement world";
             _uiContext.ReplaceGame(replacement);
             _visiblePlanet = planet;
-            SpaceCombatResult result = new()
+            SpaceCombatCompletedResult result = new()
             {
                 Planet = planet,
                 AttackerFleet = playerFleet,
                 DefenderFleet = opponentFleet,
                 AttackerOwnerInstanceID = _playerFactionId,
                 DefenderOwnerInstanceID = _opponentFactionId,
-                Winner = SpaceCombatResult.BattleOutcome.Defender,
+                Winner = SpaceCombatCompletedResult.BattleOutcome.Defender,
             };
 
             _pipeline.ProcessResults(new[] { result }, processMessages: false);
@@ -852,7 +852,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
         public async Task PresentResolvedResults_DismissedBeforeLocalCompletion_DoesNotReplaceNewDecisionAsync()
         {
             BattleAlertWindowView view = OpenWindow(out UIWindow _);
-            _resolutionCompletion = new TaskCompletionSource<SpaceCombatResult>();
+            _resolutionCompletion = new TaskCompletionSource<SpaceCombatCompletedResult>();
             view.RequestChoice(BattleAlertChoice.AutoResolve);
             _pending = null;
             _pipeline.ProcessResults(new[] { _resolveResult }, processMessages: false);
@@ -881,7 +881,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
         public void OpenResult_Bombardment_OpensSharedResultWindowWithoutBattleMusic()
         {
             _pending = null;
-            BombardmentResult result = new BombardmentResult
+            BombardmentCompletedResult result = new BombardmentCompletedResult
             {
                 Planet = _resolveResult.Planet,
                 AttackingFaction = _game.GetFactionByOwnerInstanceID(_playerFactionId),
@@ -914,7 +914,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
         public void OpenResult_PlanetaryAssault_DefaultsToTroopsWithoutBattleMusic()
         {
             _pending = null;
-            PlanetaryAssaultResult result = new PlanetaryAssaultResult
+            PlanetaryAssaultCompletedResult result = new PlanetaryAssaultCompletedResult
             {
                 Planet = _resolveResult.Planet,
                 AttackingFaction = _game.GetFactionByOwnerInstanceID(_playerFactionId),
@@ -961,7 +961,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
                 PerspectiveOwnerInstanceID = _playerFactionId,
                 AttackerOwnerInstanceID = _playerFactionId,
                 DefenderOwnerInstanceID = _opponentFactionId,
-                Winner = SpaceCombatResult.BattleOutcome.Defender,
+                Winner = SpaceCombatCompletedResult.BattleOutcome.Defender,
                 Title = "Battle at Corellia",
                 Body = "The defending fleet was victorious.",
             };
@@ -1165,7 +1165,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
         /// </summary>
         /// <param name="retreat">Whether the local participant explicitly requested withdrawal.</param>
         /// <returns>The fixture-controlled execution completion.</returns>
-        private Task<SpaceCombatResult> ResolveCombatAsync(bool retreat)
+        private Task<SpaceCombatCompletedResult> ResolveCombatAsync(bool retreat)
         {
             if (_resolutionCompletion != null)
                 return _resolutionCompletion.Task;

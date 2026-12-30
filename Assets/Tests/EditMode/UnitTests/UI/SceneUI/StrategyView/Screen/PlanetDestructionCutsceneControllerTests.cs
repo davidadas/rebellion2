@@ -61,7 +61,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Screen
         )
         {
             _playerFactionId = playerFactionId;
-            BombardmentResult result = CreateDestruction(shipTypeId);
+            BombardmentCompletedResult result = CreateDestruction(shipTypeId);
 
             _pipeline.ProcessResults(new[] { result }, false);
 
@@ -71,7 +71,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Screen
         [Test]
         public void ProcessResults_OrdinaryBombardment_DoesNotRequestMovie()
         {
-            BombardmentResult result = CreateDestruction();
+            BombardmentCompletedResult result = CreateDestruction();
             result.PlanetDestroyed = false;
 
             _pipeline.ProcessResults(new[] { result }, false);
@@ -92,7 +92,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Screen
         [Test]
         public void ProcessResults_PlayerNotInvolved_DoesNotRequestMovie()
         {
-            BombardmentResult result = CreateDestruction();
+            BombardmentCompletedResult result = CreateDestruction();
             result.AttackerOwnerInstanceID = "another-attacker";
             result.DefenderOwnerInstanceID = "another-defender";
 
@@ -107,7 +107,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Screen
         public void ProcessResults_MissingViewerTheme_DoesNotRequestMovie(string playerFactionId)
         {
             _playerFactionId = playerFactionId;
-            BombardmentResult result = CreateDestruction();
+            BombardmentCompletedResult result = CreateDestruction();
             result.AttackerOwnerInstanceID = playerFactionId;
 
             Assert.DoesNotThrow(() => _pipeline.ProcessResults(new[] { result }, false));
@@ -198,9 +198,11 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Screen
         /// </summary>
         /// <param name="shipTypeId">The firing destroyer's type identifier.</param>
         /// <returns>The completed bombardment result.</returns>
-        private static BombardmentResult CreateDestruction(string shipTypeId = "destroyer-a")
+        private static BombardmentCompletedResult CreateDestruction(
+            string shipTypeId = "destroyer-a"
+        )
         {
-            return new BombardmentResult
+            return new BombardmentCompletedResult
             {
                 AttackerOwnerInstanceID = "FNEMP1",
                 DefenderOwnerInstanceID = "FNALL1",

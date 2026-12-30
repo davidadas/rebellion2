@@ -83,9 +83,10 @@ travel.
 
 ## Exposing simulation results to events
 
-Apply `[ScriptResult("ManufacturingIdle")]` to a `GameResult` class to publish
-a stable XML name. A subscription to a base result also receives its subclasses.
-Only properties marked with `ScriptField` are available to scripts.
+Declare a `ScriptField` property on a `GameResult` subclass to expose it to scripts.
+The event name is the class name without the final `Result`. For example,
+`ManufacturingIdleResult` becomes `<ManufacturingIdle>`. Subscriptions also receive
+derived results. Inherited fields alone do not create additional subscriptions.
 
 - `[ScriptField("ProductionPlanet", "ProductionPlanetInstanceID")]` binds the planet and compares its instance ID.
 - `[ScriptField("ManufacturingType", "ManufacturingType")]` binds and filters an enum.
@@ -98,4 +99,4 @@ Force rank threshold in gameplay.
 
 The editor and content loader both use the installed `game-events.xsd`.
 Update the companion media schema alongside published results, arguments and
-filters. Keep published names stable when renaming C# members.
+filters. Renaming a published result class changes the event XML contract.

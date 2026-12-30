@@ -121,11 +121,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsTrue(_manager.Enqueue(_coruscant, remaining, _coruscant));
             remaining.ManufacturingProgress = 3;
             _game.DeleteNode(lost);
-            var loss = new GameObjectDestroyedResult
-            {
-                DestroyedObject = lost,
-                Context = _coruscant,
-            };
+            var loss = new UnitDestroyedResult { DestroyedObject = lost, Context = _coruscant };
 
             Assert.IsEmpty(_observer.HandleResults(new[] { loss, loss }));
             CollectionAssert.AreEqual(
@@ -142,11 +138,7 @@ namespace Rebellion.Tests.Gameplay
             lost.OwnerInstanceID = _empire.InstanceID;
             Assert.IsTrue(_manager.Enqueue(_coruscant, lost, _coruscant));
             _game.DeleteNode(lost);
-            var loss = new GameObjectDestroyedResult
-            {
-                DestroyedObject = lost,
-                Context = _coruscant,
-            };
+            var loss = new UnitDestroyedResult { DestroyedObject = lost, Context = _coruscant };
             Assert.IsInstanceOf<ManufacturingIdleResult>(
                 _observer.HandleResults(new[] { loss, loss }).Single()
             );
@@ -171,10 +163,10 @@ namespace Rebellion.Tests.Gameplay
             _game.DetachNode(_shipyard);
 
             List<GameResult> reactions = _observer.HandleResults(
-                new PlanetaryAssaultResult[]
+                new PlanetaryAssaultCompletedResult[]
                 {
                     null,
-                    new PlanetaryAssaultResult
+                    new PlanetaryAssaultCompletedResult
                     {
                         Planet = _coruscant,
                         CollateralDestroyedBuildings = new List<Building> { _shipyard },
@@ -204,13 +196,9 @@ namespace Rebellion.Tests.Gameplay
             _game.DetachNode(_shipyard);
 
             _observer.HandleResults(
-                new List<GameObjectDestroyedResult>
+                new List<UnitDestroyedResult>
                 {
-                    new GameObjectDestroyedResult
-                    {
-                        DestroyedObject = _shipyard,
-                        Context = _coruscant,
-                    },
+                    new UnitDestroyedResult { DestroyedObject = _shipyard, Context = _coruscant },
                 }
             );
 
@@ -276,13 +264,9 @@ namespace Rebellion.Tests.Gameplay
             _game.DetachNode(_shipyard);
 
             _observer.HandleResults(
-                new List<GameObjectDestroyedResult>
+                new List<UnitDestroyedResult>
                 {
-                    new GameObjectDestroyedResult
-                    {
-                        DestroyedObject = _shipyard,
-                        Context = _coruscant,
-                    },
+                    new UnitDestroyedResult { DestroyedObject = _shipyard, Context = _coruscant },
                 }
             );
 
@@ -308,9 +292,9 @@ namespace Rebellion.Tests.Gameplay
             _game.DetachNode(_shipyard);
 
             _observer.HandleResults(
-                new List<BombardmentResult>
+                new List<BombardmentCompletedResult>
                 {
-                    new BombardmentResult
+                    new BombardmentCompletedResult
                     {
                         Planet = _coruscant,
                         DestroyedBuildings = new List<Building> { _shipyard },
@@ -337,9 +321,9 @@ namespace Rebellion.Tests.Gameplay
             _coruscant.IsDestroyed = true;
 
             List<GameResult> reactions = _observer.HandleResults(
-                new List<BombardmentResult>
+                new List<BombardmentCompletedResult>
                 {
-                    new BombardmentResult { Planet = _coruscant, PlanetDestroyed = true },
+                    new BombardmentCompletedResult { Planet = _coruscant, PlanetDestroyed = true },
                 }
             );
 

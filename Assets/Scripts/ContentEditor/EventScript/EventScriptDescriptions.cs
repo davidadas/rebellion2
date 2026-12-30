@@ -175,6 +175,8 @@ internal static class EventScriptDescriptions
                 "Checks this event when an officer is recruited. You can watch for a specific recruit.",
             ("ForceRankChanged", _) =>
                 "Checks this event when training or experience changes an officer's Force rank label. Gains within one rank are ignored.",
+            ("OfficerCommandChanged", _) =>
+                "Checks this event when an officer takes or leaves a post. Context identifies the affected fleet or planet.",
             ("OfficerRankChanged", _) =>
                 "Checks this event when an officer takes, changes or leaves a command. Choose None for the new rank to watch for relief from command.",
             ("HasOfficerRank", _) =>

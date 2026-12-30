@@ -91,7 +91,7 @@ namespace Rebellion.Gameplay
                     : _queries.GetSoleOpponent(headquarters.Defender);
             }
 
-            if (result is not OfficerCaptureStateResult { IsCaptured: true } capture)
+            if (result is not OfficerCaptureChangedResult { IsCaptured: true } capture)
                 return null;
 
             return _queries.GetFaction(

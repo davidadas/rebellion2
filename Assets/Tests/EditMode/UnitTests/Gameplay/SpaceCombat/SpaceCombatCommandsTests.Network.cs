@@ -147,7 +147,7 @@ namespace Rebellion.Tests.Gameplay
             CombatUnit combatant = battle.GetUnit(attacker.InstanceID);
             combatant.ApplyHullLoss(100);
             TacticalCombatDamage.ApplyComponentEvent(combatant, TacticalShipSystem.Engines, false);
-            SpaceCombatResult outcome = FinishNetworkBattle(game, battle);
+            SpaceCombatCompletedResult outcome = FinishNetworkBattle(game, battle);
             Assert.AreEqual(1000, attacker.CurrentHullStrength);
             Assert.Zero(TacticalTestData.ComponentDamage(attacker, TacticalShipSystem.Engines));
 
@@ -159,7 +159,9 @@ namespace Rebellion.Tests.Gameplay
                 )
             );
 
-            SpaceCombatResult result = results.OfType<SpaceCombatResult>().Single();
+            SpaceCombatCompletedResult result = results
+                .OfType<SpaceCombatCompletedResult>()
+                .Single();
             ShipDamageResult damage = result.ShipDamage.Single(item => item.Ship == attacker);
             Assert.AreEqual(1000, damage.HullBefore);
             Assert.AreEqual(
@@ -205,7 +207,7 @@ namespace Rebellion.Tests.Gameplay
             for (int frame = 0; frame < 6000 && !battle.IsComplete; frame++)
                 battle.Advance(50);
             Assert.IsTrue(battle.IsComplete);
-            SpaceCombatResult outcome = battle.CaptureSynchronizedResult();
+            SpaceCombatCompletedResult outcome = battle.CaptureSynchronizedResult();
             Assert.AreEqual(carrier.InstanceID, outcome.FighterRecovery.Single().CarrierInstanceID);
             Assert.That(outcome.WithdrawnUnitInstanceIDs, Does.Contain(fighter.InstanceID));
             string driveId = carrier.Hyperdrives.Single().ComponentID;
@@ -222,9 +224,11 @@ namespace Rebellion.Tests.Gameplay
                 )
             );
 
-            SpaceCombatResult result = results.OfType<SpaceCombatResult>().Single();
+            SpaceCombatCompletedResult result = results
+                .OfType<SpaceCombatCompletedResult>()
+                .Single();
             Assert.AreEqual(
-                SpaceCombatResult.SideOutcome.Destroyed,
+                SpaceCombatCompletedResult.SideOutcome.Destroyed,
                 result.GetOutcome(battle.PlayerSide)
             );
             Assert.IsEmpty(result.WithdrawnUnits);
@@ -235,7 +239,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsNull(game.GetSceneNodeByInstanceID<CapitalShip>(carrier.InstanceID));
             CollectionAssert.AreEquivalent(
                 new object[] { carrier, fighter },
-                results.OfType<GameObjectDestroyedResult>().Select(item => item.DestroyedObject)
+                results.OfType<UnitDestroyedResult>().Select(item => item.DestroyedObject)
             );
         }
 
@@ -261,7 +265,7 @@ namespace Rebellion.Tests.Gameplay
                 "SFEM01"
             );
             TacticalCombatSession battle = AdmitNetworkBattle(commands);
-            SpaceCombatResult outcome = FinishNetworkBattle(game, battle);
+            SpaceCombatCompletedResult outcome = FinishNetworkBattle(game, battle);
             string battleID = _networkBattleID;
             switch (invalidField)
             {
@@ -331,7 +335,7 @@ namespace Rebellion.Tests.Gameplay
                 fighter.Hyperdrive = 60;
             }
             TacticalCombatSession battle = AdmitNetworkBattle(commands);
-            SpaceCombatResult outcome;
+            SpaceCombatCompletedResult outcome;
             if (carrierStranded)
             {
                 Assert.IsTrue(battle.BeginWithdrawal(battle.PlayerSide));
@@ -418,7 +422,7 @@ namespace Rebellion.Tests.Gameplay
         /// <param name="game">The campaign containing the admitted participants.</param>
         /// <param name="battle">The admitted authoritative encounter.</param>
         /// <returns>The completed encounter's detached outcome.</returns>
-        private static SpaceCombatResult FinishNetworkBattle(
+        private static SpaceCombatCompletedResult FinishNetworkBattle(
             GameRoot game,
             TacticalCombatSession battle
         )

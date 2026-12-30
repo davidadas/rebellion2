@@ -14,7 +14,7 @@ namespace Rebellion.Gameplay
     public sealed class DuelCommands
     {
         private readonly DuelResolver _resolver;
-        private readonly Func<DuelResult, List<GameResult>> _completeEncounter;
+        private readonly Func<DuelCompletedResult, List<GameResult>> _completeEncounter;
 
         /// <summary>
         /// Creates comparison execution with its synchronous authored completion handler.
@@ -26,7 +26,7 @@ namespace Rebellion.Gameplay
         public DuelCommands(
             GameRoot game,
             IRandomNumberProvider random,
-            Func<DuelResult, List<GameResult>> completeEncounter,
+            Func<DuelCompletedResult, List<GameResult>> completeEncounter,
             JediCommands jediCommands = null
         )
         {
@@ -60,7 +60,7 @@ namespace Rebellion.Gameplay
                 audioPath,
                 sourceEventInstanceID
             );
-            DuelResult encounter = results.OfType<DuelResult>().SingleOrDefault();
+            DuelCompletedResult encounter = results.OfType<DuelCompletedResult>().SingleOrDefault();
             if (encounter == null)
                 return results;
 

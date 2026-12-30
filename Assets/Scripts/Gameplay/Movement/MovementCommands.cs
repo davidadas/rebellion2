@@ -2226,7 +2226,7 @@ namespace Rebellion.Gameplay
             }
 
             results.Add(
-                new OfficerCaptureStateResult
+                new OfficerCaptureChangedResult
                 {
                     TargetOfficer = officer,
                     IsCaptured = true,
@@ -2260,7 +2260,7 @@ namespace Rebellion.Gameplay
             specialForces.Movement = null;
             _game.DeleteNode(specialForces);
             results.Add(
-                new GameObjectDestroyedResult
+                new UnitDestroyedResult
                 {
                     DestroyedObject = specialForces,
                     Context = planet,
@@ -3190,7 +3190,7 @@ namespace Rebellion.Gameplay
             if (officer.IsKilled)
                 return;
 
-            OfficerCaptureStateResult capture = CaptiveStateTransition.Capture(
+            OfficerCaptureChangedResult capture = CaptiveStateTransition.Capture(
                 officer,
                 occupier,
                 capturingUnit: null,

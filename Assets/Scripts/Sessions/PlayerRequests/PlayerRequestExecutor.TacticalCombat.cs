@@ -41,7 +41,7 @@ namespace Rebellion.PlayerRequests
                 request.BattleID,
                 request.Seed,
                 request.ScenerySeed,
-                out SpaceCombatResult result
+                out SpaceCombatCompletedResult result
             )
                 ? new PlayerRequestOutcome(true, spaceCombatResult: result)
                 : Reject("The manual battle decision is unavailable.");
@@ -79,7 +79,7 @@ namespace Rebellion.PlayerRequests
             return _session.Tick.TryCompleteNetworkTacticalCombat(
                 request.BattleID,
                 request.Result,
-                out SpaceCombatResult result
+                out SpaceCombatCompletedResult result
             )
                 ? new PlayerRequestOutcome(true, spaceCombatResult: result)
                 : Reject("The shared battle outcome is invalid or incomplete.");

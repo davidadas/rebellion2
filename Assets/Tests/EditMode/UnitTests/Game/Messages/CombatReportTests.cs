@@ -50,7 +50,7 @@ namespace Rebellion.Tests.Game.Messages
         [Test]
         public void Capture_OfficerWithoutTravelArtwork_OmitsDefaultOrder()
         {
-            SpaceCombatResult result = new()
+            SpaceCombatCompletedResult result = new()
             {
                 AttackingUnits = { new CombatUnitSnapshot(new Officer()) },
             };
@@ -73,7 +73,7 @@ namespace Rebellion.Tests.Game.Messages
             CombatUnitSnapshot snapshot = new CombatUnitSnapshot(mine);
             snapshot.Destroyed = true;
 
-            BombardmentResult result = new BombardmentResult
+            BombardmentCompletedResult result = new BombardmentCompletedResult
             {
                 DefendingUnits = { snapshot },
                 DestroyedBuildings = { mine },
@@ -103,7 +103,7 @@ namespace Rebellion.Tests.Game.Messages
             CombatUnitSnapshot snapshot = new CombatUnitSnapshot(refinery);
             snapshot.Destroyed = true;
 
-            BombardmentResult result = new BombardmentResult
+            BombardmentCompletedResult result = new BombardmentCompletedResult
             {
                 DefendingUnits = { snapshot },
                 DestroyedBuildings = { refinery },
@@ -123,7 +123,10 @@ namespace Rebellion.Tests.Game.Messages
         [Test]
         public void CaptureBombardment_ShieldAbsorption_PreservesDefenseOutcome()
         {
-            BombardmentResult result = new BombardmentResult { DefenseFireAbsorbedByShields = 75 };
+            BombardmentCompletedResult result = new BombardmentCompletedResult
+            {
+                DefenseFireAbsorbedByShields = 75,
+            };
 
             CombatReport report = CombatReport.Capture(result, "FNALL1", "Title", "Body");
 
@@ -153,7 +156,7 @@ namespace Rebellion.Tests.Game.Messages
                 BuildingType = BuildingType.Mine,
                 ManufacturingStatus = ManufacturingStatus.Complete,
             };
-            BombardmentResult result = new BombardmentResult
+            BombardmentCompletedResult result = new BombardmentCompletedResult
             {
                 AttackerOwnerInstanceID = "FNALL1",
                 DefenderOwnerInstanceID = "FNEMP1",
@@ -196,9 +199,9 @@ namespace Rebellion.Tests.Game.Messages
                 PlanetName = "Test System",
                 RawResourceDamage = 2,
                 DefenseFireAbsorbedByShields = 75,
-                Winner = SpaceCombatResult.BattleOutcome.Attacker,
-                AttackerOutcome = SpaceCombatResult.SideOutcome.Active,
-                DefenderOutcome = SpaceCombatResult.SideOutcome.Destroyed,
+                Winner = SpaceCombatCompletedResult.BattleOutcome.Attacker,
+                AttackerOutcome = SpaceCombatCompletedResult.SideOutcome.Active,
+                DefenderOutcome = SpaceCombatCompletedResult.SideOutcome.Destroyed,
                 AttackingUnits =
                 {
                     new CombatReportUnit

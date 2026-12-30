@@ -121,23 +121,25 @@ namespace Rebellion.Gameplay
                 return;
 
             HandleResults(results.OfType<IntelligenceRevealedResult>().ToList());
-            List<PlanetaryAssaultResult> planetaryAssaults = results
-                .OfType<PlanetaryAssaultResult>()
+            List<PlanetaryAssaultCompletedResult> planetaryAssaults = results
+                .OfType<PlanetaryAssaultCompletedResult>()
                 .ToList();
 
-            foreach (
-                GameObjectDestroyedResult result in results.OfType<GameObjectDestroyedResult>()
-            )
+            foreach (UnitDestroyedResult result in results.OfType<UnitDestroyedResult>())
                 RecordKnownDestruction(result);
             foreach (OfficerKilledResult result in results.OfType<OfficerKilledResult>())
                 RecordKnownOfficerDeath(result);
-            foreach (SpaceCombatResult result in results.OfType<SpaceCombatResult>())
+            foreach (
+                SpaceCombatCompletedResult result in results.OfType<SpaceCombatCompletedResult>()
+            )
                 RecordCombatLosses(
                     result.AttackerOwnerInstanceID,
                     result.DefenderOwnerInstanceID,
                     result.AttackingUnits.Concat(result.DefendingUnits)
                 );
-            foreach (BombardmentResult result in results.OfType<BombardmentResult>())
+            foreach (
+                BombardmentCompletedResult result in results.OfType<BombardmentCompletedResult>()
+            )
             {
                 RecordCombatLosses(
                     result.AttackerOwnerInstanceID,
@@ -150,7 +152,7 @@ namespace Rebellion.Gameplay
                         RecordPlanetDestruction(faction, result.Planet, result.Tick);
                 }
             }
-            foreach (PlanetaryAssaultResult result in planetaryAssaults)
+            foreach (PlanetaryAssaultCompletedResult result in planetaryAssaults)
                 RecordCombatLosses(
                     result.AttackerOwnerInstanceID,
                     result.DefenderOwnerInstanceID,
@@ -159,7 +161,7 @@ namespace Rebellion.Gameplay
             foreach (EvacuationLossesResult result in results.OfType<EvacuationLossesResult>())
                 RecordEvacuationLosses(result);
             foreach (
-                OfficerCaptureStateResult result in results.OfType<OfficerCaptureStateResult>()
+                OfficerCaptureChangedResult result in results.OfType<OfficerCaptureChangedResult>()
             )
                 RecordCaptureState(result);
             foreach (MissionCompletedResult result in results.OfType<MissionCompletedResult>())
@@ -168,7 +170,7 @@ namespace Rebellion.Gameplay
                 PlanetOwnershipChangedResult result in results.OfType<PlanetOwnershipChangedResult>()
             )
                 RecordSettledOwnershipChange(result);
-            foreach (PlanetaryAssaultResult result in planetaryAssaults)
+            foreach (PlanetaryAssaultCompletedResult result in planetaryAssaults)
                 RecordAssaultLanding(result);
         }
 
@@ -176,7 +178,7 @@ namespace Rebellion.Gameplay
         /// Records the attacking fleet and landed regiments observed during a successful planetary assault.
         /// </summary>
         /// <param name="result">The completed planetary assault.</param>
-        private void RecordAssaultLanding(PlanetaryAssaultResult result)
+        private void RecordAssaultLanding(PlanetaryAssaultCompletedResult result)
         {
             if (result?.Success != true)
                 return;
@@ -289,7 +291,7 @@ namespace Rebellion.Gameplay
         /// Removes a destroyed object from the knowledge of informed factions.
         /// </summary>
         /// <param name="result">The destruction result to process.</param>
-        private void RecordKnownDestruction(GameObjectDestroyedResult result)
+        private void RecordKnownDestruction(UnitDestroyedResult result)
         {
             if (result?.DestroyedObject == null)
                 return;
@@ -385,7 +387,7 @@ namespace Rebellion.Gameplay
         /// Records or removes knowledge after an officer's custody state changes.
         /// </summary>
         /// <param name="result">The completed custody-state change.</param>
-        private void RecordCaptureState(OfficerCaptureStateResult result)
+        private void RecordCaptureState(OfficerCaptureChangedResult result)
         {
             Officer officer = result?.TargetOfficer;
             if (officer == null || string.IsNullOrEmpty(officer.InstanceID))

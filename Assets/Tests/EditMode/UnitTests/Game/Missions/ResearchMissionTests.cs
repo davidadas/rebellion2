@@ -177,8 +177,8 @@ namespace Rebellion.Tests.Game.Missions
 
             List<GameResult> results = mission.ResolveObjective(_game, new FixedRNG(0.0));
 
-            List<ResearchOrderedResult> advancements = results
-                .OfType<ResearchOrderedResult>()
+            List<ResearchAdvancedResult> advancements = results
+                .OfType<ResearchAdvancedResult>()
                 .ToList();
             CollectionAssert.AreEqual(
                 new[] { 1, 2 },
@@ -210,7 +210,7 @@ namespace Rebellion.Tests.Game.Missions
 
             List<GameResult> results = mission.ResolveObjective(_game, new FixedRNG(0.0));
 
-            Assert.IsEmpty(results.OfType<ResearchOrderedResult>());
+            Assert.IsEmpty(results.OfType<ResearchAdvancedResult>());
             Assert.AreEqual(0, _faction.GetHighestUnlockedOrder(ResearchDiscipline.ShipDesign));
             Assert.AreEqual(
                 2,

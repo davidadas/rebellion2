@@ -331,6 +331,13 @@ produce both a rank change and a discovery event.
   `Novice`, `Trainee`, `ForceStudent`, `ForceKnight`, or `ForceMaster`.
 - Bind `Officer`, `PreviousForceRank`, or `ForceRank`. The two rating bindings are numbers.
 
+### OfficerCommandChanged
+
+Watches an officer taking or leaving a command. Filter with `OfficerInstanceID`.
+Bind `Officer` and `Context` to identify the officer and the affected fleet or planet.
+`CommandTarget` holds the new target on assignment and is empty on relief.
+Use `OfficerRankChanged` to filter by the previous or new rank.
+
 ### OfficerRankChanged
 
 Watches appointments, changes of post and relief from command. Replacing an incumbent

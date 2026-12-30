@@ -59,9 +59,9 @@ namespace Rebellion.Gameplay.Scripting
             }
             return result switch
             {
-                CommandKindChangedResult rank => rank.Officer != null
+                OfficerRankChangedResult rank => rank.Officer != null
                     && rank.CommandKind != rank.Detail,
-                ForceProgressionResult force => force.Officer != null
+                ForceRankChangedResult force => force.Officer != null
                     && game.GetConfig().Jedi.GetRankLabel(force.PreviousForceRank)
                         != game.GetConfig().Jedi.GetRankLabel(force.CurrentForceRank),
                 MissionStartedResult started => Matches(

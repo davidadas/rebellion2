@@ -21,16 +21,16 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="results">The ordered results of the encounter.</param>
         /// <returns>Unreleased captures indexed by officer.</returns>
-        internal static Dictionary<string, OfficerCaptureStateResult> GetCurrentCaptures(
+        internal static Dictionary<string, OfficerCaptureChangedResult> GetCurrentCaptures(
             IEnumerable<GameResult> results
         )
         {
-            Dictionary<string, OfficerCaptureStateResult> current = new(StringComparer.Ordinal);
+            Dictionary<string, OfficerCaptureChangedResult> current = new(StringComparer.Ordinal);
             foreach (GameResult result in results)
             {
                 if (
                     result
-                    is not OfficerCaptureStateResult { TargetOfficer: Officer officer } change
+                    is not OfficerCaptureChangedResult { TargetOfficer: Officer officer } change
                 )
                     continue;
 
@@ -59,7 +59,7 @@ namespace Rebellion.Gameplay
         /// <param name="tick">The tick when the capture occurred.</param>
         /// <param name="canEscape">Whether the officer may attempt to escape.</param>
         /// <returns>The capture-state change, or null when the officer cannot be captured.</returns>
-        internal static OfficerCaptureStateResult Capture(
+        internal static OfficerCaptureChangedResult Capture(
             Officer officer,
             Faction captor,
             ISceneNode capturingUnit,
@@ -83,7 +83,7 @@ namespace Rebellion.Gameplay
             )
                 return null;
 
-            return new OfficerCaptureStateResult
+            return new OfficerCaptureChangedResult
             {
                 TargetOfficer = officer,
                 IsCaptured = true,
@@ -103,7 +103,7 @@ namespace Rebellion.Gameplay
         /// <param name="tick">The tick when the release occurred.</param>
         /// <param name="captorInstanceId">The faction that held the officer.</param>
         /// <returns>The resulting capture-state change.</returns>
-        internal static OfficerCaptureStateResult Release(
+        internal static OfficerCaptureChangedResult Release(
             Officer officer,
             IGameEntity context,
             int tick,
@@ -112,7 +112,7 @@ namespace Rebellion.Gameplay
         {
             officer.ReleaseFromCaptivity();
 
-            return new OfficerCaptureStateResult
+            return new OfficerCaptureChangedResult
             {
                 TargetOfficer = officer,
                 IsCaptured = false,

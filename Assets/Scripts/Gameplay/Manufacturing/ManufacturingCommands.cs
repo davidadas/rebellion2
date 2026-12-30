@@ -751,7 +751,7 @@ namespace Rebellion.Gameplay
             _game.AttachNode(item, destination);
 
             _pendingResults.Add(
-                new ManufacturingDeployedResult
+                new ManufacturingCompletedResult
                 {
                     Faction = faction,
                     DeployedObject = item,
@@ -836,7 +836,7 @@ namespace Rebellion.Gameplay
             _game.AttachNode(item, parent);
 
             _pendingResults.Add(
-                new ManufacturingDeployedResult
+                new ManufacturingCompletedResult
                 {
                     Faction = faction,
                     DeployedObject = item,
@@ -898,7 +898,7 @@ namespace Rebellion.Gameplay
             _game.AttachNode(item, destination);
 
             _pendingResults.Add(
-                new ManufacturingDeployedResult
+                new ManufacturingCompletedResult
                 {
                     Faction = faction,
                     DeployedObject = item as IGameEntity,
@@ -1067,7 +1067,7 @@ namespace Rebellion.Gameplay
             planet.AddToManufacturingQueue(item);
 
             _pendingResults.Add(
-                new GameObjectCreatedResult { GameObject = item, Tick = _game.CurrentTick }
+                new UnitCreatedResult { GameObject = item, Tick = _game.CurrentTick }
             );
 
             GameLogger.Log(

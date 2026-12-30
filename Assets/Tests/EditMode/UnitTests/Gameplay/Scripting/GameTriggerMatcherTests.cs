@@ -18,6 +18,48 @@ namespace Rebellion.Tests.Gameplay.Scripting
     public class GameTriggerMatcherTests
     {
         [Test]
+        public void GetBindingArguments_DeclaredFields_DeriveNamesWithoutPublishingInheritedFieldsAgain()
+        {
+            foreach (var contract in ResultContract.All.Values)
+                Assert.AreEqual(contract.Name + "Result", contract.ResultType.Name);
+            Assert.AreEqual(
+                typeof(OfficerRankChangedResult),
+                ResultContract.All["OfficerRankChanged"].ResultType
+            );
+            Assert.AreEqual(
+                typeof(SpaceCombatCompletedResult),
+                ResultContract.All["SpaceCombatCompleted"].ResultType
+            );
+            Assert.IsFalse(ResultContract.All.ContainsKey("ForceTraining"));
+            Assert.IsFalse(ResultContract.All.ContainsKey("HeadquartersCaptured"));
+        }
+
+        [Test]
+        public void Matches_OfficerCommandChanged_PreservesPostOnRelief()
+        {
+            var trigger = SerializationHelper
+                .Deserialize<GameEvent>(
+                    "<GameEvent><Triggers><OfficerCommandChanged OfficerInstanceID='officer'/></Triggers></GameEvent>"
+                )
+                .Triggers.Single();
+            var post = new Planet { InstanceID = "post" };
+            var result = new OfficerCommandChangedResult
+            {
+                Officer = new Officer { InstanceID = "officer" },
+                CommandTarget = post,
+                Context = post,
+            };
+            Assert.IsTrue(GameTriggerMatcher.Matches(trigger, result));
+            Assert.AreSame(post, trigger.Contract.Argument("CommandTarget").GetValue(result));
+            result.CommandTarget = null;
+            Assert.IsTrue(GameTriggerMatcher.Matches(trigger, result));
+            Assert.IsNull(trigger.Contract.Argument("CommandTarget").GetValue(result));
+            Assert.AreSame(post, trigger.Contract.Argument("Context").GetValue(result));
+            result.Officer = new Officer { InstanceID = "other" };
+            Assert.IsFalse(GameTriggerMatcher.Matches(trigger, result));
+        }
+
+        [Test]
         public void GetBindingArguments_PublishedResults_RoundTripAndOmitPrivateFields()
         {
             GameEvent definition = new()
@@ -72,7 +114,7 @@ namespace Rebellion.Tests.Gameplay.Scripting
             trigger.Filters.Remove("ManufacturingType");
             result.ProductionPlanet = null;
             Assert.IsFalse(GameTriggerMatcher.Matches(trigger, result));
-            Assert.IsFalse(GameTriggerMatcher.Matches(trigger, new ManufacturingDeployedResult()));
+            Assert.IsFalse(GameTriggerMatcher.Matches(trigger, new ManufacturingCompletedResult()));
             var arguments = ResultContract.All["ManufacturingIdle"].Arguments;
             Assert.AreEqual(typeof(Planet), arguments["ProductionPlanet"]);
             Assert.AreEqual(typeof(ManufacturingType), arguments["ManufacturingType"]);
@@ -255,7 +297,7 @@ namespace Rebellion.Tests.Gameplay.Scripting
             {
                 Filters = { ["OfficerInstanceID"] = "han", ["IsCaptured"] = true },
             };
-            OfficerCaptureStateResult result = new OfficerCaptureStateResult
+            OfficerCaptureChangedResult result = new OfficerCaptureChangedResult
             {
                 TargetOfficer = new Officer { InstanceID = "han" },
                 IsCaptured = true,
@@ -277,7 +319,7 @@ namespace Rebellion.Tests.Gameplay.Scripting
                     ["EventType"] = ForceEventType.ForceUserDiscovered,
                 },
             };
-            ForceDiscoveryResult result = new ForceDiscoveryResult
+            ForceDiscoveryChangedResult result = new ForceDiscoveryChangedResult
             {
                 Officer = new Officer { InstanceID = "luke" },
                 EventType = ForceEventType.ForceUserDiscovered,
@@ -308,7 +350,7 @@ namespace Rebellion.Tests.Gameplay.Scripting
 
         [TestCaseSource(nameof(UnitDestructionResults))]
         public void Matches_UnitDestroyedTrigger_CoversEveryDestructionPath(
-            GameObjectDestroyedResult result,
+            UnitDestroyedResult result,
             UnitDestructionReason reason
         )
         {
@@ -332,7 +374,7 @@ namespace Rebellion.Tests.Gameplay.Scripting
                 },
                 SourceEventInstanceID = "encounter",
             };
-            DuelResult result = new DuelResult
+            DuelCompletedResult result = new DuelCompletedResult
             {
                 EncounteredOfficer = new Officer { InstanceID = "luke" },
                 OpposingOfficer = new Officer { InstanceID = "vader" },
@@ -356,7 +398,7 @@ namespace Rebellion.Tests.Gameplay.Scripting
                     ["PlanetDestroyed"] = true,
                 },
             };
-            BombardmentResult result = new BombardmentResult
+            BombardmentCompletedResult result = new BombardmentCompletedResult
             {
                 Planet = new Planet { InstanceID = "planet" },
                 Type = BombardmentType.DestroyPlanet,
@@ -376,7 +418,7 @@ namespace Rebellion.Tests.Gameplay.Scripting
         {
             Officer unit = new Officer { InstanceID = "unit" };
             yield return new TestCaseData(
-                new GameObjectDestroyedResult
+                new UnitDestroyedResult
                 {
                     DestroyedObject = unit,
                     Reason = UnitDestructionReason.Direct,

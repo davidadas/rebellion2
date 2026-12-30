@@ -131,7 +131,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 </GameEvent>"
             );
             _system.InstallDefinitions(new[] { outfit });
-            var result = new ForceDiscoveryResult
+            var result = new ForceDiscoveryChangedResult
             {
                 EventType = ForceEventType.DiscoveringForceUser,
                 Officer = EntityFactory.CreateOfficer("scanner", "empire"),
@@ -141,7 +141,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             _system.ProcessTriggeredEvents(
                 new[]
                 {
-                    new ForceDiscoveryResult
+                    new ForceDiscoveryChangedResult
                     {
                         Officer = other,
                         Discoverer = result.Officer,
@@ -173,7 +173,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             _system.InstallDefinitions(new[] { outfit });
             Officer pilot = EntityFactory.CreateOfficer("pilot", "empire");
             Officer trainer = EntityFactory.CreateOfficer("trainer", "empire");
-            ForceDiscoveryResult result = new()
+            ForceDiscoveryChangedResult result = new()
             {
                 Officer = pilot,
                 Discoverer = trainer,
@@ -257,7 +257,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             _system.InstallDefinitions(new[] { outfit });
             Officer officer = EntityFactory.CreateOfficer("pilot", "empire");
             officer.CurrentRank = OfficerRank.Admiral;
-            ForceProgressionResult result = training
+            ForceRankChangedResult result = training
                 ? new ForceTrainingResult()
                 : new ForceExperienceResult();
             result.Officer = officer;
@@ -308,7 +308,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 },
             };
             _system.InstallDefinitions(new[] { outfit });
-            CommandKindChangedResult result = new()
+            OfficerRankChangedResult result = new()
             {
                 Officer = pilot,
                 Detail = (int)OfficerRank.Admiral,
@@ -338,7 +338,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             );
             _system.InstallDefinitions(new[] { outfit });
             Officer officer = EntityFactory.CreateOfficer("pilot", "empire");
-            CommandKindChangedResult result = new()
+            OfficerRankChangedResult result = new()
             {
                 Officer = officer,
                 Detail = (int)OfficerRank.Admiral,
@@ -566,7 +566,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             };
 
             _system.InstallDefinitions(new[] { current });
-            _system.ProcessTriggeredEvents(new[] { new GameObjectCreatedResult() });
+            _system.ProcessTriggeredEvents(new[] { new UnitCreatedResult() });
 
             Assert.AreEqual(2, _game.EventRuntime.GetVariable("value"));
             CollectionAssert.AreEqual(new[] { current }, _game.GetEventPool());
@@ -1178,7 +1178,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 Assert.IsTrue(luke.IsCaptured);
                 Assert.IsFalse(vader.IsCaptured);
                 Assert.IsFalse(emperor.IsCaptured);
-                Assert.IsEmpty(results.OfType<OfficerCaptureStateResult>());
+                Assert.IsEmpty(results.OfType<OfficerCaptureChangedResult>());
 
                 return;
             }
@@ -1207,8 +1207,8 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 }
                 Assert.AreEqual(hasReturnDestination, luke.Movement != null);
                 foreach (
-                    OfficerCaptureStateResult capture in results
-                        .OfType<OfficerCaptureStateResult>()
+                    OfficerCaptureChangedResult capture in results
+                        .OfType<OfficerCaptureChangedResult>()
                         .Where(result => result.IsCaptured)
                 )
                     Assert.AreSame(luke, capture.CapturingUnit);
@@ -1759,7 +1759,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 new List<GameEvent> { gameEvent }
             );
 
-            Assert.IsInstanceOf<OfficerCaptureStateResult>(results.Single());
+            Assert.IsInstanceOf<OfficerCaptureChangedResult>(results.Single());
             Assert.AreEqual(gameEvent.InstanceID, results.Single().SourceEventInstanceID);
         }
 
@@ -3736,7 +3736,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             _game.GetEventPool().Add(gameEvent);
 
             Assert.Throws<InvalidOperationException>(() =>
-                _system.ProcessTriggeredEvents(new[] { new GameObjectCreatedResult() })
+                _system.ProcessTriggeredEvents(new[] { new UnitCreatedResult() })
             );
 
             Assert.Zero(_game.EventRuntime.GetState(gameEvent.InstanceID).ActivationCount);
@@ -3768,7 +3768,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             _system.ProcessTriggeredEvents(
                 new[]
                 {
-                    new DuelResult { EncounteredOfficer = luke, OpposingOfficer = vader },
+                    new DuelCompletedResult { EncounteredOfficer = luke, OpposingOfficer = vader },
                 }
             );
 
@@ -3980,7 +3980,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                     messageCommands: new MessageCommands(_game, new MessageFactory(null))
                 )
             );
-            DuelResult encounter = new DuelResult
+            DuelCompletedResult encounter = new DuelCompletedResult
             {
                 EncounteredOfficer = reverseOrder ? opponent : growingOfficer,
                 OpposingOfficer = reverseOrder ? growingOfficer : opponent,
@@ -4041,7 +4041,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 .ProcessTriggeredEvents(
                     new[]
                     {
-                        new DuelResult
+                        new DuelCompletedResult
                         {
                             EncounteredOfficer = second,
                             OpposingOfficer = first,
@@ -4115,7 +4115,11 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 .ProcessTriggeredEvents(
                     new[]
                     {
-                        new DuelResult { EncounteredOfficer = first, OpposingOfficer = second },
+                        new DuelCompletedResult
+                        {
+                            EncounteredOfficer = first,
+                            OpposingOfficer = second,
+                        },
                     }
                 )
                 .OfType<MessageDeliveredResult>()
@@ -4170,7 +4174,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                     messageCommands: new MessageCommands(_game, new MessageFactory(null))
                 )
             );
-            DuelResult encounter = new DuelResult
+            DuelCompletedResult encounter = new DuelCompletedResult
             {
                 EncounteredOfficer = luke,
                 OpposingOfficer = vader,
@@ -4232,7 +4236,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                     messageCommands: new MessageCommands(_game, new MessageFactory(null))
                 )
             );
-            DuelResult encounter = new DuelResult
+            DuelCompletedResult encounter = new DuelCompletedResult
             {
                 EncounteredOfficer = reverseOrder ? vader : luke,
                 OpposingOfficer = reverseOrder ? luke : vader,
@@ -4349,7 +4353,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 .ProcessTriggeredEvents(
                     new[]
                     {
-                        new DuelResult
+                        new DuelCompletedResult
                         {
                             EncounteredOfficer = luke,
                             OpposingOfficer = vader,
@@ -4418,7 +4422,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 .ProcessTriggeredEvents(
                     new[]
                     {
-                        new DuelResult
+                        new DuelCompletedResult
                         {
                             EncounteredOfficer = reverse ? second : first,
                             OpposingOfficer = reverse ? first : second,
@@ -4487,7 +4491,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             commands.ProcessTriggeredEvents(
                 new[]
                 {
-                    new DuelResult
+                    new DuelCompletedResult
                     {
                         EncounteredOfficer = luke,
                         OpposingOfficer = vader,
@@ -4591,7 +4595,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             commands.ProcessTriggeredEvents(
                 new[]
                 {
-                    new DuelResult
+                    new DuelCompletedResult
                     {
                         EncounteredOfficer = leia,
                         OpposingOfficer = opponent,
@@ -4742,7 +4746,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 Triggers = new List<GameTrigger> { new GameTrigger("MissionCompleted") },
             };
             _game.GetEventPool().Add(gameEvent);
-            OfficerCaptureStateResult release = new OfficerCaptureStateResult
+            OfficerCaptureChangedResult release = new OfficerCaptureChangedResult
             {
                 SourceEventInstanceID = "PALACE_RESCUE",
             };
@@ -4784,7 +4788,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 },
             };
             _game.GetEventPool().Add(gameEvent);
-            DuelResult encounter = new DuelResult
+            DuelCompletedResult encounter = new DuelCompletedResult
             {
                 EncounteredOfficer = luke,
                 OpposingOfficer = vader,
@@ -5445,7 +5449,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 SubjectInstanceID = luke.InstanceID,
                 BackgroundAudio = new MessageAudio { Binding = "audioPath" },
             };
-            DuelResult encounter = new DuelResult
+            DuelCompletedResult encounter = new DuelCompletedResult
             {
                 EncounteredOfficer = luke,
                 AudioPath = "selected-encounter-voice",

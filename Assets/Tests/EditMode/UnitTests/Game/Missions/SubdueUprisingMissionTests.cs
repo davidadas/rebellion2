@@ -177,7 +177,7 @@ namespace Rebellion.Tests.Game.Missions
             Assert.AreEqual(MissionOutcome.Failed, completed.Outcome);
             Assert.IsTrue(empirePlanet.IsInUprising);
             Assert.AreEqual(11, empirePlanet.GetPopularSupport("empire"));
-            Assert.IsEmpty(results.OfType<PlanetUprisingEndedResult>());
+            Assert.IsEmpty(results.OfType<UprisingEndedResult>());
             Assert.AreEqual(leadershipBefore, officer.GetBaseRating(SkillRating.Leadership));
         }
 
@@ -271,7 +271,7 @@ namespace Rebellion.Tests.Game.Missions
             MissionCompletedResult completed = results.OfType<MissionCompletedResult>().Single();
             Assert.AreEqual(MissionOutcome.Success, completed.Outcome);
             Assert.IsFalse(empirePlanet.IsInUprising);
-            Assert.AreEqual(1, results.OfType<PlanetUprisingEndedResult>().Count());
+            Assert.AreEqual(1, results.OfType<UprisingEndedResult>().Count());
             Assert.AreEqual(leadershipBefore + 1, officer.GetBaseRating(SkillRating.Leadership));
         }
 

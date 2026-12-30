@@ -369,7 +369,7 @@ namespace Rebellion.Tests.AI.Phases
 
                 game.DeleteNode(destroyedRefinery);
                 results.Publish(
-                    new GameObjectDestroyedResult
+                    new UnitDestroyedResult
                     {
                         DestroyedObject = destroyedRefinery,
                         Context = resourcePlanet,

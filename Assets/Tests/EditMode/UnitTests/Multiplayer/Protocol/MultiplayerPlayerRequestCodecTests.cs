@@ -120,6 +120,25 @@ namespace Rebellion.Tests.Multiplayer
         }
 
         [Test]
+        public void Deserialize_TacticalCompletionBeforeResultRename_PreservesWireFormat()
+        {
+            const string xml =
+                @"<?xml version=""1.0"" encoding=""utf-8""?><CompleteTacticalCombatRequest><PlanetID>planet</PlanetID><Tick>17</Tick><BattleID>battle</BattleID><Result><Winner>Defender</Winner><AttackerOutcome>Unknown</AttackerOutcome><DefenderOutcome>Unknown</DefenderOutcome><ShipDamage /><FighterLosses /><FighterRecovery /><WithdrawnUnitInstanceIDs /><IterationsCompleted>5</IterationsCompleted><Tick>0</Tick></Result></CompleteTacticalCombatRequest>";
+            byte[] payload = Encoding.UTF8.GetBytes("\uFEFF" + xml);
+            var request = (CompleteTacticalCombatRequest)
+                MultiplayerPlayerRequestCodec.Deserialize(
+                    PlayerRequestKind.CompleteTacticalCombat,
+                    payload
+                );
+            Assert.AreEqual(
+                SpaceCombatCompletedResult.BattleOutcome.Defender,
+                request.Result.Winner
+            );
+            Assert.AreEqual(5, request.Result.IterationsCompleted);
+            CollectionAssert.AreEqual(payload, MultiplayerPlayerRequestCodec.Serialize(request));
+        }
+
+        [Test]
         public void Deserialize_TacticalCompletion_PreservesTypedLossesAndSideOutcomes()
         {
             CompleteTacticalCombatRequest request = new()
@@ -127,11 +146,11 @@ namespace Rebellion.Tests.Multiplayer
                 PlanetID = "battle-planet",
                 Tick = 17,
                 BattleID = "0123456789abcdef0123456789abcdef",
-                Result = new SpaceCombatResult
+                Result = new SpaceCombatCompletedResult
                 {
-                    Winner = SpaceCombatResult.BattleOutcome.Attacker,
-                    AttackerOutcome = SpaceCombatResult.SideOutcome.Active,
-                    DefenderOutcome = SpaceCombatResult.SideOutcome.Withdrawn,
+                    Winner = SpaceCombatCompletedResult.BattleOutcome.Attacker,
+                    AttackerOutcome = SpaceCombatCompletedResult.SideOutcome.Active,
+                    DefenderOutcome = SpaceCombatCompletedResult.SideOutcome.Withdrawn,
                     ShipDamage = new()
                     {
                         new()

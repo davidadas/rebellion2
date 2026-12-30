@@ -17,7 +17,7 @@ namespace Rebellion.Tests.Gameplay
             List<string> calls = new List<string>();
             int unrelatedCalls = 0;
 
-            processor.Subscribe<PlanetUprisingStartedResult>(_ =>
+            processor.Subscribe<UprisingStartedResult>(_ =>
             {
                 unrelatedCalls++;
                 return new List<GameResult>();
@@ -53,9 +53,9 @@ namespace Rebellion.Tests.Gameplay
             processor.Subscribe<PlanetGarrisonChangedResult>(_ =>
             {
                 calls.Add("first garrison");
-                return new List<GameResult> { new PlanetUprisingStartedResult() };
+                return new List<GameResult> { new UprisingStartedResult() };
             });
-            processor.Subscribe<PlanetUprisingStartedResult>(_ =>
+            processor.Subscribe<UprisingStartedResult>(_ =>
             {
                 calls.Add("uprising");
                 return new List<GameResult>();
@@ -83,7 +83,7 @@ namespace Rebellion.Tests.Gameplay
                 new[]
                 {
                     typeof(PlanetGarrisonChangedResult),
-                    typeof(PlanetUprisingStartedResult),
+                    typeof(UprisingStartedResult),
                     typeof(MissionCompletedResult),
                     typeof(ForceExperienceResult),
                 },
@@ -96,15 +96,15 @@ namespace Rebellion.Tests.Gameplay
         {
             GameResultBus processor = new GameResultBus();
             List<string> calls = new List<string>();
-            IReadOnlyList<PlanetUprisingStartedResult> observedResults = null;
+            IReadOnlyList<UprisingStartedResult> observedResults = null;
             int unrelatedObservations = 0;
 
             processor.Subscribe<PlanetGarrisonChangedResult>(_ =>
             {
                 calls.Add("handler");
-                return new List<GameResult> { null, new PlanetUprisingStartedResult() };
+                return new List<GameResult> { null, new UprisingStartedResult() };
             });
-            processor.Observe<PlanetUprisingStartedResult>(results =>
+            processor.Observe<UprisingStartedResult>(results =>
             {
                 calls.Add("observer");
                 observedResults = results;
@@ -129,14 +129,14 @@ namespace Rebellion.Tests.Gameplay
             IReadOnlyList<GameResult> observedResults = null;
             bus.Subscribe<PlanetGarrisonChangedResult>(_ => new List<GameResult>
             {
-                new PlanetUprisingStartedResult(),
+                new UprisingStartedResult(),
             });
             bus.ObserveAll(results => observedResults = results);
 
             bus.Publish(new PlanetGarrisonChangedResult());
 
             CollectionAssert.AreEqual(
-                new[] { typeof(PlanetGarrisonChangedResult), typeof(PlanetUprisingStartedResult) },
+                new[] { typeof(PlanetGarrisonChangedResult), typeof(UprisingStartedResult) },
                 observedResults.Select(result => result.GetType())
             );
         }
@@ -164,12 +164,12 @@ namespace Rebellion.Tests.Gameplay
         public void Publish_ReactionsFromMultipleHandlers_CombinesNextWave()
         {
             GameResultBus processor = new GameResultBus();
-            PlanetUprisingStartedResult first = new PlanetUprisingStartedResult();
-            PlanetUprisingStartedResult second = new PlanetUprisingStartedResult();
-            List<IReadOnlyList<PlanetUprisingStartedResult>> batches = new();
+            UprisingStartedResult first = new UprisingStartedResult();
+            UprisingStartedResult second = new UprisingStartedResult();
+            List<IReadOnlyList<UprisingStartedResult>> batches = new();
             processor.Subscribe<PlanetGarrisonChangedResult>(_ => new List<GameResult> { first });
             processor.Subscribe<PlanetGarrisonChangedResult>(_ => new List<GameResult> { second });
-            processor.Subscribe<PlanetUprisingStartedResult>(results =>
+            processor.Subscribe<UprisingStartedResult>(results =>
             {
                 batches.Add(results);
                 return null;
@@ -262,11 +262,11 @@ namespace Rebellion.Tests.Gameplay
             bus.Subscribe<PlanetGarrisonChangedResult>(_ =>
             {
                 calls.Add("first");
-                bus.Publish(new PlanetUprisingStartedResult());
+                bus.Publish(new UprisingStartedResult());
                 calls.Add("first finished");
             });
             bus.Subscribe<PlanetGarrisonChangedResult>(_ => calls.Add("second"));
-            bus.Subscribe<PlanetUprisingStartedResult>(_ => calls.Add("uprising"));
+            bus.Subscribe<UprisingStartedResult>(_ => calls.Add("uprising"));
 
             bus.Publish(new PlanetGarrisonChangedResult());
 
@@ -280,9 +280,9 @@ namespace Rebellion.Tests.Gameplay
         public void Publish_DuringMultipleReactions_CombinesFollowUpBatch()
         {
             GameResultBus bus = new();
-            PlanetUprisingStartedResult first = new();
-            PlanetUprisingStartedResult second = new();
-            List<IReadOnlyList<PlanetUprisingStartedResult>> batches = new();
+            UprisingStartedResult first = new();
+            UprisingStartedResult second = new();
+            List<IReadOnlyList<UprisingStartedResult>> batches = new();
             bus.Subscribe<PlanetGarrisonChangedResult>(_ =>
             {
                 bus.Publish(first);
@@ -291,7 +291,7 @@ namespace Rebellion.Tests.Gameplay
             {
                 bus.Publish(second);
             });
-            bus.Subscribe<PlanetUprisingStartedResult>(results => batches.Add(results));
+            bus.Subscribe<UprisingStartedResult>(results => batches.Add(results));
 
             bus.Publish(new PlanetGarrisonChangedResult());
 
@@ -307,12 +307,12 @@ namespace Rebellion.Tests.Gameplay
             bus.Observe<PlanetGarrisonChangedResult>(_ =>
             {
                 calls.Add("first observer");
-                bus.Publish(new PlanetUprisingStartedResult());
+                bus.Publish(new UprisingStartedResult());
                 calls.Add("first observer finished");
             });
             bus.Observe<PlanetGarrisonChangedResult>(_ => calls.Add("second observer"));
-            bus.Subscribe<PlanetUprisingStartedResult>(_ => calls.Add("uprising"));
-            bus.Observe<PlanetUprisingStartedResult>(_ => calls.Add("uprising observer"));
+            bus.Subscribe<UprisingStartedResult>(_ => calls.Add("uprising"));
+            bus.Observe<UprisingStartedResult>(_ => calls.Add("uprising observer"));
 
             bus.Publish(new PlanetGarrisonChangedResult());
 
@@ -396,10 +396,10 @@ namespace Rebellion.Tests.Gameplay
             int uprisingCalls = 0;
             bus.Subscribe<PlanetGarrisonChangedResult>(_ =>
             {
-                bus.Publish(new PlanetUprisingStartedResult());
+                bus.Publish(new UprisingStartedResult());
                 throw new InvalidOperationException("reaction failed");
             });
-            bus.Subscribe<PlanetUprisingStartedResult>(_ => uprisingCalls++);
+            bus.Subscribe<UprisingStartedResult>(_ => uprisingCalls++);
             Assert.Throws<InvalidOperationException>(() =>
                 bus.Publish(new PlanetGarrisonChangedResult())
             );
@@ -428,8 +428,8 @@ namespace Rebellion.Tests.Gameplay
             GameResultBus bus = new();
             PlanetGarrisonChangedResult initial = new();
             MissionCompletedResult reaction = new();
-            PlanetUprisingStartedResult command = new();
-            PlanetUprisingStartedResult aftermath = new();
+            UprisingStartedResult command = new();
+            UprisingStartedResult aftermath = new();
             GameResult[] pending = null;
             List<GameResult> observed = new();
             List<GameResult[]> settlementWaves = new();
@@ -514,7 +514,7 @@ namespace Rebellion.Tests.Gameplay
                         },
                         _ =>
                         {
-                            bus.Publish(new PlanetUprisingStartedResult());
+                            bus.Publish(new UprisingStartedResult());
                             throw expected;
                         }
                     )

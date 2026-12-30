@@ -1192,7 +1192,7 @@ namespace Rebellion.Game.Missions
                     when string.IsNullOrEmpty(injured.MissionInstanceID):
                     injured.MissionInstanceID = InstanceID;
                     break;
-                case OfficerCaptureStateResult capture
+                case OfficerCaptureChangedResult capture
                     when string.IsNullOrEmpty(capture.MissionInstanceID):
                     capture.MissionInstanceID = InstanceID;
                     break;
