@@ -277,11 +277,16 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="unit">The arriving unit or transport.</param>
         /// <param name="results">Receives destruction and location changes.</param>
-        internal void CompletePendingAutoscraps(IMovable unit, ICollection<GameResult> results)
+        /// <param name="sourceEventInstanceID">The scripted order responsible for this arrival.</param>
+        internal void CompletePendingAutoscraps(
+            IMovable unit,
+            ICollection<GameResult> results,
+            string sourceEventInstanceID
+        )
         {
             if (unit is IManufacturable { IsAutoscrapRequested: true } item)
             {
-                Autoscrap(item, results);
+                Autoscrap(item, results, sourceEventInstanceID);
                 return;
             }
 
@@ -292,7 +297,7 @@ namespace Rebellion.Gameplay
                 IManufacturable child in unit.GetChildren<IManufacturable>(includeDisabled: true)
             )
                 if (child.Movement == null)
-                    CompletePendingAutoscraps(child, results);
+                    CompletePendingAutoscraps(child, results, sourceEventInstanceID);
         }
 
         /// <summary>
@@ -300,7 +305,12 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="victim">The selected unit after transit has ended.</param>
         /// <param name="results">Receives destruction and location changes.</param>
-        private void Autoscrap(IManufacturable victim, ICollection<GameResult> results)
+        /// <param name="sourceEventInstanceID">The scripted order, if any, that ended transit.</param>
+        private void Autoscrap(
+            IManufacturable victim,
+            ICollection<GameResult> results,
+            string sourceEventInstanceID = null
+        )
         {
             victim.IsAutoscrapRequested = false;
             Planet location = victim.GetParentOfType<Planet>();
@@ -310,6 +320,7 @@ namespace Rebellion.Gameplay
                 {
                     DestroyedObject = victim,
                     Context = location,
+                    SourceEventInstanceID = sourceEventInstanceID,
                     Tick = _game.CurrentTick,
                 }
             );

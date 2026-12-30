@@ -507,10 +507,12 @@ namespace Rebellion.Gameplay
                 return false;
 
             string rejectionReason = null;
-            foreach (
-                ContainerNode destination in destinations.Where(candidate => candidate != null)
-            )
+            foreach (ContainerNode candidate in destinations)
             {
+                ContainerNode destination = _queries.ResolveRegisteredContainer(candidate);
+                if (destination == null)
+                    continue;
+
                 if (
                     TryExecuteMoveGroupClearingWaypoints(
                         units.ToList(),
@@ -1805,7 +1807,10 @@ namespace Rebellion.Gameplay
             if (units == null || units.Count == 0 || destination == null)
                 return false;
 
-            destination = _queries.ResolveLiveContainer(destination);
+            destination = _queries.ResolveRegisteredContainer(destination);
+            if (destination == null)
+                return false;
+
             List<IMovable> liveUnits = new List<IMovable>();
             HashSet<string> instanceIDs = new HashSet<string>(StringComparer.Ordinal);
             foreach (IMovable unit in units)
@@ -1822,7 +1827,9 @@ namespace Rebellion.Gameplay
                     continue;
                 }
 
-                if (node.GetParent() != null)
+                // An earlier deferred order can scrap a selected unit. Only fresh spawns
+                // may enter the scene without an existing registration.
+                if (node.GetParent() != null || node.GetLastParent() != null)
                     return false;
                 liveUnits.Add(unit);
             }
@@ -1837,30 +1844,39 @@ namespace Rebellion.Gameplay
             )
                 return false;
 
+            List<(UnitPlacedResult Placement, ContainerNode Destination)> placements = new();
             for (int index = 0; index < liveUnits.Count; index++)
             {
                 IMovable unit = liveUnits[index];
-                ContainerNode resolvedDestination = destinations[index];
-                Planet previousPlanet = unit.GetParentOfType<Planet>();
-                bool changed = unit.GetParent() != resolvedDestination || unit.Movement != null;
-                if (unit.GetParent() == null)
+                if (
+                    unit.GetParent() == null
+                    && _game.NodesByInstanceID.ContainsKey(unit.InstanceID)
+                )
+                    return false;
+                if (unit.GetParent() == destinations[index] && unit.Movement == null)
+                    continue;
+
+                UnitPlacedResult placement = new()
                 {
-                    if (_game.NodesByInstanceID.ContainsKey(unit.InstanceID))
-                        return false;
-                    _game.AttachNode(unit, resolvedDestination);
-                }
-                else
-                    MoveNode(unit, resolvedDestination, results);
-                if (changed && FinishTransit(unit, results))
-                    results.Add(
-                        new UnitPlacedResult
-                        {
-                            Unit = unit,
-                            PreviousPlanet = previousPlanet,
-                            Tick = _game.CurrentTick,
-                        }
-                    );
+                    Unit = unit,
+                    PreviousPlanet = unit.GetParentOfType<Planet>(),
+                    Tick = _game.CurrentTick,
+                };
+                placements.Add((placement, destinations[index]));
             }
+
+            // Move every selected passenger before a pending scrap can delete its transport.
+            foreach (var (placement, target) in placements)
+            {
+                if (placement.Unit.GetParent() == null)
+                    _game.AttachNode(placement.Unit, target);
+                else
+                    MoveNode(placement.Unit, target, results);
+            }
+
+            foreach (var (placement, _) in placements)
+                if (FinishTransit(placement.Unit, results))
+                    results.Add(placement);
 
             return true;
         }
@@ -2298,7 +2314,7 @@ namespace Rebellion.Gameplay
 
             if (destination is Mission)
             {
-                if (!FinishTransit(movable, results))
+                if (!FinishTransit(movable, results, sourceEventInstanceID))
                     return;
                 AddArrivalResults(
                     movable,
@@ -2322,7 +2338,7 @@ namespace Rebellion.Gameplay
             if (TryRejectOverCapacityFacilityArrival(movable, destinationPlanet, results))
                 return;
 
-            if (!FinishTransit(movable, results))
+            if (!FinishTransit(movable, results, sourceEventInstanceID))
                 return;
 
             try
@@ -2382,14 +2398,19 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="unit">The unit finishing its own journey or being placed locally.</param>
         /// <param name="results">Receives maintenance losses and location changes.</param>
+        /// <param name="sourceEventInstanceID">The scripted order responsible for this arrival.</param>
         /// <returns>True if the unit or fleet remains in play.</returns>
-        private bool FinishTransit(IMovable unit, ICollection<GameResult> results)
+        private bool FinishTransit(
+            IMovable unit,
+            ICollection<GameResult> results,
+            string sourceEventInstanceID = null
+        )
         {
             if (
                 unit.GetParent() is not IMovable transport
                 || transport.GetTransitMovement() == null
             )
-                _maintenance.CompletePendingAutoscraps(unit, results);
+                _maintenance.CompletePendingAutoscraps(unit, results, sourceEventInstanceID);
             unit.Movement = null;
             return unit.GetParent() != null;
         }
@@ -3522,7 +3543,7 @@ namespace Rebellion.Gameplay
             )
             {
                 bool endedTransit = unit.Movement != null;
-                if (!FinishTransit(unit, results))
+                if (!FinishTransit(unit, results, sourceEventInstanceID))
                     return true;
                 CompleteManufacturingDelivery(unit, results);
                 if (!string.IsNullOrWhiteSpace(sourceEventInstanceID))
@@ -3542,7 +3563,7 @@ namespace Rebellion.Gameplay
             if (destinationPlanet == departurePlanet && receivingMovement == null)
             {
                 MoveNode(unit, destination, results);
-                if (!FinishTransit(unit, results))
+                if (!FinishTransit(unit, results, sourceEventInstanceID))
                     return true;
                 ClaimUncolonizedDestinationFromRegiment(unit, destination, results);
                 CompleteManufacturingDelivery(unit, results);

@@ -940,6 +940,204 @@ namespace Rebellion.Tests.Gameplay
             }
         }
 
+        [TestCase(true, true)]
+        [TestCase(true, false)]
+        [TestCase(false, true)]
+        [TestCase(false, false)]
+        public void Tick_PlacingFleetAndPassengersTogether_ScrapsOnlySelectedUnit(
+            bool fleetFirst,
+            bool scrapCarrier
+        )
+        {
+            Planet destination = CreatePlanet("destination", _faction.InstanceID, 100);
+            destination.SetFullPopularSupport(_faction.InstanceID);
+            _game.AttachNode(destination, _planet.GetParent());
+            Fleet fleet = CreateCombatFleet(_game, "fleet", _faction.InstanceID, _planet, 100, 0);
+            CapitalShip carrier = fleet.GetChildren<CapitalShip>().Single();
+            carrier.Hyperdrive = 100;
+            carrier.RegimentCapacity = 1;
+            carrier.MaintenanceCost = scrapCarrier ? 1 : 0;
+            Officer officer = EntityFactory.CreateOfficer("officer", _faction.InstanceID);
+            _game.AttachNode(officer, carrier);
+            Regiment regiment = CreateRegiment();
+            regiment.MaintenanceCost = scrapCarrier ? 0 : 1;
+            _game.MoveNode(regiment, carrier);
+            IManufacturable victim = scrapCarrier ? carrier : regiment;
+            victim.ConstructionCost = 20;
+            Assert.IsTrue(
+                _session.GetService<MovementCommands>().TryRequestMove(fleet, destination)
+            );
+            Assert.Greater(fleet.Movement.TicksRemaining(), 1);
+            List<GameSelector> units = new()
+            {
+                new SelectFleets { InstanceID = fleet.InstanceID },
+                new SelectOfficers { InstanceID = officer.InstanceID },
+                new SelectRegiments { InstanceID = regiment.InstanceID },
+            };
+            if (!fleetFirst)
+                units.Reverse();
+            GameEvent placement = ScheduleAction(
+                "PLACE",
+                new PlaceUnitsAction { Units = units, DestinationInstanceID = _planet.InstanceID }
+            );
+            _session.GameEventCommands.InstallDefinitions(new[] { placement });
+            _faction.NextMaintenanceAutoscrapTick = 1;
+            int stockpile = _faction.RefinedMaterialStockpile;
+            List<GameObjectAutoscrappedResult> losses = new();
+            using var observation = _session.Results.Observe<GameObjectAutoscrappedResult>(
+                results => losses.AddRange(results)
+            );
+
+            _session.Tick.ProcessTick();
+
+            Assert.AreSame(victim, losses.Single().DestroyedObject);
+            Assert.AreEqual(placement.InstanceID, losses.Single().SourceEventInstanceID);
+            Assert.IsNull(_game.GetSceneNodeByInstanceID<ISceneNode>(victim.InstanceID, true));
+            Assert.AreEqual(
+                stockpile + 20 / _game.Config.Production.ScrapRefundDivisor,
+                _faction.RefinedMaterialStockpile
+            );
+            Assert.AreSame(_planet, officer.GetParent());
+            Assert.AreSame(officer, _game.GetSceneNodeByInstanceID<Officer>(officer.InstanceID));
+            Assert.AreEqual(scrapCarrier, _planet.GetChildren<Regiment>().Contains(regiment));
+            IManufacturable survivor = scrapCarrier ? regiment : carrier;
+            Assert.AreSame(
+                survivor,
+                _game.GetSceneNodeByInstanceID<IManufacturable>(survivor.InstanceID)
+            );
+        }
+
+        [Test]
+        public void Tick_RepeatedPlacementOfAutoscrappedRegiment_DoesNotRestoreIt()
+        {
+            Planet destination = CreatePlanet("destination", _faction.InstanceID, 100);
+            destination.SetFullPopularSupport(_faction.InstanceID);
+            _game.AttachNode(destination, _planet.GetParent());
+            Regiment regiment = CreateRegiment();
+            regiment.MaintenanceCost = 1;
+            Assert.IsTrue(
+                _session.GetService<MovementCommands>().TryRequestMove(regiment, destination)
+            );
+            Assert.Greater(regiment.Movement.TicksRemaining(), 1);
+            GameEvent placement = ScheduleAction(
+                "PLACE",
+                new PlaceUnitsAction
+                {
+                    UnitInstanceID = regiment.InstanceID,
+                    DestinationInstanceID = destination.InstanceID,
+                }
+            );
+            placement.Actions.Add(
+                new PlaceUnitsAction
+                {
+                    UnitInstanceID = regiment.InstanceID,
+                    DestinationInstanceID = _planet.InstanceID,
+                }
+            );
+            _session.GameEventCommands.InstallDefinitions(new[] { placement });
+            _faction.NextMaintenanceAutoscrapTick = 1;
+
+            _session.Tick.ProcessTick();
+
+            Assert.IsNull(regiment.GetParent());
+            Assert.IsNull(_game.GetSceneNodeByInstanceID<Regiment>(regiment.InstanceID, true));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void Tick_FirstDestinationScrappedByEarlierOrder_UsesNextLiveDestination(bool send)
+        {
+            Planet destination = CreatePlanet("destination", _faction.InstanceID, 100);
+            destination.SetFullPopularSupport(_faction.InstanceID);
+            _game.AttachNode(destination, _planet.GetParent());
+            Fleet fleet = CreateCombatFleet(_game, "fleet", _faction.InstanceID, _planet, 100, 0);
+            CapitalShip carrier = fleet.GetChildren<CapitalShip>().Single();
+            carrier.Hyperdrive = 100;
+            carrier.RegimentCapacity = 1;
+            carrier.MaintenanceCost = 1;
+            Regiment regiment = CreateRegiment();
+            Assert.IsTrue(
+                _session.GetService<MovementCommands>().TryRequestMove(fleet, destination)
+            );
+            Assert.Greater(fleet.Movement.TicksRemaining(), 1);
+            GameEvent placement = ScheduleAction(
+                "PLACE",
+                new PlaceUnitsAction
+                {
+                    UnitInstanceID = fleet.InstanceID,
+                    DestinationInstanceID = destination.InstanceID,
+                }
+            );
+            UnitTransferAction transfer = send ? new SendUnitsAction() : new PlaceUnitsAction();
+            transfer.UnitInstanceID = regiment.InstanceID;
+            transfer.Destination.Add(
+                new SelectFirst
+                {
+                    Selectors =
+                    {
+                        new SelectCapitalShips { InstanceID = carrier.InstanceID },
+                        new SelectPlanets { InstanceID = destination.InstanceID },
+                    },
+                }
+            );
+            placement.Actions.Add(transfer);
+            _session.GameEventCommands.InstallDefinitions(new[] { placement });
+            _faction.NextMaintenanceAutoscrapTick = 1;
+
+            _session.Tick.ProcessTick();
+
+            Assert.IsNull(_game.GetSceneNodeByInstanceID<CapitalShip>(carrier.InstanceID, true));
+            Assert.AreSame(destination, regiment.GetParent());
+            Assert.AreEqual(send, regiment.Movement != null);
+        }
+
+        [Test]
+        public void Tick_SentUnitAutoscrappedOnArrival_TriggersLossForSendingEvent()
+        {
+            Planet destination = CreatePlanet("destination", _faction.InstanceID, 100);
+            destination.SetFullPopularSupport(_faction.InstanceID);
+            _game.AttachNode(destination, _planet.GetParent());
+            Regiment regiment = CreateRegiment();
+            regiment.MaintenanceCost = 1;
+            GameEvent send = ScheduleAction(
+                "SEND",
+                new SendUnitsAction
+                {
+                    UnitInstanceID = regiment.InstanceID,
+                    DestinationInstanceID = destination.InstanceID,
+                }
+            );
+            GameEvent loss = new()
+            {
+                InstanceID = "LOSS",
+                Triggers =
+                {
+                    new UnitDestroyedTrigger
+                    {
+                        UnitInstanceID = regiment.InstanceID,
+                        SourceEventInstanceID = send.InstanceID,
+                        Reason = UnitDestructionReason.Maintenance,
+                    },
+                },
+            };
+            GameEvent arrival = new()
+            {
+                InstanceID = "ARRIVAL",
+                Triggers = { new UnitArrivedTrigger { UnitInstanceID = regiment.InstanceID } },
+            };
+            _session.GameEventCommands.InstallDefinitions(new[] { send, loss, arrival });
+            _session.Tick.ProcessTick();
+            Assert.AreEqual(send.InstanceID, regiment.Movement?.SourceEventInstanceID);
+            TestMovement.AdvanceTo(regiment.Movement, regiment.Movement.TransitTicks - 1);
+            _faction.NextMaintenanceAutoscrapTick = _game.CurrentTick + 1;
+
+            _session.Tick.ProcessTick();
+
+            Assert.IsNull(_game.GetSceneNodeByInstanceID<Regiment>(regiment.InstanceID, true));
+            Assert.AreEqual(1, _game.EventRuntime.GetState(loss.InstanceID).ActivationCount);
+            Assert.Zero(_game.EventRuntime.GetState(arrival.InstanceID).ActivationCount);
+        }
+
         [Test]
         public void Tick_PlacedMobileHeadquarters_ReportsLossAtNewLocation()
         {
