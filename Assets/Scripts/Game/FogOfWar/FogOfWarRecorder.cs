@@ -697,6 +697,8 @@ namespace Rebellion.Game.FogOfWar
             PlanetSectorSnapshot sectorSnapshot = GetOrCreatePlanetSectorSnapshot(faction, sector);
             faction.Fog.PlanetToSector[planet.InstanceID] = sector.InstanceID;
             PlanetSnapshot snapshot = GetOrCreatePlanetSnapshot(sectorSnapshot, planet);
+            // The mission refresh clears this planet's fleet list in place.
+            Fleet[] previousFleets = snapshot.Fleets.ToArray();
             Dictionary<string, Officer> localOfficers = planet
                 .GetChildren<Officer>()
                 .Concat(
@@ -705,7 +707,6 @@ namespace Rebellion.Game.FogOfWar
                         .SelectMany(fleet => fleet.GetChildren<CapitalShip>())
                         .SelectMany(ship => ship.GetChildren<Officer>())
                 )
-                .Where(officer => IsObservableAtPlanet(officer, faction.InstanceID))
                 .ToDictionary(officer => officer.InstanceID);
             Officer[] rememberedCommanders = snapshot
                 .Officers.Concat(
@@ -728,6 +729,16 @@ namespace Rebellion.Game.FogOfWar
             foreach (Officer remembered in rememberedCommanders)
             {
                 localOfficers.TryGetValue(remembered.InstanceID, out Officer current);
+                if (current != null && !IsObservableAtPlanet(current, faction.InstanceID))
+                {
+                    if (
+                        current.ParentInstanceID == planet.InstanceID
+                        && remembered.Movement?.HasObservedArrival(currentTick) == false
+                    )
+                        continue;
+                    current = null;
+                }
+
                 RemoveEntityFromSnapshot(snapshot, remembered.InstanceID);
                 if (
                     current != null
@@ -740,12 +751,14 @@ namespace Rebellion.Game.FogOfWar
             foreach (
                 Officer officer in localOfficers.Values.Where(officer =>
                     officer.CurrentRank != OfficerRank.None
+                    && IsObservableAtPlanet(officer, faction.InstanceID)
                 )
             )
             {
                 if (officer.OwnerInstanceID != faction.InstanceID || officer.IsCaptured)
                     RecordUnitIntelligence(snapshot, officer);
             }
+            PreserveIncomingFleetIntelligence(planet, previousFleets, snapshot, localOfficers);
             ReconcileEntityLocations(faction, planet.InstanceID, snapshot);
             RemoveUnrepresentedEntityLocations(faction);
         }
@@ -1116,13 +1129,10 @@ namespace Rebellion.Game.FogOfWar
             if (
                 string.IsNullOrEmpty(entityID)
                 || !faction.Fog.EntityLastSeenAt.TryGetValue(entityID, out string planetID)
-                || !faction.Fog.PlanetToSector.TryGetValue(planetID, out string sectorID)
-                || !faction.Fog.Snapshots.TryGetValue(sectorID, out PlanetSectorSnapshot sector)
-                || !sector.Planets.TryGetValue(planetID, out PlanetSnapshot snapshot)
             )
                 return null;
 
-            return snapshot;
+            return faction.Fog.GetPlanetSnapshot(planetID);
         }
 
         /// <summary>
@@ -1662,7 +1672,7 @@ namespace Rebellion.Game.FogOfWar
                     )
                         mission.RemoveChild(participant);
                 }
-                PreserveIncomingFleetIntelligence(previousSnapshot, planetSnapshot);
+                PreserveIncomingFleetIntelligence(planet, previousSnapshot?.Fleets, planetSnapshot);
                 if (includeManufacturingIntelligence)
                     AddManufacturingQueueToSnapshot(planet, planetSnapshot);
                 else
@@ -1745,33 +1755,102 @@ namespace Rebellion.Game.FogOfWar
         }
 
         /// <summary>
-        /// Retains incoming fleets learned through espionage during an ordinary observation.
+        /// Keeps reported ships still bound for the observed planet without revealing new arrivals.
         /// </summary>
-        /// <param name="previousSnapshot">The prior intelligence snapshot.</param>
-        /// <param name="snapshot">The replacement snapshot.</param>
+        /// <param name="planet">The planet being observed.</param>
+        /// <param name="previousFleets">Fleets previously reported at this planet.</param>
+        /// <param name="snapshot">The refreshed local observations.</param>
+        /// <param name="localOfficers">Officer assignments checked by a mission team, if any.</param>
         private static void PreserveIncomingFleetIntelligence(
-            PlanetSnapshot previousSnapshot,
-            PlanetSnapshot snapshot
+            Planet planet,
+            IReadOnlyList<Fleet> previousFleets,
+            PlanetSnapshot snapshot,
+            IReadOnlyDictionary<string, Officer> localOfficers = null
         )
         {
             if (
-                previousSnapshot?.Fleets is { Count: 0 }
+                previousFleets is not { Count: > 0 }
                 || (
-                    previousSnapshot?.HasIntelligence(PlanetIntelligenceCategory.CapitalShips)
-                        != true
-                    && previousSnapshot?.HasIntelligence(PlanetIntelligenceCategory.Fleets) != true
+                    !snapshot.HasIntelligence(PlanetIntelligenceCategory.CapitalShips)
+                    && !snapshot.HasIntelligence(PlanetIntelligenceCategory.Fleets)
                 )
             )
                 return;
 
-            foreach (
-                Fleet fleet in previousSnapshot.Fleets.Where(fleet =>
-                    fleet.Movement != null
-                    && snapshot.Fleets.All(current => current.InstanceID != fleet.InstanceID)
-                )
-            )
+            HashSet<string> observed = null;
+            bool Superseded(ISceneNode unit)
             {
-                snapshot.Fleets.Add(CopyFleetForSnapshot(fleet));
+                observed ??= GetSnapshotEntityIDs(snapshot);
+                if (observed.Contains(unit.InstanceID))
+                    return true;
+
+                // A mission team also checks the assignments of previously reported commanders.
+                return localOfficers != null
+                    && unit is Officer { CurrentRank: not OfficerRank.None }
+                    && (
+                        !localOfficers.TryGetValue(unit.InstanceID, out Officer current)
+                        || current.ParentInstanceID != unit.ParentInstanceID
+                    );
+            }
+
+            snapshot.Fleets.AddRange(
+                CopyIncomingFleetReports(
+                    planet,
+                    previousFleets,
+                    snapshot.FleetsObservedAtTick,
+                    Superseded
+                )
+            );
+        }
+
+        /// <summary>
+        /// Checks reported ship assignments during a fresh observation. Only previously reported
+        /// information is copied, including the original time of observation.
+        /// </summary>
+        /// <param name="planet">The observed planet, never a hidden destination.</param>
+        /// <param name="reports">Earlier fleet sightings at the planet.</param>
+        /// <param name="currentTick">The tick of the observation.</param>
+        /// <param name="superseded">Whether fresher information replaces an earlier sighting.</param>
+        /// <param name="movements">Detached reports with movement to project when building a view.</param>
+        /// <returns>Detached reports for ships still inbound in their reported fleet.</returns>
+        internal static IEnumerable<Fleet> CopyIncomingFleetReports(
+            Planet planet,
+            IReadOnlyList<Fleet> reports,
+            int currentTick,
+            Func<ISceneNode, bool> superseded,
+            List<IMovable> movements = null
+        )
+        {
+            List<Fleet> pending = null;
+            foreach (Fleet fleet in reports)
+            {
+                if (fleet.Movement?.HasObservedArrival(currentTick) == false)
+                    (pending ??= new()).Add(fleet);
+            }
+            if (pending == null)
+                yield break;
+
+            // Redirecting a fleet immediately moves it to its new destination in the scene.
+            var incomingShips = planet
+                .GetChildren<CapitalShip>(recursive: true)
+                .Where(ship => ship.GetParent() is Fleet { Movement: not null })
+                .ToDictionary(ship => ship.InstanceID, ship => (Fleet)ship.GetParent());
+            if (incomingShips.Count == 0)
+                yield break;
+
+            foreach (Fleet fleet in pending)
+            {
+                if (superseded(fleet))
+                    continue;
+                Fleet report = CopySnapshotForView(fleet, movements);
+                report.RemoveChildren<CapitalShip>(ship =>
+                    !incomingShips.TryGetValue(ship.InstanceID, out Fleet current)
+                    || current.InstanceID != fleet.InstanceID
+                    || current.OwnerInstanceID != fleet.OwnerInstanceID
+                );
+                RemoveEntitiesFromFleet(report, superseded);
+                if (report.GetChildren<CapitalShip>().Count != 0)
+                    yield return report;
             }
         }
 
@@ -2096,17 +2175,8 @@ namespace Rebellion.Game.FogOfWar
             string entityId
         )
         {
-            if (
-                !faction.Fog.PlanetToSector.TryGetValue(planetId, out string sectorId)
-                || !faction.Fog.Snapshots.TryGetValue(
-                    sectorId,
-                    out PlanetSectorSnapshot sectorSnapshot
-                )
-                || !sectorSnapshot.Planets.TryGetValue(planetId, out PlanetSnapshot planetSnapshot)
-            )
-                return false;
-
-            return GetSnapshotEntityIDs(planetSnapshot).Contains(entityId);
+            PlanetSnapshot snapshot = faction.Fog.GetPlanetSnapshot(planetId);
+            return snapshot != null && GetSnapshotEntityIDs(snapshot).Contains(entityId);
         }
 
         /// <summary>
@@ -2605,10 +2675,12 @@ namespace Rebellion.Game.FogOfWar
         /// </summary>
         /// <param name="destination">The destination.</param>
         /// <param name="source">The source.</param>
+        /// <param name="movements">Detached reports with movement to project when building a view.</param>
         /// <typeparam name="T">The manufacturable scene-node type being merged.</typeparam>
         internal static void MergeManufacturingEntities<T>(
             ContainerNode destination,
-            IEnumerable<T> source
+            IEnumerable<T> source,
+            List<IMovable> movements = null
         )
             where T : class, ISceneNode, IManufacturable
         {
@@ -2624,7 +2696,11 @@ namespace Rebellion.Game.FogOfWar
 
                 T copy = CopyEntityForSnapshot(item);
                 if (destination.CanAcceptChild(copy))
+                {
                     destination.AddChild(copy);
+                    if (copy.Movement != null)
+                        movements?.Add(copy);
+                }
             }
         }
 
@@ -2809,25 +2885,41 @@ namespace Rebellion.Game.FogOfWar
         /// </summary>
         /// <typeparam name="T">The stored scene-node type.</typeparam>
         /// <param name="entity">The stored intelligence to display.</param>
+        /// <param name="movements">Receives only moving copies, including passengers and mission participants.</param>
         /// <returns>The detached observation view.</returns>
-        internal static T CopySnapshotForView<T>(T entity)
+        internal static T CopySnapshotForView<T>(T entity, List<IMovable> movements = null)
             where T : class, ISceneNode
         {
+            // Most reports are stationary leaves. They need no per-copy callback.
+            if (entity is LeafNode && entity is not IMovable { Movement: not null })
+                return CopyEntityForSnapshot(entity);
+
             return entity?.CreateCopy(
                     recursive: entity is not LeafNode,
                     includeDisabled: entity is Mission,
-                    configureCopy: copy =>
-                    {
-                        if (copy is IMovable { Movement: { } movement })
-                            movement.MarkObserved();
-                        if (copy is Fleet fleet)
-                        {
-                            fleet.Order = null;
-                            fleet.Waypoints.Clear();
-                        }
-                    }
+                    configureCopy: PrepareViewCopies(movements)
                 ) as T;
         }
+
+        /// <summary>
+        /// Marks copied movements while the scene graph is already copying each report and its cargo.
+        /// </summary>
+        /// <param name="movements">The current view's moving copies, or null when only copying a report.</param>
+        /// <returns>The configuration applied to the detached root and each copied descendant.</returns>
+        private static Action<ISceneNode> PrepareViewCopies(List<IMovable> movements) =>
+            copy =>
+            {
+                if (copy is IMovable { Movement: { } movement } unit)
+                {
+                    movement.MarkObserved();
+                    movements?.Add(unit);
+                }
+                if (copy is Fleet fleet)
+                {
+                    fleet.Order = null;
+                    fleet.Waypoints.Clear();
+                }
+            };
 
         /// <summary>
         /// Copies a visible scene node without retaining mutable runtime or parent state.
@@ -3015,20 +3107,9 @@ namespace Rebellion.Game.FogOfWar
             string oldPlanetId
         )
         {
-            if (
-                !faction.Fog.PlanetToSector.TryGetValue(oldPlanetId, out string oldSectorId)
-                || !faction.Fog.Snapshots.TryGetValue(
-                    oldSectorId,
-                    out PlanetSectorSnapshot sectorSnapshot
-                )
-                || !sectorSnapshot.Planets.TryGetValue(
-                    oldPlanetId,
-                    out PlanetSnapshot oldPlanetSnapshot
-                )
-            )
-                return;
-
-            RemoveEntityFromSnapshot(oldPlanetSnapshot, entityId);
+            PlanetSnapshot snapshot = faction.Fog.GetPlanetSnapshot(oldPlanetId);
+            if (snapshot != null)
+                RemoveEntityFromSnapshot(snapshot, entityId);
         }
 
         /// <summary>

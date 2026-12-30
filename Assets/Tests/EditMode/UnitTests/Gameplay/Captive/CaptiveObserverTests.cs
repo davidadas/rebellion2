@@ -33,6 +33,84 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(4, GetOfficerOwnerSnapshot(game, captive, planet).TickCaptured);
         }
 
+        [TestCase(0, false)]
+        [TestCase(1, false)]
+        [TestCase(2, false)]
+        [TestCase(1, true)]
+        public void HandleResults_PendingEscapeArrival_RequiresCompletedTransit(
+            int carrierType,
+            bool stillTravelling
+        )
+        {
+            (
+                GameRoot game,
+                Planet planet,
+                Officer captive,
+                Fleet fleet,
+                CapitalShip ship,
+                MovementCommands movement
+            ) = BuildFleetCustodyScene();
+            captive.EscapeRequested = true;
+            captive.NextEscapeAttemptTick = 101;
+            if (stillTravelling)
+                fleet.Movement = TestMovement.Create(transitTicks: 10);
+            IGameEntity arrivalUnit = carrierType switch
+            {
+                0 => captive,
+                1 => ship,
+                _ => fleet,
+            };
+            CaptiveObserver observer = CreateObserver(game, movement);
+            UnitArrivedResult arrival = new() { Unit = arrivalUnit, Destination = planet };
+
+            List<GameResult> results = observer.HandleResults(new[] { arrival, arrival });
+
+            Assert.AreEqual(stillTravelling, captive.EscapeRequested);
+            Assert.AreEqual(stillTravelling, captive.IsCaptured);
+            Assert.AreEqual(stillTravelling ? 101 : 0, captive.NextEscapeAttemptTick);
+            Assert.AreEqual(stillTravelling ? 0 : 1, results.Count);
+        }
+
+        [Test]
+        public void HandleResults_ArrivalWithoutRefuge_PreservesNextScheduledAttempt()
+        {
+            var (game, planet, captive, fleet, _, movement) = BuildFleetCustodyScene();
+            game.ChangeOwnership(planet, "rebels");
+            game.ChangeOwnership(game.GetSceneNodeByInstanceID<Planet>("emp_planet"), "rebels");
+            captive.EscapeRequested = true;
+            captive.NextEscapeAttemptTick = 101;
+            using CaptiveObserver observer = CreateObserver(game, movement);
+            UnitArrivedResult arrival = new() { Unit = fleet, Destination = planet };
+
+            List<GameResult> results = observer.HandleResults(new[] { arrival, arrival });
+
+            Assert.IsEmpty(results);
+            Assert.IsTrue(captive.IsCaptured);
+            Assert.IsFalse(captive.EscapeRequested);
+            Assert.AreEqual(101, captive.NextEscapeAttemptTick);
+        }
+
+        [Test]
+        public void Connect_PlacementEndsFleetJourney_ResolvesEscapeBeforeAnotherDeparture()
+        {
+            var (game, planet, captive, fleet, _, movement) = BuildFleetCustodyScene();
+            fleet.Movement = TestMovement.Create(transitTicks: 20);
+            captive.EscapeRequested = true;
+            captive.NextEscapeAttemptTick = 101;
+            GameResultBus bus = new();
+            using CaptiveObserver observer = CreateObserver(game, movement);
+            observer.Connect(bus);
+            List<GameResult> placements = new();
+            Assert.IsTrue(movement.TryPlaceUnits(new() { fleet }, new[] { planet }, placements));
+            Assert.IsNull(fleet.Movement);
+
+            List<GameResult> results = bus.Publish(placements);
+
+            Assert.IsFalse(captive.IsCaptured);
+            Assert.AreSame(planet, captive.GetParent());
+            Assert.AreEqual(1, results.OfType<OfficerCaptureStateResult>().Count());
+        }
+
         [Test]
         public void HandleResults_CaptureInSeparateBatches_RefreshesObservation()
         {
@@ -169,7 +247,8 @@ namespace Rebellion.Tests.Gameplay
             CaptiveObserver observer = new CaptiveObserver(
                 game,
                 movement,
-                new MovementQueries(game)
+                new MovementQueries(game),
+                new CaptiveCommands(game, game.Random, movement)
             );
 
             HandleResults(game, observer, new[] { CaptureResult(captive, previousPlanet, 2) });
@@ -602,7 +681,12 @@ namespace Rebellion.Tests.Gameplay
         /// <returns>The custody listener for the test game.</returns>
         private static CaptiveObserver CreateObserver(GameRoot game, MovementCommands movement)
         {
-            return new CaptiveObserver(game, movement, new MovementQueries(game));
+            return new CaptiveObserver(
+                game,
+                movement,
+                new MovementQueries(game),
+                new CaptiveCommands(game, game.Random, movement)
+            );
         }
 
         /// <summary>
