@@ -298,16 +298,14 @@ public sealed class CutsceneManager : MonoBehaviour
         DestroyActivePlayer();
         RestoreApplicationAudio();
         RestoreTimeScale();
-        RestorePresentation();
 
-        if (onFinished != null)
-            pendingCompletion = StartCoroutine(CompleteAfterPlayerRelease(onFinished));
-        else
-            playbackOwner = null;
+        // Keep input captured until the player is gone. Submit can still run later this frame
+        // and restart Credits before its completion callback restores the menu music.
+        pendingCompletion = StartCoroutine(CompleteAfterPlayerRelease(onFinished));
     }
 
     /// <summary>
-    /// Completes playback after Unity has destroyed the stopped video player at the frame boundary.
+    /// Releases menu input and completes playback after Unity has destroyed the stopped player.
     /// </summary>
     /// <param name="onFinished">The callback supplied with the playback request.</param>
     /// <returns>An enumerator that waits for the stopped player to be released.</returns>
@@ -316,7 +314,8 @@ public sealed class CutsceneManager : MonoBehaviour
         yield return null;
         pendingCompletion = null;
         playbackOwner = null;
-        onFinished();
+        RestorePresentation();
+        onFinished?.Invoke();
     }
 
     /// <summary>

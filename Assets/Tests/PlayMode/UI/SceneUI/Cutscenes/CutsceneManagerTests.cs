@@ -46,8 +46,8 @@ namespace Rebellion.Tests.UI.SceneUI.Cutscenes
             yield return null;
         }
 
-        [Test]
-        public void Play_SelectedCreditsButton_IgnoresSubmitUntilPlaybackEnds()
+        [UnityTest]
+        public IEnumerator Play_SelectedCreditsButton_IgnoresSubmitThroughCompletion()
         {
             QueuedMouseTestEventSystem events = _root.AddComponent<QueuedMouseTestEventSystem>();
             EventSystem.current = events;
@@ -61,19 +61,39 @@ namespace Rebellion.Tests.UI.SceneUI.Cutscenes
                 typeof(RectTransform)
             ).AddComponent<Button>();
             credits.transform.SetParent(_root.transform, false);
-            int submits = 0;
-            credits.onClick.AddListener(() => submits++);
+            int starts = 0;
+            int completions = 0;
+            credits.onClick.AddListener(() =>
+            {
+                starts++;
+                _manager.Play(TestClip, () => completions++);
+            });
             events.SetSelectedGameObject(credits.gameObject);
 
-            _manager.Play(TestClip, null);
+            credits.onClick.Invoke();
             input.Submit = true;
             events.ProcessFrame();
-            Assert.AreEqual(0, submits);
+            Assert.AreEqual(1, starts);
             Assert.AreSame(credits.gameObject, events.currentSelectedGameObject);
-
-            FindPlayer().Skip();
+            input.Submit = false;
             events.ProcessFrame();
-            Assert.AreEqual(1, submits);
+
+            // The player can finish before the event system processes this frame's Space press.
+            FindPlayer().Skip();
+            input.Submit = true;
+            events.ProcessFrame();
+            Assert.AreEqual(1, starts);
+            Assert.AreEqual(0, completions);
+
+            input.Submit = false;
+            yield return null;
+            Assert.AreEqual(1, completions);
+            Assert.IsTrue(events.sendNavigationEvents);
+            events.ProcessFrame();
+            input.Submit = true;
+            events.ProcessFrame();
+            Assert.AreEqual(2, starts);
+            Assert.AreEqual(1, completions);
         }
 
         [TestCase(true)]
@@ -126,6 +146,8 @@ namespace Rebellion.Tests.UI.SceneUI.Cutscenes
         [UnityTest]
         public IEnumerator Play_SkippedVideo_ReleasesPlayerBeforeStartingNextVideo()
         {
+            EventSystem events = _root.AddComponent<EventSystem>();
+            EventSystem.current = events;
             VideoClip clip = TestClip;
             Assert.IsNotNull(clip);
             CutscenePlayer firstPlayer = null;
@@ -144,12 +166,19 @@ namespace Rebellion.Tests.UI.SceneUI.Cutscenes
             firstPlayer.Skip();
 
             Assert.IsFalse(firstPlayerReleasedBeforeCompletion);
+            Assert.IsFalse(events.sendNavigationEvents);
             yield return null;
 
             Assert.IsTrue(firstPlayerReleasedBeforeCompletion);
+            Assert.IsFalse(events.sendNavigationEvents);
             CutscenePlayer secondPlayer = FindPlayer();
             Assert.IsNotNull(secondPlayer);
             Assert.AreNotSame(firstPlayer, secondPlayer);
+
+            secondPlayer.Skip();
+            Assert.IsFalse(events.sendNavigationEvents);
+            yield return null;
+            Assert.IsTrue(events.sendNavigationEvents);
         }
 
         /// <summary>
