@@ -176,7 +176,7 @@ namespace Rebellion.Tests.Multiplayer.Tactical
             AdvanceFighterDuel(host);
 
             Assert.IsTrue(host.IsComplete);
-            Assert.AreEqual(SpaceCombatResult.BattleOutcome.Draw, host.Winner);
+            Assert.AreEqual(SpaceCombatCompletedResult.BattleOutcome.Draw, host.Winner);
             Assert.IsFalse(host.Units.Any(unit => unit.IsAlive));
         }
 
@@ -931,12 +931,12 @@ namespace Rebellion.Tests.Multiplayer.Tactical
                 HostSimulation.Tick.CombatResumed += () => HostResumptions++;
                 GuestSimulation.Tick.CombatResumed += () => GuestResumptions++;
                 _observations.Add(
-                    HostSimulation.Results.Observe<SpaceCombatResult>(results =>
+                    HostSimulation.Results.Observe<SpaceCombatCompletedResult>(results =>
                         HostResults += results.Count
                     )
                 );
                 _observations.Add(
-                    GuestSimulation.Results.Observe<SpaceCombatResult>(results =>
+                    GuestSimulation.Results.Observe<SpaceCombatCompletedResult>(results =>
                         GuestResults += results.Count
                     )
                 );
@@ -1211,8 +1211,8 @@ namespace Rebellion.Tests.Multiplayer.Tactical
             /// </summary>
             public void AssertResultsEqual()
             {
-                SpaceCombatResult host = HostDriver.CommittedResult;
-                SpaceCombatResult guest = GuestDriver.CommittedResult;
+                SpaceCombatCompletedResult host = HostDriver.CommittedResult;
+                SpaceCombatCompletedResult guest = GuestDriver.CommittedResult;
                 Assert.AreEqual(host.Winner, guest.Winner);
                 Assert.AreEqual(host.AttackerOutcome, guest.AttackerOutcome);
                 Assert.AreEqual(host.DefenderOutcome, guest.DefenderOutcome);
@@ -1272,15 +1272,15 @@ namespace Rebellion.Tests.Multiplayer.Tactical
             /// </summary>
             public void AssertAcceptedLosses()
             {
-                SpaceCombatResult host = HostDriver.CommittedResult;
-                SpaceCombatResult guest = GuestDriver.CommittedResult;
+                SpaceCombatCompletedResult host = HostDriver.CommittedResult;
+                SpaceCombatCompletedResult guest = GuestDriver.CommittedResult;
                 ISceneNode[] hostDestroyed = host
-                    .Events.OfType<GameObjectDestroyedResult>()
+                    .Events.OfType<UnitDestroyedResult>()
                     .Select(result => result.DestroyedObject)
                     .OfType<ISceneNode>()
                     .ToArray();
                 ISceneNode[] guestDestroyed = guest
-                    .Events.OfType<GameObjectDestroyedResult>()
+                    .Events.OfType<UnitDestroyedResult>()
                     .Select(result => result.DestroyedObject)
                     .OfType<ISceneNode>()
                     .ToArray();

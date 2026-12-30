@@ -460,9 +460,16 @@ Passes when an officer has the specified authored or event-granted trait.
 
 ### HasOfficerRank
 
-Checks the current command post. Supply exactly one of `OfficerInstanceID` or
-`OfficerBinding`. Set `Rank` to `Commander`, `Admiral`, `General`, or `None` for no post.
-Use a literal officer ID in a reservation's release conditions because event bindings expire after activation.
+Passes when the officer holds the specified military rank.
+
+**Required options**
+
+- Officer source **[Required]:** Provide exactly one:
+  - `OfficerInstanceID`: The `InstanceID` of the officer to evaluate.
+  - `OfficerBinding`: A binding that resolves to the officer to evaluate.
+- `Rank` **[Required]:** Accepts `Commander`, `Admiral`, `General`, or `None` for no command.
+
+Use `OfficerInstanceID` in reservation release conditions because event bindings expire after activation.
 
 ```xml
 <HasOfficerRank OfficerBinding="$officer" Rank="Admiral"/>

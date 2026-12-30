@@ -362,9 +362,18 @@ namespace Rebellion.Tactical
                 || snapshot.Sides?.Length != 2
                 || snapshot.Selections?.Length != 2
                 || snapshot.Effects == null
-                || !Enum.IsDefined(typeof(SpaceCombatResult.BattleOutcome), snapshot.Winner)
-                || !Enum.IsDefined(typeof(SpaceCombatResult.SideOutcome), snapshot.AttackerOutcome)
-                || !Enum.IsDefined(typeof(SpaceCombatResult.SideOutcome), snapshot.DefenderOutcome)
+                || !Enum.IsDefined(
+                    typeof(SpaceCombatCompletedResult.BattleOutcome),
+                    snapshot.Winner
+                )
+                || !Enum.IsDefined(
+                    typeof(SpaceCombatCompletedResult.SideOutcome),
+                    snapshot.AttackerOutcome
+                )
+                || !Enum.IsDefined(
+                    typeof(SpaceCombatCompletedResult.SideOutcome),
+                    snapshot.DefenderOutcome
+                )
             )
                 throw new ArgumentException(
                     "The combat projection is stale or incomplete.",

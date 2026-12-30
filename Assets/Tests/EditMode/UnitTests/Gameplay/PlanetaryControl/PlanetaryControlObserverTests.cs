@@ -154,7 +154,7 @@ namespace Rebellion.Tests.Gameplay
             List<GameResult> results = _observer.HandleResults(
                 new[]
                 {
-                    new BombardmentResult
+                    new BombardmentCompletedResult
                     {
                         Planet = _targetPlanet,
                         PlanetDestroyed = true,
@@ -510,7 +510,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(
                 1,
                 results
-                    .OfType<GameObjectDestroyedResult>()
+                    .OfType<UnitDestroyedResult>()
                     .Count(result => result.DestroyedObject == fighter)
             );
             Assert.IsNull(_game.GetSceneNodeByInstanceID<Starfighter>(fighter.InstanceID, true));
@@ -785,7 +785,7 @@ namespace Rebellion.Tests.Gameplay
                 }
             );
 
-            Assert.AreEqual(4, results.OfType<OfficerCaptureStateResult>().Single().Tick);
+            Assert.AreEqual(4, results.OfType<OfficerCaptureChangedResult>().Single().Tick);
             Assert.AreEqual(54, officer.NextEscapeAttemptTick);
         }
 
@@ -869,7 +869,10 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsNull(_targetPlanet.OwnerInstanceID);
             Assert.AreEqual(captured, officer.IsCaptured);
             Assert.AreEqual(captured ? _rebels.InstanceID : null, officer.CaptorInstanceID);
-            Assert.AreEqual(captured ? 1 : 0, results.OfType<OfficerCaptureStateResult>().Count());
+            Assert.AreEqual(
+                captured ? 1 : 0,
+                results.OfType<OfficerCaptureChangedResult>().Count()
+            );
             if (captured)
             {
                 Assert.AreEqual(_rebels.InstanceID, officer.GetParent().OwnerInstanceID);
@@ -894,7 +897,7 @@ namespace Rebellion.Tests.Gameplay
 
             List<GameResult> results = LosePlanet();
 
-            Assert.IsEmpty(results.OfType<OfficerCaptureStateResult>());
+            Assert.IsEmpty(results.OfType<OfficerCaptureChangedResult>());
             Assert.IsNotNull(leader.Movement);
             Assert.IsNotNull(decoy.Movement);
             Assert.AreEqual(leader.Movement.MovementGroupID, decoy.Movement.MovementGroupID);
@@ -915,7 +918,7 @@ namespace Rebellion.Tests.Gameplay
                 _movementSystem
             ).ProcessTick(_game);
 
-            Assert.AreEqual(2, arrivals.OfType<OfficerCaptureStateResult>().Count());
+            Assert.AreEqual(2, arrivals.OfType<OfficerCaptureChangedResult>().Count());
             Assert.IsEmpty(arrivals.OfType<UnitArrivedResult>());
         }
 
@@ -958,8 +961,8 @@ namespace Rebellion.Tests.Gameplay
             AddBlockadingFleet(checkpoint, "second");
             List<GameResult> results = arrival ? LosePlanet(leader, decoy) : LosePlanet();
 
-            OfficerInjuredResult[] hits = results
-                .OfType<OfficerInjuredResult>()
+            OfficerInjuryChangedResult[] hits = results
+                .OfType<OfficerInjuryChangedResult>()
                 .Where(hit => hit.Officer == decoy)
                 .ToArray();
             Assert.AreEqual(2, hits.Length);
@@ -1050,8 +1053,8 @@ namespace Rebellion.Tests.Gameplay
                 new[] { control.TransferPlanet(_targetPlanet, _rebels, reason) }
             );
 
-            var capture = results.OfType<OfficerCaptureStateResult>().Single();
-            Assert.AreEqual(duel, capture.ReportContext is DuelResult);
+            var capture = results.OfType<OfficerCaptureChangedResult>().Single();
+            Assert.AreEqual(duel, capture.ReportContext is DuelCompletedResult);
             Assert.AreSame(_targetPlanet, capture.ParentAtCapture);
             Assert.AreSame(defender.GetParent(), officer.GetParent());
             Assert.AreEqual(_rebels.InstanceID, officer.CaptorInstanceID);
@@ -1113,7 +1116,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsTrue(traveler.IsCaptured);
             Assert.AreSame(ship, traveler.GetParent());
             Assert.AreSame(moveFleet ? elsewhere : _targetPlanet, ship.GetParentOfType<Planet>());
-            var capture = results.OfType<OfficerCaptureStateResult>().Single();
+            var capture = results.OfType<OfficerCaptureChangedResult>().Single();
             Assert.AreSame(_targetPlanet, capture.ParentAtCapture);
             Assert.AreSame(defender, capture.CapturingUnit);
             Assert.AreEqual(_rebels.InstanceID, capture.CaptorInstanceID);
@@ -1231,10 +1234,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(_empire.InstanceID, team.OwnerInstanceID);
             Assert.AreSame(ship, team.GetParent());
             Assert.IsNull(_game.GetSceneNodeByInstanceID<Regiment>(troops.InstanceID));
-            Assert.AreSame(
-                troops,
-                results.OfType<GameObjectDestroyedResult>().Single().DestroyedObject
-            );
+            Assert.AreSame(troops, results.OfType<UnitDestroyedResult>().Single().DestroyedObject);
         }
 
         [TestCase(true)]
@@ -1457,7 +1457,7 @@ namespace Rebellion.Tests.Gameplay
             CollectionAssert.AreEqual(
                 new[] { true, false, true },
                 results
-                    .OfType<OfficerCaptureStateResult>()
+                    .OfType<OfficerCaptureChangedResult>()
                     .Where(change => change.TargetOfficer == traveler)
                     .Select(change => change.IsCaptured)
             );
@@ -1513,7 +1513,7 @@ namespace Rebellion.Tests.Gameplay
                 CollectionAssert.AreEqual(
                     new[] { true, false },
                     results
-                        .OfType<OfficerCaptureStateResult>()
+                        .OfType<OfficerCaptureChangedResult>()
                         .Where(change => change.TargetOfficer == officer)
                         .Select(change => change.IsCaptured)
                 );
@@ -1568,7 +1568,7 @@ namespace Rebellion.Tests.Gameplay
             CollectionAssert.AreEqual(
                 new[] { true, false },
                 results
-                    .OfType<OfficerCaptureStateResult>()
+                    .OfType<OfficerCaptureChangedResult>()
                     .Where(change => change.TargetOfficer == traveler)
                     .Select(change => change.IsCaptured)
             );
@@ -1641,7 +1641,7 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.AreEqual(
                 2,
-                results.OfType<OfficerInjuredResult>().Count(hit => hit.Officer == decoy)
+                results.OfType<OfficerInjuryChangedResult>().Count(hit => hit.Officer == decoy)
             );
             Assert.AreEqual(
                 expectedReports,
@@ -1738,7 +1738,10 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.AreEqual(1, _game.EventRuntime.GetVariable("duels"));
             Assert.AreEqual(captured, traveler.IsCaptured);
-            Assert.AreEqual(captured ? 1 : 0, results.OfType<OfficerCaptureStateResult>().Count());
+            Assert.AreEqual(
+                captured ? 1 : 0,
+                results.OfType<OfficerCaptureChangedResult>().Count()
+            );
             Assert.AreEqual(!captured, traveler.Movement != null);
             if (losesRefuge)
             {
@@ -1747,10 +1750,10 @@ namespace Rebellion.Tests.Gameplay
             }
             if (captured)
             {
-                OfficerCaptureStateResult capture = results
-                    .OfType<OfficerCaptureStateResult>()
+                OfficerCaptureChangedResult capture = results
+                    .OfType<OfficerCaptureChangedResult>()
                     .Single();
-                DuelResult duel = (DuelResult)capture.ReportContext;
+                DuelCompletedResult duel = (DuelCompletedResult)capture.ReportContext;
                 Assert.AreSame(traveler, duel.EncounteredOfficer);
                 Assert.AreSame(defender, duel.OpposingOfficer);
             }
@@ -1787,7 +1790,7 @@ namespace Rebellion.Tests.Gameplay
                 results.IndexOf(resignation),
                 results.FindIndex(result =>
                     result
-                        is OfficerCaptureStateResult
+                        is OfficerCaptureChangedResult
                             or OfficerKilledResult
                             or GameObjectEnrouteResult
                 )
@@ -1822,7 +1825,7 @@ namespace Rebellion.Tests.Gameplay
             if (hyperdrive == 0)
                 Assert.AreSame(
                     fighter,
-                    results.OfType<GameObjectDestroyedResult>().Single().DestroyedObject
+                    results.OfType<UnitDestroyedResult>().Single().DestroyedObject
                 );
             else
             {
@@ -1831,7 +1834,7 @@ namespace Rebellion.Tests.Gameplay
             }
             Assert.IsTrue(officer.IsCaptured);
             Assert.IsNull(officer.Movement);
-            Assert.AreEqual(1, results.OfType<OfficerCaptureStateResult>().Count());
+            Assert.AreEqual(1, results.OfType<OfficerCaptureChangedResult>().Count());
         }
 
         [TestCase(false)]
@@ -1852,7 +1855,7 @@ namespace Rebellion.Tests.Gameplay
 
             List<GameResult> initial = LosePlanet();
 
-            Assert.IsEmpty(initial.OfType<OfficerCaptureStateResult>());
+            Assert.IsEmpty(initial.OfType<OfficerCaptureChangedResult>());
             Assert.AreSame(_targetPlanet, officer.GetParent());
             Assert.IsNull(officer.Movement);
             Assert.AreEqual(OfficerRank.General, officer.CurrentRank);
@@ -1876,7 +1879,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreSame(planet, waiting.GetParent());
             Assert.IsNull(waiting.Movement);
 
-            SpaceCombatResult combat = session.Tick.ResolveCombatRetreat(withdrawing);
+            SpaceCombatCompletedResult combat = session.Tick.ResolveCombatRetreat(withdrawing);
 
             Assert.IsNotNull(combat);
             Assert.IsTrue(session.Tick.IsSettled);
@@ -1907,7 +1910,7 @@ namespace Rebellion.Tests.Gameplay
 
             List<GameResult> results = LosePlanet();
 
-            Assert.IsEmpty(results.OfType<OfficerCaptureStateResult>());
+            Assert.IsEmpty(results.OfType<OfficerCaptureChangedResult>());
             Assert.AreSame(_empirePlanet, officer.GetParent());
             Assert.IsNotNull(officer.Movement);
             TestMovement.AdvanceTo(officer.Movement, officer.Movement.TransitTicks - 1);
@@ -1917,7 +1920,7 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.AreSame(
                 _empirePlanet,
-                arrival.OfType<OfficerCaptureStateResult>().Single().Context
+                arrival.OfType<OfficerCaptureChangedResult>().Single().Context
             );
             Assert.IsTrue(officer.IsCaptured);
             Assert.IsNull(officer.Movement);
@@ -1953,10 +1956,10 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(OfficerRank.None, officer.CurrentRank);
             Assert.AreEqual(killed, officer.IsKilled);
             Assert.AreEqual(!killed, officer.IsCaptured);
-            Assert.AreEqual(1, results.OfType<OfficerInjuredResult>().Count());
+            Assert.AreEqual(1, results.OfType<OfficerInjuryChangedResult>().Count());
             if (killed)
             {
-                Assert.IsEmpty(results.OfType<OfficerCaptureStateResult>());
+                Assert.IsEmpty(results.OfType<OfficerCaptureChangedResult>());
                 Assert.IsNull(officer.Movement);
                 return;
             }
@@ -1965,7 +1968,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsNotNull(officer.Movement);
             Assert.AreSame(
                 officer,
-                results.OfType<OfficerCaptureStateResult>().Single().TargetOfficer
+                results.OfType<OfficerCaptureChangedResult>().Single().TargetOfficer
             );
         }
 
@@ -1982,18 +1985,22 @@ namespace Rebellion.Tests.Gameplay
             session.Results.Publish(control.ClearPlanetOwnership(_targetPlanet));
             _game.DeleteNode(friendly);
             session.Results.Publish(
-                new GameObjectDestroyedResult
+                new UnitDestroyedResult
                 {
                     DestroyedObject = ship,
                     Location = _targetPlanet,
                     Reason = UnitDestructionReason.Combat,
                 }
             );
-            session.Results.Publish(new BombardmentResult { Planet = _empirePlanet });
+            session.Results.Publish(new BombardmentCompletedResult { Planet = _empirePlanet });
             Assert.AreEqual(_targetPlanet.InstanceID, officer.PendingEvacuationPlanetInstanceID);
 
             session.Results.Publish(
-                new BombardmentResult { Planet = _targetPlanet, DestroyedCapitalShips = { ship } }
+                new BombardmentCompletedResult
+                {
+                    Planet = _targetPlanet,
+                    DestroyedCapitalShips = { ship },
+                }
             );
 
             Assert.IsNull(officer.PendingEvacuationPlanetInstanceID);
@@ -2172,7 +2179,7 @@ namespace Rebellion.Tests.Gameplay
             {
                 _game.DeleteNode(friendly);
                 session.Results.Publish(
-                    new GameObjectDestroyedResult
+                    new UnitDestroyedResult
                     {
                         DestroyedObject = friendly,
                         Location = _targetPlanet,
@@ -2191,7 +2198,7 @@ namespace Rebellion.Tests.Gameplay
                 );
                 Assert.IsFalse(officer.IsCaptured);
                 Assert.IsNull(officer.Movement);
-                session.Results.Publish(new SpaceCombatResult { Planet = _targetPlanet });
+                session.Results.Publish(new SpaceCombatCompletedResult { Planet = _targetPlanet });
             }
             Assert.IsTrue(officer.IsCaptured);
             Assert.IsNull(officer.PendingEvacuationPlanetInstanceID);
@@ -2226,7 +2233,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(!recaptured, officer.IsCaptured);
             Assert.AreEqual(
                 recaptured ? 0 : 1,
-                results.OfType<OfficerCaptureStateResult>().Count()
+                results.OfType<OfficerCaptureChangedResult>().Count()
             );
             Assert.IsNull(officer.Movement);
             if (recaptured)
@@ -2425,7 +2432,7 @@ namespace Rebellion.Tests.Gameplay
             _observer.HandleResults(
                 new[]
                 {
-                    new BombardmentResult
+                    new BombardmentCompletedResult
                     {
                         Planet = _targetPlanet,
                         AttackingFaction = _rebels,

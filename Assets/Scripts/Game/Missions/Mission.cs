@@ -997,7 +997,7 @@ namespace Rebellion.Game.Missions
             int previousInjury = officer.InjuryPoints;
             officer.ApplyInjury(injury, game.Config.Recovery.MaxInjuryPoints);
             results.Add(
-                new OfficerInjuredResult
+                new OfficerInjuryChangedResult
                 {
                     Officer = officer,
                     ParentAtInjury = officer.GetParent(),
@@ -1188,11 +1188,11 @@ namespace Rebellion.Game.Missions
                     when string.IsNullOrEmpty(revealed.MissionInstanceID):
                     revealed.MissionInstanceID = InstanceID;
                     break;
-                case OfficerInjuredResult injured
+                case OfficerInjuryChangedResult injured
                     when string.IsNullOrEmpty(injured.MissionInstanceID):
                     injured.MissionInstanceID = InstanceID;
                     break;
-                case OfficerCaptureStateResult capture
+                case OfficerCaptureChangedResult capture
                     when string.IsNullOrEmpty(capture.MissionInstanceID):
                     capture.MissionInstanceID = InstanceID;
                     break;

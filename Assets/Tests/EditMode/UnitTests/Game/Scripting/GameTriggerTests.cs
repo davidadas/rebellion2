@@ -12,16 +12,10 @@ namespace Rebellion.Tests.Game.Scripting
     {
         [TestCase("UprisingStarted", "PlanetUprisingStarted")]
         [TestCase("UprisingEnded", "PlanetUprisingEnded")]
-        [TestCase("ResearchAdvanced", "ResearchOrdered")]
-        [TestCase("ForceDiscoveryChanged", "ForceDiscovery")]
-        [TestCase("OfficerCaptureChanged", "OfficerCaptureState")]
-        [TestCase("UnitCreated", "GameObjectCreated")]
-        [TestCase("UnitDestroyed", "GameObjectDestroyed")]
-        [TestCase("DuelCompleted", "Duel")]
-        [TestCase("SpaceCombatCompleted", "SpaceCombat")]
-        [TestCase("BombardmentCompleted", "Bombardment")]
-        [TestCase("PlanetaryAssaultCompleted", "PlanetaryAssault")]
-        [TestCase("ManufacturingCompleted", "ManufacturingDeployed")]
+        [TestCase("UnitCreated", "UnitQueuedForProduction")]
+        [TestCase("ManufacturingCompleted", "ManufacturingOrderPlaced")]
+        [TestCase("OfficerInjured", "OfficerInjuryChanged")]
+        [TestCase("ManufacturingIdle", "ManufacturingQueueEmptied")]
         public void Deserialize_DeprecatedName_WritesCanonicalName(string oldName, string name)
         {
             var definition = SerializationHelper.Deserialize<GameEvent>(
@@ -38,7 +32,7 @@ namespace Rebellion.Tests.Game.Scripting
         }
 
         [TestCase("<GameResult/>")]
-        [TestCase("<ManufacturingIdle MinCount='1'/>")]
+        [TestCase("<ManufacturingQueueEmptied MinCount='1'/>")]
         [TestCase("<OfficerRankChanged Tick='2'/>")]
         public void Deserialize_UnpublishedResultOrFilter_RejectsSubscription(string subscription)
         {
@@ -108,15 +102,15 @@ namespace Rebellion.Tests.Game.Scripting
                     {
                         Filters = { ["Outcome"] = HeadquartersLossOutcome.Destroyed },
                     },
-                    new GameTrigger("ResearchOrdered"),
+                    new GameTrigger("ResearchAdvanced"),
                     new GameTrigger("MissionStarted"),
                     new GameTrigger("MissionCompleted"),
-                    new GameTrigger("OfficerCaptureState"),
-                    new GameTrigger("ForceDiscovery"),
+                    new GameTrigger("OfficerCaptureChanged"),
+                    new GameTrigger("ForceDiscoveryChanged"),
                     new GameTrigger("UnitOwnershipChanged"),
-                    new GameTrigger("GameObjectDestroyed"),
-                    new GameTrigger("SpaceCombat"),
-                    new GameTrigger("ManufacturingDeployed")
+                    new GameTrigger("UnitDestroyed"),
+                    new GameTrigger("SpaceCombatCompleted"),
+                    new GameTrigger("ManufacturingOrderPlaced")
                     {
                         Bindings = new List<GameBinding>
                         {

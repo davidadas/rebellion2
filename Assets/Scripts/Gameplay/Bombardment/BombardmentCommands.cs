@@ -63,7 +63,7 @@ namespace Rebellion.Gameplay
         /// <param name="targetPlanet">The bombardment target planet.</param>
         /// <param name="type">The bombardment target profile.</param>
         /// <returns>The bombardment result, or null when bombardment cannot execute.</returns>
-        public BombardmentResult TryExecute(
+        public BombardmentCompletedResult TryExecute(
             IReadOnlyList<Fleet> attackingFleets,
             Planet targetPlanet,
             BombardmentType type
@@ -83,7 +83,7 @@ namespace Rebellion.Gameplay
 
             targetPlanet = liveTarget;
             bool wasBlockaded = BlockadeQueries.IsBlockaded(_game, targetPlanet);
-            BombardmentResult result = new BombardmentResult
+            BombardmentCompletedResult result = new BombardmentCompletedResult
             {
                 Planet = targetPlanet,
                 Type = type,
@@ -183,7 +183,7 @@ namespace Rebellion.Gameplay
             HashSet<string> visibleUnitIds = CombatReport.CaptureVisibleUnitInstanceIDs(
                 (attackingFleets ?? Array.Empty<Fleet>()).Cast<ISceneNode>().Append(targetPlanet)
             );
-            BombardmentResult result = TryExecute(attackingFleets, targetPlanet, type);
+            BombardmentCompletedResult result = TryExecute(attackingFleets, targetPlanet, type);
             return result?.AttackerOwnerInstanceID == perspectiveOwnerInstanceId
                 ? CombatReport.CaptureVisible(result, perspectiveOwnerInstanceId, visibleUnitIds)
                 : null;
@@ -193,10 +193,10 @@ namespace Rebellion.Gameplay
         /// Records which captured units were damaged or destroyed by bombardment.
         /// </summary>
         /// <param name="result">The completed bombardment result.</param>
-        private static void RecordUnitOutcomes(BombardmentResult result)
+        private static void RecordUnitOutcomes(BombardmentCompletedResult result)
         {
             IEnumerable<ISceneNode> losses = result
-                .Events.OfType<GameObjectDestroyedResult>()
+                .Events.OfType<UnitDestroyedResult>()
                 .Select(destruction => destruction.DestroyedObject)
                 .OfType<ISceneNode>();
             CombatUnitSnapshot.RecordOutcomes(
@@ -246,7 +246,7 @@ namespace Rebellion.Gameplay
         private void ResolveBombardmentDefenseFire(
             List<Fleet> attackingFleets,
             Planet planet,
-            BombardmentResult result
+            BombardmentCompletedResult result
         )
         {
             List<CapitalShip> targets = BombardmentQueries.GetActiveCapitalShips(attackingFleets);
@@ -323,7 +323,7 @@ namespace Rebellion.Gameplay
                 RecordDestroyedEmbarkedCombatUnits(ship, planet, result.Events);
                 _game.DeleteNode(ship);
                 result.Events.Add(
-                    new GameObjectDestroyedResult
+                    new UnitDestroyedResult
                     {
                         DestroyedObject = ship,
                         Context = planet,
@@ -407,7 +407,7 @@ namespace Rebellion.Gameplay
             foreach (IGameEntity unit in destroyedUnits)
             {
                 events.Add(
-                    new GameObjectDestroyedResult
+                    new UnitDestroyedResult
                     {
                         DestroyedObject = unit,
                         Context = planet,
@@ -422,7 +422,7 @@ namespace Rebellion.Gameplay
         /// Resolves the available bombardment strike attempts against eligible targets.
         /// </summary>
         /// <param name="result">The bombardment in progress.</param>
-        private void ResolveStrikes(BombardmentResult result)
+        private void ResolveStrikes(BombardmentCompletedResult result)
         {
             Planet planet = result.Planet;
             if (result.Type == BombardmentType.Military && result.StrikeAttempts > 0)
@@ -451,7 +451,7 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="planet">Planet containing potential targets.</param>
         /// <param name="result">Bombardment result receiving a successful strike.</param>
-        private void TryStrikeCivilianTarget(Planet planet, BombardmentResult result)
+        private void TryStrikeCivilianTarget(Planet planet, BombardmentCompletedResult result)
         {
             List<BombardmentTarget> targets = BuildCivilianTargets(planet);
             if (targets.Count == 0)
@@ -469,7 +469,7 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="result">The bombardment in progress.</param>
         /// <returns>The ordered list of eligible targets.</returns>
-        private List<BombardmentTarget> BuildTargets(BombardmentResult result)
+        private List<BombardmentTarget> BuildTargets(BombardmentCompletedResult result)
         {
             Planet planet = result.Planet;
             BombardmentType type = result.Type;
@@ -505,7 +505,7 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="result">The bombardment in progress.</param>
         /// <returns>Defending regiments, defense facilities, and an eligible headquarters.</returns>
-        private List<BombardmentTarget> BuildMilitaryTargets(BombardmentResult result)
+        private List<BombardmentTarget> BuildMilitaryTargets(BombardmentCompletedResult result)
         {
             Planet planet = result.Planet;
             string defenderId = result.DefenderOwnerInstanceID;
@@ -625,7 +625,11 @@ namespace Rebellion.Gameplay
         /// <param name="planet">Planet containing the target.</param>
         /// <param name="target">Target selected for the strike.</param>
         /// <param name="result">Bombardment result receiving the strike details.</param>
-        private void ApplyStrike(Planet planet, BombardmentTarget target, BombardmentResult result)
+        private void ApplyStrike(
+            Planet planet,
+            BombardmentTarget target,
+            BombardmentCompletedResult result
+        )
         {
             switch (target.Type)
             {
@@ -708,7 +712,7 @@ namespace Rebellion.Gameplay
         private void DestroyPlanet(
             Planet planet,
             CapitalShip planetDestroyer,
-            BombardmentResult result
+            BombardmentCompletedResult result
         )
         {
             planet.IsDestroyed = true;
@@ -737,7 +741,7 @@ namespace Rebellion.Gameplay
                     result.DestroyedRegiments.Add(regiment);
 
                 result.Events.Add(
-                    new GameObjectDestroyedResult
+                    new UnitDestroyedResult
                     {
                         DestroyedObject = unit,
                         DestroyedBy = planetDestroyer,
@@ -779,7 +783,7 @@ namespace Rebellion.Gameplay
 
                 officer.ApplyInjury(1, _game.Config.Recovery.MaxInjuryPoints);
                 result.Events.Add(
-                    new OfficerInjuredResult
+                    new OfficerInjuryChangedResult
                     {
                         Officer = officer,
                         ParentAtInjury = officer.GetParent(),

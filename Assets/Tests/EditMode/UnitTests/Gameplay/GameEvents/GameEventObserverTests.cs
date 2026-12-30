@@ -77,7 +77,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             GameResultBus results = new();
             observer.Connect(results);
 
-            results.Publish(new DuelResult());
+            results.Publish(new DuelCompletedResult());
 
             Assert.AreEqual(1, game.EventRuntime.GetVariable("triggered-event-fired"));
             Assert.IsFalse(game.GetEventPool().Contains(gameEvent));
@@ -291,7 +291,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             observer.Connect(results);
             observer.Dispose();
 
-            results.Publish(new DuelResult());
+            results.Publish(new DuelCompletedResult());
 
             Assert.AreEqual(0, game.EventRuntime.GetVariable("triggered-event-fired"));
             Assert.IsTrue(game.GetEventPool().Contains(gameEvent));

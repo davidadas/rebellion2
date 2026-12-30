@@ -23,7 +23,7 @@ namespace Rebellion.Tests.Gameplay
         private Officer _firstOfficer;
         private Officer _defectedOfficer;
         private CapitalShip _lostShip;
-        private SpaceCombatResult _result;
+        private SpaceCombatCompletedResult _result;
 
         private GameConfig.SpaceCombatSupportConfig BattleSupport =>
             _game.Config.SupportShift.BattleSupport;
@@ -67,14 +67,14 @@ namespace Rebellion.Tests.Gameplay
                 OwnerInstanceID = _secondID,
                 UprisingDefense = 80,
             };
-            _result = new SpaceCombatResult
+            _result = new SpaceCombatCompletedResult
             {
                 IsTacticalCombat = true,
                 Planet = _planet,
                 AttackerOwnerInstanceID = _firstID,
                 DefenderOwnerInstanceID = _secondID,
-                AttackerOutcome = SpaceCombatResult.SideOutcome.Active,
-                DefenderOutcome = SpaceCombatResult.SideOutcome.Destroyed,
+                AttackerOutcome = SpaceCombatCompletedResult.SideOutcome.Active,
+                DefenderOutcome = SpaceCombatCompletedResult.SideOutcome.Destroyed,
                 Tick = 42,
             };
             RecordCombatLoss(_lostShip);
@@ -109,7 +109,7 @@ namespace Rebellion.Tests.Gameplay
         public void HandleResults_SettledLossValue_UsesCurrentValueInsteadOfCombatSnapshots()
         {
             _result.DefendingUnits.Add(new CombatUnitSnapshot(_lostShip) { Destroyed = true });
-            using IDisposable reaction = _session.Results.Subscribe<SpaceCombatResult>(_ =>
+            using IDisposable reaction = _session.Results.Subscribe<SpaceCombatCompletedResult>(_ =>
                 _lostShip.UprisingDefense = 40
             );
 
@@ -123,7 +123,7 @@ namespace Rebellion.Tests.Gameplay
         [Test]
         public void HandleResults_SettledLossOwnership_UsesTheFinalOwner()
         {
-            using IDisposable reaction = _session.Results.Subscribe<SpaceCombatResult>(_ =>
+            using IDisposable reaction = _session.Results.Subscribe<SpaceCombatCompletedResult>(_ =>
                 _lostShip.OwnerInstanceID = _firstID
             );
 
@@ -139,7 +139,7 @@ namespace Rebellion.Tests.Gameplay
         {
             BattleSupport.HumanLeadingGapScale = 100;
             RecordCombatLoss(new CapitalShip { OwnerInstanceID = _firstID, UprisingDefense = 20 });
-            using IDisposable reaction = _session.Results.Subscribe<SpaceCombatResult>(_ =>
+            using IDisposable reaction = _session.Results.Subscribe<SpaceCombatCompletedResult>(_ =>
                 AddShip("late-survivor", _firstID, 2000)
             );
 
@@ -186,8 +186,8 @@ namespace Rebellion.Tests.Gameplay
         [Test]
         public void HandleResults_SecondSideSurvives_SignsSupportRelativeToTheFirstFaction()
         {
-            _result.AttackerOutcome = SpaceCombatResult.SideOutcome.Destroyed;
-            _result.DefenderOutcome = SpaceCombatResult.SideOutcome.Active;
+            _result.AttackerOutcome = SpaceCombatCompletedResult.SideOutcome.Destroyed;
+            _result.DefenderOutcome = SpaceCombatCompletedResult.SideOutcome.Active;
             _result.Events.Clear();
             RecordCombatLoss(new CapitalShip { OwnerInstanceID = _firstID, UprisingDefense = 20 });
 
@@ -215,12 +215,21 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(90, _planet.GetPopularSupport(_firstID));
         }
 
-        [TestCase(SpaceCombatResult.SideOutcome.Active, SpaceCombatResult.SideOutcome.Active)]
-        [TestCase(SpaceCombatResult.SideOutcome.Withdrawn, SpaceCombatResult.SideOutcome.Withdrawn)]
-        [TestCase(SpaceCombatResult.SideOutcome.Destroyed, SpaceCombatResult.SideOutcome.Destroyed)]
+        [TestCase(
+            SpaceCombatCompletedResult.SideOutcome.Active,
+            SpaceCombatCompletedResult.SideOutcome.Active
+        )]
+        [TestCase(
+            SpaceCombatCompletedResult.SideOutcome.Withdrawn,
+            SpaceCombatCompletedResult.SideOutcome.Withdrawn
+        )]
+        [TestCase(
+            SpaceCombatCompletedResult.SideOutcome.Destroyed,
+            SpaceCombatCompletedResult.SideOutcome.Destroyed
+        )]
         public void HandleResults_NoExclusiveSurvivingSide_DoesNotApplyAftermath(
-            SpaceCombatResult.SideOutcome attacker,
-            SpaceCombatResult.SideOutcome defender
+            SpaceCombatCompletedResult.SideOutcome attacker,
+            SpaceCombatCompletedResult.SideOutcome defender
         )
         {
             _result.AttackerOutcome = attacker;

@@ -125,9 +125,11 @@ activate this trigger. Category reports expose the observed planet in `Observati
 </Triggers>
 ```
 
+## Faction
+
 ### MaintenanceRequired
 
-Activates when a faction cannot meet a maintenance obligation.
+Activates when a faction falls short of maintenance capacity. The `Amount` binding gives the shortfall.
 
 **Optional options**
 
@@ -140,8 +142,6 @@ Activates when a faction cannot meet a maintenance obligation.
   <MaintenanceRequired FactionInstanceID="FNALL1"/>
 </Triggers>
 ```
-
-## Faction
 
 ### HeadquartersLost
 
@@ -178,9 +178,9 @@ it with a faction ID using `EvaluateBinding`. A neutralization has no `Attacker`
 </Triggers>
 ```
 
-### ResearchOrdered
+### ResearchAdvanced
 
-Activates when a faction advances a research discipline.
+Activates once for each research entry a faction unlocks through facilities or a mission. Accumulating points without unlocking an entry does not activate the event.
 
 **Optional options**
 
@@ -192,370 +192,12 @@ Activates when a faction advances a research discipline.
 
 ```xml
 <Triggers>
-  <ResearchOrdered FactionInstanceID="FNALL1"
+  <ResearchAdvanced FactionInstanceID="FNALL1"
                     Discipline="ShipDesign"/>
 </Triggers>
 ```
 
 ## Mission
-
-### MissionCompleted
-
-Activates when a mission completes.
-
-**Optional options**
-
-- `MissionTypeID` **[Optional]:** The `TypeID` of the mission that must have completed.
-- `Outcome` **[Optional]:** Accepts `Success`, `Failed`, or `Foiled`.
-- `CompletionReason` **[Optional]:** Accepts `None`, `Success`, `Failure`, `Foiled`, `TargetUnavailable`, `TargetChangedSides`, `NoResearchFacilities`, `ResearchProgress`, `ResearchBreakthrough`, or `UprisingProgress`.
-- `SourceEventInstanceID` **[Optional]:** The `InstanceID` of the authored event that must have produced the result.
-- `Bindings` **[Optional]:** Supports `Mission`, `MissionName`, `MissionTypeID`, `TargetName`, `Location`, `ReturnDestination`, `Participants`, `Outcome`, `CompletionReason`, and `CanContinue`.
-- `Participants` **[Optional]:** Activates when any actual mission participant matches any direct
-  `SelectOfficers` or `SelectSpecialForces` selector. These selectors support `InstanceID`,
-  `OwnerFactionInstanceID`, and `PlanetInstanceID`; `SelectOfficers` also supports `IsCaptured`.
-
-```xml
-<Triggers>
-  <MissionCompleted MissionTypeID="Sabotage" Outcome="Success">
-    <Participants>
-      <SelectOfficers InstanceID="HAN_SOLO"/>
-      <SelectOfficers InstanceID="LEIA_ORGANA"/>
-    </Participants>
-  </MissionCompleted>
-</Triggers>
-```
-
-## Officer
-
-### OfficerCaptureState
-
-Activates when an officer becomes captured or is released.
-
-**Optional options**
-
-- `OfficerInstanceID` **[Optional]:** The `InstanceID` of the officer whose capture state must have changed.
-- `IsCaptured` **[Optional]:** Use `true` for capture or `false` for release.
-- `SourceEventInstanceID` **[Optional]:** The `InstanceID` of the authored event that must have produced the result.
-- `Bindings` **[Optional]:** Supports `Officer`, `IsCaptured`, `LinkedOfficer`, and `Context`.
-
-```xml
-<Triggers>
-  <OfficerCaptureState OfficerInstanceID="HAN_SOLO" IsCaptured="true"/>
-</Triggers>
-```
-
-### OfficerKilled
-
-Activates when an officer is killed.
-
-**Optional options**
-
-- `OfficerInstanceID` **[Optional]:** The `InstanceID` of the officer who must have been killed.
-- `SourceEventInstanceID` **[Optional]:** The `InstanceID` of the authored event that must have produced the result.
-- `Bindings` **[Optional]:** Supports `Officer`, `Assassin`, and `Context`.
-
-```xml
-<Triggers>
-  <OfficerKilled OfficerInstanceID="EMPEROR_PALPATINE"/>
-</Triggers>
-```
-
-### OfficerInjured
-
-Activates when an officer is injured.
-
-**Optional options**
-
-- `OfficerInstanceID` **[Optional]:** The `InstanceID` of the officer who must have been injured.
-- `SourceEventInstanceID` **[Optional]:** The `InstanceID` of the authored event that must have produced the result.
-- `Bindings` **[Optional]:** Supports `Officer` and `Severity`.
-
-```xml
-<Triggers>
-  <OfficerInjured OfficerInstanceID="LUKE_SKYWALKER"/>
-</Triggers>
-```
-
-### OfficerRecruited
-
-Activates when an officer is recruited.
-
-**Optional options**
-
-- `OfficerInstanceID` **[Optional]:** The `InstanceID` of the officer who must have been recruited.
-- `FactionInstanceID` **[Optional]:** The `InstanceID` of the faction that must have recruited the officer.
-- `PlanetInstanceID` **[Optional]:** The `InstanceID` of the planet where recruitment must have occurred.
-- `SourceEventInstanceID` **[Optional]:** The `InstanceID` of the authored event that must have produced the result.
-- `Bindings` **[Optional]:** Supports `Officer`, `Faction`, and `Planet`.
-
-```xml
-<Triggers>
-  <OfficerRecruited OfficerInstanceID="HAN_SOLO" FactionInstanceID="FNALL1"/>
-</Triggers>
-```
-
-### ForceDiscovery
-
-Activates when an officer's Force discovery state changes.
-
-**Optional options**
-
-- `OfficerInstanceID` **[Optional]:** The `InstanceID` of the officer whose Force discovery state must have changed.
-- `DiscovererInstanceID` **[Optional]:** The `InstanceID` of the officer who must have made the discovery.
-- `EventType` **[Optional]:** Accepts `DiscoveringForceUser` or `ForceUserDiscovered`.
-- `SourceEventInstanceID` **[Optional]:** The `InstanceID` of the authored event that must have produced the result.
-- `Bindings` **[Optional]:** Supports `Officer`, `Discoverer`, `ForceRank`, and `EventType`.
-
-```xml
-<Triggers>
-  <ForceDiscovery OfficerInstanceID="LEIA_ORGANA"
-                         EventType="ForceUserDiscovered"/>
-</Triggers>
-```
-
-Use `EventType="ForceUserDiscovered"` to change the discovered officer's artwork. The
-`Officer` argument identifies that officer. Starting a campaign with known Force abilities
-does not count as discovery. For example, Classic Luke keeps his original outfit until the
-Dagobah event explicitly changes it.
-
-### ForceRankChanged
-
-Training and experience can move an officer into a different Force rank. The trigger
-compares the two ratings recorded for that operation using the campaign's configured
-thresholds. A gain within one rank does nothing. A jump across several ranks produces
-one transition to the final rank. Discovery can also award experience, so it can
-produce both a rank change and a discovery event.
-
-- `OfficerInstanceID` limits the trigger to one officer.
-- `PreviousRank` and `Rank` filter the old and new labels. Either accepts `None`,
-  `Novice`, `Trainee`, `ForceStudent`, `ForceKnight`, or `ForceMaster`.
-- Bind `Officer`, `PreviousForceRank`, or `ForceRank`. The two rating bindings are numbers.
-
-### OfficerCommandChanged
-
-Watches an officer taking or leaving a command. Filter with `OfficerInstanceID`.
-Bind `Officer` and `Context` to identify the officer and the affected fleet or planet.
-`CommandTarget` holds the new target on assignment and is empty on relief.
-Use `OfficerRankChanged` to filter by the previous or new rank.
-
-### OfficerRankChanged
-
-Watches appointments, changes of post and relief from command. Replacing an incumbent
-can produce separate changes for the outgoing and incoming officers.
-
-- `OfficerInstanceID` limits the trigger to one officer.
-- `PreviousRank` and `Rank` filter the old and new posts. Either accepts `None`,
-  `Commander`, `Admiral`, or `General`. Use `Rank="None"` for relief from command.
-- Bind `Officer`, `PreviousRank`, or `Rank`.
-
-### Combining command and Force ranks
-
-This event changes a portrait whether the officer becomes an admiral first or earns
-the Force rank first. Both triggers bind the same officer alias. The conditions check
-the current combination before changing any paths.
-
-```xml
-<GameEvent>
-  <InstanceID>KNIGHT_ADMIRAL_PORTRAIT</InstanceID>
-  <Triggers>
-    <ForceRankChanged>
-      <Bindings><Bind Argument="Officer" As="$officer"/></Bindings>
-    </ForceRankChanged>
-    <OfficerRankChanged Rank="Admiral">
-      <Bindings><Bind Argument="Officer" As="$officer"/></Bindings>
-    </OfficerRankChanged>
-  </Triggers>
-  <Conditionals>
-    <HasOfficerRank OfficerBinding="$officer" Rank="Admiral"/>
-    <HasForceRank OfficerBinding="$officer" Comparison="GreaterThanOrEqual" Rank="ForceKnight"/>
-  </Conditionals>
-  <Actions>
-    <SetOfficerImages OfficerBinding="$officer">
-      <DisplayImagePath>Pack/Portraits/knight-admiral</DisplayImagePath>
-    </SetOfficerImages>
-  </Actions>
-</GameEvent>
-```
-
-Replace the example path with your own artwork. Add an officer filter to both triggers
-for a character-specific portrait. Images persist until another action replaces them.
-For example, use a second event with `PreviousRank="Admiral"` on `OfficerRankChanged`
-to restore the appropriate portrait on leaving command. Use mutually exclusive
-conditions when two outfits would otherwise write the same image.
-
-## Unit lifecycle
-
-### UnitOwnershipChanged
-
-Activates after a unit changes owner.
-
-**Optional options**
-
-- `UnitInstanceID` **[Optional]:** The `InstanceID` of the unit whose ownership must have changed.
-- `PreviousOwnerFactionInstanceID` **[Optional]:** The `InstanceID` of the faction that must have previously owned the unit.
-- `NewOwnerFactionInstanceID` **[Optional]:** The `InstanceID` of the faction that must now own the unit.
-- `SourceEventInstanceID` **[Optional]:** The `InstanceID` of the authored event that must have produced the result.
-- `Bindings` **[Optional]:** Supports `Unit`, `PreviousOwner`, and `NewOwner`.
-
-```xml
-<Triggers>
-  <UnitOwnershipChanged UnitInstanceID="CAPTURED_SHIP"
-                        NewOwnerFactionInstanceID="FNALL1"/>
-</Triggers>
-```
-
-### GameObjectCreated
-
-Activates when a unit is created.
-
-**Optional options**
-
-- `UnitInstanceID` **[Optional]:** The `InstanceID` of the unit that must have been created.
-- `SourceEventInstanceID` **[Optional]:** The `InstanceID` of the authored event that must have produced the result.
-- `Bindings` **[Optional]:** Supports `Unit`.
-
-```xml
-<Triggers>
-  <GameObjectCreated UnitInstanceID="ROGUE_SQUADRON"/>
-</Triggers>
-```
-
-### GameObjectDestroyed
-
-Activates when a unit is destroyed by any supported destruction path.
-
-**Optional options**
-
-- `UnitInstanceID` **[Optional]:** The `InstanceID` of the unit that must have been destroyed.
-- `Reason` **[Optional]:** Accepts `Direct`, `Arrival`, `Maintenance`, `Sabotage`, `Combat`, or `Detection`.
-- `SourceEventInstanceID` **[Optional]:** The `InstanceID` of the authored event that must have produced the result.
-- `Bindings` **[Optional]:** Supports `Unit`, `DestroyedBy`, `Context`, and `Reason`.
-
-```xml
-<Triggers>
-  <GameObjectDestroyed UnitInstanceID="DEATH_STAR" Reason="Sabotage"/>
-</Triggers>
-```
-
-### UnitArrived
-
-Activates when a unit finishes movement.
-
-**Optional options**
-
-- `UnitInstanceID` **[Optional]:** The `InstanceID` of the unit that must have arrived.
-- `DestinationInstanceID` **[Optional]:** The `InstanceID` of the destination where the unit must have arrived.
-- `SourceEventInstanceID` **[Optional]:** The `InstanceID` of the authored event that must have produced the result.
-- `Bindings` **[Optional]:** Supports `Unit`, `Destination`, `OffMapDestination`, and `MovementGroupID`.
-
-```xml
-<Triggers>
-  <UnitArrived UnitInstanceID="EMPEROR_PALPATINE"
-               DestinationInstanceID="CORUSCANT"/>
-</Triggers>
-```
-
-## Combat
-
-### SpaceCombat
-
-Activates after a space battle resolves.
-
-**Optional options**
-
-- `PlanetInstanceID` **[Optional]:** The `InstanceID` of the planet where combat must have occurred.
-- `AttackerFactionInstanceID` **[Optional]:** The `InstanceID` of the faction that must have attacked.
-- `DefenderFactionInstanceID` **[Optional]:** The `InstanceID` of the faction that must have defended.
-- `Winner` **[Optional]:** Accepts `Attacker`, `Defender`, or `Draw`.
-- `SourceEventInstanceID` **[Optional]:** The `InstanceID` of the authored event that must have produced the result.
-- `Bindings` **[Optional]:** Supports `AttackerFleet`, `DefenderFleet`, `Planet`, and `Winner`.
-
-```xml
-<Triggers>
-  <SpaceCombat PlanetInstanceID="ENDOR" Winner="Attacker"/>
-</Triggers>
-```
-
-### Bombardment
-
-Activates after bombardment resolves.
-
-**Optional options**
-
-- `PlanetInstanceID` **[Optional]:** The `InstanceID` of the planet that must have been bombarded.
-- `AttackerFactionInstanceID` **[Optional]:** The `InstanceID` of the faction that must have bombarded the planet.
-- `DefenderFactionInstanceID` **[Optional]:** The `InstanceID` of the faction that must have defended the planet.
-- `Type` **[Optional]:** Accepts `Military`, `Civilian`, `General`, or `DestroyPlanet`.
-- `PlanetDestroyed` **[Optional]:** Limits the trigger by whether the planet was destroyed.
-- `SourceEventInstanceID` **[Optional]:** The `InstanceID` of the authored event that must have produced the result.
-- `Bindings` **[Optional]:** Supports `Planet`, `AttackingFaction`, `Type`, and `PlanetDestroyed`.
-
-```xml
-<Triggers>
-  <Bombardment PlanetInstanceID="ALDERAAN"
-                        Type="DestroyPlanet"
-                        PlanetDestroyed="true"/>
-</Triggers>
-```
-
-### PlanetaryAssault
-
-Activates after a planetary assault resolves.
-
-**Optional options**
-
-- `PlanetInstanceID` **[Optional]:** The `InstanceID` of the planet where the assault must have occurred.
-- `AttackerFactionInstanceID` **[Optional]:** The `InstanceID` of the faction that must have launched the assault.
-- `DefenderFactionInstanceID` **[Optional]:** The `InstanceID` of the faction that must have defended against the assault.
-- `Success` **[Optional]:** Limits the trigger by assault success.
-- `BlockedByShields` **[Optional]:** Limits the trigger by whether shields prevented the assault.
-- `SourceEventInstanceID` **[Optional]:** The `InstanceID` of the authored event that must have produced the result.
-- `Bindings` **[Optional]:** Supports `Planet`, `AttackingFaction`, `Success`, and `BlockedByShields`.
-
-```xml
-<Triggers>
-  <PlanetaryAssault PlanetInstanceID="HOTH"
-                             AttackerFactionInstanceID="FNEMP1"
-                             Success="true"/>
-</Triggers>
-```
-
-### Duel
-
-Activates after a duel resolves.
-
-Actions run synchronously before mission processing continues. When another event requests the
-duel, `HasEventActivated` and `IsEventComplete` can observe that event's committed activation and
-completion state.
-
-**Optional options**
-
-- `FirstOfficerInstanceID` **[Optional]:** The `InstanceID` of the first officer who must have participated in the duel.
-- `SecondOfficerInstanceID` **[Optional]:** The `InstanceID` of the second officer who must have participated in the duel.
-- `SourceEventInstanceID` **[Optional]:** The `InstanceID` of the authored event that must have produced the result.
-- `Bindings` **[Optional]:** Supports `EncounteredParticipant`, `OpposingParticipant`,
-  `EncounteredParticipantInstanceID`, `OpposingParticipantInstanceID`,
-  `EncounteredParticipantOwnerInstanceID`, `OpposingParticipantOwnerInstanceID`,
-  `EncounteredParticipantDefeated`, `OpposingParticipantDefeated`, `Location`, `ImagePath`, and
-  `AudioPath`. Officer-only encounters also expose the compatibility arguments `FirstOfficer`,
-  `SecondOfficer`, `FirstOfficerInstanceID`, `SecondOfficerInstanceID`,
-  `FirstOfficerOwnerInstanceID`, `SecondOfficerOwnerInstanceID`, `FirstOfficerCaptured`,
-  `FirstOfficerInjury`, and `SecondOfficerInjury`.
-
-```xml
-<Triggers>
-  <Duel FirstOfficerInstanceID="LUKE_SKYWALKER"
-                 SecondOfficerInstanceID="DARTH_VADER">
-    <Bindings>
-      <Bind Argument="EncounteredParticipant" As="$participant"/>
-      <Bind Argument="OpposingParticipant" As="$opponent"/>
-      <Bind Argument="OpposingParticipantDefeated" As="$opponentDefeated"/>
-      <Bind Argument="ImagePath" As="$imagePath"/>
-      <Bind Argument="AudioPath" As="$audioPath"/>
-    </Bindings>
-  </Duel>
-</Triggers>
-```
 
 ### MissionStarted
 
@@ -581,66 +223,390 @@ this occurs before its participants arrive at the target.
 </Triggers>
 ```
 
-## Manufacturing
+### MissionCompleted
 
-### ManufacturingIdle
-
-Activates when a production queue becomes idle. Filter by `ProductionPlanetInstanceID`,
-`FactionInstanceID`, or `ManufacturingType` (`Ship`, `Troop`, or `Building`).
-The binding arguments are `ProductionPlanet`, `Faction`, and `ManufacturingType`.
-
-```xml
-<Triggers>
-  <ManufacturingIdle FactionInstanceID="FNALL1" ManufacturingType="Ship">
-    <Bindings><Bind Argument="ProductionPlanet" As="$shipyard"/></Bindings>
-  </ManufacturingIdle>
-</Triggers>
-```
-
-### ManufacturingDeployed
-
-Activates when a manufactured unit is deployed.
+Activates when a mission completes.
 
 **Optional options**
 
-- `FactionInstanceID` **[Optional]:** The `InstanceID` of the faction that must have completed manufacturing.
-- `UnitInstanceID` **[Optional]:** The `InstanceID` of the unit that must have been deployed.
-- `LocationInstanceID` **[Optional]:** The `InstanceID` of the location where the unit must have been deployed.
+- `MissionTypeID` **[Optional]:** The `TypeID` of the mission that must have completed.
+- `Outcome` **[Optional]:** Accepts `Success`, `Failed`, or `Foiled`.
+- `CompletionReason` **[Optional]:** Accepts `None`, `Success`, `Failure`, `Foiled`, `TargetUnavailable`, `TargetChangedSides`, `NoResearchFacilities`, `ResearchProgress`, `ResearchBreakthrough`, or `UprisingProgress`.
+- `SourceEventInstanceID` **[Optional]:** The `InstanceID` of the authored event that must have produced the result.
+- `Participants` **[Optional]:** Activates when any actual mission participant matches any direct
+  `SelectOfficers` or `SelectSpecialForces` selector. These selectors support `InstanceID`,
+  `OwnerFactionInstanceID`, and `PlanetInstanceID`; `SelectOfficers` also supports `IsCaptured`.
+- `Bindings` **[Optional]:** Supports `Mission`, `MissionName`, `MissionTypeID`, `TargetName`, `Location`, `ReturnDestination`, `Participants`, `Outcome`, `CompletionReason`, and `CanContinue`.
+
+```xml
+<Triggers>
+  <MissionCompleted MissionTypeID="Sabotage" Outcome="Success">
+    <Participants>
+      <SelectOfficers InstanceID="HAN_SOLO"/>
+      <SelectOfficers InstanceID="LEIA_ORGANA"/>
+    </Participants>
+  </MissionCompleted>
+</Triggers>
+```
+
+## Officer
+
+### OfficerCaptureChanged
+
+Activates when an officer is captured or freed.
+
+**Optional options**
+
+- `OfficerInstanceID` **[Optional]:** The `InstanceID` of the officer whose capture state must have changed.
+- `IsCaptured` **[Optional]:** Use `true` for capture or `false` for release.
+- `SourceEventInstanceID` **[Optional]:** The `InstanceID` of the authored event that must have produced the result.
+- `Bindings` **[Optional]:** Supports `Officer`, `IsCaptured`, `LinkedOfficer`, and `Context`.
+
+```xml
+<Triggers>
+  <OfficerCaptureChanged OfficerInstanceID="HAN_SOLO" IsCaptured="true"/>
+</Triggers>
+```
+
+### OfficerKilled
+
+Activates when an officer is killed.
+
+**Optional options**
+
+- `OfficerInstanceID` **[Optional]:** The `InstanceID` of the officer who must have been killed.
+- `SourceEventInstanceID` **[Optional]:** The `InstanceID` of the authored event that must have produced the result.
+- `Bindings` **[Optional]:** Supports `Officer`, `Assassin`, and `Context`.
+
+```xml
+<Triggers>
+  <OfficerKilled OfficerInstanceID="EMPEROR_PALPATINE"/>
+</Triggers>
+```
+
+### OfficerInjuryChanged
+
+Activates when an officer is injured or fully recovers. Full recovery reports `Severity` of zero.
+
+**Optional options**
+
+- `OfficerInstanceID` **[Optional]:** The `InstanceID` of the affected officer.
+- `SourceEventInstanceID` **[Optional]:** The `InstanceID` of the authored event that must have produced the result.
+- `Bindings` **[Optional]:** Supports `Officer` and `Severity`.
+
+```xml
+<Triggers>
+  <OfficerInjuryChanged OfficerInstanceID="LUKE_SKYWALKER"/>
+</Triggers>
+```
+
+### OfficerRecruited
+
+Activates when an officer is recruited.
+
+**Optional options**
+
+- `OfficerInstanceID` **[Optional]:** The `InstanceID` of the officer who must have been recruited.
+- `FactionInstanceID` **[Optional]:** The `InstanceID` of the faction that must have recruited the officer.
+- `PlanetInstanceID` **[Optional]:** The `InstanceID` of the planet where recruitment must have occurred.
+- `SourceEventInstanceID` **[Optional]:** The `InstanceID` of the authored event that must have produced the result.
+- `Bindings` **[Optional]:** Supports `Officer`, `Faction`, and `Planet`.
+
+```xml
+<Triggers>
+  <OfficerRecruited OfficerInstanceID="HAN_SOLO" FactionInstanceID="FNALL1"/>
+</Triggers>
+```
+
+### ForceDiscoveryChanged
+
+Activates when an officer starts searching for Force users or when a Force user is discovered. Starting a campaign as a known Force user does not count as a discovery.
+
+**Optional options**
+
+- `OfficerInstanceID` **[Optional]:** Identifies the searching officer at the start of a search or the discovered officer on success.
+- `DiscovererInstanceID` **[Optional]:** The `InstanceID` of the officer who must have made the discovery.
+- `EventType` **[Optional]:** Use `DiscoveringForceUser` for the start of a search or `ForceUserDiscovered` for a successful discovery.
+- `SourceEventInstanceID` **[Optional]:** The `InstanceID` of the authored event that must have produced the result.
+- `Bindings` **[Optional]:** Supports `Officer`, `Discoverer`, `ForceRank`, and `EventType`.
+
+```xml
+<Triggers>
+  <ForceDiscoveryChanged OfficerInstanceID="LEIA_ORGANA"
+                         EventType="ForceUserDiscovered"/>
+</Triggers>
+```
+
+### ForceRankChanged
+
+Activates when training or experience crosses a campaign Force rank threshold. A gain within one rank produces no transition. Crossing several thresholds produces one transition to the final rank.
+
+**Optional options**
+
+- `OfficerInstanceID` **[Optional]:** The `InstanceID` of the officer whose rank changed.
+- `PreviousRank` **[Optional]:** The rank before the change.
+- `Rank` **[Optional]:** The rank after the change. Both rank filters accept `None`, `Novice`, `Trainee`, `ForceStudent`, `ForceKnight`, or `ForceMaster`.
+- `SourceEventInstanceID` **[Optional]:** The `InstanceID` of the authored event that must have produced the result.
+- `Bindings` **[Optional]:** Supports `Officer`, `PreviousForceRank`, and `ForceRank`. The last two are numeric ratings.
+
+```xml
+<Triggers>
+  <ForceRankChanged Rank="ForceKnight"/>
+</Triggers>
+```
+
+### OfficerCommandChanged
+
+Activates when an officer takes command or is relieved of command.
+
+**Optional options**
+
+- `OfficerInstanceID` **[Optional]:** The `InstanceID` of the officer taking or leaving the post.
+- `SourceEventInstanceID` **[Optional]:** The `InstanceID` of the authored event that must have produced the result.
+- `Bindings` **[Optional]:** Supports `Officer`, `Context`, and `CommandTarget`. `Context` identifies the affected fleet or planet. `CommandTarget` is empty on relief.
+
+```xml
+<Triggers>
+  <OfficerCommandChanged OfficerInstanceID="HAN_SOLO"/>
+</Triggers>
+```
+
+### OfficerRankChanged
+
+Activates when an officer’s military rank changes. Replacing an incumbent can produce a separate change for each officer.
+
+**Optional options**
+
+- `OfficerInstanceID` **[Optional]:** The `InstanceID` of the officer whose rank changed.
+- `PreviousRank` **[Optional]:** The rank before the change.
+- `Rank` **[Optional]:** The rank after the change. Both rank filters accept `Commander`, `Admiral`, `General`, or `None`. Use `None` for an officer without a command.
+- `SourceEventInstanceID` **[Optional]:** The `InstanceID` of the authored event that must have produced the result.
+- `Bindings` **[Optional]:** Supports `Officer`, `PreviousRank`, and `Rank`.
+
+```xml
+<Triggers>
+  <OfficerRankChanged Rank="Admiral"/>
+</Triggers>
+```
+
+## Unit lifecycle
+
+### UnitOwnershipChanged
+
+Activates after a unit changes owner.
+
+**Optional options**
+
+- `UnitInstanceID` **[Optional]:** The `InstanceID` of the unit whose ownership must have changed.
+- `PreviousOwnerFactionInstanceID` **[Optional]:** The `InstanceID` of the faction that must have previously owned the unit.
+- `NewOwnerFactionInstanceID` **[Optional]:** The `InstanceID` of the faction that must now own the unit.
+- `SourceEventInstanceID` **[Optional]:** The `InstanceID` of the authored event that must have produced the result.
+- `Bindings` **[Optional]:** Supports `Unit`, `PreviousOwner`, and `NewOwner`.
+
+```xml
+<Triggers>
+  <UnitOwnershipChanged UnitInstanceID="CAPTURED_SHIP"
+                        NewOwnerFactionInstanceID="FNALL1"/>
+</Triggers>
+```
+
+### UnitDestroyed
+
+Activates when a unit is destroyed by any supported destruction path.
+
+**Optional options**
+
+- `UnitInstanceID` **[Optional]:** The `InstanceID` of the unit that must have been destroyed.
+- `Reason` **[Optional]:** Accepts `Direct`, `Arrival`, `Maintenance`, `Sabotage`, `Combat`, or `Detection`.
+- `SourceEventInstanceID` **[Optional]:** The `InstanceID` of the authored event that must have produced the result.
+- `Bindings` **[Optional]:** Supports `Unit`, `DestroyedBy`, `Context`, and `Reason`.
+
+```xml
+<Triggers>
+  <UnitDestroyed UnitInstanceID="DEATH_STAR" Reason="Sabotage"/>
+</Triggers>
+```
+
+### UnitArrived
+
+Activates when a unit finishes movement.
+
+**Optional options**
+
+- `UnitInstanceID` **[Optional]:** The `InstanceID` of the unit that must have arrived.
+- `DestinationInstanceID` **[Optional]:** The `InstanceID` of the destination where the unit must have arrived.
+- `SourceEventInstanceID` **[Optional]:** The `InstanceID` of the authored event that must have produced the result.
+- `Bindings` **[Optional]:** Supports `Unit`, `Destination`, `OffMapDestination`, and `MovementGroupID`.
+
+```xml
+<Triggers>
+  <UnitArrived UnitInstanceID="EMPEROR_PALPATINE"
+               DestinationInstanceID="CORUSCANT"/>
+</Triggers>
+```
+
+## Combat
+
+### SpaceCombatCompleted
+
+Activates after a space battle resolves.
+
+**Optional options**
+
+- `PlanetInstanceID` **[Optional]:** The `InstanceID` of the planet where combat must have occurred.
+- `AttackerFactionInstanceID` **[Optional]:** The `InstanceID` of the faction that must have attacked.
+- `DefenderFactionInstanceID` **[Optional]:** The `InstanceID` of the faction that must have defended.
+- `Winner` **[Optional]:** Accepts `Attacker`, `Defender`, or `Draw`.
+- `SourceEventInstanceID` **[Optional]:** The `InstanceID` of the authored event that must have produced the result.
+- `Bindings` **[Optional]:** Supports `AttackerFleet`, `DefenderFleet`, `Planet`, and `Winner`.
+
+```xml
+<Triggers>
+  <SpaceCombatCompleted PlanetInstanceID="ENDOR" Winner="Attacker"/>
+</Triggers>
+```
+
+### BombardmentCompleted
+
+Activates after bombardment resolves.
+
+**Optional options**
+
+- `PlanetInstanceID` **[Optional]:** The `InstanceID` of the planet that must have been bombarded.
+- `AttackerFactionInstanceID` **[Optional]:** The `InstanceID` of the faction that must have bombarded the planet.
+- `DefenderFactionInstanceID` **[Optional]:** The `InstanceID` of the faction that must have defended the planet.
+- `Type` **[Optional]:** Accepts `Military`, `Civilian`, `General`, or `DestroyPlanet`.
+- `PlanetDestroyed` **[Optional]:** Limits the trigger by whether the planet was destroyed.
+- `SourceEventInstanceID` **[Optional]:** The `InstanceID` of the authored event that must have produced the result.
+- `Bindings` **[Optional]:** Supports `Planet`, `AttackingFaction`, `Type`, and `PlanetDestroyed`.
+
+```xml
+<Triggers>
+  <BombardmentCompleted PlanetInstanceID="ALDERAAN"
+                        Type="DestroyPlanet"
+                        PlanetDestroyed="true"/>
+</Triggers>
+```
+
+### PlanetaryAssaultCompleted
+
+Activates after a planetary assault resolves.
+
+**Optional options**
+
+- `PlanetInstanceID` **[Optional]:** The `InstanceID` of the planet where the assault must have occurred.
+- `AttackerFactionInstanceID` **[Optional]:** The `InstanceID` of the faction that must have launched the assault.
+- `DefenderFactionInstanceID` **[Optional]:** The `InstanceID` of the faction that must have defended against the assault.
+- `Success` **[Optional]:** Limits the trigger by assault success.
+- `BlockedByShields` **[Optional]:** Limits the trigger by whether shields prevented the assault.
+- `SourceEventInstanceID` **[Optional]:** The `InstanceID` of the authored event that must have produced the result.
+- `Bindings` **[Optional]:** Supports `Planet`, `AttackingFaction`, `Success`, and `BlockedByShields`.
+
+```xml
+<Triggers>
+  <PlanetaryAssaultCompleted PlanetInstanceID="HOTH"
+                             AttackerFactionInstanceID="FNEMP1"
+                             Success="true"/>
+</Triggers>
+```
+
+### DuelCompleted
+
+Activates after a duel resolves.
+
+Actions run synchronously before mission processing continues. When another event requests the
+duel, `HasEventActivated` and `IsEventComplete` can observe that event's committed activation and
+completion state.
+
+**Optional options**
+
+- `FirstOfficerInstanceID` **[Optional]:** The `InstanceID` of the first officer who must have participated in the duel.
+- `SecondOfficerInstanceID` **[Optional]:** The `InstanceID` of the second officer who must have participated in the duel.
+- `SourceEventInstanceID` **[Optional]:** The `InstanceID` of the authored event that must have produced the result.
+- `Bindings` **[Optional]:** Supports `EncounteredParticipant`, `OpposingParticipant`,
+  `EncounteredParticipantInstanceID`, `OpposingParticipantInstanceID`,
+  `EncounteredParticipantOwnerInstanceID`, `OpposingParticipantOwnerInstanceID`,
+  `EncounteredParticipantDefeated`, `OpposingParticipantDefeated`, `Location`, `ImagePath`, and
+  `AudioPath`. Officer-only encounters also expose the compatibility arguments `FirstOfficer`,
+  `SecondOfficer`, `FirstOfficerInstanceID`, `SecondOfficerInstanceID`,
+  `FirstOfficerOwnerInstanceID`, `SecondOfficerOwnerInstanceID`, `FirstOfficerCaptured`,
+  `FirstOfficerInjury`, and `SecondOfficerInjury`.
+
+```xml
+<Triggers>
+  <DuelCompleted FirstOfficerInstanceID="LUKE_SKYWALKER"
+                 SecondOfficerInstanceID="DARTH_VADER">
+    <Bindings>
+      <Bind Argument="EncounteredParticipant" As="$participant"/>
+      <Bind Argument="OpposingParticipant" As="$opponent"/>
+      <Bind Argument="OpposingParticipantDefeated" As="$opponentDefeated"/>
+      <Bind Argument="ImagePath" As="$imagePath"/>
+      <Bind Argument="AudioPath" As="$audioPath"/>
+    </Bindings>
+  </DuelCompleted>
+</Triggers>
+```
+
+## Manufacturing
+
+### ManufacturingOrderPlaced
+
+Activates when a faction places a manufacturing order. The unit and its intended destination are available before construction finishes.
+
+**Optional options**
+
+- `FactionInstanceID` **[Optional]:** The `InstanceID` of the faction placing the order.
+- `UnitInstanceID` **[Optional]:** The `InstanceID` of the unit ordered.
+- `LocationInstanceID` **[Optional]:** The `InstanceID` of the intended destination.
 - `SourceEventInstanceID` **[Optional]:** The `InstanceID` of the authored event that must have produced the result.
 - `Bindings` **[Optional]:** Supports `Faction`, `DeployedObject`, and `Location`.
 
 ```xml
 <Triggers>
-  <ManufacturingDeployed FactionInstanceID="FNALL1"
-                          LocationInstanceID="YAVIN">
+  <ManufacturingOrderPlaced FactionInstanceID="FNALL1"
+                            LocationInstanceID="YAVIN">
     <Bindings>
       <Bind Argument="DeployedObject" As="$unit"/>
       <Bind Argument="Location" As="$location"/>
     </Bindings>
-  </ManufacturingDeployed>
+  </ManufacturingOrderPlaced>
+</Triggers>
+```
+
+### UnitQueuedForProduction
+
+Activates when a unit enters its production queue, before construction finishes.
+
+**Optional options**
+
+- `UnitInstanceID` **[Optional]:** The `InstanceID` of the unit added to the queue.
+- `SourceEventInstanceID` **[Optional]:** The `InstanceID` of the authored event that must have produced the result.
+- `Bindings` **[Optional]:** Supports `Unit`.
+
+```xml
+<Triggers>
+  <UnitQueuedForProduction UnitInstanceID="ROGUE_SQUADRON"/>
+</Triggers>
+```
+
+### ManufacturingQueueEmptied
+
+Activates when a production queue becomes empty. Completing the last item, clearing the queue, or losing the last queued unit can cause this.
+
+**Optional options**
+
+- `ProductionPlanetInstanceID` **[Optional]:** The `InstanceID` of the production planet.
+- `FactionInstanceID` **[Optional]:** The `InstanceID` of the faction that owns the planet.
+- `ManufacturingType` **[Optional]:** Accepts `Ship`, `Troop`, or `Building`.
+- `SourceEventInstanceID` **[Optional]:** The `InstanceID` of the authored event that must have produced the result.
+- `Bindings` **[Optional]:** Supports `ProductionPlanet`, `Faction`, and `ManufacturingType`.
+
+```xml
+<Triggers>
+  <ManufacturingQueueEmptied FactionInstanceID="FNALL1" ManufacturingType="Ship"/>
 </Triggers>
 ```
 
 ---
 
 <p align="center"><a href="Events/Schedules.md">← Schedules</a> · <a href="Events/Index.md">Event guide</a> · <a href="Conditionals.md">Conditionals →</a></p>
-
-## Deprecated trigger names
-
-Older XML still loads. The game writes the current names when serializing events.
-Use the current names in new content. Filters and bindings stay the same.
-
-| Deprecated | Current |
-| --- | --- |
-| `UprisingStarted` | `PlanetUprisingStarted` |
-| `UprisingEnded` | `PlanetUprisingEnded` |
-| `ResearchAdvanced` | `ResearchOrdered` |
-| `ForceDiscoveryChanged` | `ForceDiscovery` |
-| `OfficerCaptureChanged` | `OfficerCaptureState` |
-| `UnitCreated` | `GameObjectCreated` |
-| `UnitDestroyed` | `GameObjectDestroyed` |
-| `DuelCompleted` | `Duel` |
-| `SpaceCombatCompleted` | `SpaceCombat` |
-| `BombardmentCompleted` | `Bombardment` |
-| `PlanetaryAssaultCompleted` | `PlanetaryAssault` |
-| `ManufacturingCompleted` | `ManufacturingDeployed` |

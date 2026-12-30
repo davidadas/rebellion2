@@ -279,8 +279,8 @@ namespace Rebellion.Tests.Gameplay
 
             IReadOnlyList<GameResult> results = _system.ProcessTick(_game);
 
-            List<ResearchOrderedResult> advancements = results
-                .OfType<ResearchOrderedResult>()
+            List<ResearchAdvancedResult> advancements = results
+                .OfType<ResearchAdvancedResult>()
                 .ToList();
             CollectionAssert.AreEqual(
                 new[] { 1, 2 },

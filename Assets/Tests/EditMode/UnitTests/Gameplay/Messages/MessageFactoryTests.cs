@@ -257,7 +257,7 @@ namespace Rebellion.Tests.Gameplay
                         "Captured"
                     ),
                 },
-                new OfficerCaptureStateResult
+                new OfficerCaptureChangedResult
                 {
                     TargetOfficer = officer,
                     IsCaptured = true,
@@ -286,7 +286,7 @@ namespace Rebellion.Tests.Gameplay
                         "Captured"
                     ),
                 },
-                new OfficerCaptureStateResult
+                new OfficerCaptureChangedResult
                 {
                     TargetOfficer = officer,
                     IsCaptured = true,
@@ -627,7 +627,7 @@ namespace Rebellion.Tests.Gameplay
             List<MessageDelivery> deliveries = CreateMessages(
                 game,
                 TestContent.Data.MessageDefinitions,
-                new ForceDiscoveryResult
+                new ForceDiscoveryChangedResult
                 {
                     EventType = ForceEventType.ForceUserDiscovered,
                     Officer = leia,
@@ -1781,7 +1781,7 @@ namespace Rebellion.Tests.Gameplay
                             manufacturingType: ManufacturingType.Building
                         ),
                     },
-                    new ManufacturingIdleResult
+                    new ManufacturingQueueEmptiedResult
                     {
                         Faction = alliance,
                         ManufacturingType = ManufacturingType.Building,
@@ -3329,7 +3329,7 @@ namespace Rebellion.Tests.Gameplay
                         MissionName = "Assassination",
                         Outcome = MissionOutcome.Success,
                     },
-                    new OfficerInjuredResult { Officer = targetOfficer, Severity = 1 }
+                    new OfficerInjuryChangedResult { Officer = targetOfficer, Severity = 1 }
                 ),
                 alliance
             );
@@ -3844,7 +3844,7 @@ namespace Rebellion.Tests.Gameplay
                             DefaultImage("fallback-card")
                         ),
                     },
-                    new OfficerCaptureStateResult
+                    new OfficerCaptureChangedResult
                     {
                         TargetOfficer = target,
                         LinkedOfficer = linked,
@@ -3895,7 +3895,7 @@ namespace Rebellion.Tests.Gameplay
                         imagePaths: FactionImages()
                     ),
                 },
-                new OfficerCaptureStateResult
+                new OfficerCaptureChangedResult
                 {
                     TargetOfficer = target,
                     IsCaptured = true,
@@ -3951,7 +3951,7 @@ namespace Rebellion.Tests.Gameplay
                         imagePaths: FactionImages()
                     ),
                 },
-                new OfficerCaptureStateResult
+                new OfficerCaptureChangedResult
                 {
                     TargetOfficer = target,
                     IsCaptured = true,
@@ -3996,7 +3996,7 @@ namespace Rebellion.Tests.Gameplay
                         "captor:{officer}:{system}"
                     ),
                 },
-                new OfficerCaptureStateResult
+                new OfficerCaptureChangedResult
                 {
                     TargetOfficer = target,
                     IsCaptured = false,
@@ -4054,7 +4054,7 @@ namespace Rebellion.Tests.Gameplay
                             showSubjectImage: true
                         ),
                     },
-                    new OfficerInjuredResult { Officer = officer, Severity = 0 }
+                    new OfficerInjuryChangedResult { Officer = officer, Severity = 0 }
                 ),
                 alliance
             );
@@ -4096,7 +4096,7 @@ namespace Rebellion.Tests.Gameplay
                         DefaultImage("killed-card")
                     ),
                 },
-                new OfficerInjuredResult { Officer = officer, Severity = 1 },
+                new OfficerInjuryChangedResult { Officer = officer, Severity = 1 },
                 new OfficerKilledResult { TargetOfficer = officer, Context = origin }
             );
 
@@ -4468,7 +4468,7 @@ namespace Rebellion.Tests.Gameplay
                         ),
                     },
                     new ForceExperienceResult { Officer = candidate, ExperienceGained = 5 },
-                    new ForceDiscoveryResult
+                    new ForceDiscoveryChangedResult
                     {
                         EventType = ForceEventType.ForceUserDiscovered,
                         Officer = candidate,
@@ -4579,7 +4579,7 @@ namespace Rebellion.Tests.Gameplay
                             "discovered:{officer}"
                         ),
                     },
-                    new ForceDiscoveryResult
+                    new ForceDiscoveryChangedResult
                     {
                         EventType = ForceEventType.ForceUserDiscovered,
                         Officer = candidate,
@@ -4632,7 +4632,7 @@ namespace Rebellion.Tests.Gameplay
                             showSubjectImage: true
                         ),
                     },
-                    new ForceDiscoveryResult
+                    new ForceDiscoveryChangedResult
                     {
                         EventType = ForceEventType.ForceUserDiscovered,
                         Officer = candidate,
@@ -4837,7 +4837,7 @@ namespace Rebellion.Tests.Gameplay
                             researchDiscipline: ResearchDiscipline.ShipDesign
                         ),
                     },
-                    new ResearchOrderedResult
+                    new ResearchAdvancedResult
                     {
                         Faction = alliance,
                         Discipline = ResearchDiscipline.ShipDesign,
@@ -5790,12 +5790,12 @@ namespace Rebellion.Tests.Gameplay
             List<MessageDelivery> deliveries = CreateMessages(
                 game,
                 SpaceBattleDefinitions(),
-                new SpaceCombatResult
+                new SpaceCombatCompletedResult
                 {
                     AttackerFleet = new Fleet { OwnerInstanceID = alliance.InstanceID },
                     DefenderFleet = new Fleet { OwnerInstanceID = empire.InstanceID },
                     Planet = target,
-                    Winner = SpaceCombatResult.BattleOutcome.Attacker,
+                    Winner = SpaceCombatCompletedResult.BattleOutcome.Attacker,
                 }
             );
 
@@ -5826,16 +5826,16 @@ namespace Rebellion.Tests.Gameplay
             List<MessageDelivery> deliveries = CreateMessages(
                 game,
                 SpaceBattleOutcomeDefinitions(),
-                new SpaceCombatResult
+                new SpaceCombatCompletedResult
                 {
                     AttackerFleet = new Fleet { OwnerInstanceID = alliance.InstanceID },
                     DefenderFleet = new Fleet { OwnerInstanceID = empire.InstanceID },
                     AttackerOwnerInstanceID = alliance.InstanceID,
                     DefenderOwnerInstanceID = empire.InstanceID,
                     Planet = target,
-                    Winner = SpaceCombatResult.BattleOutcome.Attacker,
-                    AttackerOutcome = SpaceCombatResult.SideOutcome.Active,
-                    DefenderOutcome = SpaceCombatResult.SideOutcome.Destroyed,
+                    Winner = SpaceCombatCompletedResult.BattleOutcome.Attacker,
+                    AttackerOutcome = SpaceCombatCompletedResult.SideOutcome.Active,
+                    DefenderOutcome = SpaceCombatCompletedResult.SideOutcome.Destroyed,
                 }
             );
 
@@ -5861,14 +5861,14 @@ namespace Rebellion.Tests.Gameplay
             List<MessageDelivery> deliveries = CreateMessages(
                 game,
                 SpaceBattleDefinitions(),
-                new SpaceCombatResult
+                new SpaceCombatCompletedResult
                 {
                     AttackerOwnerInstanceID = alliance.InstanceID,
                     DefenderOwnerInstanceID = empire.InstanceID,
                     Planet = target,
-                    Winner = SpaceCombatResult.BattleOutcome.Attacker,
-                    AttackerOutcome = SpaceCombatResult.SideOutcome.Active,
-                    DefenderOutcome = SpaceCombatResult.SideOutcome.Destroyed,
+                    Winner = SpaceCombatCompletedResult.BattleOutcome.Attacker,
+                    AttackerOutcome = SpaceCombatCompletedResult.SideOutcome.Active,
+                    DefenderOutcome = SpaceCombatCompletedResult.SideOutcome.Destroyed,
                     AttackingUnits = { snapshot },
                 }
             );
@@ -5878,8 +5878,11 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsNotNull(report);
             Assert.AreEqual(CombatReportType.SpaceBattle, report.CombatType);
             Assert.AreEqual(target.InstanceID, report.PlanetInstanceID);
-            Assert.AreEqual(SpaceCombatResult.BattleOutcome.Attacker, report.Winner);
-            Assert.AreEqual(SpaceCombatResult.SideOutcome.Destroyed, report.DefenderOutcome);
+            Assert.AreEqual(SpaceCombatCompletedResult.BattleOutcome.Attacker, report.Winner);
+            Assert.AreEqual(
+                SpaceCombatCompletedResult.SideOutcome.Destroyed,
+                report.DefenderOutcome
+            );
             Assert.AreEqual("Test Cruiser", report.AttackingUnits.Single().DisplayName);
             Assert.AreEqual(
                 "battle-result-cruiser",
@@ -5901,16 +5904,16 @@ namespace Rebellion.Tests.Gameplay
             List<MessageDelivery> deliveries = CreateMessages(
                 game,
                 SpaceBattleOutcomeDefinitions(),
-                new SpaceCombatResult
+                new SpaceCombatCompletedResult
                 {
                     AttackerFleet = attacker,
                     DefenderFleet = defender,
                     AttackerOwnerInstanceID = alliance.InstanceID,
                     DefenderOwnerInstanceID = empire.InstanceID,
                     Planet = target,
-                    Winner = SpaceCombatResult.BattleOutcome.Defender,
-                    AttackerOutcome = SpaceCombatResult.SideOutcome.Withdrawn,
-                    DefenderOutcome = SpaceCombatResult.SideOutcome.Active,
+                    Winner = SpaceCombatCompletedResult.BattleOutcome.Defender,
+                    AttackerOutcome = SpaceCombatCompletedResult.SideOutcome.Withdrawn,
+                    DefenderOutcome = SpaceCombatCompletedResult.SideOutcome.Active,
                     AttackerRetreatPlanetInstanceID = retreat.InstanceID,
                 }
             );
@@ -5944,13 +5947,13 @@ namespace Rebellion.Tests.Gameplay
             List<MessageDelivery> deliveries = CreateMessages(
                 game,
                 SpaceBattleDefinitions(),
-                new SpaceCombatResult
+                new SpaceCombatCompletedResult
                 {
                     AttackerFleet = new Fleet { OwnerInstanceID = alliance.InstanceID },
                     AttackerOwnerInstanceID = alliance.InstanceID,
                     DefenderOwnerInstanceID = empire.InstanceID,
                     Planet = target,
-                    Winner = SpaceCombatResult.BattleOutcome.Attacker,
+                    Winner = SpaceCombatCompletedResult.BattleOutcome.Attacker,
                 }
             );
 
@@ -5973,7 +5976,7 @@ namespace Rebellion.Tests.Gameplay
             List<MessageDelivery> deliveries = CreateMessages(
                 game,
                 BombardmentDefinitions(),
-                new BombardmentResult
+                new BombardmentCompletedResult
                 {
                     AttackingFaction = alliance,
                     AttackerOwnerInstanceID = alliance.InstanceID,
@@ -6035,7 +6038,7 @@ namespace Rebellion.Tests.Gameplay
             List<MessageDelivery> deliveries = CreateMessages(
                 game,
                 new[] { generic, planetDestroyed },
-                new BombardmentResult
+                new BombardmentCompletedResult
                 {
                     AttackingFaction = alliance,
                     AttackerOwnerInstanceID = alliance.InstanceID,
@@ -6066,7 +6069,7 @@ namespace Rebellion.Tests.Gameplay
             List<MessageDelivery> deliveries = CreateMessages(
                 game,
                 AssaultDefinitions(),
-                new PlanetaryAssaultResult
+                new PlanetaryAssaultCompletedResult
                 {
                     AttackingFaction = alliance,
                     AttackerOwnerInstanceID = alliance.InstanceID,
@@ -6106,10 +6109,10 @@ namespace Rebellion.Tests.Gameplay
             List<MessageDelivery> deliveries = CreateMessages(
                 game,
                 BombardmentDefinitions().Concat(AssaultDefinitions()).ToArray(),
-                new BombardmentResult { Planet = target },
-                new BombardmentResult(),
-                new PlanetaryAssaultResult { Planet = target },
-                new PlanetaryAssaultResult()
+                new BombardmentCompletedResult { Planet = target },
+                new BombardmentCompletedResult(),
+                new PlanetaryAssaultCompletedResult { Planet = target },
+                new PlanetaryAssaultCompletedResult()
             );
 
             Assert.IsEmpty(deliveries);

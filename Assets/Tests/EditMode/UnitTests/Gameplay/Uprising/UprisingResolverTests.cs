@@ -340,12 +340,14 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(3 + expectedInjury, officer.InjuryPoints);
             Assert.IsFalse(officer.IsCaptured);
             Assert.IsNull(officer.CaptorInstanceID);
-            Assert.IsEmpty(results.OfType<OfficerCaptureStateResult>());
+            Assert.IsEmpty(results.OfType<OfficerCaptureChangedResult>());
             if (expectedInjury == 0)
-                Assert.IsEmpty(results.OfType<OfficerInjuredResult>());
+                Assert.IsEmpty(results.OfType<OfficerInjuryChangedResult>());
             else
             {
-                OfficerInjuredResult injured = results.OfType<OfficerInjuredResult>().Single();
+                OfficerInjuryChangedResult injured = results
+                    .OfType<OfficerInjuryChangedResult>()
+                    .Single();
                 Assert.AreSame(officer, injured.Officer);
                 Assert.AreEqual(expectedInjury, injured.Severity);
                 Assert.AreEqual(game.CurrentTick, injured.Tick);
@@ -365,7 +367,7 @@ namespace Rebellion.Tests.Gameplay
 
             IReadOnlyList<GameResult> results = new UprisingTickProcessor(system).ProcessTick(game);
 
-            Assert.IsNotEmpty(results.OfType<OfficerInjuredResult>());
+            Assert.IsNotEmpty(results.OfType<OfficerInjuryChangedResult>());
             Assert.AreEqual(expectedDeath, officer.IsKilled);
             Assert.AreEqual(!expectedDeath, officer.IsEnabled);
             Assert.IsFalse(officer.IsCaptured);
@@ -395,7 +397,7 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.Zero(officer.InjuryPoints);
             Assert.IsFalse(officer.IsKilled);
-            Assert.IsEmpty(results.OfType<OfficerInjuredResult>());
+            Assert.IsEmpty(results.OfType<OfficerInjuryChangedResult>());
             Assert.IsEmpty(results.OfType<OfficerKilledResult>());
         }
 
@@ -422,7 +424,7 @@ namespace Rebellion.Tests.Gameplay
             );
 
             Assert.AreEqual(!moving, officer.InjuryPoints > 0);
-            Assert.AreEqual(moving ? 0 : 1, results.OfType<OfficerInjuredResult>().Count());
+            Assert.AreEqual(moving ? 0 : 1, results.OfType<OfficerInjuryChangedResult>().Count());
         }
 
         [Test]
@@ -439,7 +441,7 @@ namespace Rebellion.Tests.Gameplay
 
             IReadOnlyList<GameResult> results = new UprisingTickProcessor(system).ProcessTick(game);
 
-            Assert.IsEmpty(results.OfType<OfficerInjuredResult>());
+            Assert.IsEmpty(results.OfType<OfficerInjuryChangedResult>());
             Assert.IsEmpty(results.OfType<OfficerKilledResult>());
         }
 
@@ -480,7 +482,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.That(captive.CanEscape, Is.EqualTo(!released));
             Assert.That(captive.NextEscapeAttemptTick, Is.EqualTo(released ? 0 : 10));
             Assert.That(
-                results.OfType<OfficerCaptureStateResult>().Count(result => !result.IsCaptured),
+                results.OfType<OfficerCaptureChangedResult>().Count(result => !result.IsCaptured),
                 Is.EqualTo(released ? 1 : 0)
             );
             if (released)
@@ -529,7 +531,7 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.AreEqual(
                 released,
-                results.OfType<OfficerCaptureStateResult>().Count(result => !result.IsCaptured)
+                results.OfType<OfficerCaptureChangedResult>().Count(result => !result.IsCaptured)
             );
             Assert.IsTrue(otherCaptive.IsCaptured);
         }

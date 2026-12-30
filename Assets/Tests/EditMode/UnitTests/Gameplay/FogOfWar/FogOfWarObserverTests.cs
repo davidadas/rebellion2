@@ -89,7 +89,7 @@ namespace Rebellion.Tests.Gameplay
             _observer.ProcessResults(
                 new[]
                 {
-                    new BombardmentResult
+                    new BombardmentCompletedResult
                     {
                         Planet = _coruscant,
                         PlanetDestroyed = true,
@@ -289,7 +289,7 @@ namespace Rebellion.Tests.Gameplay
             _observer.ProcessResults(
                 new GameResult[]
                 {
-                    new OfficerCaptureStateResult
+                    new OfficerCaptureChangedResult
                     {
                         TargetOfficer = captive,
                         IsCaptured = false,
@@ -1305,7 +1305,7 @@ namespace Rebellion.Tests.Gameplay
             _observer.ProcessResults(
                 new GameResult[]
                 {
-                    new PlanetaryAssaultResult
+                    new PlanetaryAssaultCompletedResult
                     {
                         Planet = _coruscant,
                         AttackingFleets = new List<Fleet> { fleet },
@@ -1381,7 +1381,7 @@ namespace Rebellion.Tests.Gameplay
             _observer.ProcessResults(
                 new GameResult[]
                 {
-                    new PlanetaryAssaultResult
+                    new PlanetaryAssaultCompletedResult
                     {
                         Planet = _coruscant,
                         AttackingFleets = new List<Fleet> { fleet, pending },
@@ -1422,7 +1422,7 @@ namespace Rebellion.Tests.Gameplay
             _observer.ProcessResults(
                 new GameResult[]
                 {
-                    new SpaceCombatResult
+                    new SpaceCombatCompletedResult
                     {
                         AttackerOwnerInstanceID = _alliance.InstanceID,
                         DefenderOwnerInstanceID = _empire.InstanceID,

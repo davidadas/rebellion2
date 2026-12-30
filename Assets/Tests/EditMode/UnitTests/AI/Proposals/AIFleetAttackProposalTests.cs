@@ -719,7 +719,7 @@ namespace Rebellion.Tests.AI.Fleets
 
             proposal.Execute(context);
 
-            Assert.AreEqual(1, resolvedResults.OfType<BombardmentResult>().Count());
+            Assert.AreEqual(1, resolvedResults.OfType<BombardmentCompletedResult>().Count());
             Assert.AreEqual(empire.InstanceID, target.GetOwnerInstanceID());
             Assert.AreEqual(FleetOrderStatus.Staging, fleet.Order?.Status);
             Assert.AreEqual(target.InstanceID, fleet.Order?.TargetPlanetId);
@@ -808,8 +808,8 @@ namespace Rebellion.Tests.AI.Fleets
             proposal.Execute(context);
 
             Assert.AreEqual(FleetOrderStatus.Building, fleet.Order.Status);
-            Assert.IsEmpty(context.Results.OfType<BombardmentResult>());
-            Assert.IsEmpty(context.Results.OfType<PlanetaryAssaultResult>());
+            Assert.IsEmpty(context.Results.OfType<BombardmentCompletedResult>());
+            Assert.IsEmpty(context.Results.OfType<PlanetaryAssaultCompletedResult>());
         }
 
         [Test]
@@ -846,8 +846,8 @@ namespace Rebellion.Tests.AI.Fleets
             proposal.Execute(context);
 
             Assert.IsEmpty(published);
-            PlanetaryAssaultResult assault = context
-                .Results.OfType<PlanetaryAssaultResult>()
+            PlanetaryAssaultCompletedResult assault = context
+                .Results.OfType<PlanetaryAssaultCompletedResult>()
                 .Single();
             Assert.IsTrue(assault.Success);
             Assert.AreSame(

@@ -241,7 +241,7 @@ namespace Rebellion.Tests.Game.Missions
                 new SequenceRNG(intValues: new[] { 0, 0, 99 }, doubleValues: new[] { 0.0 })
             );
 
-            Assert.AreEqual(1, results.OfType<OfficerInjuredResult>().Count());
+            Assert.AreEqual(1, results.OfType<OfficerInjuryChangedResult>().Count());
             Assert.IsEmpty(results.OfType<OfficerAssassinatedResult>());
             Assert.IsFalse(target.IsKilled);
             Assert.AreEqual(firstRating, firstAssassin.GetBaseRating(SkillRating.Combat));
@@ -351,8 +351,8 @@ namespace Rebellion.Tests.Game.Missions
             List<GameResult> results = mission.ResolveObjective(game, new FixedRNG(0.0));
 
             Assert.IsTrue(
-                results.Any(r => r is OfficerInjuredResult),
-                "Should produce OfficerInjuredResult before kill"
+                results.Any(r => r is OfficerInjuryChangedResult),
+                "Should produce OfficerInjuryChangedResult before kill"
             );
 
             OfficerAssassinatedResult killed = results.OfType<OfficerAssassinatedResult>().Single();
@@ -408,8 +408,8 @@ namespace Rebellion.Tests.Game.Missions
             Assert.IsFalse(target.IsKilled, "Target should survive when kill check fails");
             Assert.Greater(target.InjuryPoints, 0, "Target should have injury points");
             Assert.IsTrue(
-                results.Any(r => r is OfficerInjuredResult),
-                "Should produce OfficerInjuredResult"
+                results.Any(r => r is OfficerInjuryChangedResult),
+                "Should produce OfficerInjuryChangedResult"
             );
             Assert.IsFalse(
                 results.Any(r => r is OfficerKilledResult),
@@ -454,7 +454,7 @@ namespace Rebellion.Tests.Game.Missions
 
             List<GameResult> results = mission.ResolveObjective(game, new FixedRNG(0));
 
-            Assert.IsNotEmpty(results.OfType<OfficerInjuredResult>());
+            Assert.IsNotEmpty(results.OfType<OfficerInjuryChangedResult>());
             Assert.IsEmpty(results.OfType<OfficerKilledResult>());
             Assert.AreEqual(
                 MissionOutcome.Failed,

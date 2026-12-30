@@ -157,7 +157,7 @@ internal static class EventScriptDescriptions
                 "Checks this event when a faction falls short on maintenance.",
             ("HeadquartersLost", _) =>
                 "Checks this event when a faction's headquarters is captured, neutralized, or destroyed.",
-            ("ResearchOrdered", _) =>
+            ("ResearchAdvanced", _) =>
                 "Checks this event when a faction's research advances. You can watch for a specific technology.",
             ("MissionStarted", _) =>
                 "Checks this event when a mission starts. A team sent to a distant target is still on its way.",
@@ -165,12 +165,12 @@ internal static class EventScriptDescriptions
                 "Checks this event when a mission ends. You can choose an outcome or require someone to have taken part.",
             ("Participants", _) =>
                 "Matches a mission when at least one participant fits any of the rules here.",
-            ("OfficerCaptureState", _) =>
+            ("OfficerCaptureChanged", _) =>
                 "Checks this event when an officer is taken prisoner or released. You can choose which change to watch for.",
             ("OfficerKilled", _) =>
                 "Checks this event when an officer dies. You can choose a specific officer.",
-            ("OfficerInjured", _) =>
-                "Checks this event when an officer is injured. You can use the severity elsewhere in the event.",
+            ("OfficerInjuryChanged", _) =>
+                "Checks this event when an officer is injured or fully recovers. Recovery has severity zero.",
             ("OfficerRecruited", _) =>
                 "Checks this event when an officer is recruited. You can watch for a specific recruit.",
             ("ForceRankChanged", _) =>
@@ -181,26 +181,28 @@ internal static class EventScriptDescriptions
                 "Checks this event when an officer takes, changes or leaves a command. Choose None for the new rank to watch for relief from command.",
             ("HasOfficerRank", _) =>
                 "Checks the officer's current command rank. None means the officer has no command.",
-            ("ForceDiscovery", _) =>
-                "Checks this event when an officer discovers a Force user or is discovered as one.",
+            ("ForceDiscoveryChanged", _) =>
+                "Checks this event when an officer starts searching for Force users or a Force user is discovered.",
             ("UnitOwnershipChanged", _) =>
                 "Checks this event when a unit changes factions. You can choose the old or new owner.",
-            ("GameObjectCreated", _) =>
-                "Checks this event when a unit is created. You can choose a specific unit to watch for.",
-            ("GameObjectDestroyed", _) =>
+            ("UnitQueuedForProduction", _) =>
+                "Checks this event when a unit enters a production queue.",
+            ("UnitDestroyed", _) =>
                 "Checks this event when a unit is destroyed. You can watch for a cause such as sabotage.",
             ("UnitArrived", _) =>
                 "Checks this event when a unit finishes traveling. You can choose where it must arrive.",
-            ("SpaceCombat", _) =>
+            ("SpaceCombatCompleted", _) =>
                 "Checks this event after a space battle. You can watch for a particular winner.",
-            ("Bombardment", _) =>
+            ("BombardmentCompleted", _) =>
                 "Checks this event after bombardment. You can watch for whether the planet was destroyed.",
-            ("PlanetaryAssault", _) =>
+            ("PlanetaryAssaultCompleted", _) =>
                 "Checks this event after a planetary assault. You can watch for success, failure, or shields blocking the assault.",
-            ("Duel", _) =>
+            ("DuelCompleted", _) =>
                 "Checks this event after a duel. You can choose which officers must take part.",
-            ("ManufacturingDeployed", _) =>
-                "Checks this event when a newly built unit is deployed. You can choose where it must be deployed.",
+            ("ManufacturingQueueEmptied", _) =>
+                "Checks this event when a production queue becomes empty.",
+            ("ManufacturingOrderPlaced", _) =>
+                "Checks this event when a manufacturing order is placed. Location is the intended destination.",
 
             ("Bind", "TriggerArgumentBindingType") =>
                 "Gives something from the trigger a name so you can use it in later blocks.",

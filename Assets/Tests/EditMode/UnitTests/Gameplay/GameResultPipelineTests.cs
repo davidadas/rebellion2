@@ -66,7 +66,7 @@ namespace Rebellion.Tests.Gameplay
             _pipeline.ProcessResults(
                 new GameResult[]
                 {
-                    new PlanetaryAssaultResult(),
+                    new PlanetaryAssaultCompletedResult(),
                     new HeadquartersCapturedResult(),
                     new VictoryResult(),
                 },
@@ -169,7 +169,7 @@ namespace Rebellion.Tests.Gameplay
             pipeline.ProcessResults(
                 new[]
                 {
-                    new OfficerInjuredResult { Officer = officer, Severity = 1 },
+                    new OfficerInjuryChangedResult { Officer = officer, Severity = 1 },
                 }
             );
 
@@ -242,7 +242,7 @@ namespace Rebellion.Tests.Gameplay
             _pipeline.BombardmentCompleted += _ => calls.Add("bombardment");
 
             _pipeline.ProcessImmediate(
-                new[] { new BombardmentResult { SourceEventInstanceID = "authored" } }
+                new[] { new BombardmentCompletedResult { SourceEventInstanceID = "authored" } }
             );
 
             CollectionAssert.AreEqual(new[] { "results", "bombardment" }, calls);
@@ -304,7 +304,7 @@ namespace Rebellion.Tests.Gameplay
         [Test]
         public void ProcessResults_AutomaticDelivery_NotifiesExactlyOnce()
         {
-            ManufacturingIdleResult source = ConfigureAutomaticMessage();
+            ManufacturingQueueEmptiedResult source = ConfigureAutomaticMessage();
             List<MessageDeliveredResult> observed = new List<MessageDeliveredResult>();
             _pipeline.MessageDelivered += observed.Add;
 
@@ -320,7 +320,7 @@ namespace Rebellion.Tests.Gameplay
         [Test]
         public void ProcessResults_MixedDeliveries_NotifiesDirectThenAutomaticWithoutDuplicates()
         {
-            ManufacturingIdleResult source = ConfigureAutomaticMessage();
+            ManufacturingQueueEmptiedResult source = ConfigureAutomaticMessage();
             MessageDeliveredResult direct = DeliverDirectMessage("direct");
             List<MessageDeliveredResult> observed = new List<MessageDeliveredResult>();
             _pipeline.MessageDelivered += observed.Add;
@@ -357,7 +357,7 @@ namespace Rebellion.Tests.Gameplay
         [Test]
         public void ProcessResults_DirectDeliveryReactionCreatesAutomaticFact_NotifiesEachDeliveryOnce()
         {
-            ManufacturingIdleResult automaticSource = ConfigureAutomaticMessage();
+            ManufacturingQueueEmptiedResult automaticSource = ConfigureAutomaticMessage();
             MessageDeliveredResult direct = DeliverDirectMessage("direct");
             int observedByBus = 0;
             _bus.Subscribe<MessageDeliveredResult>(deliveries =>
@@ -381,7 +381,7 @@ namespace Rebellion.Tests.Gameplay
         [Test]
         public void ProcessResults_DirectNotificationThrows_DoesNotCreateLaterAutomaticMessage()
         {
-            ManufacturingIdleResult automaticSource = ConfigureAutomaticMessage();
+            ManufacturingQueueEmptiedResult automaticSource = ConfigureAutomaticMessage();
             MessageDeliveredResult direct = DeliverDirectMessage("direct");
             _pipeline.MessageDelivered += _ =>
                 throw new InvalidOperationException("Notification failed.");
@@ -423,7 +423,7 @@ namespace Rebellion.Tests.Gameplay
         /// Selects a minimal automatic production message without unrelated authored behavior.
         /// </summary>
         /// <returns>The factual result that produces exactly one automatic message.</returns>
-        private ManufacturingIdleResult ConfigureAutomaticMessage()
+        private ManufacturingQueueEmptiedResult ConfigureAutomaticMessage()
         {
             MessageFactory factory = new MessageFactory(
                 new[]
@@ -440,7 +440,7 @@ namespace Rebellion.Tests.Gameplay
             );
             _commands = new MessageCommands(_game, factory);
             _messages = new MessageObserver(_game, factory, _commands);
-            return new ManufacturingIdleResult
+            return new ManufacturingQueueEmptiedResult
             {
                 Faction = _recipient,
                 ManufacturingType = ManufacturingType.Ship,

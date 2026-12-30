@@ -648,7 +648,7 @@ namespace Rebellion.Tests.Gameplay.Scripting
             };
             GameEvaluationContext evaluation = new(
                 "report",
-                new DuelResult { EncounteredOfficer = first, OpposingOfficer = second },
+                new DuelCompletedResult { EncounteredOfficer = first, OpposingOfficer = second },
                 trigger
             );
             SendMessageAction action = new()
@@ -807,9 +807,9 @@ namespace Rebellion.Tests.Gameplay.Scripting
                 CaptorFactionInstanceID = "empire",
             };
 
-            OfficerCaptureStateResult result = action
+            OfficerCaptureChangedResult result = action
                 .Execute(game)
-                .OfType<OfficerCaptureStateResult>()
+                .OfType<OfficerCaptureChangedResult>()
                 .Single();
 
             Assert.IsTrue(officer.IsCaptured);
@@ -838,7 +838,7 @@ namespace Rebellion.Tests.Gameplay.Scripting
             List<GameResult> results = action.Execute(game, new FixedRandomProvider(new[] { 0.0 }));
 
             CollectionAssert.AreEqual(
-                new[] { typeof(OfficerInjuredResult), typeof(OfficerCaptureStateResult) },
+                new[] { typeof(OfficerInjuryChangedResult), typeof(OfficerCaptureChangedResult) },
                 results.Select(result => result.GetType())
             );
         }
@@ -879,9 +879,9 @@ namespace Rebellion.Tests.Gameplay.Scripting
                 CaptorFactionInstanceID = "empire",
             };
 
-            OfficerCaptureStateResult result = action
+            OfficerCaptureChangedResult result = action
                 .Execute(game)
-                .OfType<OfficerCaptureStateResult>()
+                .OfType<OfficerCaptureChangedResult>()
                 .Single();
 
             Assert.AreSame(mission, result.ParentAtCapture);
@@ -957,7 +957,7 @@ namespace Rebellion.Tests.Gameplay.Scripting
                 .GetService<GameActionCommands>()
                 .Execute(new[] { action }, evaluation);
 
-            var release = results.OfType<OfficerCaptureStateResult>().Single();
+            var release = results.OfType<OfficerCaptureChangedResult>().Single();
             Assert.AreEqual("release-1", release.SourceEventInstanceID);
             Assert.AreSame(prison, release.Context);
             Assert.AreEqual(enemy.OwnerInstanceID, release.CaptorInstanceID);
@@ -1319,9 +1319,9 @@ namespace Rebellion.Tests.Gameplay.Scripting
                 MaximumInjury = 100,
             };
 
-            OfficerInjuredResult result = action
+            OfficerInjuryChangedResult result = action
                 .Execute(game, new FixedRandomProvider(new[] { 0.49 }))
-                .OfType<OfficerInjuredResult>()
+                .OfType<OfficerInjuryChangedResult>()
                 .Single();
 
             Assert.AreEqual(50, result.Severity);
@@ -1340,13 +1340,13 @@ namespace Rebellion.Tests.Gameplay.Scripting
             evaluation.Bind("$injury", 7);
             evaluation.Bind("$officers", new ISceneNode[] { first, second });
 
-            List<OfficerInjuredResult> results = new ApplyOfficerInjuryAction
+            List<OfficerInjuryChangedResult> results = new ApplyOfficerInjuryAction
             {
                 AmountBinding = "$injury",
                 Selectors = new List<GameSelector> { new SelectBinding { Binding = "$officers" } },
             }
                 .Execute(game, new SequenceRNG(), evaluation)
-                .OfType<OfficerInjuredResult>()
+                .OfType<OfficerInjuryChangedResult>()
                 .ToList();
 
             Assert.AreEqual(7, first.InjuryPoints);
@@ -1383,13 +1383,13 @@ namespace Rebellion.Tests.Gameplay.Scripting
             GameEvaluationContext evaluation = new("healing");
             evaluation.Bind("$officer", officer);
 
-            OfficerInjuredResult result = new HealOfficerAction
+            OfficerInjuryChangedResult result = new HealOfficerAction
             {
                 Selectors = new List<GameSelector> { new SelectBinding { Binding = "$officer" } },
                 Amount = 10,
             }
                 .Execute(game, new SequenceRNG(), evaluation)
-                .OfType<OfficerInjuredResult>()
+                .OfType<OfficerInjuryChangedResult>()
                 .Single();
 
             Assert.AreEqual(0, officer.InjuryPoints);
@@ -1660,7 +1660,7 @@ namespace Rebellion.Tests.Gameplay.Scripting
             Assert.IsNull(game.GetSceneNodeByInstanceID<CapitalShip>(ship.InstanceID));
             CollectionAssert.AreEquivalent(
                 new ISceneNode[] { fleet, ship },
-                results.OfType<GameObjectDestroyedResult>().Select(result => result.DestroyedObject)
+                results.OfType<UnitDestroyedResult>().Select(result => result.DestroyedObject)
             );
         }
 
@@ -1691,7 +1691,7 @@ namespace Rebellion.Tests.Gameplay.Scripting
 
             CollectionAssert.AreEquivalent(
                 new ISceneNode[] { fleet, carrier },
-                results.OfType<GameObjectDestroyedResult>().Select(result => result.DestroyedObject)
+                results.OfType<UnitDestroyedResult>().Select(result => result.DestroyedObject)
             );
             Assert.AreSame(home.GetChildren<Fleet>().Single(), arriving.GetParent());
             Assert.AreSame(journey, arriving.Movement);
@@ -1737,7 +1737,7 @@ namespace Rebellion.Tests.Gameplay.Scripting
 
             CollectionAssert.AreEquivalent(
                 new ISceneNode[] { fleet, carrier, aboard, training },
-                results.OfType<GameObjectDestroyedResult>().Select(result => result.DestroyedObject)
+                results.OfType<UnitDestroyedResult>().Select(result => result.DestroyedObject)
             );
             Assert.AreSame(
                 building,
@@ -1775,10 +1775,7 @@ namespace Rebellion.Tests.Gameplay.Scripting
             List<GameResult> results = action.Execute(game);
             session.Results.Publish(results);
 
-            Assert.AreSame(
-                carrier,
-                results.OfType<GameObjectDestroyedResult>().Single().DestroyedObject
-            );
+            Assert.AreSame(carrier, results.OfType<UnitDestroyedResult>().Single().DestroyedObject);
             Assert.AreSame(survivor, fighter.GetParent());
             Assert.AreSame(journey, fighter.Movement);
             Assert.AreEqual(2, journey.TicksElapsed);
@@ -1810,7 +1807,7 @@ namespace Rebellion.Tests.Gameplay.Scripting
             Assert.IsNull(game.GetSceneNodeByInstanceID<Starfighter>(fighter.InstanceID));
             CollectionAssert.AreEquivalent(
                 new ISceneNode[] { carrier, fighter },
-                results.OfType<GameObjectDestroyedResult>().Select(result => result.DestroyedObject)
+                results.OfType<UnitDestroyedResult>().Select(result => result.DestroyedObject)
             );
         }
 

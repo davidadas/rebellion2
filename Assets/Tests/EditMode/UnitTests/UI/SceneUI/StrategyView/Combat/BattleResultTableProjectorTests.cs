@@ -34,12 +34,12 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
                 "Destroyed Ship"
             );
             GameFleet fleet = CreateFleet(_playerFactionId, intact, damaged);
-            SpaceCombatResult result = new SpaceCombatResult
+            SpaceCombatCompletedResult result = new SpaceCombatCompletedResult
             {
                 AttackerFleet = fleet,
                 AttackerOwnerInstanceID = _playerFactionId,
                 DefenderOwnerInstanceID = _opponentFactionId,
-                AttackerOutcome = SpaceCombatResult.SideOutcome.Withdrawn,
+                AttackerOutcome = SpaceCombatCompletedResult.SideOutcome.Withdrawn,
                 AttackingUnits =
                 {
                     Capture(intact),
@@ -93,11 +93,11 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
             UIContext context = CreateContext();
             CapitalShip ship = CreateCapitalShip("ship", _playerFactionId, "Ship");
             GameFleet fleet = CreateFleet(_playerFactionId, ship);
-            SpaceCombatResult result = new SpaceCombatResult
+            SpaceCombatCompletedResult result = new SpaceCombatCompletedResult
             {
                 AttackerFleet = fleet,
                 AttackerOwnerInstanceID = _playerFactionId,
-                AttackerOutcome = SpaceCombatResult.SideOutcome.Active,
+                AttackerOutcome = SpaceCombatCompletedResult.SideOutcome.Active,
                 AttackingUnits = { Capture(ship, damaged: true) },
                 ShipDamage =
                 {
@@ -140,11 +140,11 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
             CapitalShip carrier = CreateCapitalShip("carrier", _playerFactionId, "Carrier");
             carrier.AddTestChild(damaged);
             GameFleet fleet = CreateFleet(_playerFactionId, carrier);
-            SpaceCombatResult result = new SpaceCombatResult
+            SpaceCombatCompletedResult result = new SpaceCombatCompletedResult
             {
                 DefenderFleet = fleet,
                 DefenderOwnerInstanceID = _playerFactionId,
-                DefenderOutcome = SpaceCombatResult.SideOutcome.Withdrawn,
+                DefenderOutcome = SpaceCombatCompletedResult.SideOutcome.Withdrawn,
                 DefendingUnits =
                 {
                     Capture(damaged, damaged: true),
@@ -199,11 +199,11 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
             Planet planet = new Planet();
             planet.AddTestChild(fighter);
             fighter.SetParent(planet);
-            SpaceCombatResult result = new SpaceCombatResult
+            SpaceCombatCompletedResult result = new SpaceCombatCompletedResult
             {
                 Planet = planet,
                 DefenderOwnerInstanceID = _opponentFactionId,
-                DefenderOutcome = SpaceCombatResult.SideOutcome.Active,
+                DefenderOutcome = SpaceCombatCompletedResult.SideOutcome.Active,
                 DefendingUnits = { Capture(fighter) },
             };
             BattleResultTableProjector projector = new BattleResultTableProjector();
@@ -230,11 +230,11 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
             carrier.AddTestChild(first);
             carrier.AddTestChild(second);
             GameFleet fleet = CreateFleet(_playerFactionId, carrier);
-            SpaceCombatResult result = new SpaceCombatResult
+            SpaceCombatCompletedResult result = new SpaceCombatCompletedResult
             {
                 AttackerFleet = fleet,
                 AttackerOwnerInstanceID = _playerFactionId,
-                AttackerOutcome = SpaceCombatResult.SideOutcome.Active,
+                AttackerOutcome = SpaceCombatCompletedResult.SideOutcome.Active,
                 AttackingUnits = { Capture(first), Capture(second) },
             };
             BattleResultTableProjector projector = new BattleResultTableProjector();
@@ -268,11 +268,11 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
             carrier.AddTestChild(officer);
             carrier.AddTestChild(specialForces);
             GameFleet fleet = CreateFleet(_playerFactionId, carrier);
-            SpaceCombatResult result = new SpaceCombatResult
+            SpaceCombatCompletedResult result = new SpaceCombatCompletedResult
             {
                 DefenderFleet = fleet,
                 DefenderOwnerInstanceID = _playerFactionId,
-                DefenderOutcome = SpaceCombatResult.SideOutcome.Active,
+                DefenderOutcome = SpaceCombatCompletedResult.SideOutcome.Active,
                 DefendingUnits = { Capture(officer), Capture(specialForces) },
             };
             BattleResultTableProjector projector = new BattleResultTableProjector();
@@ -300,11 +300,11 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
             CapitalShip carrier = CreateCapitalShip("carrier", _playerFactionId, "Carrier");
             carrier.AddTestChild(officer);
             GameFleet fleet = CreateFleet(_playerFactionId, carrier);
-            SpaceCombatResult result = new SpaceCombatResult
+            SpaceCombatCompletedResult result = new SpaceCombatCompletedResult
             {
                 DefenderFleet = fleet,
                 DefenderOwnerInstanceID = _playerFactionId,
-                DefenderOutcome = SpaceCombatResult.SideOutcome.Active,
+                DefenderOutcome = SpaceCombatCompletedResult.SideOutcome.Active,
                 DefendingUnits = { Capture(officer) },
             };
             BattleResultTableProjector projector = new BattleResultTableProjector();
@@ -336,7 +336,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
                 "Destroyed Training Facility",
                 BuildingType.TrainingFacility
             );
-            BombardmentResult result = new BombardmentResult
+            BombardmentCompletedResult result = new BombardmentCompletedResult
             {
                 AttackerOwnerInstanceID = _playerFactionId,
                 DefenderOwnerInstanceID = _opponentFactionId,
@@ -379,7 +379,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
             );
             operational.ManufacturingStatus = ManufacturingStatus.Complete;
             destroyed.ManufacturingStatus = ManufacturingStatus.Complete;
-            PlanetaryAssaultResult result = new PlanetaryAssaultResult
+            PlanetaryAssaultCompletedResult result = new PlanetaryAssaultCompletedResult
             {
                 AttackerOwnerInstanceID = _playerFactionId,
                 DefenderOwnerInstanceID = _opponentFactionId,
@@ -413,7 +413,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
 
             BattleResultTableRenderData table = projector.Project(
                 CreateContext(),
-                BattleResultPresentation.Create(new SpaceCombatResult()),
+                BattleResultPresentation.Create(new SpaceCombatCompletedResult()),
                 "unknown",
                 BattleResultCategory.CapitalShips
             );
@@ -430,10 +430,10 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
             UIContext context = CreateContext();
             Officer officer = CreateOfficer("captured", _playerFactionId, "Captured Officer");
             officer.IsCaptured = true;
-            SpaceCombatResult result = new SpaceCombatResult
+            SpaceCombatCompletedResult result = new SpaceCombatCompletedResult
             {
                 AttackerOwnerInstanceID = _playerFactionId,
-                AttackerOutcome = SpaceCombatResult.SideOutcome.Active,
+                AttackerOutcome = SpaceCombatCompletedResult.SideOutcome.Active,
                 AttackingUnits = { Capture(officer) },
             };
             officer.DisplayName = "Renamed Officer";
@@ -481,10 +481,10 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
                 };
             if (authored)
                 officer.ArtworkLayerOrder = new List<GameplayArtworkLayer>(order);
-            SpaceCombatResult result = new()
+            SpaceCombatCompletedResult result = new()
             {
                 AttackerOwnerInstanceID = _playerFactionId,
-                AttackerOutcome = SpaceCombatResult.SideOutcome.Withdrawn,
+                AttackerOutcome = SpaceCombatCompletedResult.SideOutcome.Withdrawn,
                 AttackingUnits = { Capture(officer) },
             };
             officer.ArtworkLayerOrder?.Reverse();
@@ -517,10 +517,10 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Combat
             UIContext context = CreateContext();
             CapitalShip ship = CreateCapitalShip("ship", _playerFactionId, "Ship");
             ship.ArtworkLayerOrder = new List<GameplayArtworkLayer> { GameplayArtworkLayer.Damage };
-            SpaceCombatResult result = new()
+            SpaceCombatCompletedResult result = new()
             {
                 AttackerOwnerInstanceID = _playerFactionId,
-                AttackerOutcome = SpaceCombatResult.SideOutcome.Active,
+                AttackerOutcome = SpaceCombatCompletedResult.SideOutcome.Active,
                 AttackingUnits = { Capture(ship, damaged: true) },
             };
             BattleResultPresentation presentation = saved

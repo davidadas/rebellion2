@@ -68,8 +68,8 @@ namespace Rebellion.Tactical
         private bool _userPaused;
         private bool _directCommandsSuspended;
         private int _moviePauses;
-        private readonly SpaceCombatResult.SideOutcome[] _outcomes =
-            new SpaceCombatResult.SideOutcome[2];
+        private readonly SpaceCombatCompletedResult.SideOutcome[] _outcomes =
+            new SpaceCombatCompletedResult.SideOutcome[2];
 
         public IReadOnlyList<CombatUnit> Units { get; }
         public IReadOnlyList<TacticalCombatGroup> Groups { get; }
@@ -95,8 +95,8 @@ namespace Rebellion.Tactical
         public bool IsComplete { get; private set; }
         public bool IsArriving => _arrival?.IsComplete == false;
         public bool WasRestored { get; }
-        public SpaceCombatResult.BattleOutcome Winner { get; private set; } =
-            SpaceCombatResult.BattleOutcome.Draw;
+        public SpaceCombatCompletedResult.BattleOutcome Winner { get; private set; } =
+            SpaceCombatCompletedResult.BattleOutcome.Draw;
         public bool IsPaused
         {
             get => _userPaused || _moviePauses > 0;

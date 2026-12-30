@@ -106,14 +106,14 @@ namespace Rebellion.Tests.Game.GameEvents
           <SelectSpecialForces InstanceID=""SPECIAL_FORCES""/>
         </Participants>
       </MissionStarted>
-      <Duel SourceEventInstanceID=""SELECTED_DUEL"">
+      <DuelCompleted SourceEventInstanceID=""SELECTED_DUEL"">
         <Bindings>
           <Bind Argument=""EncounteredParticipant"" As=""$participant""/>
           <Bind Argument=""OpposingParticipant"" As=""$opponent""/>
           <Bind Argument=""EncounteredParticipantDefeated"" As=""$participantDefeated""/>
           <Bind Argument=""OpposingParticipantDefeated"" As=""$opponentDefeated""/>
         </Bindings>
-      </Duel>
+      </DuelCompleted>
     </Triggers>
     <Actions>
       <TriggerDuel>
@@ -495,12 +495,12 @@ namespace Rebellion.Tests.Game.GameEvents
   <GameEvent>
     <InstanceID>EVENT</InstanceID>
     <Triggers>
-      <ManufacturingDeployed>
+      <ManufacturingOrderPlaced>
         <Bindings>
           <Bind Argument=""DeployedObject"" As=""unit""/>
           <Bind Argument=""Location"" As=""location""/>
         </Bindings>
-      </ManufacturingDeployed>
+      </ManufacturingOrderPlaced>
     </Triggers>
   </GameEvent>
 </GameEvents>";
@@ -517,7 +517,7 @@ namespace Rebellion.Tests.Game.GameEvents
   <GameEvent>
     <InstanceID>EVENT</InstanceID>
     <Triggers>
-      <ManufacturingDeployed As=""production""/>
+      <ManufacturingOrderPlaced As=""production""/>
     </Triggers>
   </GameEvent>
 </GameEvents>";

@@ -180,7 +180,7 @@ namespace Rebellion.Gameplay
             Planet planet = _queries.ResolveCombatPlanet(decision);
             List<Fleet> attackers = _queries.GetFleets(decision.AttackerFleetInstanceIDs);
             List<Fleet> defenders = _queries.GetFleets(decision.DefenderFleetInstanceIDs);
-            SpaceCombatResult result = BuildRetreatResult(
+            SpaceCombatCompletedResult result = BuildRetreatResult(
                 decision,
                 true,
                 attackers,
@@ -205,7 +205,7 @@ namespace Rebellion.Gameplay
             );
             if (attackerPlan == null || defenderPlan == null)
                 return null;
-            result.Winner = SpaceCombatResult.BattleOutcome.Draw;
+            result.Winner = SpaceCombatCompletedResult.BattleOutcome.Draw;
             result.AttackerRetreatPlanetInstanceID = attackerPlan.GetRetreatPlanetInstanceID();
             result.DefenderRetreatPlanetInstanceID = defenderPlan.GetRetreatPlanetInstanceID();
             result.Events = ApplyCombatResult(
@@ -218,7 +218,7 @@ namespace Rebellion.Gameplay
             List<GameResult> results = new() { result };
             results.AddRange(
                 result.Events.Where(resultEvent =>
-                    resultEvent is GameObjectDestroyedResult or BlockadeChangedResult
+                    resultEvent is UnitDestroyedResult or BlockadeChangedResult
                 )
             );
             ClearCombatFlags(decision);

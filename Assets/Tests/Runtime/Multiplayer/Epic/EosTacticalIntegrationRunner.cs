@@ -1204,7 +1204,7 @@ namespace Rebellion.Tests.MultiplayerIntegration
         /// Counts the coordinator's already committed campaign-result notification.
         /// </summary>
         /// <param name="result">The real local campaign result.</param>
-        private void HandleCoordinatorResult(SpaceCombatResult result) =>
+        private void HandleCoordinatorResult(SpaceCombatCompletedResult result) =>
             _report.coordinatorResults++;
 
         /// <summary>
@@ -1212,7 +1212,7 @@ namespace Rebellion.Tests.MultiplayerIntegration
         /// </summary>
         /// <param name="results">The completed gameplay reaction wave published by the current result bus.</param>
         private void HandleResolvedResults(IReadOnlyList<GameResult> results) =>
-            _report.results += results.Count(result => result is SpaceCombatResult);
+            _report.results += results.Count(result => result is SpaceCombatCompletedResult);
 
         /// <summary>
         /// Counts the normal completed campaign day.

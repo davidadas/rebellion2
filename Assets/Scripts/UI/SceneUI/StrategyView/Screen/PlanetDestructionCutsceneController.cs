@@ -58,7 +58,7 @@ public sealed class PlanetDestructionCutsceneController : IDisposable
         )
             return;
 
-        foreach (BombardmentResult result in results.OfType<BombardmentResult>())
+        foreach (BombardmentCompletedResult result in results.OfType<BombardmentCompletedResult>())
         {
             if (
                 !result.PlanetDestroyed

@@ -31,19 +31,17 @@ namespace Rebellion.Tests.ContentEditor.EventScript
         public void ScalarFields_DeprecatedTrigger_ExposesFiltersWithoutOfferingLegacyName()
         {
             var element = XElement.Parse(
-                "<GameEvent><Triggers><DuelCompleted FirstOfficerInstanceID='pilot'/></Triggers></GameEvent>"
+                "<GameEvent><Triggers><UnitCreated UnitInstanceID='pilot'/></Triggers></GameEvent>"
             );
             var draft = new EventScriptAuthoring(catalog, element);
             var triggers = element.Element("Triggers");
-            var duel = triggers.Element("DuelCompleted");
+            var unit = triggers.Element("UnitCreated");
             var choices = catalog.Fields(draft.TypeOf(triggers)).Select(field => field.Name);
-            CollectionAssert.Contains(choices, "Duel");
-            CollectionAssert.DoesNotContain(choices, "DuelCompleted");
-            var officer = draft
-                .ScalarFields(duel)
-                .Single(field => field.Name == "FirstOfficerInstanceID");
-            Assert.AreEqual("pilot", EventScriptAuthoring.ReadValue(duel, officer));
-            Assert.AreEqual("DuelCompleted", duel.Name.LocalName);
+            CollectionAssert.Contains(choices, "UnitQueuedForProduction");
+            CollectionAssert.DoesNotContain(choices, "UnitCreated");
+            var id = draft.ScalarFields(unit).Single(field => field.Name == "UnitInstanceID");
+            Assert.AreEqual("pilot", EventScriptAuthoring.ReadValue(unit, id));
+            Assert.AreEqual("UnitCreated", unit.Name.LocalName);
         }
 
         [Test]
@@ -198,12 +196,12 @@ namespace Rebellion.Tests.ContentEditor.EventScript
             );
             EventScriptField triggers = catalog.Child(catalog.EventType, "Triggers");
             draft.SetActivation(triggers, catalog.Child(triggers.Type, "UnitArrived"));
-            draft.SetActivation(triggers, catalog.Child(triggers.Type, "GameObjectCreated"));
+            draft.SetActivation(triggers, catalog.Child(triggers.Type, "UnitQueuedForProduction"));
 
             GameEvent result = Deserialize(draft);
             Assert.That(
                 result.Triggers.Select(item => item.Contract.Name),
-                Is.EqualTo(new[] { "UnitArrived", "GameObjectCreated" })
+                Is.EqualTo(new[] { "UnitArrived", "UnitQueuedForProduction" })
             );
             Assert.That(result.Bindings.Single().As, Is.EqualTo("roll"));
         }

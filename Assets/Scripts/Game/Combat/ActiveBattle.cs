@@ -158,7 +158,7 @@ namespace Rebellion.Game.Combat
             public float StationCharge { get; set; }
             public bool StationDeparted { get; set; }
             public bool DirectCommandsSuspended { get; set; }
-            public SpaceCombatResult.BattleOutcome Winner { get; set; }
+            public SpaceCombatCompletedResult.BattleOutcome Winner { get; set; }
             public float? EndingMillisecondsRemaining { get; set; }
             public BriefingState Briefing { get; set; }
             public SelectionState Selection { get; set; }
@@ -234,7 +234,7 @@ namespace Rebellion.Game.Combat
             [PersistableCollectionItem(Name = "GroupID")]
             public List<int> FighterCategoryGroupIDs { get; set; } = new();
 
-            public SpaceCombatResult.SideOutcome Outcome { get; set; }
+            public SpaceCombatCompletedResult.SideOutcome Outcome { get; set; }
 
             /// <summary>
             /// Records a ship's weapon bucket in the original deployment order.

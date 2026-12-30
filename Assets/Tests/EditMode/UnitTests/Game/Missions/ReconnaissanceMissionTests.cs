@@ -407,7 +407,7 @@ namespace Rebellion.Tests.Game.Missions
             List<GameResult> results = system.ProcessMissionTick(game);
 
             Assert.IsFalse(enemyPlanet.WasVisitedBy("empire"));
-            Assert.IsTrue(results.OfType<GameObjectDestroyedResult>().Any());
+            Assert.IsTrue(results.OfType<UnitDestroyedResult>().Any());
             Assert.AreEqual(
                 MissionOutcome.Foiled,
                 results.OfType<MissionCompletedResult>().Single().Outcome

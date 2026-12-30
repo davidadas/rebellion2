@@ -826,7 +826,7 @@ fixed officer pair or a `Combatants` selector collection, but not both.
 </TriggerDuel>
 ```
 
-The duel produces a result consumed by the typed [`Duel`](Triggers.md#duel) trigger.
+The duel produces a result consumed by the typed [`DuelCompleted`](Triggers.md#duelcompleted) trigger.
 
 ### PlayVideo
 
@@ -847,13 +847,11 @@ Updates the images used to present an officer.
 
 **Required options**
 
-Supply exactly one of `OfficerInstanceID` for a specific officer or `OfficerBinding`
-for an officer selected by the event. See [combining command and Force ranks](Triggers.md#combining-command-and-force-ranks)
-for an example that uses the officer from either trigger.
+- Officer source **[Required]:** Provide exactly one:
+  - `OfficerInstanceID`: The `InstanceID` of the officer whose images change.
+  - `OfficerBinding`: A binding that resolves to that officer.
 
-A unit binding may also refer to a regiment or another non-officer. In that case
-the selected action list containing the image change is skipped. Use an `If`
-branch to handle other units separately.
+If the binding resolves to a non-officer, the game skips the selected action list containing the image change.
 
 **Optional options**
 

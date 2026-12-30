@@ -77,7 +77,7 @@ namespace Rebellion.Tests.Gameplay.Scripting
         public void Constructor_TriggerArgument_ExposesOnlyAuthoredValue()
         {
             Officer officer = new Officer { InstanceID = "luke" };
-            DuelResult result = new DuelResult { EncounteredOfficer = officer };
+            DuelCompletedResult result = new DuelCompletedResult { EncounteredOfficer = officer };
             GameTrigger trigger = new GameTrigger("Duel")
             {
                 Bindings = new List<GameBinding>

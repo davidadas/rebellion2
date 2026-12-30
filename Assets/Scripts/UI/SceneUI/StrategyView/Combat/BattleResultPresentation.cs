@@ -56,9 +56,9 @@ internal abstract class BattleResultPresentation
     {
         return result switch
         {
-            SpaceCombatResult spaceCombat => new SpaceCombatPresentation(spaceCombat),
-            BombardmentResult bombardment => new BombardmentPresentation(bombardment),
-            PlanetaryAssaultResult assault => new PlanetaryAssaultPresentation(assault),
+            SpaceCombatCompletedResult spaceCombat => new SpaceCombatPresentation(spaceCombat),
+            BombardmentCompletedResult bombardment => new BombardmentPresentation(bombardment),
+            PlanetaryAssaultCompletedResult assault => new PlanetaryAssaultPresentation(assault),
             null => throw new ArgumentNullException(nameof(result)),
             _ => throw new ArgumentException("Unsupported battle result.", nameof(result)),
         };
@@ -135,8 +135,8 @@ internal abstract class BattleResultPresentation
         string battlePlanetInstanceId,
         string attackerOwnerInstanceId,
         string defenderOwnerInstanceId,
-        SpaceCombatResult.SideOutcome attackerOutcome,
-        SpaceCombatResult.SideOutcome defenderOutcome,
+        SpaceCombatCompletedResult.SideOutcome attackerOutcome,
+        SpaceCombatCompletedResult.SideOutcome defenderOutcome,
         string attackerRetreatPlanetInstanceId,
         string defenderRetreatPlanetInstanceId
     )
@@ -146,10 +146,12 @@ internal abstract class BattleResultPresentation
         if (!attacker && !defender)
             return null;
 
-        SpaceCombatResult.SideOutcome outcome = attacker ? attackerOutcome : defenderOutcome;
-        if (outcome == SpaceCombatResult.SideOutcome.Destroyed)
+        SpaceCombatCompletedResult.SideOutcome outcome = attacker
+            ? attackerOutcome
+            : defenderOutcome;
+        if (outcome == SpaceCombatCompletedResult.SideOutcome.Destroyed)
             return null;
-        if (outcome != SpaceCombatResult.SideOutcome.Withdrawn)
+        if (outcome != SpaceCombatCompletedResult.SideOutcome.Withdrawn)
             return battlePlanetInstanceId;
 
         return attacker ? attackerRetreatPlanetInstanceId : defenderRetreatPlanetInstanceId;
@@ -165,20 +167,21 @@ internal abstract class BattleResultPresentation
     internal static string GetSummaryImagePath(
         UIContext uiContext,
         BattleAlertWindowTheme theme,
-        SpaceCombatResult result
+        SpaceCombatCompletedResult result
     )
     {
         if (
             theme == null
             || result == null
-            || result.Winner == SpaceCombatResult.BattleOutcome.Draw
+            || result.Winner == SpaceCombatCompletedResult.BattleOutcome.Draw
         )
             return theme?.ResultSummaryImagePath;
 
-        CombatSide? losingSide = SpaceCombatResult.OpposingSide(result.WinningSide);
+        CombatSide? losingSide = SpaceCombatCompletedResult.OpposingSide(result.WinningSide);
         if (
             losingSide.HasValue
-            && result.GetOutcome(losingSide.Value) == SpaceCombatResult.SideOutcome.Withdrawn
+            && result.GetOutcome(losingSide.Value)
+                == SpaceCombatCompletedResult.SideOutcome.Withdrawn
         )
         {
             return FirstNonBlank(
@@ -219,7 +222,7 @@ internal abstract class BattleResultPresentation
     /// <returns>The configured victory artwork path.</returns>
     private static string GetVictoryImagePath(
         UIContext uiContext,
-        SpaceCombatResult result,
+        SpaceCombatCompletedResult result,
         CombatSide side
     )
     {
@@ -238,7 +241,7 @@ internal abstract class BattleResultPresentation
     /// <returns>The configured defeated artwork path.</returns>
     private static string GetDefeatedImagePath(
         UIContext uiContext,
-        SpaceCombatResult result,
+        SpaceCombatCompletedResult result,
         CombatSide side
     )
     {
@@ -253,7 +256,7 @@ internal abstract class BattleResultPresentation
     /// </summary>
     private sealed class SpaceCombatPresentation : BattleResultPresentation
     {
-        private readonly SpaceCombatResult result;
+        private readonly SpaceCombatCompletedResult result;
 
         internal override BattleResultCategory DefaultCategory => BattleResultCategory.CapitalShips;
 
@@ -291,7 +294,7 @@ internal abstract class BattleResultPresentation
         /// Creates a space-combat presentation adapter.
         /// </summary>
         /// <param name="result">The completed space-combat result.</param>
-        internal SpaceCombatPresentation(SpaceCombatResult result)
+        internal SpaceCombatPresentation(SpaceCombatCompletedResult result)
         {
             this.result = result ?? throw new ArgumentNullException(nameof(result));
         }
@@ -308,7 +311,10 @@ internal abstract class BattleResultPresentation
                 return null;
 
             CombatSide? playerSide = result.GetSideForOwner(playerFactionId);
-            if (!playerSide.HasValue || result.Winner == SpaceCombatResult.BattleOutcome.Draw)
+            if (
+                !playerSide.HasValue
+                || result.Winner == SpaceCombatCompletedResult.BattleOutcome.Draw
+            )
                 return FirstNonBlank(theme.ResultDrawMusicPath, theme.ResultMusicPath);
 
             return result.WinningSide == playerSide.Value
@@ -369,7 +375,7 @@ internal abstract class BattleResultPresentation
     /// </summary>
     private sealed class BombardmentPresentation : BattleResultPresentation
     {
-        private readonly BombardmentResult result;
+        private readonly BombardmentCompletedResult result;
 
         internal override BattleResultCategory DefaultCategory => BattleResultCategory.CapitalShips;
 
@@ -390,7 +396,7 @@ internal abstract class BattleResultPresentation
         /// Creates an orbital-bombardment presentation adapter.
         /// </summary>
         /// <param name="result">The completed bombardment result.</param>
-        internal BombardmentPresentation(BombardmentResult result)
+        internal BombardmentPresentation(BombardmentCompletedResult result)
         {
             this.result = result ?? throw new ArgumentNullException(nameof(result));
         }
@@ -444,7 +450,7 @@ internal abstract class BattleResultPresentation
     /// </summary>
     private sealed class PlanetaryAssaultPresentation : BattleResultPresentation
     {
-        private readonly PlanetaryAssaultResult result;
+        private readonly PlanetaryAssaultCompletedResult result;
 
         internal override BattleResultCategory DefaultCategory => BattleResultCategory.Troops;
 
@@ -465,7 +471,7 @@ internal abstract class BattleResultPresentation
         /// Creates a planetary-assault presentation adapter.
         /// </summary>
         /// <param name="result">The completed planetary-assault result.</param>
-        internal PlanetaryAssaultPresentation(PlanetaryAssaultResult result)
+        internal PlanetaryAssaultPresentation(PlanetaryAssaultCompletedResult result)
         {
             this.result = result ?? throw new ArgumentNullException(nameof(result));
         }
@@ -695,20 +701,22 @@ internal abstract class BattleResultPresentation
         /// <returns>The requested space summary image path.</returns>
         private string GetSpaceSummaryImagePath(UIContext uiContext, BattleAlertWindowTheme theme)
         {
-            if (report.Winner == SpaceCombatResult.BattleOutcome.Draw)
+            if (report.Winner == SpaceCombatCompletedResult.BattleOutcome.Draw)
                 return theme?.ResultSummaryImagePath;
 
             CombatSide losingSide =
-                report.Winner == SpaceCombatResult.BattleOutcome.Attacker
+                report.Winner == SpaceCombatCompletedResult.BattleOutcome.Attacker
                     ? CombatSide.Defender
                     : CombatSide.Attacker;
-            if (GetOutcome(report, losingSide) == SpaceCombatResult.SideOutcome.Withdrawn)
+            if (GetOutcome(report, losingSide) == SpaceCombatCompletedResult.SideOutcome.Withdrawn)
             {
                 return FirstNonBlank(
                     GetParticipantImagePath(uiContext, losingSide, victorious: false),
                     GetParticipantImagePath(
                         uiContext,
-                        SpaceCombatResult.GetWinningSide(report.Winner).GetValueOrDefault(),
+                        SpaceCombatCompletedResult
+                            .GetWinningSide(report.Winner)
+                            .GetValueOrDefault(),
                         victorious: true
                     ),
                     theme?.ResultSummaryImagePath
@@ -718,7 +726,7 @@ internal abstract class BattleResultPresentation
             return FirstNonBlank(
                 GetParticipantImagePath(
                     uiContext,
-                    SpaceCombatResult.GetWinningSide(report.Winner).GetValueOrDefault(),
+                    SpaceCombatCompletedResult.GetWinningSide(report.Winner).GetValueOrDefault(),
                     victorious: true
                 ),
                 theme?.ResultSummaryImagePath
@@ -775,12 +783,12 @@ internal abstract class BattleResultPresentation
         /// <param name="report">The report.</param>
         /// <param name="side">The side.</param>
         /// <returns>The requested outcome.</returns>
-        private static SpaceCombatResult.SideOutcome GetOutcome(
+        private static SpaceCombatCompletedResult.SideOutcome GetOutcome(
             CombatReport report,
             CombatSide side
         )
         {
-            return SpaceCombatResult.SelectOutcome(
+            return SpaceCombatCompletedResult.SelectOutcome(
                 side,
                 report.AttackerOutcome,
                 report.DefenderOutcome

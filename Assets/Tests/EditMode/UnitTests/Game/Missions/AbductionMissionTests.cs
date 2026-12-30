@@ -320,14 +320,14 @@ namespace Rebellion.Tests.Game.Missions
                 mission.IncrementProgress();
             List<GameResult> results = mission.ResolveObjective(game, new FixedRNG(0.0));
 
-            OfficerCaptureStateResult captured = results
-                .OfType<OfficerCaptureStateResult>()
+            OfficerCaptureChangedResult captured = results
+                .OfType<OfficerCaptureChangedResult>()
                 .FirstOrDefault();
-            Assert.IsNotNull(captured, "Should return OfficerCaptureStateResult on success");
+            Assert.IsNotNull(captured, "Should return OfficerCaptureChangedResult on success");
             Assert.AreEqual("target", captured.TargetOfficer.InstanceID);
             Assert.AreSame(officer, captured.CapturingUnit);
             Assert.IsNotEmpty(
-                results.OfType<OfficerInjuredResult>(),
+                results.OfType<OfficerInjuryChangedResult>(),
                 "A successful injury roll should injure the target before capture"
             );
         }
@@ -357,9 +357,9 @@ namespace Rebellion.Tests.Game.Missions
 
             List<GameResult> results = mission.ResolveObjective(game, new FixedRNG(0));
 
-            Assert.IsNotEmpty(results.OfType<OfficerInjuredResult>());
+            Assert.IsNotEmpty(results.OfType<OfficerInjuryChangedResult>());
             Assert.IsNotEmpty(results.OfType<OfficerKilledResult>());
-            Assert.IsEmpty(results.OfType<OfficerCaptureStateResult>());
+            Assert.IsEmpty(results.OfType<OfficerCaptureChangedResult>());
             Assert.IsFalse(target.IsCaptured);
             Assert.AreEqual(
                 MissionOutcome.Success,
@@ -396,8 +396,8 @@ namespace Rebellion.Tests.Game.Missions
                 new SequenceRNG(intValues: new[] { 50 }, doubleValues: new[] { 0.0 })
             );
 
-            Assert.IsEmpty(results.OfType<OfficerInjuredResult>());
-            Assert.IsNotEmpty(results.OfType<OfficerCaptureStateResult>());
+            Assert.IsEmpty(results.OfType<OfficerInjuryChangedResult>());
+            Assert.IsNotEmpty(results.OfType<OfficerCaptureChangedResult>());
             Assert.IsTrue(target.IsCaptured);
         }
 
@@ -428,7 +428,7 @@ namespace Rebellion.Tests.Game.Missions
                 new SequenceRNG(intValues: new[] { 50 }, doubleValues: new[] { 0.0 })
             );
 
-            Assert.AreEqual(1, results.OfType<OfficerCaptureStateResult>().Count());
+            Assert.AreEqual(1, results.OfType<OfficerCaptureChangedResult>().Count());
             Assert.IsTrue(target.IsCaptured);
             Assert.AreEqual(firstCombat + 1, officer.GetBaseRating(SkillRating.Combat));
             Assert.AreEqual(secondCombat, secondOfficer.GetBaseRating(SkillRating.Combat));

@@ -422,7 +422,7 @@ namespace Rebellion.Tests.Gameplay
                 Is.True
             );
             Assert.That(pending.AttackerHasResponded || pending.DefenderHasResponded, Is.False);
-            SpaceCombatResult result = retreat
+            SpaceCombatCompletedResult result = retreat
                 ? _session.Tick.ResolveCombatRetreat(_faction.InstanceID)
                 : _session.Tick.ResolveCombat(autoResolve: true);
             Assert.That(result, Is.Not.Null);
@@ -722,7 +722,7 @@ namespace Rebellion.Tests.Gameplay
                 TestGameData.Create(game.Config, gameEvents: new[] { current })
             );
 
-            session.Results.Publish(new GameObjectCreatedResult());
+            session.Results.Publish(new UnitQueuedForProductionResult());
 
             Assert.AreEqual(2, game.EventRuntime.GetVariable("value"));
         }
@@ -916,7 +916,7 @@ namespace Rebellion.Tests.Gameplay
             _session.Pipeline.HeadquartersLost += result => loss = result;
             _session.Pipeline.VictoryDeclared += result => victory = result;
 
-            BombardmentResult bombardment = DestroyPlanet(_planet, destroyer);
+            BombardmentCompletedResult bombardment = DestroyPlanet(_planet, destroyer);
 
             Assert.IsTrue(bombardment.PlanetDestroyed);
             Assert.IsTrue(bombardment.HeadquartersDestroyed);
@@ -1026,7 +1026,7 @@ namespace Rebellion.Tests.Gameplay
             HeadquartersLostResult loss = null;
             _session.Pipeline.HeadquartersLost += result => loss = result;
 
-            BombardmentResult bombardment = DestroyPlanet(_planet, attacker);
+            BombardmentCompletedResult bombardment = DestroyPlanet(_planet, attacker);
 
             CollectionAssert.Contains(bombardment.DestroyedBuildings, headquarters);
             Assert.AreSame(headquarters, ((HeadquartersDestroyedResult)loss).Headquarters);
@@ -1078,7 +1078,7 @@ namespace Rebellion.Tests.Gameplay
             _session.Pipeline.HeadquartersLost += result => loss = result;
             _session.Pipeline.VictoryDeclared += result => victory = result;
 
-            BombardmentResult bombardment = _session
+            BombardmentCompletedResult bombardment = _session
                 .GetService<BombardmentCommands>()
                 .TryExecute(new[] { fleet }, _planet, BombardmentType.Military);
 
@@ -1123,7 +1123,7 @@ namespace Rebellion.Tests.Gameplay
             VictoryResult victory = null;
             _session.Pipeline.VictoryDeclared += result => victory = result;
 
-            BombardmentResult bombardment = _session
+            BombardmentCompletedResult bombardment = _session
                 .GetService<BombardmentCommands>()
                 .TryExecute(new[] { fleet }, _planet, type);
 
@@ -1485,8 +1485,8 @@ namespace Rebellion.Tests.Gameplay
         [TestCase(typeof(BlockadeChangedResult), false)]
         [TestCase(typeof(PlanetOwnershipChangedResult), true)]
         [TestCase(typeof(PlanetOwnershipChangedResult), false)]
-        [TestCase(typeof(BombardmentResult), true)]
-        [TestCase(typeof(BombardmentResult), false)]
+        [TestCase(typeof(BombardmentCompletedResult), true)]
+        [TestCase(typeof(BombardmentCompletedResult), false)]
         public void Tick_MobileHeadquartersDestinationLost_DivertsOrReportsSendingEvent(
             Type cause,
             bool canReturn
@@ -1519,7 +1519,7 @@ namespace Rebellion.Tests.Gameplay
             if (!canReturn)
                 _planet.EnergyCapacity = 0;
 
-            if (cause == typeof(BombardmentResult))
+            if (cause == typeof(BombardmentCompletedResult))
             {
                 Assert.IsTrue(DestroyPlanet(destination, attacker).PlanetDestroyed);
             }
@@ -2003,12 +2003,12 @@ namespace Rebellion.Tests.Gameplay
             };
 
             _session.Results.Publish(
-                new SpaceCombatResult
+                new SpaceCombatCompletedResult
                 {
                     AttackerOwnerInstanceID = _faction.InstanceID,
                     DefenderOwnerInstanceID = opponent.InstanceID,
-                    AttackerOutcome = SpaceCombatResult.SideOutcome.Active,
-                    DefenderOutcome = SpaceCombatResult.SideOutcome.Destroyed,
+                    AttackerOutcome = SpaceCombatCompletedResult.SideOutcome.Active,
+                    DefenderOutcome = SpaceCombatCompletedResult.SideOutcome.Destroyed,
                     DefendingUnits = new List<CombatUnitSnapshot> { destroyedShip },
                 }
             );
@@ -2121,7 +2121,7 @@ namespace Rebellion.Tests.Gameplay
             IReadOnlyList<GameResult> resolvedResults = null;
             session.Pipeline.ResultsResolved += results => resolvedResults = results;
 
-            BombardmentResult result = session
+            BombardmentCompletedResult result = session
                 .GetService<BombardmentCommands>()
                 .TryExecute(new[] { fleet }, target, BombardmentType.Civilian);
 
@@ -2205,14 +2205,14 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsFalse(inactiveOfficer.IsEnabled);
             CollectionAssert.DoesNotContain(
                 results
-                    .OfType<GameObjectDestroyedResult>()
+                    .OfType<UnitDestroyedResult>()
                     .Select(result => result.DestroyedObject)
                     .ToList(),
                 activeOfficer
             );
             CollectionAssert.DoesNotContain(
                 results
-                    .OfType<GameObjectDestroyedResult>()
+                    .OfType<UnitDestroyedResult>()
                     .Select(result => result.DestroyedObject)
                     .ToList(),
                 inactiveOfficer
@@ -2260,7 +2260,7 @@ namespace Rebellion.Tests.Gameplay
             );
             Assert.IsFalse(
                 results
-                    .OfType<GameObjectDestroyedResult>()
+                    .OfType<UnitDestroyedResult>()
                     .Any(result => ReferenceEquals(result.DestroyedObject, officer))
             );
         }
@@ -2297,7 +2297,7 @@ namespace Rebellion.Tests.Gameplay
             );
             CollectionAssert.Contains(
                 results
-                    .OfType<GameObjectDestroyedResult>()
+                    .OfType<UnitDestroyedResult>()
                     .Select(result => result.DestroyedObject)
                     .ToList(),
                 officer
@@ -2898,7 +2898,7 @@ namespace Rebellion.Tests.Gameplay
             manager.Tick.ProcessTick();
             Assert.IsTrue(manager.GetService<SpaceCombatCommands>().HasPendingDecision);
 
-            SpaceCombatResult result = manager.Tick.ResolveCombat(autoResolve: true);
+            SpaceCombatCompletedResult result = manager.Tick.ResolveCombat(autoResolve: true);
             game.MoveNode(attacker, origin);
             GalaxyMap view = fogQueries.BuildFactionView(alliance);
             Planet rememberedBattlePlanet = view.GetChildren<PlanetSector>()
@@ -3092,9 +3092,9 @@ namespace Rebellion.Tests.Gameplay
                 game,
                 CreateMessageDefinition(MessageResultType.OfficerInjured, MessageType.Mission)
             );
-            List<OfficerInjuredResult> injuries = new List<OfficerInjuredResult>();
+            List<OfficerInjuryChangedResult> injuries = new List<OfficerInjuryChangedResult>();
             manager.Pipeline.ResultsResolved += results =>
-                injuries.AddRange(results.OfType<OfficerInjuredResult>());
+                injuries.AddRange(results.OfType<OfficerInjuryChangedResult>());
 
             manager.Tick.ProcessTick();
 
@@ -3341,7 +3341,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsFalse(ship.GetChildren<Officer>().Contains(officer));
             Assert.IsNull(officer.Movement);
             Assert.Greater(officer.NextEscapeAttemptTick, tick);
-            Assert.AreEqual(1, resolved.OfType<OfficerCaptureStateResult>().Count());
+            Assert.AreEqual(1, resolved.OfType<OfficerCaptureChangedResult>().Count());
             Assert.AreEqual(
                 MissionOutcome.Foiled,
                 resolved.OfType<MissionCompletedResult>().Single().Outcome
@@ -3362,7 +3362,7 @@ namespace Rebellion.Tests.Gameplay
 
             session.Tick.ProcessTick();
             Assert.AreEqual(tick, session.Game.CurrentTick);
-            Assert.AreEqual(1, resolved.OfType<OfficerCaptureStateResult>().Count());
+            Assert.AreEqual(1, resolved.OfType<OfficerCaptureChangedResult>().Count());
         }
 
         /// <summary>
@@ -3395,12 +3395,12 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual("rebels", officer.CaptorInstanceID);
             Assert.AreSame(planet, officer.GetParent());
             Assert.IsFalse(ship.GetChildren<Officer>().Contains(officer));
-            Assert.AreEqual(1, resolved.OfType<OfficerCaptureStateResult>().Count());
+            Assert.AreEqual(1, resolved.OfType<OfficerCaptureChangedResult>().Count());
             Assert.IsEmpty(
                 session
                     .GetService<MovementCommands>()
                     .TakePendingResults()
-                    .OfType<OfficerCaptureStateResult>()
+                    .OfType<OfficerCaptureChangedResult>()
             );
             Assert.IsEmpty(game.GetSceneNodesByType<Mission>());
         }
@@ -3435,7 +3435,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreSame(custodyPlanet, officer.GetParent());
             Assert.IsTrue(
                 resolved
-                    .OfType<OfficerCaptureStateResult>()
+                    .OfType<OfficerCaptureChangedResult>()
                     .Any(result => result.TargetOfficer == officer && result.IsCaptured == true)
             );
         }
@@ -3552,10 +3552,10 @@ namespace Rebellion.Tests.Gameplay
             game.AttachNode(ship, fleet);
             game.AttachNode(regiment, ship);
             GameSession manager = TestGameData.CreateSession(game);
-            IReadOnlyList<PlanetaryAssaultResult> observedResults = null;
+            IReadOnlyList<PlanetaryAssaultCompletedResult> observedResults = null;
             manager.Pipeline.PlanetaryAssaultsResolved += results => observedResults = results;
 
-            PlanetaryAssaultResult result = manager
+            PlanetaryAssaultCompletedResult result = manager
                 .GetService<PlanetaryAssaultCommands>()
                 .TryExecute(new[] { fleet }, planet);
 
@@ -4013,7 +4013,9 @@ namespace Rebellion.Tests.Gameplay
                 }
 
                 Assert.IsTrue(loadedManager.GetService<SpaceCombatCommands>().HasPendingDecision);
-                SpaceCombatResult result = loadedManager.Tick.ResolveCombat(autoResolve: true);
+                SpaceCombatCompletedResult result = loadedManager.Tick.ResolveCombat(
+                    autoResolve: true
+                );
                 HashSet<string> participatingShipIds = result
                     .AttackingUnits.Concat(result.DefendingUnits)
                     .Select(unit => unit.Unit)
@@ -4665,9 +4667,10 @@ namespace Rebellion.Tests.Gameplay
                 ConstructionCost = 1,
             };
             int creations = 0;
-            using IDisposable subscription = _session.Results.Subscribe<GameObjectCreatedResult>(
-                results => creations += results.Count
-            );
+            using IDisposable subscription =
+                _session.Results.Subscribe<UnitQueuedForProductionResult>(results =>
+                    creations += results.Count
+                );
 
             Task<bool> command = _session.ExecuteCommandAsync(() =>
                 _session.GetService<ManufacturingCommands>().Enqueue(_planet, item, _planet)
@@ -4684,7 +4687,7 @@ namespace Rebellion.Tests.Gameplay
             );
             int replayedCreations = 0;
             using IDisposable restoredSubscription =
-                recovered.Results.Subscribe<GameObjectCreatedResult>(results =>
+                recovered.Results.Subscribe<UnitQueuedForProductionResult>(results =>
                     replayedCreations += results.Count
                 );
             recovered.Tick.ProcessTick();
@@ -4741,9 +4744,10 @@ namespace Rebellion.Tests.Gameplay
                 OwnerInstanceID = _faction.InstanceID,
                 ConstructionCost = 1,
             };
-            using IDisposable subscription = _session.Results.Subscribe<GameObjectCreatedResult>(
-                _ => throw new InvalidOperationException("reaction failed")
-            );
+            using IDisposable subscription =
+                _session.Results.Subscribe<UnitQueuedForProductionResult>(_ =>
+                    throw new InvalidOperationException("reaction failed")
+                );
 
             Task<bool> command = _session.ExecuteCommandAsync(() =>
                 _session.GetService<ManufacturingCommands>().Enqueue(_planet, item, _planet)
@@ -4995,7 +4999,7 @@ namespace Rebellion.Tests.Gameplay
         /// <param name="planet">The target planet.</param>
         /// <param name="attacker">The faction firing the superlaser.</param>
         /// <returns>The bombardment result.</returns>
-        private BombardmentResult DestroyPlanet(Planet planet, Faction attacker)
+        private BombardmentCompletedResult DestroyPlanet(Planet planet, Faction attacker)
         {
             Fleet fleet = CreateCombatFleet(
                 _game,

@@ -328,10 +328,10 @@ namespace Rebellion.Tests.Game.Missions
                 mission.IncrementProgress();
             List<GameResult> results = mission.ResolveObjective(game, new FixedRNG(0.0));
 
-            OfficerCaptureStateResult captureState = results
-                .OfType<OfficerCaptureStateResult>()
+            OfficerCaptureChangedResult captureState = results
+                .OfType<OfficerCaptureChangedResult>()
                 .FirstOrDefault();
-            Assert.IsNotNull(captureState, "Should emit OfficerCaptureStateResult on rescue");
+            Assert.IsNotNull(captureState, "Should emit OfficerCaptureChangedResult on rescue");
             Assert.AreEqual("captive", captureState.TargetOfficer.InstanceID);
             Assert.IsFalse(captureState.IsCaptured, "IsCaptured should be false on release");
         }

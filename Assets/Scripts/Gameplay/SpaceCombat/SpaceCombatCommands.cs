@@ -300,7 +300,7 @@ namespace Rebellion.Gameplay
                 throw new InvalidOperationException(
                     "The tactical encounter is not ready to commit."
                 );
-            SpaceCombatResult result = BindTacticalResult(session.CaptureResult());
+            SpaceCombatCompletedResult result = BindTacticalResult(session.CaptureResult());
             SpaceCombatWithdrawalResolver.ReconcileTacticalDepartures(result);
             return ImportTacticalResult(result, session.ImmediateResultRequested);
         }
@@ -313,7 +313,7 @@ namespace Rebellion.Gameplay
         /// <returns>The applied campaign result and its resulting domain events.</returns>
         public List<GameResult> CompleteNetworkTacticalCombat(
             string battleID,
-            SpaceCombatResult captured
+            SpaceCombatCompletedResult captured
         )
         {
             if (!TryCompleteNetworkTacticalCombat(battleID, captured, out List<GameResult> results))
@@ -332,7 +332,7 @@ namespace Rebellion.Gameplay
         /// <returns>Whether the final outcome was validated and committed.</returns>
         public bool TryCompleteNetworkTacticalCombat(
             string battleID,
-            SpaceCombatResult captured,
+            SpaceCombatCompletedResult captured,
             out List<GameResult> results
         )
         {
@@ -344,7 +344,7 @@ namespace Rebellion.Gameplay
                 || !string.Equals(ActiveTacticalBattleID, battleID, StringComparison.Ordinal)
             )
                 return false;
-            SpaceCombatResult result;
+            SpaceCombatCompletedResult result;
             IReadOnlyList<(ISceneNode Node, ContainerNode Parent)> recoveryMoves;
             try
             {
@@ -374,8 +374,8 @@ namespace Rebellion.Gameplay
         /// <param name="captured">The authoritative set of final unit states.</param>
         /// <param name="validateNetwork">Whether peer data requires network admission checks.</param>
         /// <returns>The result whose units are resolved against the campaign.</returns>
-        private SpaceCombatResult BindTacticalResult(
-            SpaceCombatResult captured,
+        private SpaceCombatCompletedResult BindTacticalResult(
+            SpaceCombatCompletedResult captured,
             bool validateNetwork = false
         )
         {
@@ -386,13 +386,16 @@ namespace Rebellion.Gameplay
                 || captured.WithdrawnUnitInstanceIDs == null
                 || validateNetwork
                     && (
-                        !Enum.IsDefined(typeof(SpaceCombatResult.BattleOutcome), captured.Winner)
+                        !Enum.IsDefined(
+                            typeof(SpaceCombatCompletedResult.BattleOutcome),
+                            captured.Winner
+                        )
                         || !Enum.IsDefined(
-                            typeof(SpaceCombatResult.SideOutcome),
+                            typeof(SpaceCombatCompletedResult.SideOutcome),
                             captured.AttackerOutcome
                         )
                         || !Enum.IsDefined(
-                            typeof(SpaceCombatResult.SideOutcome),
+                            typeof(SpaceCombatCompletedResult.SideOutcome),
                             captured.DefenderOutcome
                         )
                     )
@@ -429,7 +432,7 @@ namespace Rebellion.Gameplay
                     "The tactical result does not cover the captured roster."
                 );
 
-            SpaceCombatResult result = new()
+            SpaceCombatCompletedResult result = new()
             {
                 AttackerOwnerInstanceID = _pendingDecision.AttackerOwnerInstanceID,
                 DefenderOwnerInstanceID = _pendingDecision.DefenderOwnerInstanceID,
@@ -591,7 +594,7 @@ namespace Rebellion.Gameplay
         /// <param name="recoveryMoves">The landings already validated for a network outcome.</param>
         /// <returns>The final campaign result and its resulting domain events.</returns>
         private List<GameResult> ImportTacticalResult(
-            SpaceCombatResult result,
+            SpaceCombatCompletedResult result,
             bool immediateResult,
             IReadOnlyList<(ISceneNode Node, ContainerNode Parent)> recoveryMoves = null
         )
@@ -673,14 +676,14 @@ namespace Rebellion.Gameplay
                 result.DefenderRetreatPlanetInstanceID = defenderPlan.GetRetreatPlanetInstanceID();
                 if (
                     !attackerPlan.CanWithdraw
-                    && result.AttackerOutcome == SpaceCombatResult.SideOutcome.Withdrawn
+                    && result.AttackerOutcome == SpaceCombatCompletedResult.SideOutcome.Withdrawn
                 )
-                    result.AttackerOutcome = SpaceCombatResult.SideOutcome.Destroyed;
+                    result.AttackerOutcome = SpaceCombatCompletedResult.SideOutcome.Destroyed;
                 if (
                     !defenderPlan.CanWithdraw
-                    && result.DefenderOutcome == SpaceCombatResult.SideOutcome.Withdrawn
+                    && result.DefenderOutcome == SpaceCombatCompletedResult.SideOutcome.Withdrawn
                 )
-                    result.DefenderOutcome = SpaceCombatResult.SideOutcome.Destroyed;
+                    result.DefenderOutcome = SpaceCombatCompletedResult.SideOutcome.Destroyed;
                 if (airborne.Count != 0)
                 {
                     RecoverAirborneFighters(
@@ -710,7 +713,7 @@ namespace Rebellion.Gameplay
             result.AttackingUnits = encounter.AttackingUnits;
             result.DefendingUnits = encounter.DefendingUnits;
             IEnumerable<ISceneNode> destroyed = result
-                .Events.OfType<GameObjectDestroyedResult>()
+                .Events.OfType<UnitDestroyedResult>()
                 .Select(destruction => destruction.DestroyedObject)
                 .OfType<ISceneNode>();
             IEnumerable<ISceneNode> damaged = result
@@ -733,7 +736,7 @@ namespace Rebellion.Gameplay
             results.AddRange(
                 result.Events.Where(item =>
                     item
-                        is GameObjectDestroyedResult
+                        is UnitDestroyedResult
                             or BlockadeChangedResult
                             or CapitalShipRepairedResult
                 )
@@ -751,17 +754,17 @@ namespace Rebellion.Gameplay
         /// <param name="airborne">Squadrons that still need their final placement.</param>
         /// <param name="deferredDestructions">Destroyed launch carriers still holding campaign references to airborne fighters.</param>
         /// <returns>The single result spanning both resolution phases.</returns>
-        private SpaceCombatResult ResolveImmediateTacticalContinuation(
+        private SpaceCombatCompletedResult ResolveImmediateTacticalContinuation(
             SpaceCombatDecision decision,
-            SpaceCombatResult tactical,
+            SpaceCombatCompletedResult tactical,
             bool wasBlockaded,
             List<GameResult> events,
             HashSet<Starfighter> airborne,
             IReadOnlyList<ShipDamageResult> deferredDestructions
         )
         {
-            SpaceCombatResult result = ResolveFleetEncounter(decision, airborne)
-                .OfType<SpaceCombatResult>()
+            SpaceCombatCompletedResult result = ResolveFleetEncounter(decision, airborne)
+                .OfType<SpaceCombatCompletedResult>()
                 .SingleOrDefault();
             List<Fleet> attackers = _queries.GetFleets(decision.AttackerFleetInstanceIDs);
             List<Fleet> defenders = _queries.GetFleets(decision.DefenderFleetInstanceIDs);
@@ -805,7 +808,7 @@ namespace Rebellion.Gameplay
         /// <param name="defenderPlan">The defending withdrawal plan when available.</param>
         /// <param name="events">The combat events receiving the carrier placements.</param>
         private void RecoverAirborneFighters(
-            SpaceCombatResult result,
+            SpaceCombatCompletedResult result,
             ISet<Starfighter> airborne,
             IReadOnlyList<Fleet> attackers,
             IReadOnlyList<Fleet> defenders,
@@ -922,8 +925,8 @@ namespace Rebellion.Gameplay
         /// <param name="result">The automatic continuation's result.</param>
         /// <param name="tactical">The previously imported tactical losses.</param>
         private static void MergeTacticalLosses(
-            SpaceCombatResult result,
-            SpaceCombatResult tactical
+            SpaceCombatCompletedResult result,
+            SpaceCombatCompletedResult tactical
         )
         {
             Dictionary<CapitalShip, ShipDamageResult> ships = result.ShipDamage.ToDictionary(
@@ -975,7 +978,7 @@ namespace Rebellion.Gameplay
         /// Records the carriers that actually hold the surviving squadrons at the end of combat.
         /// </summary>
         /// <param name="result">The result spanning the tactical battle and its automatic continuation.</param>
-        private void RecordFinalFighterRecovery(SpaceCombatResult result)
+        private void RecordFinalFighterRecovery(SpaceCombatCompletedResult result)
         {
             HashSet<Starfighter> independentDepartures = result
                 .FighterRecovery.Where(recovery => recovery.DepartedIndependently)
@@ -1186,7 +1189,7 @@ namespace Rebellion.Gameplay
             List<Fleet> retreatingFleets = attackerRetreated ? attackerFleets : defenderFleets;
             List<Fleet> opposingFleets = attackerRetreated ? defenderFleets : attackerFleets;
 
-            SpaceCombatResult result = BuildRetreatResult(
+            SpaceCombatCompletedResult result = BuildRetreatResult(
                 decision,
                 attackerRetreated,
                 attackerFleets,
@@ -1221,7 +1224,7 @@ namespace Rebellion.Gameplay
             results.Add(result);
             results.AddRange(
                 result.Events.Where(resultEvent =>
-                    resultEvent is GameObjectDestroyedResult or BlockadeChangedResult
+                    resultEvent is UnitDestroyedResult or BlockadeChangedResult
                 )
             );
             ClearCombatFlags(decision);
@@ -1237,7 +1240,7 @@ namespace Rebellion.Gameplay
         /// <param name="defenderFleets">The defending fleets.</param>
         /// <param name="planet">The combat location.</param>
         /// <returns>The withdrawal combat result.</returns>
-        private SpaceCombatResult BuildRetreatResult(
+        private SpaceCombatCompletedResult BuildRetreatResult(
             SpaceCombatDecision decision,
             bool attackerRetreated,
             IReadOnlyList<Fleet> attackerFleets,
@@ -1247,7 +1250,7 @@ namespace Rebellion.Gameplay
         {
             Fleet attacker = SpaceCombatQueries.GetRepresentativeFleet(attackerFleets);
             Fleet defender = SpaceCombatQueries.GetRepresentativeFleet(defenderFleets);
-            SpaceCombatResult result = new SpaceCombatResult
+            SpaceCombatCompletedResult result = new SpaceCombatCompletedResult
             {
                 AttackerFleet = attacker,
                 DefenderFleet = defender,
@@ -1256,14 +1259,14 @@ namespace Rebellion.Gameplay
                 Planet = planet,
                 PlanetOwnerInstanceID = planet.OwnerInstanceID,
                 Winner = attackerRetreated
-                    ? SpaceCombatResult.BattleOutcome.Defender
-                    : SpaceCombatResult.BattleOutcome.Attacker,
+                    ? SpaceCombatCompletedResult.BattleOutcome.Defender
+                    : SpaceCombatCompletedResult.BattleOutcome.Attacker,
                 AttackerOutcome = attackerRetreated
-                    ? SpaceCombatResult.SideOutcome.Withdrawn
-                    : SpaceCombatResult.SideOutcome.Active,
+                    ? SpaceCombatCompletedResult.SideOutcome.Withdrawn
+                    : SpaceCombatCompletedResult.SideOutcome.Active,
                 DefenderOutcome = attackerRetreated
-                    ? SpaceCombatResult.SideOutcome.Active
-                    : SpaceCombatResult.SideOutcome.Withdrawn,
+                    ? SpaceCombatCompletedResult.SideOutcome.Active
+                    : SpaceCombatCompletedResult.SideOutcome.Withdrawn,
                 Tick = _game.CurrentTick,
             };
 
@@ -1362,7 +1365,7 @@ namespace Rebellion.Gameplay
             List<GameResult> results = new List<GameResult>();
             List<Fleet> attackerFleets = _queries.GetFleets(decision.AttackerFleetInstanceIDs);
             List<Fleet> defenderFleets = _queries.GetFleets(decision.DefenderFleetInstanceIDs);
-            SpaceCombatResult combatResult = null;
+            SpaceCombatCompletedResult combatResult = null;
 
             try
             {
@@ -1386,7 +1389,7 @@ namespace Rebellion.Gameplay
                 results.Add(combatResult);
                 results.AddRange(
                     combatResult.Events.Where(resultEvent =>
-                        resultEvent is GameObjectDestroyedResult or BlockadeChangedResult
+                        resultEvent is UnitDestroyedResult or BlockadeChangedResult
                     )
                 );
             }
@@ -1400,7 +1403,7 @@ namespace Rebellion.Gameplay
         /// <param name="result">The encounter result to update.</param>
         /// <param name="decision">The combat decision identifying both sides.</param>
         private void UpdateCombatEncounterResultOutcomes(
-            SpaceCombatResult result,
+            SpaceCombatCompletedResult result,
             SpaceCombatDecision decision
         )
         {
@@ -1448,16 +1451,18 @@ namespace Rebellion.Gameplay
         /// Aligns the encounter winner with the sides that remain active after resolution.
         /// </summary>
         /// <param name="result">The encounter result to update.</param>
-        private static void UpdateCombatEncounterWinner(SpaceCombatResult result)
+        private static void UpdateCombatEncounterWinner(SpaceCombatCompletedResult result)
         {
-            bool attackerActive = result.AttackerOutcome == SpaceCombatResult.SideOutcome.Active;
-            bool defenderActive = result.DefenderOutcome == SpaceCombatResult.SideOutcome.Active;
+            bool attackerActive =
+                result.AttackerOutcome == SpaceCombatCompletedResult.SideOutcome.Active;
+            bool defenderActive =
+                result.DefenderOutcome == SpaceCombatCompletedResult.SideOutcome.Active;
             if (attackerActive == defenderActive)
                 return;
 
             result.Winner = attackerActive
-                ? SpaceCombatResult.BattleOutcome.Attacker
-                : SpaceCombatResult.BattleOutcome.Defender;
+                ? SpaceCombatCompletedResult.BattleOutcome.Attacker
+                : SpaceCombatCompletedResult.BattleOutcome.Defender;
         }
 
         /// <summary>
@@ -1470,21 +1475,21 @@ namespace Rebellion.Gameplay
         /// <param name="resolvedOutcome">The outcome recorded by the tactical resolver.</param>
         /// <returns>The outcome and the first retreat planet identifier when known.</returns>
         private static (
-            SpaceCombatResult.SideOutcome Outcome,
+            SpaceCombatCompletedResult.SideOutcome Outcome,
             string RetreatPlanetInstanceID
         ) GetCombatSideOutcome(
             IReadOnlyList<Fleet> fleets,
             IReadOnlyList<Starfighter> fighters,
             string ownerInstanceId,
             Planet battlePlanet,
-            SpaceCombatResult.SideOutcome resolvedOutcome
+            SpaceCombatCompletedResult.SideOutcome resolvedOutcome
         )
         {
-            if (resolvedOutcome == SpaceCombatResult.SideOutcome.Destroyed)
-                return (SpaceCombatResult.SideOutcome.Destroyed, null);
+            if (resolvedOutcome == SpaceCombatCompletedResult.SideOutcome.Destroyed)
+                return (SpaceCombatCompletedResult.SideOutcome.Destroyed, null);
 
             if (SpaceCombatQueries.HasActiveSpaceUnits(fleets, battlePlanet, ownerInstanceId))
-                return (SpaceCombatResult.SideOutcome.Active, null);
+                return (SpaceCombatCompletedResult.SideOutcome.Active, null);
 
             bool inTransit = false;
             bool hasPlanet = false;
@@ -1498,15 +1503,18 @@ namespace Rebellion.Gameplay
                     retreatPlanet ??= planet;
 
                 if (retreatPlanet != null && (battlePlanet != null || inTransit))
-                    return (SpaceCombatResult.SideOutcome.Withdrawn, retreatPlanet.InstanceID);
+                    return (
+                        SpaceCombatCompletedResult.SideOutcome.Withdrawn,
+                        retreatPlanet.InstanceID
+                    );
             }
 
             if (inTransit)
-                return (SpaceCombatResult.SideOutcome.Withdrawn, null);
+                return (SpaceCombatCompletedResult.SideOutcome.Withdrawn, null);
             return (
                 hasPlanet
-                    ? SpaceCombatResult.SideOutcome.Active
-                    : SpaceCombatResult.SideOutcome.Destroyed,
+                    ? SpaceCombatCompletedResult.SideOutcome.Active
+                    : SpaceCombatCompletedResult.SideOutcome.Destroyed,
                 null
             );
         }
@@ -1535,7 +1543,7 @@ namespace Rebellion.Gameplay
         /// <param name="defenderFleets">Defending fleets.</param>
         /// <param name="airborne">Squadrons continuing an interactive battle.</param>
         /// <returns>The applied combat result, or null when the encounter is no longer valid.</returns>
-        private SpaceCombatResult ResolveCombat(
+        private SpaceCombatCompletedResult ResolveCombat(
             SpaceCombatDecision decision,
             IReadOnlyList<Fleet> attackerFleets,
             IReadOnlyList<Fleet> defenderFleets,
@@ -1549,7 +1557,7 @@ namespace Rebellion.Gameplay
                 return null;
             }
 
-            SpaceCombatResult result = ResolveSpace(
+            SpaceCombatCompletedResult result = ResolveSpace(
                 attackerFleets,
                 defenderFleets,
                 decision.AttackerOwnerInstanceID,
@@ -1588,7 +1596,7 @@ namespace Rebellion.Gameplay
         /// <param name="events">The committed combat events receiving these losses.</param>
         /// <returns>True when at least one destroyed ship can leave an empty fleet behind.</returns>
         private bool ApplyUnreservedTacticalWithdrawalLosses(
-            SpaceCombatResult result,
+            SpaceCombatCompletedResult result,
             SpaceCombatWithdrawalPlan attackerPlan,
             SpaceCombatWithdrawalPlan defenderPlan,
             List<GameResult> events
@@ -1631,7 +1639,7 @@ namespace Rebellion.Gameplay
         /// <param name="plan">The reserved withdrawal plan.</param>
         /// <param name="events">The committed combat events.</param>
         private void CompleteFighterWithdrawal(
-            SpaceCombatResult result,
+            SpaceCombatCompletedResult result,
             SpaceCombatWithdrawalPlan plan,
             List<GameResult> events
         )
@@ -1720,7 +1728,7 @@ namespace Rebellion.Gameplay
         /// <param name="defenderWithdrawalPlan">Receives the defending side's reserved withdrawal.</param>
         /// <param name="airborne">Squadrons continuing an interactive battle.</param>
         /// <returns>The combat result with winner, per-ship damage, and fighter losses.</returns>
-        private SpaceCombatResult ResolveSpace(
+        private SpaceCombatCompletedResult ResolveSpace(
             IReadOnlyList<Fleet> attackerFleets,
             IReadOnlyList<Fleet> defenderFleets,
             string attackerOwnerInstanceId,
@@ -1795,7 +1803,7 @@ namespace Rebellion.Gameplay
             SpaceCombatCommandModifiers defenderCommand = CreateCommandModifiers(
                 defenderCommandOfficers
             );
-            SpaceCombatResult result = _autoResolver.Resolve(
+            SpaceCombatCompletedResult result = _autoResolver.Resolve(
                 attackerShips,
                 attackerFighters,
                 defenderShips,
@@ -1835,7 +1843,7 @@ namespace Rebellion.Gameplay
             result.Tick = tick;
             HashSet<ISceneNode> tacticallyWithdrawnUnits = result.WithdrawnUnits.ToHashSet();
             attackerWithdrawalPlan =
-                result.AttackerOutcome == SpaceCombatResult.SideOutcome.Withdrawn
+                result.AttackerOutcome == SpaceCombatCompletedResult.SideOutcome.Withdrawn
                     ? _withdrawalResolver.ResolveAutomaticWithdrawal(
                         result,
                         attackerFleets,
@@ -1847,7 +1855,7 @@ namespace Rebellion.Gameplay
                     )
                     : new SpaceCombatWithdrawalPlan();
             defenderWithdrawalPlan =
-                result.DefenderOutcome == SpaceCombatResult.SideOutcome.Withdrawn
+                result.DefenderOutcome == SpaceCombatCompletedResult.SideOutcome.Withdrawn
                     ? _withdrawalResolver.ResolveAutomaticWithdrawal(
                         result,
                         defenderFleets,
@@ -2147,7 +2155,7 @@ namespace Rebellion.Gameplay
         /// <param name="airborne">Squadrons continuing an interactive battle.</param>
         /// <returns>Events generated from ship damage and destruction.</returns>
         private List<GameResult> ApplyCombatResult(
-            SpaceCombatResult result,
+            SpaceCombatCompletedResult result,
             IReadOnlyList<Fleet> attackerFleets,
             IReadOnlyList<Fleet> defenderFleets,
             SpaceCombatWithdrawalPlan attackerWithdrawalPlan,
@@ -2198,7 +2206,7 @@ namespace Rebellion.Gameplay
         /// <param name="recoveryMoves">The landings already validated for a network outcome.</param>
         /// <returns>The fighter destruction and placement results.</returns>
         private List<GameResult> ApplyFighterResults(
-            SpaceCombatResult result,
+            SpaceCombatCompletedResult result,
             IReadOnlyList<(ISceneNode Node, ContainerNode Parent)> recoveryMoves = null
         )
         {
@@ -2218,7 +2226,7 @@ namespace Rebellion.Gameplay
         /// <param name="planet">The campaign planet holding the battle.</param>
         /// <returns>The ordered parent changes.</returns>
         private IReadOnlyList<(ISceneNode Node, ContainerNode Parent)> PlanFighterRecovery(
-            SpaceCombatResult result,
+            SpaceCombatCompletedResult result,
             Planet planet
         ) =>
             _movement.PlanStarfighterRecovery(
@@ -2247,7 +2255,7 @@ namespace Rebellion.Gameplay
         /// <param name="defenderFleets">The defending fleets to clean up.</param>
         /// <returns>The ship damage and destruction events.</returns>
         private List<GameResult> ApplyShipResults(
-            SpaceCombatResult result,
+            SpaceCombatCompletedResult result,
             IReadOnlyList<Fleet> attackerFleets,
             IReadOnlyList<Fleet> defenderFleets
         )
@@ -2267,7 +2275,7 @@ namespace Rebellion.Gameplay
         /// <param name="events">The committed unit events receiving departure and blockade events.</param>
         /// <returns>The complete combat event collection.</returns>
         private List<GameResult> CompleteCombatResult(
-            SpaceCombatResult result,
+            SpaceCombatCompletedResult result,
             SpaceCombatWithdrawalPlan attackerWithdrawalPlan,
             SpaceCombatWithdrawalPlan defenderWithdrawalPlan,
             bool wasBlockaded,
@@ -2284,7 +2292,7 @@ namespace Rebellion.Gameplay
             CompleteFleetWithdrawal(defenderWithdrawalPlan, events);
 
             List<ISceneNode> destroyedUnits = events
-                .OfType<GameObjectDestroyedResult>()
+                .OfType<UnitDestroyedResult>()
                 .Select(destruction => destruction.DestroyedObject)
                 .OfType<ISceneNode>()
                 .ToList();
@@ -2314,7 +2322,7 @@ namespace Rebellion.Gameplay
         /// <param name="defenderFleets">The defending fleets that participated.</param>
         /// <returns>Movement and destruction events produced while settling displaced squadrons.</returns>
         private List<GameResult> RecoverFightersFromDestroyedCarriers(
-            SpaceCombatResult result,
+            SpaceCombatCompletedResult result,
             IReadOnlyList<Fleet> attackerFleets,
             IReadOnlyList<Fleet> defenderFleets
         )
@@ -2331,8 +2339,8 @@ namespace Rebellion.Gameplay
             RecoverFightersFromDestroyedCarriers(
                 attackerFleets,
                 destroyedCarriers,
-                result.DefenderOutcome == SpaceCombatResult.SideOutcome.Active,
-                result.AttackerOutcome == SpaceCombatResult.SideOutcome.Active
+                result.DefenderOutcome == SpaceCombatCompletedResult.SideOutcome.Active,
+                result.AttackerOutcome == SpaceCombatCompletedResult.SideOutcome.Active
                     ? result.Planet
                     : null,
                 unrecoverableLosses,
@@ -2341,8 +2349,8 @@ namespace Rebellion.Gameplay
             RecoverFightersFromDestroyedCarriers(
                 defenderFleets,
                 destroyedCarriers,
-                result.AttackerOutcome == SpaceCombatResult.SideOutcome.Active,
-                result.DefenderOutcome == SpaceCombatResult.SideOutcome.Active
+                result.AttackerOutcome == SpaceCombatCompletedResult.SideOutcome.Active,
+                result.DefenderOutcome == SpaceCombatCompletedResult.SideOutcome.Active
                     ? result.Planet
                     : null,
                 unrecoverableLosses,
@@ -2619,7 +2627,7 @@ namespace Rebellion.Gameplay
         /// <param name="planet">The campaign planet where the battle takes place.</param>
         /// <param name="tick">The campaign tick at which destruction takes effect.</param>
         /// <returns>The destruction result for publication with the completed battle.</returns>
-        internal static GameObjectDestroyedResult CreateCombatDestructionResult(
+        internal static UnitDestroyedResult CreateCombatDestructionResult(
             ISceneNode unit,
             Planet planet,
             int tick

@@ -37,10 +37,10 @@ namespace Rebellion.Gameplay
 
             _subscriptions = new IDisposable[]
             {
-                results.Subscribe<OfficerCaptureStateResult>(HandleResults),
+                results.Subscribe<OfficerCaptureChangedResult>(HandleResults),
                 results.Subscribe<OfficerKilledResult>(HandleResults),
-                results.Subscribe<OfficerInjuredResult>(HandleResults),
-                results.Subscribe<GameObjectDestroyedResult>(HandleResults),
+                results.Subscribe<OfficerInjuryChangedResult>(HandleResults),
+                results.Subscribe<UnitDestroyedResult>(HandleResults),
             };
         }
 
@@ -58,10 +58,10 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="results">The officer capture-state changes to process.</param>
         /// <returns>Participant relocation and mission interruption results.</returns>
-        public List<GameResult> HandleResults(IReadOnlyList<OfficerCaptureStateResult> results)
+        public List<GameResult> HandleResults(IReadOnlyList<OfficerCaptureChangedResult> results)
         {
             List<GameResult> missionResults = new();
-            IEnumerable<IGrouping<Mission, OfficerCaptureStateResult>> affectedMissions = results
+            IEnumerable<IGrouping<Mission, OfficerCaptureChangedResult>> affectedMissions = results
                 .Where(result =>
                     result?.IsCaptured == true && result.TargetOfficer?.IsCaptured == true
                 )
@@ -70,7 +70,7 @@ namespace Rebellion.Gameplay
                 .Where(group => group.Key.GetParent() != null);
 
             foreach (
-                IGrouping<Mission, OfficerCaptureStateResult> affectedMission in affectedMissions
+                IGrouping<Mission, OfficerCaptureChangedResult> affectedMission in affectedMissions
             )
                 _resolver.RemoveUnavailableParticipants(
                     affectedMission.Key,
@@ -113,16 +113,18 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="results">The officer injury changes to process.</param>
         /// <returns>The withdrawal and mission interruption results.</returns>
-        public List<GameResult> HandleResults(IReadOnlyList<OfficerInjuredResult> results)
+        public List<GameResult> HandleResults(IReadOnlyList<OfficerInjuryChangedResult> results)
         {
             List<GameResult> missionResults = new();
-            IEnumerable<IGrouping<Mission, OfficerInjuredResult>> affectedMissions = results
+            IEnumerable<IGrouping<Mission, OfficerInjuryChangedResult>> affectedMissions = results
                 .Where(result => result?.Severity > 0 && result.Officer != null)
                 .Where(result => result.ParentAtInjury is Mission)
                 .GroupBy(result => (Mission)result.ParentAtInjury)
                 .Where(group => group.Key.GetParent() != null);
 
-            foreach (IGrouping<Mission, OfficerInjuredResult> affectedMission in affectedMissions)
+            foreach (
+                IGrouping<Mission, OfficerInjuryChangedResult> affectedMission in affectedMissions
+            )
                 _resolver.WithdrawInjuredParticipants(
                     affectedMission.Key,
                     affectedMission.Select(result => result.Officer).Distinct().ToList(),
@@ -138,11 +140,11 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="results">The unit-destruction changes to process.</param>
         /// <returns>Results produced while interrupting missions that lost their last primary participant.</returns>
-        public List<GameResult> HandleResults(IReadOnlyList<GameObjectDestroyedResult> results)
+        public List<GameResult> HandleResults(IReadOnlyList<UnitDestroyedResult> results)
         {
             List<GameResult> missionResults = new();
             IEnumerable<IGrouping<Mission, SpecialForces>> affectedMissions = (
-                results ?? Array.Empty<GameObjectDestroyedResult>()
+                results ?? Array.Empty<UnitDestroyedResult>()
             )
                 .Select(result => result?.DestroyedObject)
                 .OfType<SpecialForces>()

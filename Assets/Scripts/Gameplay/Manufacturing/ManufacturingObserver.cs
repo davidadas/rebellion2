@@ -42,11 +42,11 @@ namespace Rebellion.Gameplay
 
             _subscriptions = new IDisposable[]
             {
-                results.Subscribe<GameObjectDestroyedResult>(HandleResults),
+                results.Subscribe<UnitDestroyedResult>(HandleResults),
                 results.Subscribe<GameObjectScrappedResult>(HandleResults),
                 results.Subscribe<BlockadeChangedResult>(HandleResults),
-                results.Subscribe<BombardmentResult>(HandleResults),
-                results.Subscribe<PlanetaryAssaultResult>(HandleResults),
+                results.Subscribe<BombardmentCompletedResult>(HandleResults),
+                results.Subscribe<PlanetaryAssaultCompletedResult>(HandleResults),
                 results.Subscribe<PlanetOwnershipChangedResult>(HandleResults),
             };
         }
@@ -171,13 +171,13 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="results">The destruction results to inspect.</param>
         /// <returns>Idle notifications for producers that lost their last order.</returns>
-        public List<GameResult> HandleResults(IReadOnlyList<GameObjectDestroyedResult> results)
+        public List<GameResult> HandleResults(IReadOnlyList<UnitDestroyedResult> results)
         {
             List<GameResult> reactions = new();
             if (results == null)
                 return reactions;
 
-            foreach (GameObjectDestroyedResult result in results)
+            foreach (UnitDestroyedResult result in results)
             {
                 ResetIdleTargets(_game, result?.DestroyedObject);
                 if (
@@ -190,7 +190,7 @@ namespace Rebellion.Gameplay
             }
 
             foreach (
-                IGrouping<Planet, GameObjectDestroyedResult> planetResults in results
+                IGrouping<Planet, UnitDestroyedResult> planetResults in results
                     .Where(result =>
                         result?.DestroyedObject is Building && result.Context is Planet
                     )
@@ -239,11 +239,11 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="results">The bombardment results to inspect.</param>
         /// <returns>No additional results.</returns>
-        public List<GameResult> HandleResults(IReadOnlyList<BombardmentResult> results)
+        public List<GameResult> HandleResults(IReadOnlyList<BombardmentCompletedResult> results)
         {
             if (results != null)
             {
-                foreach (BombardmentResult result in results)
+                foreach (BombardmentCompletedResult result in results)
                 {
                     if (result?.PlanetDestroyed == true)
                     {
@@ -263,11 +263,13 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="results">The assault results to inspect.</param>
         /// <returns>No additional results.</returns>
-        public List<GameResult> HandleResults(IReadOnlyList<PlanetaryAssaultResult> results)
+        public List<GameResult> HandleResults(
+            IReadOnlyList<PlanetaryAssaultCompletedResult> results
+        )
         {
             if (results != null)
             {
-                foreach (PlanetaryAssaultResult result in results)
+                foreach (PlanetaryAssaultCompletedResult result in results)
                     ClearUnsupportedProduction(
                         result?.Planet,
                         result?.CollateralDestroyedBuildings

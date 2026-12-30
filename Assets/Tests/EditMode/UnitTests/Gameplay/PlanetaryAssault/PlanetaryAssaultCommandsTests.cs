@@ -25,7 +25,10 @@ namespace Rebellion.Tests.Gameplay
             int publications = 0;
             system.ResultsProduced += _ => publications++;
 
-            PlanetaryAssaultResult result = system.TryExecute(new List<Fleet> { fleet }, planet);
+            PlanetaryAssaultCompletedResult result = system.TryExecute(
+                new List<Fleet> { fleet },
+                planet
+            );
 
             Assert.IsTrue(result.Success);
             CollectionAssert.AreEqual(new[] { fleet }, result.AttackingFleets);
@@ -48,7 +51,10 @@ namespace Rebellion.Tests.Gameplay
             int publications = 0;
             commands.ResultsProduced += _ => publications++;
 
-            PlanetaryAssaultResult result = commands.TryExecute(new[] { attacker }, planet);
+            PlanetaryAssaultCompletedResult result = commands.TryExecute(
+                new[] { attacker },
+                planet
+            );
 
             Assert.IsNull(result);
             Assert.AreEqual(0, publications);
@@ -78,7 +84,7 @@ namespace Rebellion.Tests.Gameplay
             Regiment inTransitRegiment = inTransitShip.GetChildren<Regiment>()[0];
             Fleet attackingFleet = AddAssaultFleet(game, planet, "empire", regimentCount: 1);
 
-            PlanetaryAssaultResult result = MakePlanetaryAssault(game, new SequenceRNG())
+            PlanetaryAssaultCompletedResult result = MakePlanetaryAssault(game, new SequenceRNG())
                 .TryExecute(new List<Fleet> { attackingFleet }, planet);
 
             CollectionAssert.Contains(
@@ -107,7 +113,7 @@ namespace Rebellion.Tests.Gameplay
             game.AttachNode(inbound, ship);
             game.AttachNode(EntityFactory.CreateOfficer("aboard", "empire"), ship);
 
-            PlanetaryAssaultResult result = MakePlanetaryAssault(game, new SequenceRNG())
+            PlanetaryAssaultCompletedResult result = MakePlanetaryAssault(game, new SequenceRNG())
                 .TryExecute(new[] { fleet }, planet);
             CombatReport report = CombatReport.Capture(result, "alliance", null, null);
 
@@ -146,7 +152,7 @@ namespace Rebellion.Tests.Gameplay
             game.AttachNode(inbound, carrier);
             CollectionAssert.AreEqual(new[] { inbound }, carrier.GetEmbarkedUnits<Starfighter>());
 
-            PlanetaryAssaultResult result = MakePlanetaryAssault(game, new SequenceRNG())
+            PlanetaryAssaultCompletedResult result = MakePlanetaryAssault(game, new SequenceRNG())
                 .TryExecute(new[] { fleet }, planet);
             CombatReport report = CombatReport.Capture(result, "alliance", null, null);
 
@@ -192,7 +198,7 @@ namespace Rebellion.Tests.Gameplay
             int publications = 0;
             system.ResultsProduced += _ => publications++;
 
-            PlanetaryAssaultResult result = system.TryExecute(new[] { fleet }, planet);
+            PlanetaryAssaultCompletedResult result = system.TryExecute(new[] { fleet }, planet);
 
             Assert.IsNull(result);
             Assert.AreEqual(0, publications);
@@ -226,7 +232,7 @@ namespace Rebellion.Tests.Gameplay
             (Planet planet, _) = CreatePlanet(game, "p1", "alliance");
             Fleet fleet = AddAssaultFleet(game, planet, "empire", regimentCount: 1);
 
-            PlanetaryAssaultResult result = MakePlanetaryAssault(game, new SequenceRNG())
+            PlanetaryAssaultCompletedResult result = MakePlanetaryAssault(game, new SequenceRNG())
                 .TryExecute(new[] { null, fleet }, planet);
 
             Assert.IsNotNull(result);
@@ -242,7 +248,7 @@ namespace Rebellion.Tests.Gameplay
             AddDefenseBuilding(game, planet, "shield2", shieldStrength: 1);
             Fleet fleet = AddAssaultFleet(game, planet, "empire", regimentCount: 1);
 
-            PlanetaryAssaultResult result = MakePlanetaryAssault(game, new SequenceRNG())
+            PlanetaryAssaultCompletedResult result = MakePlanetaryAssault(game, new SequenceRNG())
                 .TryExecute(new List<Fleet> { fleet }, planet);
 
             Assert.IsNull(result);
@@ -258,7 +264,7 @@ namespace Rebellion.Tests.Gameplay
             AddDefenseBuilding(game, planet, "death-star-shield", protectedUnitTypeId: "CSEM015");
             Fleet fleet = AddAssaultFleet(game, planet, "empire", regimentCount: 1);
 
-            PlanetaryAssaultResult result = MakePlanetaryAssault(game, new SequenceRNG())
+            PlanetaryAssaultCompletedResult result = MakePlanetaryAssault(game, new SequenceRNG())
                 .TryExecute(new List<Fleet> { fleet }, planet);
 
             Assert.IsFalse(result.BlockedByShields);
@@ -297,7 +303,7 @@ namespace Rebellion.Tests.Gameplay
             Fleet fleet = AddAssaultFleet(game, planet, "empire", regimentCount: 2);
             Regiment attacker = fleet.GetChildren<CapitalShip>()[0].GetChildren<Regiment>()[0];
 
-            PlanetaryAssaultResult result = MakePlanetaryAssault(
+            PlanetaryAssaultCompletedResult result = MakePlanetaryAssault(
                     game,
                     new SequenceRNG(intValues: new[] { 0, 0, 0, 1 })
                 )
@@ -344,7 +350,7 @@ namespace Rebellion.Tests.Gameplay
             Fleet fleet = AddAssaultFleet(game, planet, "empire", regimentCount: 1);
             Regiment attacker = fleet.GetChildren<CapitalShip>()[0].GetChildren<Regiment>()[0];
 
-            PlanetaryAssaultResult result = MakePlanetaryAssault(
+            PlanetaryAssaultCompletedResult result = MakePlanetaryAssault(
                     game,
                     new SequenceRNG(intValues: new[] { 0, contestRoll, 99 })
                 )
@@ -373,7 +379,7 @@ namespace Rebellion.Tests.Gameplay
             general.SetBaseRating(SkillRating.Leadership, 60);
             game.AttachNode(general, commandedFleet.GetChildren<CapitalShip>()[0]);
 
-            PlanetaryAssaultResult result = MakePlanetaryAssault(
+            PlanetaryAssaultCompletedResult result = MakePlanetaryAssault(
                     game,
                     new SequenceRNG(intValues: new[] { 0, 4, 0, 4, 99, 99 })
                 )
@@ -403,7 +409,7 @@ namespace Rebellion.Tests.Gameplay
             AddDefender(game, planet, "defender");
             Fleet fleet = AddAssaultFleet(game, planet, "empire", regimentCount: 1);
 
-            PlanetaryAssaultResult result = MakePlanetaryAssault(
+            PlanetaryAssaultCompletedResult result = MakePlanetaryAssault(
                     game,
                     new SequenceRNG(intValues: new[] { 0, 5, 0, 0 })
                 )
@@ -429,7 +435,7 @@ namespace Rebellion.Tests.Gameplay
             Building mine = AddCollateralBuilding(game, planet, "mine");
             Fleet fleet = AddAssaultFleet(game, planet, "empire", regimentCount: 2);
 
-            PlanetaryAssaultResult result = MakePlanetaryAssault(
+            PlanetaryAssaultCompletedResult result = MakePlanetaryAssault(
                     game,
                     new SequenceRNG(intValues: new[] { 0, 5, 0, 5, 0, 99, 0 })
                 )
@@ -446,7 +452,7 @@ namespace Rebellion.Tests.Gameplay
             (Planet planet, _) = CreatePlanet(game, "p1", "alliance", energy: 10);
             Fleet fleet = AddAssaultFleet(game, planet, "empire", regimentCount: 7);
 
-            PlanetaryAssaultResult result = MakePlanetaryAssault(game, new SequenceRNG())
+            PlanetaryAssaultCompletedResult result = MakePlanetaryAssault(game, new SequenceRNG())
                 .TryExecute(new List<Fleet> { fleet }, planet);
 
             Assert.IsTrue(result.Success);
@@ -467,7 +473,7 @@ namespace Rebellion.Tests.Gameplay
             (Planet planet, _) = CreatePlanet(game, "p1", "alliance", energy: 10);
             Fleet fleet = AddAssaultFleet(game, planet, "empire", regimentCount: 2);
 
-            PlanetaryAssaultResult result = MakePlanetaryAssault(game, new SequenceRNG())
+            PlanetaryAssaultCompletedResult result = MakePlanetaryAssault(game, new SequenceRNG())
                 .TryExecute(new List<Fleet> { fleet }, planet);
 
             Assert.IsTrue(result.Success);
@@ -488,8 +494,8 @@ namespace Rebellion.Tests.Gameplay
             List<GameResult> results = ExecuteAssaultWithOwnershipReactions(game, fleet, planet);
 
             Regiment landedTroop = planet.GetChildren<Regiment>().Single();
-            OfficerCaptureStateResult capture = results
-                .OfType<OfficerCaptureStateResult>()
+            OfficerCaptureChangedResult capture = results
+                .OfType<OfficerCaptureChangedResult>()
                 .Single();
             Assert.AreSame(officer, capture.TargetOfficer);
             Assert.AreSame(landedTroop, capture.CapturingUnit);
@@ -515,7 +521,9 @@ namespace Rebellion.Tests.Gameplay
             List<GameResult> results = ExecuteAssaultWithOwnershipReactions(game, fleet, planet);
 
             Assert.IsTrue(
-                results.OfType<OfficerInjuredResult>().Any(result => result.Officer == officer)
+                results
+                    .OfType<OfficerInjuryChangedResult>()
+                    .Any(result => result.Officer == officer)
             );
             Assert.AreEqual(!isMain, officer.IsKilled);
             Assert.IsFalse(officer.IsCaptured);
@@ -533,9 +541,11 @@ namespace Rebellion.Tests.Gameplay
 
             List<GameResult> results = ExecuteAssaultWithOwnershipReactions(game, fleet, planet);
 
-            OfficerInjuredResult injury = results.OfType<OfficerInjuredResult>().Single();
-            OfficerCaptureStateResult capture = results
-                .OfType<OfficerCaptureStateResult>()
+            OfficerInjuryChangedResult injury = results
+                .OfType<OfficerInjuryChangedResult>()
+                .Single();
+            OfficerCaptureChangedResult capture = results
+                .OfType<OfficerCaptureChangedResult>()
                 .Single();
             Assert.AreSame(officer, injury.Officer);
             Assert.AreSame(officer, capture.TargetOfficer);
@@ -551,7 +561,7 @@ namespace Rebellion.Tests.Gameplay
             AddDefender(game, planet, "defender");
             Fleet fleet = AddAssaultFleet(game, planet, "empire", regimentCount: 1);
 
-            PlanetaryAssaultResult result = MakePlanetaryAssault(
+            PlanetaryAssaultCompletedResult result = MakePlanetaryAssault(
                     game,
                     new SequenceRNG(intValues: new[] { 0, 4, 99 })
                 )
@@ -597,7 +607,10 @@ namespace Rebellion.Tests.Gameplay
                 regiment.Movement = TestMovement.Create();
             PlanetaryAssaultCommands system = MakePlanetaryAssault(game, new SequenceRNG());
 
-            PlanetaryAssaultResult result = system.TryExecute(new List<Fleet> { fleet }, planet);
+            PlanetaryAssaultCompletedResult result = system.TryExecute(
+                new List<Fleet> { fleet },
+                planet
+            );
 
             Assert.AreEqual(2, result.InitialAttackerRegimentCount);
             Assert.IsTrue(result.Success);
@@ -613,7 +626,10 @@ namespace Rebellion.Tests.Gameplay
             IReadOnlyList<GameResult> publishedResults = null;
             system.ResultsProduced += results => publishedResults = results;
 
-            PlanetaryAssaultResult result = system.TryExecute(new List<Fleet> { fleet }, planet);
+            PlanetaryAssaultCompletedResult result = system.TryExecute(
+                new List<Fleet> { fleet },
+                planet
+            );
 
             Assert.IsNotNull(publishedResults);
             Assert.AreSame(result, publishedResults[0]);

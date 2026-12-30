@@ -660,7 +660,7 @@ namespace Rebellion.Gameplay.Scripting
                 }
 
                 results.Add(
-                    new OfficerCaptureStateResult
+                    new OfficerCaptureChangedResult
                     {
                         TargetOfficer = officer,
                         IsCaptured = action.IsCaptured,
@@ -1148,7 +1148,7 @@ namespace Rebellion.Gameplay.Scripting
                 if (officer.InjuryPoints > 0)
                     PersonnelCommands.RelieveCommand(officer, game.CurrentTick, results);
                 results.Add(
-                    new OfficerInjuredResult
+                    new OfficerInjuryChangedResult
                     {
                         Officer = officer,
                         ParentAtInjury = officer.GetParent(),
@@ -1194,7 +1194,7 @@ namespace Rebellion.Gameplay.Scripting
                 if (previousInjury > 0 && officer.InjuryPoints == 0)
                 {
                     results.Add(
-                        new OfficerInjuredResult
+                        new OfficerInjuryChangedResult
                         {
                             Officer = officer,
                             ParentAtInjury = officer.GetParent(),
@@ -1814,7 +1814,7 @@ namespace Rebellion.Gameplay.Scripting
                 );
 
             List<GameResult> results = destroyed.ConvertAll<GameResult>(
-                loss => new GameObjectDestroyedResult
+                loss => new UnitDestroyedResult
                 {
                     DestroyedObject = loss.Unit,
                     Context = planet,

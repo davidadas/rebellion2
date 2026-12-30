@@ -44,12 +44,13 @@ public sealed class BattleAlertWindowController
     private readonly Func<bool> hasPendingCombat;
     private readonly Func<PendingCombatResult> getPendingCombat;
     private readonly Func<string, Planet> findVisiblePlanet;
-    private readonly Func<Task<SpaceCombatResult>> resolveRetreat;
-    private readonly Func<Task<SpaceCombatResult>> autoResolve;
+    private readonly Func<Task<SpaceCombatCompletedResult>> resolveRetreat;
+    private readonly Func<Task<SpaceCombatCompletedResult>> autoResolve;
     private readonly Dictionary<BattleAlertWindowView, BattleAlertChoice> pendingChoices = new();
-    private readonly Queue<SpaceCombatResult> completedCombats = new Queue<SpaceCombatResult>();
-    private readonly ConditionalWeakTable<SpaceCombatResult, object> observedCombats =
-        new ConditionalWeakTable<SpaceCombatResult, object>();
+    private readonly Queue<SpaceCombatCompletedResult> completedCombats =
+        new Queue<SpaceCombatCompletedResult>();
+    private readonly ConditionalWeakTable<SpaceCombatCompletedResult, object> observedCombats =
+        new ConditionalWeakTable<SpaceCombatCompletedResult, object>();
     private readonly Func<UIContext> getUIContext;
     private readonly Func<Vector2Int> getWindowPosition;
     private readonly Action markDirty;
@@ -90,8 +91,8 @@ public sealed class BattleAlertWindowController
     internal BattleAlertWindowController(
         Func<bool> hasPendingCombat,
         Func<PendingCombatResult> getPendingCombat,
-        Func<Task<SpaceCombatResult>> resolveRetreat,
-        Func<Task<SpaceCombatResult>> autoResolve,
+        Func<Task<SpaceCombatCompletedResult>> resolveRetreat,
+        Func<Task<SpaceCombatCompletedResult>> autoResolve,
         Func<UIContext> getUIContext,
         Func<string, Planet> findVisiblePlanet,
         Action<string> playSfx,
@@ -269,7 +270,7 @@ public sealed class BattleAlertWindowController
         bool queued = false;
         foreach (GameResult result in results)
         {
-            if (result is not SpaceCombatResult combat)
+            if (result is not SpaceCombatCompletedResult combat)
                 continue;
             playerFactionID ??= GetPlayerFactionID();
             if (
@@ -305,7 +306,7 @@ public sealed class BattleAlertWindowController
         if (view == null)
             return false;
 
-        SpaceCombatResult result = completedCombats.Dequeue();
+        SpaceCombatCompletedResult result = completedCombats.Dequeue();
         PresentCombatResult(view, result);
         return true;
     }
@@ -315,14 +316,14 @@ public sealed class BattleAlertWindowController
     /// </summary>
     /// <param name="view">The result window to update.</param>
     /// <param name="result">The settled encounter.</param>
-    private void PresentCombatResult(BattleAlertWindowView view, SpaceCombatResult result)
+    private void PresentCombatResult(BattleAlertWindowView view, SpaceCombatCompletedResult result)
     {
         BattleResultPresentation presentation = BattleResultPresentation.Create(result);
         SetCombatResult(view, presentation);
         if (
             result.ManualRetreatingFactionID == GetPlayerFactionID()
-            || result.AttackerOutcome == SpaceCombatResult.SideOutcome.Withdrawn
-                && result.DefenderOutcome == SpaceCombatResult.SideOutcome.Withdrawn
+            || result.AttackerOutcome == SpaceCombatCompletedResult.SideOutcome.Withdrawn
+                && result.DefenderOutcome == SpaceCombatCompletedResult.SideOutcome.Withdrawn
         )
             stopMusic();
         else
@@ -565,7 +566,7 @@ public sealed class BattleAlertWindowController
     /// </summary>
     /// <param name="view">The originating battle alert.</param>
     /// <param name="result">The committed battle result.</param>
-    internal void ShowTacticalResult(BattleAlertWindowView view, SpaceCombatResult result)
+    internal void ShowTacticalResult(BattleAlertWindowView view, SpaceCombatCompletedResult result)
     {
         if (observedCombats.TryGetValue(result, out _))
             return;

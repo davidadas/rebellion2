@@ -328,10 +328,9 @@ namespace Rebellion.Game.Results
     }
 
     /// <summary>
-    /// A side research order advanced for one discipline.
+    /// A faction advanced to the next entry in a research discipline.
     /// </summary>
-    [PersistableReadAlias("ResearchAdvanced", Deprecated = true)]
-    public class ResearchOrderedResult : GameResult
+    public class ResearchAdvancedResult : GameResult
     {
         [PersistableIgnore]
         [ScriptFilter]
@@ -479,8 +478,7 @@ namespace Rebellion.Game.Results
     /// A Force discovery state changed: either an officer began scanning for Force users,
     /// or a hidden Force user was discovered by a scanner.
     /// </summary>
-    [PersistableReadAlias("ForceDiscoveryChanged", Deprecated = true)]
-    public class ForceDiscoveryResult : GameResult
+    public class ForceDiscoveryChangedResult : GameResult
     {
         [ScriptArgument, ScriptFilter]
         public ForceEventType EventType { get; set; }
@@ -513,8 +511,7 @@ namespace Rebellion.Game.Results
     /// <summary>
     /// A character's capture state changed (captured or released).
     /// </summary>
-    [PersistableReadAlias("OfficerCaptureChanged", Deprecated = true)]
-    public class OfficerCaptureStateResult : GameResult
+    public class OfficerCaptureChangedResult : GameResult
     {
         [PersistableIgnore]
         [ScriptArgument, ScriptFilter]
@@ -587,9 +584,10 @@ namespace Rebellion.Game.Results
     }
 
     /// <summary>
-    /// A character was injured.
+    /// An officer suffered an injury or fully recovered.
     /// </summary>
-    public class OfficerInjuredResult : GameResult
+    [PersistableReadAlias("OfficerInjured", Deprecated = true)]
+    public class OfficerInjuryChangedResult : GameResult
     {
         public string MissionInstanceID { get; set; }
 
@@ -766,10 +764,10 @@ namespace Rebellion.Game.Results
     }
 
     /// <summary>
-    /// A game object was created.
+    /// A unit entered a production queue.
     /// </summary>
     [PersistableReadAlias("UnitCreated", Deprecated = true)]
-    public class GameObjectCreatedResult : GameResult
+    public class UnitQueuedForProductionResult : GameResult
     {
         [PersistableIgnore]
         [ScriptArgument, ScriptFilter]
@@ -858,8 +856,7 @@ namespace Rebellion.Game.Results
     /// <summary>
     /// A game object was destroyed.
     /// </summary>
-    [PersistableReadAlias("UnitDestroyed", Deprecated = true)]
-    public class GameObjectDestroyedResult : GameResult
+    public class UnitDestroyedResult : GameResult
     {
         [PersistableIgnore]
         [ScriptArgument, ScriptFilter]
@@ -886,7 +883,7 @@ namespace Rebellion.Game.Results
     /// <summary>
     /// A saved squadron was lost during load because it had no eligible recovery destination.
     /// </summary>
-    internal sealed class StrandedStarfighterLostResult : GameObjectDestroyedResult
+    internal sealed class StrandedStarfighterLostResult : UnitDestroyedResult
     {
         internal Starfighter Fighter => (Starfighter)DestroyedObject;
         internal Planet Planet => (Planet)Context;
@@ -917,7 +914,7 @@ namespace Rebellion.Game.Results
     /// <summary>
     /// A game object was destroyed on arrival at its destination.
     /// </summary>
-    public class GameObjectDestroyedOnArrivalResult : GameObjectDestroyedResult
+    public class GameObjectDestroyedOnArrivalResult : UnitDestroyedResult
     {
         public IGameEntity Ref { get; set; }
 
@@ -933,7 +930,7 @@ namespace Rebellion.Game.Results
     /// <summary>
     /// A game object was automatically scrapped.
     /// </summary>
-    public class GameObjectAutoscrappedResult : GameObjectDestroyedResult
+    public class GameObjectAutoscrappedResult : UnitDestroyedResult
     {
         public IGameEntity Ref { get; set; }
 
@@ -949,7 +946,7 @@ namespace Rebellion.Game.Results
     /// <summary>
     /// A game object was sabotaged and destroyed.
     /// </summary>
-    public class GameObjectSabotagedResult : GameObjectDestroyedResult
+    public class GameObjectSabotagedResult : UnitDestroyedResult
     {
         /// <summary>
         /// Creates a destruction result attributed to sabotage.
@@ -967,8 +964,7 @@ namespace Rebellion.Game.Results
     /// <summary>
     /// Records the complete outcome of a duel between two mission participants.
     /// </summary>
-    [PersistableReadAlias("DuelCompleted", Deprecated = true)]
-    public class DuelResult : GameResult
+    public class DuelCompletedResult : GameResult
     {
         [PersistableIgnore]
         [ScriptArgument]
@@ -1300,8 +1296,7 @@ namespace Rebellion.Game.Results
     /// Outcome of space combat between two fleets.
     /// </summary>
     [PersistableObject]
-    [PersistableReadAlias("SpaceCombatCompleted", Deprecated = true)]
-    public class SpaceCombatResult : GameResult
+    public class SpaceCombatCompletedResult : GameResult
     {
         // Names and numeric values are part of saved reports and synchronized battle results.
         public enum BattleOutcome
@@ -1509,8 +1504,7 @@ namespace Rebellion.Game.Results
     /// <summary>
     /// Full detail of a bombardment run against a planet.
     /// </summary>
-    [PersistableReadAlias("BombardmentCompleted", Deprecated = true)]
-    public class BombardmentResult : GameResult
+    public class BombardmentCompletedResult : GameResult
     {
         [ScriptArgument, ScriptFilter]
         public Planet Planet { get; set; }
@@ -1560,8 +1554,7 @@ namespace Rebellion.Game.Results
     /// <summary>
     /// Outcome of a ground assault on a planet.
     /// </summary>
-    [PersistableReadAlias("PlanetaryAssaultCompleted", Deprecated = true)]
-    public class PlanetaryAssaultResult : GameResult
+    public class PlanetaryAssaultCompletedResult : GameResult
     {
         [ScriptArgument, ScriptFilter]
         public Planet Planet { get; set; }
@@ -1624,7 +1617,8 @@ namespace Rebellion.Game.Results
     /// <summary>
     /// A manufacturing queue became idle.
     /// </summary>
-    public class ManufacturingIdleResult : GameResult
+    [PersistableReadAlias("ManufacturingIdle", Deprecated = true)]
+    public class ManufacturingQueueEmptiedResult : GameResult
     {
         [ScriptArgument, ScriptFilter]
         public Planet ProductionPlanet { get; set; }
@@ -1667,10 +1661,10 @@ namespace Rebellion.Game.Results
     }
 
     /// <summary>
-    /// A manufactured item was deployed to its destination.
+    /// A manufacturing order was placed with an intended deployment destination.
     /// </summary>
     [PersistableReadAlias("ManufacturingCompleted", Deprecated = true)]
-    public class ManufacturingDeployedResult : GameResult
+    public class ManufacturingOrderPlacedResult : GameResult
     {
         [ScriptArgument, ScriptFilter]
         public Faction Faction { get; set; }

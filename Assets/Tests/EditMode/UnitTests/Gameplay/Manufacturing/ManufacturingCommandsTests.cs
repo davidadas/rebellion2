@@ -560,7 +560,11 @@ namespace Rebellion.Tests.Gameplay
             IReadOnlyList<GameResult> results = CreateTickProcessor(_manager).ProcessTick(_game);
 
             CollectionAssert.AreEqual(
-                new[] { typeof(ManufacturingDeployedResult), typeof(GameObjectCreatedResult) },
+                new[]
+                {
+                    typeof(ManufacturingOrderPlacedResult),
+                    typeof(UnitQueuedForProductionResult),
+                },
                 results.Select(result => result.GetType())
             );
             Assert.IsTrue(results.All(result => result.Tick == 42));
@@ -673,13 +677,13 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(0, queue[ManufacturingType.Building].Count);
             Assert.AreEqual(ManufacturingStatus.Complete, mine.ManufacturingStatus);
             Assert.AreEqual(0, mine.ManufacturingQueueSequence);
-            ManufacturingDeployedResult deployed = results
-                .OfType<ManufacturingDeployedResult>()
+            ManufacturingOrderPlacedResult deployed = results
+                .OfType<ManufacturingOrderPlacedResult>()
                 .FirstOrDefault();
             Assert.IsNotNull(deployed);
             Assert.AreEqual(mine, deployed.DeployedObject);
-            GameObjectCreatedResult created = results
-                .OfType<GameObjectCreatedResult>()
+            UnitQueuedForProductionResult created = results
+                .OfType<UnitQueuedForProductionResult>()
                 .FirstOrDefault();
             Assert.IsNotNull(created);
             Assert.AreEqual(mine, created.GameObject);
@@ -1032,7 +1036,7 @@ namespace Rebellion.Tests.Gameplay
                 _coruscant.GetManufacturingQueue().ContainsKey(ManufacturingType.Building)
             );
             Assert.IsNull(mine.GetParent());
-            Assert.AreEqual(1, results.OfType<ManufacturingIdleResult>().Count());
+            Assert.AreEqual(1, results.OfType<ManufacturingQueueEmptiedResult>().Count());
         }
 
         [Test]
@@ -3240,7 +3244,7 @@ namespace Rebellion.Tests.Gameplay
             _manager.Enqueue(_coruscant, mine, _coruscant);
             IReadOnlyList<GameResult> results = CreateTickProcessor(_manager).ProcessTick(_game);
 
-            Assert.IsTrue(results.OfType<ManufacturingDeployedResult>().Any());
+            Assert.IsTrue(results.OfType<ManufacturingOrderPlacedResult>().Any());
         }
 
         [Test]
@@ -3260,8 +3264,8 @@ namespace Rebellion.Tests.Gameplay
             _manager.Enqueue(_coruscant, mine, _coruscant);
             IReadOnlyList<GameResult> results = CreateTickProcessor(_manager).ProcessTick(_game);
 
-            ManufacturingDeployedResult deployed = results
-                .OfType<ManufacturingDeployedResult>()
+            ManufacturingOrderPlacedResult deployed = results
+                .OfType<ManufacturingOrderPlacedResult>()
                 .First();
             Assert.AreEqual(_empire, deployed.Faction);
             Assert.AreEqual(mine, deployed.DeployedObject);
@@ -3284,7 +3288,9 @@ namespace Rebellion.Tests.Gameplay
             _manager.Enqueue(_coruscant, mine, _coruscant);
             IReadOnlyList<GameResult> results = CreateTickProcessor(_manager).ProcessTick(_game);
 
-            ManufacturingIdleResult idle = results.OfType<ManufacturingIdleResult>().Single();
+            ManufacturingQueueEmptiedResult idle = results
+                .OfType<ManufacturingQueueEmptiedResult>()
+                .Single();
             Assert.AreEqual(_empire, idle.Faction);
             Assert.AreEqual(_coruscant, idle.ProductionPlanet);
             Assert.AreEqual(ManufacturingType.Building, idle.ManufacturingType);
@@ -3319,11 +3325,11 @@ namespace Rebellion.Tests.Gameplay
             IReadOnlyList<GameResult> results = CreateTickProcessor(_manager).ProcessTick(_game);
 
             Assert.IsTrue(
-                results.OfType<ManufacturingDeployedResult>().Any(),
+                results.OfType<ManufacturingOrderPlacedResult>().Any(),
                 "deployed should fire for completed item"
             );
             Assert.IsFalse(
-                results.OfType<ManufacturingIdleResult>().Any(),
+                results.OfType<ManufacturingQueueEmptiedResult>().Any(),
                 "idle should not fire while queue still has items"
             );
         }

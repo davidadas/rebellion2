@@ -45,11 +45,11 @@ internal static class EventScriptNaming
             "AfterAll" => "After all selected events activate",
             "AfterAny" => "After any selected event activates",
             "UnitArrived" => "Unit arrives",
-            "GameObjectCreated" => "Unit is created",
-            "GameObjectDestroyed" => "Unit is destroyed",
+            "UnitQueuedForProduction" => "Unit enters production",
+            "UnitDestroyed" => "Unit is destroyed",
             "UnitOwnershipChanged" => "Unit changes owner",
-            "OfficerCaptureState" => "Officer capture status changes",
-            "ForceDiscovery" => "Force discovery changes",
+            "OfficerCaptureChanged" => "Officer capture status changes",
+            "ForceDiscoveryChanged" => "Force discovery changes",
             "ForceRankChanged" => "Force rank changes",
             "OfficerCommandChanged" => "Officer command assignment changes",
             "OfficerRankChanged" => "Officer command rank changes",
@@ -229,19 +229,24 @@ internal static class EventScriptNaming
                 or "BlockadeChanged"
                 or "PlanetUprisingStarted"
                 or "PlanetUprisingEnded" => "Planets",
-                "OfficerCaptureState"
+                "OfficerCaptureChanged"
                 or "OfficerKilled"
-                or "OfficerInjured"
+                or "OfficerInjuryChanged"
                 or "OfficerRecruited"
                 or "OfficerCommandChanged"
                 or "OfficerRankChanged" => "Officers",
-                "ForceDiscovery" or "ForceRankChanged" => "The Force",
-                "SpaceCombat" or "Bombardment" or "PlanetaryAssault" or "Duel" => "Combat",
+                "ForceDiscoveryChanged" or "ForceRankChanged" => "The Force",
+                "SpaceCombatCompleted"
+                or "BombardmentCompleted"
+                or "PlanetaryAssaultCompleted"
+                or "DuelCompleted" => "Combat",
                 "MissionStarted" or "MissionCompleted" => "Missions",
-                "GameObjectCreated" or "GameObjectDestroyed" or "UnitArrived" => "Units",
+                "UnitDestroyed" or "UnitArrived" => "Units",
                 "MaintenanceRequired" => "Maintenance",
-                "ResearchOrdered" => "Research",
-                "ManufacturingDeployed" => "Manufacturing",
+                "ResearchAdvanced" => "Research",
+                "ManufacturingOrderPlaced"
+                or "ManufacturingQueueEmptied"
+                or "UnitQueuedForProduction" => "Manufacturing",
                 _ => "Other triggers",
             },
             "Conditionals" or "Until" or "All" or "Any" or "Not" or "Xor" => name switch

@@ -13,7 +13,7 @@ namespace Rebellion.Game.PlayerRequests
         public string RejectionReason { get; }
         public string CreatedEntityID { get; }
         public CombatReport CombatReport { get; }
-        public SpaceCombatResult SpaceCombatResult { get; }
+        public SpaceCombatCompletedResult SpaceCombatResult { get; }
 
         /// <summary>
         /// Captures a completed request's outcome and optional domain presentation result.
@@ -29,7 +29,7 @@ namespace Rebellion.Game.PlayerRequests
             string rejectionReason = null,
             string createdEntityID = null,
             CombatReport combatReport = null,
-            SpaceCombatResult spaceCombatResult = null,
+            SpaceCombatCompletedResult spaceCombatResult = null,
             bool outcomeKnown = true
         )
         {

@@ -82,7 +82,7 @@ namespace Rebellion.Gameplay
         /// <param name="origin">The planet where withdrawal began.</param>
         /// <returns>The reserved plan, or null when the side cannot withdraw.</returns>
         internal SpaceCombatWithdrawalPlan ResolveManualWithdrawal(
-            SpaceCombatResult result,
+            SpaceCombatCompletedResult result,
             IReadOnlyList<Fleet> retreatingFleets,
             IReadOnlyList<Fleet> opposingFleets,
             string ownerInstanceId,
@@ -128,7 +128,7 @@ namespace Rebellion.Gameplay
         /// <param name="participatingFighters">The captured squadrons if the battle continued from interactive combat.</param>
         /// <returns>The reserved strategic withdrawal plan.</returns>
         internal SpaceCombatWithdrawalPlan ResolveAutomaticWithdrawal(
-            SpaceCombatResult result,
+            SpaceCombatCompletedResult result,
             IReadOnlyList<Fleet> fleets,
             string ownerInstanceId,
             bool attackerRetreated,
@@ -166,7 +166,7 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="result">The bound tactical outcome.</param>
         /// <returns>Whether a stranded departure changed the final outcome.</returns>
-        internal static bool ReconcileTacticalDepartures(SpaceCombatResult result)
+        internal static bool ReconcileTacticalDepartures(SpaceCombatCompletedResult result)
         {
             if (result.WithdrawnUnitInstanceIDs.Count == 0)
                 return false;
@@ -207,19 +207,19 @@ namespace Rebellion.Gameplay
             result.WithdrawnUnits.RemoveAll(unit => !departures.Contains(unit.GetInstanceID()));
             result.WithdrawnUnitInstanceIDs.RemoveAll(id => !departures.Contains(id));
             if (
-                result.AttackerOutcome == SpaceCombatResult.SideOutcome.Withdrawn
+                result.AttackerOutcome == SpaceCombatCompletedResult.SideOutcome.Withdrawn
                 && !result.WithdrawnUnits.Any(unit =>
                     unit.GetOwnerInstanceID() == result.AttackerOwnerInstanceID
                 )
             )
-                result.AttackerOutcome = SpaceCombatResult.SideOutcome.Destroyed;
+                result.AttackerOutcome = SpaceCombatCompletedResult.SideOutcome.Destroyed;
             if (
-                result.DefenderOutcome == SpaceCombatResult.SideOutcome.Withdrawn
+                result.DefenderOutcome == SpaceCombatCompletedResult.SideOutcome.Withdrawn
                 && !result.WithdrawnUnits.Any(unit =>
                     unit.GetOwnerInstanceID() == result.DefenderOwnerInstanceID
                 )
             )
-                result.DefenderOutcome = SpaceCombatResult.SideOutcome.Destroyed;
+                result.DefenderOutcome = SpaceCombatCompletedResult.SideOutcome.Destroyed;
 
             return true;
         }
@@ -257,7 +257,7 @@ namespace Rebellion.Gameplay
         /// <param name="eligibleUnits">The tactical candidates, or null for a manual order.</param>
         /// <param name="participatingFighters">The captured squadrons if the battle continued from interactive combat.</param>
         private static void RecordWithdrawalOutcomes(
-            SpaceCombatResult result,
+            SpaceCombatCompletedResult result,
             SpaceCombatWithdrawalPlan plan,
             IReadOnlyList<Fleet> fleets,
             string ownerInstanceId,
@@ -304,12 +304,12 @@ namespace Rebellion.Gameplay
 
             if (attackerRetreated)
                 result.AttackerOutcome = plan.CanWithdraw
-                    ? SpaceCombatResult.SideOutcome.Withdrawn
-                    : SpaceCombatResult.SideOutcome.Destroyed;
+                    ? SpaceCombatCompletedResult.SideOutcome.Withdrawn
+                    : SpaceCombatCompletedResult.SideOutcome.Destroyed;
             else
                 result.DefenderOutcome = plan.CanWithdraw
-                    ? SpaceCombatResult.SideOutcome.Withdrawn
-                    : SpaceCombatResult.SideOutcome.Destroyed;
+                    ? SpaceCombatCompletedResult.SideOutcome.Withdrawn
+                    : SpaceCombatCompletedResult.SideOutcome.Destroyed;
         }
 
         /// <summary>
@@ -337,7 +337,7 @@ namespace Rebellion.Gameplay
         /// <param name="ship">The ship unable to complete withdrawal.</param>
         /// <returns>The ship's revised result.</returns>
         internal static ShipDamageResult RecordDestroyedShip(
-            SpaceCombatResult result,
+            SpaceCombatCompletedResult result,
             CapitalShip ship
         )
         {
@@ -365,7 +365,7 @@ namespace Rebellion.Gameplay
         /// <param name="fighter">The fighter unable to complete withdrawal.</param>
         /// <returns>The fighter's revised result.</returns>
         internal static FighterLossResult RecordDestroyedFighter(
-            SpaceCombatResult result,
+            SpaceCombatCompletedResult result,
             Starfighter fighter
         )
         {

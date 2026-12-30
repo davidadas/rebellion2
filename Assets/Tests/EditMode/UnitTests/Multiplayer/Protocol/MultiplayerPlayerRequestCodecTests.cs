@@ -136,7 +136,10 @@ namespace Rebellion.Tests.Multiplayer
                     PlayerRequestKind.CompleteTacticalCombat,
                     payload
                 );
-            Assert.AreEqual(SpaceCombatResult.BattleOutcome.Defender, request.Result.Winner);
+            Assert.AreEqual(
+                SpaceCombatCompletedResult.BattleOutcome.Defender,
+                request.Result.Winner
+            );
             Assert.AreEqual(5, request.Result.IterationsCompleted);
             CollectionAssert.AreEqual(payload, MultiplayerPlayerRequestCodec.Serialize(request));
         }
@@ -149,11 +152,11 @@ namespace Rebellion.Tests.Multiplayer
                 PlanetID = "battle-planet",
                 Tick = 17,
                 BattleID = "0123456789abcdef0123456789abcdef",
-                Result = new SpaceCombatResult
+                Result = new SpaceCombatCompletedResult
                 {
-                    Winner = SpaceCombatResult.BattleOutcome.Attacker,
-                    AttackerOutcome = SpaceCombatResult.SideOutcome.Active,
-                    DefenderOutcome = SpaceCombatResult.SideOutcome.Withdrawn,
+                    Winner = SpaceCombatCompletedResult.BattleOutcome.Attacker,
+                    AttackerOutcome = SpaceCombatCompletedResult.SideOutcome.Active,
+                    DefenderOutcome = SpaceCombatCompletedResult.SideOutcome.Withdrawn,
                     ShipDamage = new()
                     {
                         new()

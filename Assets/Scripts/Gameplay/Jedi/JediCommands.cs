@@ -111,7 +111,7 @@ namespace Rebellion.Gameplay
         private void RecordDiscoveryStarted(Officer officer)
         {
             _pendingDiscoveryResults.Add(
-                new ForceDiscoveryResult
+                new ForceDiscoveryChangedResult
                 {
                     EventType = ForceEventType.DiscoveringForceUser,
                     Officer = officer,
@@ -160,7 +160,7 @@ namespace Rebellion.Gameplay
                         foreach (Officer officer in release.Officers)
                             ReconcileForceDiscoveryState(officer);
                         break;
-                    case OfficerCaptureStateResult custody:
+                    case OfficerCaptureChangedResult custody:
                         RefreshAffectedOfficers(
                             custody.TargetOfficer,
                             unavailable: custody.IsCaptured
@@ -190,7 +190,7 @@ namespace Rebellion.Gameplay
                     case SceneNodeActivationChangedResult activation:
                         RefreshAffectedOfficers(activation.Node, unavailable: !activation.IsActive);
                         break;
-                    case GameObjectCreatedResult creation:
+                    case UnitQueuedForProductionResult creation:
                         RefreshAffectedOfficers(creation.GameObject);
                         break;
                 }
@@ -412,7 +412,7 @@ namespace Rebellion.Gameplay
             );
 
             results.Add(
-                new ForceDiscoveryResult
+                new ForceDiscoveryChangedResult
                 {
                     EventType = ForceEventType.ForceUserDiscovered,
                     Officer = candidate,
