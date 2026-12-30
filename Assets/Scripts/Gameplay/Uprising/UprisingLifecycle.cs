@@ -138,8 +138,13 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="mission">The completed mission to inspect.</param>
         /// <param name="results">The uprising mission results when handled; otherwise an empty list.</param>
+        /// <param name="attempt">The validated participant result, or null to roll normally.</param>
         /// <returns>True when this system handled the mission.</returns>
-        internal bool TryExecuteMission(Mission mission, out List<GameResult> results)
+        internal bool TryExecuteMission(
+            Mission mission,
+            out List<GameResult> results,
+            MissionAttempt attempt = null
+        )
         {
             if (mission is not InciteUprisingMission && mission is not SubdueUprisingMission)
             {
@@ -147,7 +152,7 @@ namespace Rebellion.Gameplay
                 return false;
             }
 
-            results = ExecuteMission(mission);
+            results = ExecuteMission(mission, attempt);
             return true;
         }
 
@@ -155,11 +160,16 @@ namespace Rebellion.Gameplay
         /// Resolves one uprising mission attempt sequence.
         /// </summary>
         /// <param name="mission">The uprising mission ready to execute.</param>
+        /// <param name="attempt">The validated participant result, or null to roll normally.</param>
         /// <returns>The uprising effects followed by the terminal mission result.</returns>
-        private List<GameResult> ExecuteMission(Mission mission)
+        private List<GameResult> ExecuteMission(Mission mission, MissionAttempt attempt)
         {
             List<GameResult> results = new List<GameResult>();
-            IMissionParticipant participant = mission.RollParticipantAttempts(_provider, _game);
+            IMissionParticipant participant = mission.ResolveParticipantAttempt(
+                _provider,
+                _game,
+                attempt
+            );
             bool objectiveAchieved = false;
             bool reducedEnemySupport = false;
             if (participant != null)

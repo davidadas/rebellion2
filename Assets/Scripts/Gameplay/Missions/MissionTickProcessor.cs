@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using Rebellion.Game;
 using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
@@ -44,12 +45,7 @@ namespace Rebellion.Gameplay
         public IReadOnlyList<GameResult> ProcessTick(GameRoot game)
         {
             List<GameResult> results = new List<GameResult>();
-            foreach (
-                (
-                    IReadOnlyList<GameResult> Results,
-                    bool RequiresImmediateSettlement
-                ) step in ProcessTickIncrementally(game)
-            )
+            foreach (var step in ProcessTickIncrementally(game))
                 results.AddRange(step.Results);
 
             return results;
@@ -60,11 +56,16 @@ namespace Rebellion.Gameplay
         /// the next mission observes the game state.
         /// </summary>
         /// <param name="game">The game state being advanced.</param>
-        /// <returns>The ordered result batches and their settlement requirement.</returns>
+        /// <param name="beginObjective">Optional handler for objectives that reach the participant roll.</param>
+        /// <returns>Ordered settlement batches, suspending on an incomplete objective before applying it.</returns>
         internal IEnumerable<(
             IReadOnlyList<GameResult> Results,
-            bool RequiresImmediateSettlement
-        )> ProcessTickIncrementally(GameRoot game)
+            bool RequiresImmediateSettlement,
+            Task Pending
+        )> ProcessTickIncrementally(
+            GameRoot game,
+            Func<Mission, Task<MissionAttempt>> beginObjective = null
+        )
         {
             List<GameResult> results = new List<GameResult>();
             Dictionary<string, bool> recruitmentAvailabilityBefore =
@@ -74,12 +75,24 @@ namespace Rebellion.Gameplay
                 if (mission.GetParent() == null)
                     continue;
 
-                List<GameResult> missionResults = AdvanceMission(game, mission);
+                List<GameResult> missionResults = AdvanceMission(game, mission, out bool ready);
+                if (ready)
+                {
+                    Task<MissionAttempt> attempt = beginObjective?.Invoke(mission);
+                    if (attempt?.IsCompleted == false)
+                        yield return (null, false, attempt);
+                    _commands.CompleteObjective(
+                        mission,
+                        missionResults,
+                        attempt?.GetAwaiter().GetResult()
+                    );
+                    CompleteStep(mission, missionResults);
+                }
                 if (missionResults.Count == 0)
                     continue;
 
                 results.AddRange(missionResults);
-                yield return (missionResults, true);
+                yield return (missionResults, true, null);
             }
 
             int resultCountBeforeRecruitment = results.Count;
@@ -91,7 +104,8 @@ namespace Rebellion.Gameplay
                         resultCountBeforeRecruitment,
                         results.Count - resultCountBeforeRecruitment
                     ),
-                    false
+                    false,
+                    null
                 );
             }
         }
@@ -101,9 +115,11 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="game">The game state being advanced.</param>
         /// <param name="mission">The mission to advance.</param>
+        /// <param name="ready">True if the objective is due and has survived all interception checks.</param>
         /// <returns>The results produced while advancing the mission.</returns>
-        private List<GameResult> AdvanceMission(GameRoot game, Mission mission)
+        private List<GameResult> AdvanceMission(GameRoot game, Mission mission, out bool ready)
         {
+            ready = false;
             if (mission == null || mission.GetParent() == null)
                 return new List<GameResult>();
             List<GameResult> results = new List<GameResult>();
@@ -198,8 +214,8 @@ namespace Rebellion.Gameplay
                 return CompleteStep(mission, results);
             }
 
-            _commands.CompleteObjective(mission, results);
-            return CompleteStep(mission, results);
+            ready = true;
+            return results;
         }
 
         /// <summary>

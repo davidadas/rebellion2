@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Messages;
@@ -9,6 +10,7 @@ using Rebellion.Game.PlayerRequests;
 using Rebellion.Game.Results;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
+using Rebellion.Modding;
 using Rebellion.SceneGraph;
 
 namespace Rebellion.PlayerRequests
@@ -422,6 +424,75 @@ namespace Rebellion.PlayerRequests
             return report == null
                 ? Reject("The assault is unavailable.")
                 : new PlayerRequestOutcome(true, combatReport: report);
+        }
+
+        /// <summary>
+        /// Offers an admitted player assault while preserving the original report perspective.
+        /// </summary>
+        /// <param name="actorID">The authenticated issuing faction.</param>
+        /// <param name="request">The player order with its observed target.</param>
+        /// <returns>The final order outcome after applying the provider's casualties.</returns>
+        private Task<PlayerRequestOutcome> BeginAssaultAsync(string actorID, AssaultRequest request)
+        {
+            if (
+                _session.Game.Metadata?.IsMultiplayer == true
+                || !_session.GetService<FactionQueries>().TryGetFaction(actorID, out Faction actor)
+                || _session.Game.IsFactionAIControlled(actor)
+                || !TryResolveSelection(request.ItemIDs, out List<Fleet> fleets)
+                || !OwnsSelection(actor, fleets)
+                || !_session
+                    .GetService<PlanetaryAssaultQueries>()
+                    .TryResolveCommand(
+                        fleets,
+                        request.ObservedTarget,
+                        out var liveFleets,
+                        out Planet planet
+                    )
+            )
+                return Task.FromResult(ExecuteCore(actorID, request));
+
+            var encounter = new PlanetaryAssaultEncounter(
+                planet.InstanceID,
+                actorID,
+                planet.OwnerInstanceID,
+                PlanetaryAssaultResolver
+                    .SnapshotAttackers(liveFleets)
+                    .Select(t => new EncounterUnit(t.Regiment.InstanceID, t.Regiment.TypeID)),
+                PlanetaryAssaultResolver
+                    .GetActiveDefenders(planet, planet.OwnerInstanceID)
+                    .Select(t => new EncounterUnit(t.InstanceID, t.TypeID))
+            );
+            var launch = _session.Encounters.Select<
+                PlanetaryAssaultEncounter,
+                PlanetaryAssaultOutcome
+            >(encounter, mod => mod.PlanetaryAssaultProvider);
+            if (launch == null)
+                return Task.FromResult(Assault(actor, request));
+
+            Planet observed = request.ObservedTarget;
+            return _session.Encounters.BeginAsync(
+                launch,
+                outcome =>
+                {
+                    if (
+                        outcome == null
+                        || observed.InstanceID != encounter.PlanetID
+                        || !OwnsSelection(actor, fleets)
+                    )
+                        return Reject("The planetary assault was cancelled.");
+                    var report = _session
+                        .GetService<PlanetaryAssaultCommands>()
+                        .AssaultPlanetWithReport(
+                            fleets,
+                            observed,
+                            actorID,
+                            (outcome.DestroyedAttackerIDs, outcome.DestroyedDefenderIDs)
+                        );
+                    return report == null
+                        ? Reject("Invalid assault outcome.")
+                        : new PlayerRequestOutcome(true, combatReport: report);
+                }
+            );
         }
     }
 }

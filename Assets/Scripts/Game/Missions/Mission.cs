@@ -863,6 +863,25 @@ namespace Rebellion.Game.Missions
         }
 
         /// <summary>
+        /// Uses a supplied participant result or rolls the normal attempt sequence.
+        /// </summary>
+        /// <param name="provider">The campaign random provider.</param>
+        /// <param name="game">The active campaign.</param>
+        /// <param name="attempt">The external attempt, if supplied.</param>
+        /// <returns>The participant who succeeded, or null on failure.</returns>
+        internal IMissionParticipant ResolveParticipantAttempt(
+            IRandomNumberProvider provider,
+            GameRoot game,
+            MissionAttempt attempt
+        )
+        {
+            if (attempt == null)
+                return RollParticipantAttempts(provider, game);
+            SuccessfulParticipantInstanceID = attempt.SuccessfulParticipant?.InstanceID;
+            return attempt.SuccessfulParticipant;
+        }
+
+        /// <summary>
         /// Rolls the main participants' mission attempts until one succeeds.
         /// Officer probabilities are calculated before any attempts and ordered from lowest to
         /// highest, with stable participant identity breaking ties. Special forces then attempt
@@ -1141,17 +1160,23 @@ namespace Rebellion.Game.Missions
         /// </summary>
         /// <param name="game">The current game state.</param>
         /// <param name="provider">RNG provider for all probability rolls.</param>
+        /// <param name="attempt">The validated participant result, or null to roll normally.</param>
         /// <returns>All objective results, with a MissionCompletedResult appended last.</returns>
         internal virtual List<GameResult> ResolveObjective(
             GameRoot game,
-            IRandomNumberProvider provider
+            IRandomNumberProvider provider,
+            MissionAttempt attempt = null
         )
         {
             List<GameResult> results = new List<GameResult>();
             MissionOutcome outcome;
             MissionCompletionReason completionReason;
 
-            IMissionParticipant successfulParticipant = RollParticipantAttempts(provider, game);
+            IMissionParticipant successfulParticipant = ResolveParticipantAttempt(
+                provider,
+                game,
+                attempt
+            );
             if (successfulParticipant != null)
             {
                 outcome = MissionOutcome.Success;

@@ -51,6 +51,8 @@ namespace Rebellion.PlayerRequests
         {
             if (!_session.CanExecuteCommands)
                 return Reject("The simulation is not at a writable command boundary.");
+            if (playerRequest is AssaultRequest && _session.Encounters.HasAssaultProvider)
+                return Reject("Use ExecuteAsync for an assault with a registered provider.");
             return ExecuteAsync(authenticatedActorFactionID, playerRequest)
                 .GetAwaiter()
                 .GetResult();
@@ -67,6 +69,12 @@ namespace Rebellion.PlayerRequests
             PlayerRequest playerRequest
         )
         {
+            if (playerRequest is AssaultRequest assault && _session.Encounters.HasAssaultProvider)
+                return _session
+                    .ExecuteCommandAsync(() =>
+                        BeginAssaultAsync(authenticatedActorFactionID, assault)
+                    )
+                    .Unwrap();
             return _session.ExecuteCommandAsync(() =>
                 ExecuteCore(authenticatedActorFactionID, playerRequest)
             );

@@ -242,10 +242,15 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="mission">The mission that reached its objective.</param>
         /// <param name="results">The mission's current tick results, including earlier encounters.</param>
-        internal void CompleteObjective(Mission mission, List<GameResult> results)
+        /// <param name="attempt">The validated participant result, or null to roll normally.</param>
+        internal void CompleteObjective(
+            Mission mission,
+            List<GameResult> results,
+            MissionAttempt attempt = null
+        )
         {
-            if (!_uprisings.TryExecuteMission(mission, out List<GameResult> objective))
-                objective = mission.ResolveObjective(_game, _provider);
+            if (!_uprisings.TryExecuteMission(mission, out List<GameResult> objective, attempt))
+                objective = mission.ResolveObjective(_game, _provider, attempt);
 
             _casualties.ApplyOfficerDeaths(objective);
             results.AddRange(objective);

@@ -156,14 +156,20 @@ namespace Rebellion.Game.Missions
         /// </summary>
         /// <param name="game">The current game state.</param>
         /// <param name="provider">RNG provider for success, injury, and death rolls.</param>
+        /// <param name="attempt">The validated participant result, or null to roll normally.</param>
         /// <returns>The abduction effects followed by the terminal mission result.</returns>
         internal override List<GameResult> ResolveObjective(
             GameRoot game,
-            IRandomNumberProvider provider
+            IRandomNumberProvider provider,
+            MissionAttempt attempt = null
         )
         {
             List<GameResult> results = new List<GameResult>();
-            IMissionParticipant successfulParticipant = RollParticipantAttempts(provider, game);
+            IMissionParticipant successfulParticipant = ResolveParticipantAttempt(
+                provider,
+                game,
+                attempt
+            );
             if (successfulParticipant != null)
             {
                 results.AddRange(OnSuccess(game, provider, successfulParticipant));
@@ -446,16 +452,22 @@ namespace Rebellion.Game.Missions
         /// </summary>
         /// <param name="game">The current game state.</param>
         /// <param name="provider">RNG provider for all probability rolls.</param>
+        /// <param name="attempt">The validated participant result, or null to roll normally.</param>
         /// <returns>The hit effects followed by the terminal mission result.</returns>
         internal override List<GameResult> ResolveObjective(
             GameRoot game,
-            IRandomNumberProvider provider
+            IRandomNumberProvider provider,
+            MissionAttempt attempt = null
         )
         {
             List<GameResult> results = new List<GameResult>();
             MissionOutcome outcome = MissionOutcome.Failed;
 
-            IMissionParticipant successfulParticipant = RollParticipantAttempts(provider, game);
+            IMissionParticipant successfulParticipant = ResolveParticipantAttempt(
+                provider,
+                game,
+                attempt
+            );
             if (successfulParticipant == null)
             {
                 results.AddRange(OnFailed(game, provider));
@@ -1683,10 +1695,12 @@ namespace Rebellion.Game.Missions
         /// </summary>
         /// <param name="game">The current game state.</param>
         /// <param name="provider">The random number provider used for training rolls.</param>
+        /// <param name="attempt">The validated participant result, or null to roll normally.</param>
         /// <returns>The training progress results followed by the mission completion result.</returns>
         internal override List<GameResult> ResolveObjective(
             GameRoot game,
-            IRandomNumberProvider provider
+            IRandomNumberProvider provider,
+            MissionAttempt attempt = null
         )
         {
             List<GameResult> results = new List<GameResult>();
@@ -1705,7 +1719,8 @@ namespace Rebellion.Game.Missions
                         officer,
                         trainer,
                         game,
-                        provider
+                        provider,
+                        attempt
                     );
                     if (trainingResult != null)
                         results.Add(trainingResult);
@@ -1725,16 +1740,22 @@ namespace Rebellion.Game.Missions
         /// <param name="trainer">The officer leading the training.</param>
         /// <param name="game">The current game state.</param>
         /// <param name="provider">The random number provider used for the training rolls.</param>
+        /// <param name="attempt">The validated participant result, or null to roll normally.</param>
         /// <returns>The training result when progress was made; otherwise, null.</returns>
         private static ForceTrainingResult TrainOfficer(
             Officer officer,
             Officer trainer,
             GameRoot game,
-            IRandomNumberProvider provider
+            IRandomNumberProvider provider,
+            MissionAttempt attempt
         )
         {
             int forceRankGap = trainer.ForceRank - officer.ForceRank;
-            if (!provider.RollPercent(GetTrainingSuccessChance(officer, forceRankGap)))
+            if (
+                attempt != null
+                    ? attempt.SuccessfulParticipant != officer
+                    : !provider.RollPercent(GetTrainingSuccessChance(officer, forceRankGap))
+            )
                 return null;
 
             int catchUpRange = forceRankGap * game.Config.Jedi.TrainingCatchUpPercent / 100;
@@ -1877,15 +1898,34 @@ namespace Rebellion.Game.Missions
         /// </summary>
         /// <param name="game">Current game state.</param>
         /// <param name="provider">RNG provider.</param>
+        /// <param name="attempt">The validated participant result, or null to roll normally.</param>
         /// <returns>All results produced by the mission.</returns>
         internal override List<GameResult> ResolveObjective(
             GameRoot game,
-            IRandomNumberProvider provider
+            IRandomNumberProvider provider,
+            MissionAttempt attempt = null
         )
         {
             List<GameResult> results = new List<GameResult>();
 
-            results.AddRange(OnSuccess(game, provider, GetMainParticipants().FirstOrDefault()));
+            if (attempt != null && attempt.SuccessfulParticipant == null)
+            {
+                results.Add(
+                    BuildCompletedResult(
+                        MissionOutcome.Failed,
+                        MissionCompletionReason.Failure,
+                        game
+                    )
+                );
+                return results;
+            }
+            results.AddRange(
+                OnSuccess(
+                    game,
+                    provider,
+                    attempt?.SuccessfulParticipant ?? GetMainParticipants().FirstOrDefault()
+                )
+            );
             results.Add(
                 BuildCompletedResult(MissionOutcome.Success, MissionCompletionReason.Success, game)
             );
@@ -2081,14 +2121,20 @@ namespace Rebellion.Game.Missions
         /// </summary>
         /// <param name="game">The current game state.</param>
         /// <param name="provider">RNG provider for success and candidate-selection rolls.</param>
+        /// <param name="attempt">The validated participant result, or null to roll normally.</param>
         /// <returns>The recruitment result followed by the terminal mission result.</returns>
         internal override List<GameResult> ResolveObjective(
             GameRoot game,
-            IRandomNumberProvider provider
+            IRandomNumberProvider provider,
+            MissionAttempt attempt = null
         )
         {
             RecruitedOfficerInstanceID = null;
-            IMissionParticipant successfulParticipant = RollParticipantAttempts(provider, game);
+            IMissionParticipant successfulParticipant = ResolveParticipantAttempt(
+                provider,
+                game,
+                attempt
+            );
             if (successfulParticipant != null)
             {
                 List<Officer> targets = game.GetUnrecruitedOfficers(OwnerInstanceID);
@@ -2587,10 +2633,12 @@ namespace Rebellion.Game.Missions
         /// </summary>
         /// <param name="game">The current game state.</param>
         /// <param name="provider">RNG provider for chance rolls and reward rolls.</param>
+        /// <param name="attempt">The validated participant result, or null to roll normally.</param>
         /// <returns>Transition results, with a MissionCompletedResult appended.</returns>
         internal override List<GameResult> ResolveObjective(
             GameRoot game,
-            IRandomNumberProvider provider
+            IRandomNumberProvider provider,
+            MissionAttempt attempt = null
         )
         {
             List<GameResult> results = new List<GameResult>();
@@ -2599,7 +2647,11 @@ namespace Rebellion.Game.Missions
             Faction faction = game.GetFactionByOwnerInstanceID(OwnerInstanceID);
             if (faction != null)
             {
-                int earnedPoints = AccumulatePointsFromParticipants(game.Config.Research, provider);
+                int earnedPoints = AccumulatePointsFromParticipants(
+                    game.Config.Research,
+                    provider,
+                    attempt
+                );
                 if (earnedPoints > 0)
                 {
                     outcome = MissionOutcome.Success;
@@ -2624,16 +2676,25 @@ namespace Rebellion.Game.Missions
         /// </summary>
         /// <param name="config">Research configuration providing reward parameters.</param>
         /// <param name="provider">RNG provider for chance and reward rolls.</param>
+        /// <param name="attempt">The validated participant result, or null to roll normally.</param>
         /// <returns>Total research points earned this execution.</returns>
         private int AccumulatePointsFromParticipants(
             GameConfig.ResearchConfig config,
-            IRandomNumberProvider provider
+            IRandomNumberProvider provider,
+            MissionAttempt attempt
         )
         {
             int earnedPoints = 0;
             foreach (IMissionParticipant participant in GetMainParticipants())
             {
-                if (!(participant is Officer officer) || !RollSuccess(officer, provider))
+                if (
+                    !(participant is Officer officer)
+                    || (
+                        attempt != null
+                            ? attempt.SuccessfulParticipant != officer
+                            : !RollSuccess(officer, provider)
+                    )
+                )
                     continue;
 
                 earnedPoints += RollReward(config, provider);

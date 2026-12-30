@@ -2,12 +2,15 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using Rebellion.AI;
 using Rebellion.Game;
 using Rebellion.Game.Combat;
 using Rebellion.Game.Galaxy;
+using Rebellion.Game.Missions;
 using Rebellion.Game.Results;
 using Rebellion.Gameplay.GameEvents;
+using Rebellion.Modding;
 using Rebellion.Tactical;
 using Rebellion.Util.DependencyInjection;
 using Rebellion.Util.Logging;
@@ -28,6 +31,7 @@ namespace Rebellion.Gameplay
             Idle,
             Processing,
             AwaitingCombatDecision,
+            AwaitingMission,
         }
 
         /// <summary>
@@ -117,6 +121,8 @@ namespace Rebellion.Gameplay
         private ManufacturingTickProcessor _manufacturing;
         private ITickProcessor _messages;
         private MissionTickProcessor _missions;
+        private IEnumerator<Task> _pendingMissions;
+        internal EncounterProviders Encounters { get; set; }
         private MovementCommands _movementCommands;
         private ITickProcessor _movement;
         private ITickProcessor _naming;
@@ -130,11 +136,14 @@ namespace Rebellion.Gameplay
         private SpaceCombatTickProcessor _spaceCombat;
         private BlockadeTransitionResolver _blockadeTransitionResolver;
         private ITickProcessor _uprising;
-        private bool _tickInProgress;
+        internal bool IsExecuting { get; private set; }
         private TickExecutionState _tickState;
 
-        public bool IsSettled => _tickState == TickExecutionState.Idle;
-        public bool IsBusy => _tickInProgress || !IsSettled;
+        // TickCompleted runs inside the final step. Its observers may capture the settled
+        // campaign even when a provider initiated that step.
+        public bool IsSettled =>
+            _tickState == TickExecutionState.Idle && (IsExecuting || Encounters?.IsBusy != true);
+        public bool IsBusy => IsExecuting || !IsSettled;
         internal Func<bool> CanStartTick { get; set; }
 
         /// <summary>
@@ -146,7 +155,7 @@ namespace Rebellion.Gameplay
         /// Gets whether a player operation can run outside an active incremental simulation step.
         /// A pending combat decision accepts the operation that resolves it.
         /// </summary>
-        public bool CanAcceptPlayerActions => !_tickInProgress;
+        public bool CanAcceptPlayerActions => !IsExecuting && Encounters?.IsBusy != true;
 
         public event Action TickCompleted;
 
@@ -249,6 +258,7 @@ namespace Rebellion.Gameplay
         /// </summary>
         internal void Reset()
         {
+            DiscardPendingMissions();
             _deferredMessageResults.Clear();
             _restoredMessages = null;
             _tickState = TickExecutionState.Idle;
@@ -277,14 +287,13 @@ namespace Rebellion.Gameplay
         public IEnumerator ProcessTickIncrementally()
         {
             if (
-                _tickInProgress
+                IsBusy
                 || CanStartTick?.Invoke() == false
-                || _tickState != TickExecutionState.Idle
                 || _game.GetGameSpeed() == TickSpeed.Paused
             )
                 yield break;
 
-            _tickInProgress = true;
+            IsExecuting = true;
             _tickState = TickExecutionState.Processing;
             try
             {
@@ -293,7 +302,7 @@ namespace Rebellion.Gameplay
             }
             finally
             {
-                _tickInProgress = false;
+                IsExecuting = false;
                 if (_tickState == TickExecutionState.Processing)
                     _tickState = TickExecutionState.Idle;
             }
@@ -384,7 +393,20 @@ namespace Rebellion.Gameplay
         /// <returns>The ordered steps through completed simulation and AI phases.</returns>
         private IEnumerable<object> ProcessRemainingTickPhases()
         {
-            ProcessMissionPhase();
+            _pendingMissions ??= ProcessMissionPhase();
+            try
+            {
+                if (_pendingMissions.MoveNext())
+                {
+                    _tickState = TickExecutionState.AwaitingMission;
+                    yield break;
+                }
+            }
+            finally
+            {
+                if (_tickState != TickExecutionState.AwaitingMission)
+                    DiscardPendingMissions();
+            }
             ProcessResults(_gameEvents.ProcessTick(_game));
             _gameEvents.ReleaseOfficerReservations();
             _naming.ProcessTick(_game);
@@ -419,18 +441,21 @@ namespace Rebellion.Gameplay
         /// <summary>
         /// Settles each mission before advancing the next while deferring their messages until the phase ends.
         /// </summary>
-        private void ProcessMissionPhase()
+        /// <returns>Pending objective tasks, with all previous results retained in scene order.</returns>
+        private IEnumerator<Task> ProcessMissionPhase()
         {
             List<GameResult> orderedResults = new List<GameResult>();
             List<GameResult> reactionResults = new List<GameResult>();
             List<GameResult> deferredResults = new List<GameResult>();
-            foreach (
-                (
-                    IReadOnlyList<GameResult> Results,
-                    bool RequiresImmediateSettlement
-                ) batch in _missions.ProcessTickIncrementally(_game)
-            )
+            Func<Mission, Task<MissionAttempt>> beginObjective =
+                Encounters?.HasMissionProvider == true ? BeginMissionObjectiveAsync : null;
+            foreach (var batch in _missions.ProcessTickIncrementally(_game, beginObjective))
             {
+                if (batch.Pending != null)
+                {
+                    yield return batch.Pending;
+                    continue;
+                }
                 List<GameResult> sourceResults = batch
                     .Results.Where(result => result != null)
                     .ToList();
@@ -462,6 +487,48 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
+        /// Offers a player's objective after arrival and interception checks.
+        /// </summary>
+        /// <param name="mission">The mission whose objective is due.</param>
+        /// <returns>The selected attempt, or null for normal resolution.</returns>
+        private Task<MissionAttempt> BeginMissionObjectiveAsync(Mission mission) =>
+            MissionProviderAdapter.BeginAsync(_game, Encounters, mission);
+
+        /// <summary>
+        /// Resumes a suspended mission phase on the simulation thread without replaying earlier phases.
+        /// </summary>
+        internal void ResumePendingMissions()
+        {
+            if (
+                _tickState != TickExecutionState.AwaitingMission
+                || IsExecuting
+                || _pendingMissions?.Current?.IsCompleted != true
+            )
+                return;
+            IsExecuting = true;
+            _tickState = TickExecutionState.Processing;
+            try
+            {
+                foreach (object step in ProcessRemainingTickPhases()) { }
+            }
+            finally
+            {
+                IsExecuting = false;
+                if (_tickState == TickExecutionState.Processing)
+                    _tickState = TickExecutionState.Idle;
+            }
+        }
+
+        /// <summary>
+        /// Releases the old mission enumeration after settlement or campaign replacement.
+        /// </summary>
+        internal void DiscardPendingMissions()
+        {
+            _pendingMissions?.Dispose();
+            _pendingMissions = null;
+        }
+
+        /// <summary>
         /// Resolves the pending combat encounter and resumes ticking.
         /// </summary>
         /// <returns>The space combat result generated by the encounter, when present.</returns>
@@ -482,6 +549,20 @@ namespace Rebellion.Gameplay
         {
             return CompleteCombatResolution(_spaceCombatCommands.CompleteTacticalCombat(session));
         }
+
+        /// <summary>
+        /// Commits a validated provider result and continues the interrupted combat phase.
+        /// </summary>
+        /// <param name="battle">The reserved deployment.</param>
+        /// <param name="captured">The detached provider result.</param>
+        /// <returns>The campaign summary, or null on validation failure.</returns>
+        internal SpaceCombatResult CompleteProvidedCombat(
+            TacticalCombatSession battle,
+            SpaceCombatResult captured
+        ) =>
+            _spaceCombatCommands.TryCompleteProvidedCombat(battle, captured, out var results)
+                ? CompleteCombatResolution(results)
+                : null;
 
         /// <summary>
         /// Applies an agreed network outcome before releasing the suspended campaign encounter.
@@ -602,7 +683,7 @@ namespace Rebellion.Gameplay
         /// <returns>The space-combat result in the routed batch, when present.</returns>
         private SpaceCombatResult CompleteCombatResolution(List<GameResult> combatResults)
         {
-            _tickInProgress = true;
+            IsExecuting = true;
             _tickState = TickExecutionState.Processing;
             try
             {
@@ -656,7 +737,7 @@ namespace Rebellion.Gameplay
             }
             finally
             {
-                _tickInProgress = false;
+                IsExecuting = false;
                 if (_tickState == TickExecutionState.Processing)
                     _tickState = TickExecutionState.Idle;
             }

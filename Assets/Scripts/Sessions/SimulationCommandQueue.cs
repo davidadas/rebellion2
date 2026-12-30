@@ -117,7 +117,7 @@ namespace Rebellion.Gameplay
         /// <summary>
         /// Rejects accidental worker access before any live state or queue is touched.
         /// </summary>
-        private void VerifyOwnerThread()
+        internal void VerifyOwnerThread()
         {
             if (Thread.CurrentThread.ManagedThreadId != _ownerThread)
                 throw new InvalidOperationException(

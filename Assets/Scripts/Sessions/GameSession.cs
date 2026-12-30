@@ -10,6 +10,7 @@ using Rebellion.Game.Results;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay.GameEvents;
 using Rebellion.Gameplay.Scripting;
+using Rebellion.Modding;
 using Rebellion.SceneGraph;
 using Rebellion.Sessions;
 using Rebellion.Util.DependencyInjection;
@@ -30,6 +31,7 @@ namespace Rebellion.Gameplay
         private readonly SimulationCommandQueue _commands;
         private readonly Func<bool> _canExecuteCommands;
         private bool _disposed;
+        internal EncounterProviders Encounters { get; } = new();
 
         public Exception CommandFailure => _commands.Failure;
         private bool IsOperationBoundaryClear =>
@@ -109,7 +111,7 @@ namespace Rebellion.Gameplay
             _gameData = gameData ?? throw new ArgumentNullException(nameof(gameData));
             _canExecuteCommands = canExecuteCommands;
             Pipeline = new GameResultPipeline(() => Results, () => MessageObserver);
-            Tick = new GameTickProcessor(Pipeline);
+            Tick = new GameTickProcessor(Pipeline) { Encounters = Encounters };
             _commands = new SimulationCommandQueue(() =>
                 Tick.CanAcceptPlayerActions
                 && _canExecuteCommands?.Invoke() != false
@@ -162,7 +164,16 @@ namespace Rebellion.Gameplay
         /// Drains deferred commands from the application's existing owning-thread frame loop.
         /// This also runs while the game clock is paused.
         /// </summary>
-        public void PumpCommands() => _commands.Pump();
+        public void PumpCommands()
+        {
+            if (Encounters.IsPending)
+            {
+                _commands.VerifyOwnerThread();
+                Encounters.Pump();
+                Tick.ResumePendingMissions();
+            }
+            _commands.Pump();
+        }
 
         /// <summary>
         /// Cancels unstarted requests before the application's command authority changes.
@@ -194,13 +205,14 @@ namespace Rebellion.Gameplay
                 throw new ObjectDisposedException(nameof(GameSession));
             if (
                 _commands.IsExecuting
-                || !Tick.CanAcceptPlayerActions
+                || Tick.IsExecuting
                 || Results?.IsPublishing == true
                 || Pipeline.IsProcessing
             )
                 throw new InvalidOperationException(
                     "An executing simulation operation cannot replace its graph."
                 );
+            Encounters.Abandon();
             _commands.CancelPendingCommands();
         }
 
@@ -279,6 +291,8 @@ namespace Rebellion.Gameplay
         /// </summary>
         public void Dispose()
         {
+            Encounters.Abandon();
+            Tick.DiscardPendingMissions();
             _commands.Dispose();
             _disposed = true;
             foreach (Action disconnect in _disconnect)

@@ -337,6 +337,42 @@ namespace Rebellion.Gameplay
                 || !string.Equals(ActiveTacticalBattleID, battleID, StringComparison.Ordinal)
             )
                 return false;
+            return TryImportCapturedResult(captured, out results);
+        }
+
+        /// <summary>
+        /// Accepts an externally resolved battle only for the reserved, unstarted local deployment.
+        /// </summary>
+        /// <param name="session">The reserved battle.</param>
+        /// <param name="captured">The detached outcome to bind.</param>
+        /// <param name="results">The committed battle events.</param>
+        /// <returns>False if the reservation expired or validation failed.</returns>
+        internal bool TryCompleteProvidedCombat(
+            TacticalCombatSession session,
+            SpaceCombatResult captured,
+            out List<GameResult> results
+        )
+        {
+            results = null;
+            return _game.Metadata?.IsMultiplayer != true
+                && _pendingDecision != null
+                && session is { WasRestored: false, SystemTime: 3 }
+                && ReferenceEquals(ActiveTacticalCombat, session)
+                && TryImportCapturedResult(captured, out results);
+        }
+
+        /// <summary>
+        /// Validates roster coverage, damage, departures and fighter recovery before committing any effects.
+        /// </summary>
+        /// <param name="captured">The external or network outcome.</param>
+        /// <param name="results">The committed battle events.</param>
+        /// <returns>True when the complete result could be applied.</returns>
+        private bool TryImportCapturedResult(
+            SpaceCombatResult captured,
+            out List<GameResult> results
+        )
+        {
+            results = null;
             SpaceCombatResult result;
             IReadOnlyList<(ISceneNode Node, ContainerNode Parent)> recoveryMoves;
             try

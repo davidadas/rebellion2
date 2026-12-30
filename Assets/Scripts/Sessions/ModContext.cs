@@ -39,6 +39,52 @@ namespace Rebellion.Modding
         private bool _initializing;
         private bool _coordinated;
 
+        internal ISpaceCombatProvider SpaceCombatProvider { get; private set; }
+
+        internal IPlanetaryAssaultProvider PlanetaryAssaultProvider { get; private set; }
+
+        internal IMissionProvider MissionProvider { get; private set; }
+
+        /// <summary>
+        /// Registers this mod's single-player space combat provider during initialization.
+        /// </summary>
+        /// <param name="provider">The provider to offer encounters to in load order.</param>
+        public void RegisterSpaceCombatProvider(ISpaceCombatProvider provider)
+        {
+            if (!_initializing || SpaceCombatProvider != null)
+                throw new InvalidOperationException(
+                    $"[{ID}] Register one SpaceCombat provider during GameMod.Initialize."
+                );
+            SpaceCombatProvider = provider ?? throw new ArgumentNullException(nameof(provider));
+        }
+
+        /// <summary>
+        /// Registers this mod's single-player planetary assault provider during initialization.
+        /// </summary>
+        /// <param name="provider">The provider to offer encounters to in load order.</param>
+        public void RegisterPlanetaryAssaultProvider(IPlanetaryAssaultProvider provider)
+        {
+            if (!_initializing || PlanetaryAssaultProvider != null)
+                throw new InvalidOperationException(
+                    $"[{ID}] Register one PlanetaryAssault provider during GameMod.Initialize."
+                );
+            PlanetaryAssaultProvider =
+                provider ?? throw new ArgumentNullException(nameof(provider));
+        }
+
+        /// <summary>
+        /// Registers this mod's single-player mission provider during initialization.
+        /// </summary>
+        /// <param name="provider">The provider to offer encounters to in load order.</param>
+        public void RegisterMissionProvider(IMissionProvider provider)
+        {
+            if (!_initializing || MissionProvider != null)
+                throw new InvalidOperationException(
+                    $"[{ID}] Register one Mission provider during GameMod.Initialize."
+                );
+            MissionProvider = provider ?? throw new ArgumentNullException(nameof(provider));
+        }
+
         /// <summary>
         /// Grants a mod its own namespace when its code is activated.
         /// </summary>
@@ -133,6 +179,16 @@ namespace Rebellion.Modding
             _session = session;
             Game = session.Game;
             _coordinated = coordinated;
+            if (
+                !coordinated
+                && Game.Metadata?.IsMultiplayer != true
+                && (
+                    SpaceCombatProvider != null
+                    || PlanetaryAssaultProvider != null
+                    || MissionProvider != null
+                )
+            )
+                session.Encounters.Connect(this);
             foreach (var observe in _observers)
                 _connections.Add(session.Results.ObserveAll(observe));
             try
@@ -158,6 +214,7 @@ namespace Rebellion.Modding
             foreach (var connection in _connections)
                 connection.Dispose();
             _connections.Clear();
+            _session.Encounters.Disconnect(this);
             _session = null;
             _coordinated = false;
             try
