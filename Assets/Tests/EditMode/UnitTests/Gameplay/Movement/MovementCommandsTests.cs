@@ -5545,6 +5545,75 @@ namespace Rebellion.Tests.Gameplay
             );
         }
 
+        [TestCase(true, 1)]
+        [TestCase(true, 2)]
+        [TestCase(false, 1)]
+        [TestCase(false, 2)]
+        public void ProcessTick_ReturnCarrierScrapped_UsesOriginalPartiesForDetection(
+            bool sameShip,
+            int fleetTicks
+        )
+        {
+            var (game, missionPlanet, home, movement) = BuildBlockadeScene(new FixedRNG(0));
+            ConfigurePersonnelTransitEncounter(game, evasionProbability: 100);
+            // The pair can evade detection together. Only the novice is detected when alone.
+            game.Config.ProbabilityTables.Mission.FoilFlatScoreAdjustment = 0;
+            game.Config.ProbabilityTables.Mission.Foil = new Dictionary<int, int>
+            {
+                { 0, 100 },
+                { 50, 0 },
+            };
+            Fleet fleet = EntityFactory.CreateFleet("return-fleet", "empire");
+            game.AttachNode(fleet, home);
+            CapitalShip spare = CreateMovableCapitalShip("spare");
+            CapitalShip doomed = CreateMovableCapitalShip("doomed");
+            game.AttachNode(spare, fleet);
+            game.AttachNode(doomed, fleet);
+            Officer spy = EntityFactory.CreateOfficer("spy", "empire");
+            Officer novice = EntityFactory.CreateOfficer("novice", "empire");
+            spy.Ratings[SkillRating.Espionage] = 100;
+            novice.Ratings[SkillRating.Espionage] = 0;
+            spy.MissionReturnParentInstanceID = sameShip ? doomed.InstanceID : spare.InstanceID;
+            novice.MissionReturnParentInstanceID = doomed.InstanceID;
+            foreach (Officer officer in new[] { spy, novice })
+            {
+                officer.IsMain = true;
+                officer.MissionReturnLocationInstanceID = home.InstanceID;
+                game.AttachNode(officer, missionPlanet);
+            }
+
+            movement.ReturnFromMission(
+                new IMissionParticipant[] { spy, novice },
+                Array.Empty<IMovable>(),
+                out _,
+                new List<GameResult>()
+            );
+            game.MoveNode(missionPlanet.GetChildren<Fleet>().Single(), home);
+            TestMovement.AdvanceTo(spy.Movement, spy.Movement.TransitTicks - 2);
+            TestMovement.AdvanceTo(novice.Movement, novice.Movement.TransitTicks - 2);
+            fleet.Movement = TestMovement.Create(
+                fleetTicks,
+                destinationPlanetInstanceID: home.InstanceID
+            );
+            doomed.IsAutoscrapRequested = true;
+            var results = new GameResultBus();
+            using var observer = new MovementObserver(game, movement, new MovementQueries(game));
+            observer.Connect(results);
+            var processor = new MovementTickProcessor(movement);
+            for (int tick = 0; tick < 2; tick++)
+            {
+                game.CurrentTick++;
+                results.Publish(processor.ProcessTick(game));
+            }
+
+            Assert.AreSame(spare, spy.GetParent());
+            Assert.AreSame(spare, novice.GetParent());
+            Assert.IsNull(spy.Movement);
+            Assert.IsNull(novice.Movement);
+            Assert.Zero(spy.InjuryPoints);
+            Assert.AreEqual(sameShip ? 0 : 1, novice.InjuryPoints);
+        }
+
         [Test]
         public void ProcessTick_ReturnGroupSplitAcrossPlanets_UsesEachDestination()
         {
@@ -7419,6 +7488,47 @@ namespace Rebellion.Tests.Gameplay
             );
             Assert.IsEmpty(results.OfType<GameObjectEnrouteResult>());
             Assert.IsEmpty(results.OfType<GameObjectDestroyedOnArrivalResult>());
+        }
+
+        [Test]
+        public void ProcessTick_DivertedFromMovingCarrier_ScrapsFighterAtStationaryCarrier()
+        {
+            var scene = BuildBlockadeRetargetingScene();
+            GameRoot game = scene.game;
+            Planet destination = scene.fartherSafeDestination;
+            game.Config.Movement.DistanceDivisor = 1;
+            CapitalShip receiver = AddFriendlyCarrier(
+                game,
+                scene.blockadedDestination,
+                "receiver",
+                1
+            );
+            receiver.Hyperdrive = 100;
+            Fleet fleet = receiver.GetParentOfType<Fleet>();
+            AddFriendlyCarrier(game, destination, "local", 1);
+            Starfighter fighter = EntityFactory.CreateStarfighter("fighter", "empire");
+            fighter.ManufacturingStatus = ManufacturingStatus.Complete;
+            fighter.Hyperdrive = 10;
+            game.AttachNode(fighter, scene.origin);
+            Assert.IsTrue(scene.movement.TryRequestMove(fighter, receiver));
+            Assert.IsTrue(scene.movement.TryRequestMove(fleet, destination));
+            fighter.IsAutoscrapRequested = true;
+            AddFaction(game, "third-faction");
+            destination.OwnerInstanceID = "third-faction";
+            AddBlockadingFleet(game, destination);
+            int ticks = fighter.Movement.TicksRemaining();
+            Assert.Less(ticks, fleet.Movement.TicksRemaining());
+            var processor = new MovementTickProcessor(scene.movement);
+            var results = new List<GameResult>();
+            for (int tick = 0; tick < ticks; tick++)
+                results.AddRange(processor.ProcessTick(game));
+
+            Assert.IsNotNull(fleet.Movement);
+            var loss = results.OfType<GameObjectAutoscrappedResult>().Single();
+            Assert.AreSame(fighter, loss.DestroyedObject);
+            Assert.AreSame(destination, loss.Context);
+            Assert.IsNull(game.GetSceneNodeByInstanceID<Starfighter>(fighter.InstanceID, true));
+            Assert.IsEmpty(results.OfType<UnitArrivedResult>());
         }
 
         [Test]

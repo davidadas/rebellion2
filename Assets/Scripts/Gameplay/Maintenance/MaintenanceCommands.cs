@@ -273,29 +273,31 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Applies outstanding maintenance losses when a unit or its transport finishes moving.
+        /// Scraps selected units on the arriving transport. Independent journeys finish separately.
         /// </summary>
         /// <param name="unit">The arriving unit or transport.</param>
         /// <param name="results">Receives destruction and location changes.</param>
-        internal void CompletePendingAutoscraps(IMovable unit, List<GameResult> results)
+        /// <param name="sourceEventInstanceID">The scripted order responsible for this arrival.</param>
+        internal void CompletePendingAutoscraps(
+            IMovable unit,
+            ICollection<GameResult> results,
+            string sourceEventInstanceID
+        )
         {
-            if (unit == null || unit.GetTransitMovement() != null)
-                return;
-
             if (unit is IManufacturable { IsAutoscrapRequested: true } item)
             {
-                if (_game.GetSceneNodeByInstanceID<IManufacturable>(item.InstanceID, true) == item)
-                    Autoscrap(item, results);
+                Autoscrap(item, results, sourceEventInstanceID);
                 return;
             }
 
-            if (unit is Fleet or CapitalShip)
-                foreach (
-                    IManufacturable child in unit.GetChildren<IManufacturable>(
-                        includeDisabled: true
-                    )
-                )
-                    CompletePendingAutoscraps(child, results);
+            if (unit is not (Fleet or CapitalShip))
+                return;
+
+            foreach (
+                IManufacturable child in unit.GetChildren<IManufacturable>(includeDisabled: true)
+            )
+                if (child.Movement == null)
+                    CompletePendingAutoscraps(child, results, sourceEventInstanceID);
         }
 
         /// <summary>
@@ -303,7 +305,12 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="victim">The selected unit after transit has ended.</param>
         /// <param name="results">Receives destruction and location changes.</param>
-        private void Autoscrap(IManufacturable victim, List<GameResult> results)
+        /// <param name="sourceEventInstanceID">The scripted order, if any, that ended transit.</param>
+        private void Autoscrap(
+            IManufacturable victim,
+            ICollection<GameResult> results,
+            string sourceEventInstanceID = null
+        )
         {
             victim.IsAutoscrapRequested = false;
             Planet location = victim.GetParentOfType<Planet>();
@@ -313,6 +320,7 @@ namespace Rebellion.Gameplay
                 {
                     DestroyedObject = victim,
                     Context = location,
+                    SourceEventInstanceID = sourceEventInstanceID,
                     Tick = _game.CurrentTick,
                 }
             );
@@ -343,7 +351,7 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="item">The manufacturable to remove.</param>
         /// <param name="results">The result collection receiving a garrison change.</param>
-        private void Scrap(IManufacturable item, List<GameResult> results)
+        private void Scrap(IManufacturable item, ICollection<GameResult> results)
         {
             ISceneNode node = item;
             Planet location = node?.GetParentOfType<Planet>();
