@@ -10,6 +10,7 @@ using UnityEngine.EventSystems;
 public sealed class UIWindowManager : MonoBehaviour, ICancelable
 {
     private readonly List<RaycastResult> raycastResults = new();
+    private readonly List<UIWindow> interactionOrder = new();
     private readonly List<UIWindow> windows = new();
     private UIWindow exclusiveWindow;
     private RectTransform rectTransform;
@@ -72,6 +73,11 @@ public sealed class UIWindowManager : MonoBehaviour, ICancelable
     internal IReadOnlyList<InterfaceLayer> FactionLayers { get; set; }
 
     public UIWindow ActiveWindow { get; private set; }
+
+    /// <summary>
+    /// The most recently used open window. Fixed windows can receive input without changing the stack.
+    /// </summary>
+    internal UIWindow LastInteractedWindow => interactionOrder.LastOrDefault();
 
     /// <summary>
     /// Restricts movable windows to a source-space desktop rectangle.
@@ -324,6 +330,7 @@ public sealed class UIWindowManager : MonoBehaviour, ICancelable
 
         if (ActiveWindow == window)
             ActiveWindow = GetTopFocusableWindow();
+        interactionOrder.Remove(window);
 
         window.SetActiveWindow(false);
         ApplyActiveState();
@@ -350,7 +357,16 @@ public sealed class UIWindowManager : MonoBehaviour, ICancelable
     /// <returns>True when the window received focus.</returns>
     private bool Focus(UIWindow window, bool notifyWindowsChanged)
     {
-        if (!window || !window.CanFocus || !CanInteractWithWindow(window))
+        if (!CanInteractWithWindow(window))
+            return false;
+
+        if (LastInteractedWindow != window)
+        {
+            interactionOrder.Remove(window);
+            interactionOrder.Add(window);
+        }
+
+        if (!window.CanFocus)
             return false;
         if (ActiveWindow == window)
             return true;
@@ -517,6 +533,27 @@ public sealed class UIWindowManager : MonoBehaviour, ICancelable
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// Resolves the window directly under the pointer. An overlay outside the window stack blocks the hit.
+    /// </summary>
+    /// <param name="eventData">The pointer event, with an optional existing hit.</param>
+    /// <returns>The interactable window containing the frontmost hit, or null.</returns>
+    internal UIWindow GetTopHitWindow(PointerEventData eventData)
+    {
+        if (eventData == null)
+            return null;
+
+        if (eventData.pointerCurrentRaycast.gameObject == null && EventSystem.current != null)
+        {
+            EventSystem.current.RaycastAll(eventData, raycastResults);
+            if (raycastResults.Count > 0)
+                eventData.pointerCurrentRaycast = raycastResults[0];
+            raycastResults.Clear();
+        }
+
+        return GetInteractableRegisteredWindow(eventData.pointerCurrentRaycast.gameObject);
     }
 
     /// <summary>

@@ -18,7 +18,7 @@ namespace Rebellion.SceneGraph
     /// approach is particularly beneficial when working with collections of entities, as it allows seamless
     /// iteration and method calls without verifying types.
     /// </remarks>
-    public interface ISceneNode : IGameEntity
+    public interface ISceneNode : IGameEntity, IModDataOwner
     {
         // Parent Info.
         public string ParentInstanceID { get; set; }
@@ -126,11 +126,13 @@ namespace Rebellion.SceneGraph
         /// <param name="recursive">Whether to copy descendants at every depth.</param>
         /// <param name="includeDisabled">Whether disabled descendants may be copied.</param>
         /// <param name="configureCopy">Optional configuration applied to each detached node copy.</param>
+        /// <param name="includeModData">Whether to retain private gameplay data on this copy and its descendants.</param>
         /// <returns>A detached copy of this node.</returns>
         ISceneNode CreateCopy(
             bool recursive = false,
             bool includeDisabled = false,
-            Action<ISceneNode> configureCopy = null
+            Action<ISceneNode> configureCopy = null,
+            bool includeModData = true
         );
 
         /// <summary>

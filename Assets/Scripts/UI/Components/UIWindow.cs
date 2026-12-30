@@ -245,10 +245,10 @@ public sealed class UIWindow : MonoBehaviour, IPointerDownHandler
     /// <summary>
     /// Requests focus through the owning manager.
     /// </summary>
-    /// <returns>True when the window can receive interaction.</returns>
+    /// <returns>True when the window received focus.</returns>
     public bool RequestFocus()
     {
-        return CanFocus && windowManager && windowManager.Focus(this);
+        return windowManager && windowManager.Focus(this);
     }
 
     /// <summary>

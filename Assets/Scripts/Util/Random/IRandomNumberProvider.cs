@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+
 namespace Rebellion.Util.Random
 {
     /// <summary>
@@ -30,6 +32,11 @@ namespace Rebellion.Util.Random
     {
         private readonly System.Random _rng;
 
+        // Retain raw samples, since the retried action may request different bounds.
+        private List<int> _samples;
+        private int _cursor;
+        private bool _recording;
+
         /// <summary>
         /// Gets the seed actually used to initialize this stream, independently of mutable game settings.
         /// </summary>
@@ -57,13 +64,66 @@ namespace Rebellion.Util.Random
         }
 
         /// <summary>
+        /// Starts a reversible sequence at the current logical stream position.
+        /// </summary>
+        internal void BeginCheckpoint()
+        {
+            if (_recording)
+                throw new System.InvalidOperationException(
+                    "A random checkpoint is already active."
+                );
+            _samples ??= new List<int>();
+            _samples.RemoveRange(0, _cursor);
+            _cursor = 0;
+            _recording = true;
+        }
+
+        /// <summary>
+        /// Replays only the provisional samples on rollback, preserving any unread suffix.
+        /// </summary>
+        /// <param name="rollback">Whether to undo the draws since the checkpoint.</param>
+        internal void EndCheckpoint(bool rollback)
+        {
+            if (!_recording)
+                throw new System.InvalidOperationException("No random checkpoint is active.");
+            _recording = false;
+            if (rollback)
+            {
+                CallCount -= _cursor;
+                _cursor = 0;
+            }
+            else if (_cursor == _samples.Count)
+            {
+                _samples.Clear();
+                _cursor = 0;
+            }
+        }
+
+        /// <summary>
+        /// Reads a buffered sample or draws and records the next sample during preparation.
+        /// </summary>
+        /// <returns>The next unscaled sample in the seeded sequence.</returns>
+        private int NextRawSample()
+        {
+            if (_cursor == _samples.Count)
+            {
+                if (!_recording)
+                    return _rng.Next();
+                _samples.Add(_rng.Next());
+            }
+            return _samples[_cursor++];
+        }
+
+        /// <summary>
         /// Generates the next random floating-point value.
         /// </summary>
         /// <returns>A random value greater than or equal to zero and less than one.</returns>
         public double NextDouble()
         {
             CallCount++;
-            return _rng.NextDouble();
+            if (!_recording && (_samples == null || _cursor == _samples.Count))
+                return _rng.NextDouble();
+            return NextRawSample() * (1.0 / int.MaxValue);
         }
 
         /// <summary>
@@ -74,9 +134,26 @@ namespace Rebellion.Util.Random
         /// <returns>A random integer within the requested range.</returns>
         public int NextInt(int min, int max)
         {
-            int value = _rng.Next(min, max);
-            CallCount += (long)max - min > int.MaxValue ? 2 : 1;
-            return value;
+            if (!_recording && (_samples == null || _cursor == _samples.Count))
+            {
+                int value = _rng.Next(min, max);
+                CallCount += (long)max - min > int.MaxValue ? 2 : 1;
+                return value;
+            }
+            if (min > max)
+                throw new System.ArgumentOutOfRangeException(nameof(min));
+
+            // Match seeded System.Random.Next, including its two-draw signed wide range.
+            long range = (long)max - min;
+            if (range <= int.MaxValue)
+                return min + (int)(NextDouble() * range);
+
+            int sample = NextRawSample();
+            if (NextRawSample() % 2 == 0)
+                sample = -sample;
+            CallCount += 2;
+            double fraction = ((double)sample + (int.MaxValue - 1)) / (2.0 * int.MaxValue - 1);
+            return (int)((long)(fraction * range) + min);
         }
     }
 }

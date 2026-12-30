@@ -142,11 +142,7 @@ internal static class FleetWindowContextMenuBuilder
             new StrategyMenuCommand(StrategyMenuAction.Encyclopedia, "Encyclopedia", itemCount == 1)
         );
         commands.Add(new StrategyMenuCommand(StrategyMenuAction.Status, "Status", itemCount == 1));
-        AddScrapOrStopCommand(
-            commands,
-            items,
-            AreUnderConstruction(items) ? playerControlsItems : canMove
-        );
+        AddScrapOrStopCommand(commands, items, playerControlsItems, canMove);
         return commands;
     }
 
@@ -174,11 +170,7 @@ internal static class FleetWindowContextMenuBuilder
             ),
             new StrategyMenuCommand(StrategyMenuAction.Status, "Status", items.Count == 1),
         };
-        AddScrapOrStopCommand(
-            commands,
-            items,
-            AreUnderConstruction(items) ? playerControlsItems : canMove
-        );
+        AddScrapOrStopCommand(commands, items, playerControlsItems, canMove);
         return commands;
     }
 
@@ -240,19 +232,28 @@ internal static class FleetWindowContextMenuBuilder
     /// </summary>
     /// <param name="commands">The destination command list.</param>
     /// <param name="items">The selected scene nodes.</param>
-    /// <param name="enabled">Whether the command can execute.</param>
+    /// <param name="playerControlsItems">Whether the player controls the selection.</param>
+    /// <param name="canMove">Whether all selected items can move.</param>
     private static void AddScrapOrStopCommand(
         List<StrategyMenuCommand> commands,
         IReadOnlyList<ISceneNode> items,
-        bool enabled
+        bool playerControlsItems,
+        bool canMove
     )
     {
-        bool underConstruction = AreUnderConstruction(items);
+        if (AreUnderConstruction(items))
+        {
+            commands.Add(
+                new StrategyMenuCommand(StrategyMenuAction.Stop, "Stop", playerControlsItems)
+            );
+            return;
+        }
+
         commands.Add(
             new StrategyMenuCommand(
-                underConstruction ? StrategyMenuAction.Stop : StrategyMenuAction.Scrap,
-                underConstruction ? "Stop" : "Scrap",
-                enabled
+                StrategyMenuAction.Scrap,
+                "Scrap",
+                canMove && StrategyContextMenuAvailability.CanScrapItems(items)
             )
         );
     }

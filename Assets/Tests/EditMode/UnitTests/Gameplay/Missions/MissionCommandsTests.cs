@@ -442,7 +442,7 @@ namespace Rebellion.Tests.Gameplay
 
         [TestCase(false)]
         [TestCase(true)]
-        public void ProcessTick_SuccessfulSabotageWithSharedTravel_ReturnsOfficersTogether(
+        public void ProcessTick_SuccessfulSabotage_SharesReturnTravelByDestination(
             bool separateContainers
         )
         {
@@ -463,11 +463,12 @@ namespace Rebellion.Tests.Gameplay
             }
             var decoyHome = decoy.GetParent();
             BindTravelTrait(officer);
-            int expectedTicks = new MovementQueries(game).CalculateTransitTicks(
-                officer,
-                home,
-                (Planet)context.Location
-            );
+            var queries = new MovementQueries(game);
+            Planet target = (Planet)context.Location;
+            int expectedTicks = queries.CalculateTransitTicks(officer, target, home);
+            int decoyTicks = separateContainers
+                ? queries.CalculateTransitTicks(decoy, target, home)
+                : expectedTicks;
             Assert.IsTrue(missions.InitiateMission(context));
             Mission mission = game.GetSceneNodesByType<Mission>().Single();
             officer.Movement = null;
@@ -484,9 +485,12 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreSame(home, officer.GetParent());
             Assert.AreSame(decoyHome, decoy.GetParent());
             Assert.AreEqual(expectedTicks, officer.Movement.TransitTicks);
-            Assert.AreEqual(expectedTicks, decoy.Movement.TransitTicks);
-            Assert.AreEqual(officer.Movement.MovementGroupID, decoy.Movement.MovementGroupID);
-            for (int tick = 0; tick < expectedTicks; tick++)
+            Assert.AreEqual(decoyTicks, decoy.Movement.TransitTicks);
+            Assert.AreEqual(
+                !separateContainers,
+                officer.Movement.MovementGroupID == decoy.Movement.MovementGroupID
+            );
+            for (int tick = 0; tick < decoyTicks; tick++)
                 new MovementTickProcessor(movement).ProcessTick(game);
             Assert.IsNull(officer.Movement);
             Assert.IsNull(decoy.Movement);
@@ -683,6 +687,40 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsNull(decoy.Movement);
             Assert.AreSame(fallback, officer.GetParent());
             Assert.AreSame(fallback, decoy.GetParent());
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void AbortMission_ShipAndSurfaceParticipants_ShareTravelOnlyWithSameDestination(
+            bool shipLost
+        )
+        {
+            var (game, context, officer, decoy, movement, missions) = BuildTravelMissionScene();
+            Planet home = officer.GetParentOfType<Planet>();
+            var (fleet, ship) = AddMissionReturnFleet(game, home, "home", "empire");
+            game.MoveNode(officer, ship);
+            BindTravelTrait(officer);
+            Assert.IsTrue(missions.InitiateMission(context));
+            Mission mission = game.GetSceneNodesByType<Mission>().Single();
+            var processor = new MovementTickProcessor(movement);
+            int outboundTicks = officer.Movement.TransitTicks;
+            for (int tick = 0; tick < outboundTicks; tick++)
+                processor.ProcessTick(game);
+            if (shipLost)
+                game.DeleteNode(fleet);
+
+            Assert.IsTrue(missions.AbortMission(mission.InstanceID));
+
+            Assert.AreSame(shipLost ? (ContainerNode)home : ship, officer.GetParent());
+            Assert.AreSame(home, decoy.GetParent());
+            Assert.AreEqual(
+                shipLost,
+                officer.Movement.MovementGroupID == decoy.Movement.MovementGroupID
+            );
+            if (shipLost)
+                Assert.AreEqual(officer.Movement.TransitTicks, decoy.Movement.TransitTicks);
+            else
+                Assert.Less(officer.Movement.TransitTicks, decoy.Movement.TransitTicks);
         }
 
         [Test]
@@ -4600,37 +4638,37 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ProcessTick_StaleMissingViewTarget_FailsDuringTravelAndTearsDown()
+        public void ProcessTick_TargetArrivesJustBeforeAssassinationTeam_MissionProceeds()
         {
-            (
-                GameRoot game,
-                Planet origin,
-                Planet targetPlanet,
-                Officer participant,
-                Officer target,
-                MissionCommands missions
-            ) = BuildOfficerTargetMissionScene(friendlyTarget: false, capturedTarget: false);
+            var (game, context, officer, decoy, movement, missions) = BuildTravelMissionScene();
+            Planet targetPlanet = (Planet)context.Location;
             Planet viewPlanet = new Planet { InstanceID = targetPlanet.InstanceID };
-            Officer viewTarget = EntityFactory.CreateOfficer(target.InstanceID, "rebels");
+            Officer viewTarget = EntityFactory.CreateOfficer("target", "rebels");
             viewTarget.SetParent(viewPlanet);
-            game.DetachNode(target);
+            context.MissionTypeID = AssassinationMission.MissionTypeID;
+            context.Location = viewPlanet;
+            context.SelectedTarget = viewTarget;
 
-            bool created = missions.InitiateMission(
-                CreateContext(
-                    AssassinationMission.MissionTypeID,
-                    participant,
-                    viewPlanet,
-                    selectedTarget: viewTarget
-                )
-            );
+            Assert.IsTrue(missions.InitiateMission(context));
+            Mission mission = game.GetSceneNodesByType<Mission>().Single();
+            MovementTickProcessor travel = new(movement);
+            int travelTicks = officer.Movement.TicksRemaining();
+            Assert.Greater(travelTicks, 1);
+            for (int tick = 1; tick < travelTicks; tick++)
+            {
+                travel.ProcessTick(game);
+                Assert.IsEmpty(missions.ProcessMissionTick(game).OfType<MissionCompletedResult>());
+            }
+            Assert.AreEqual(0, mission.CurrentProgress);
+            Assert.AreEqual(1, decoy.Movement.TicksRemaining());
 
-            List<GameResult> results = missions.ProcessMissionTick(game);
+            Officer target = EntityFactory.CreateOfficer(viewTarget.InstanceID, "rebels");
+            game.AttachNode(target, targetPlanet);
+            travel.ProcessTick(game);
+            missions.ProcessMissionTick(game);
 
-            MissionCompletedResult completed = results.OfType<MissionCompletedResult>().Single();
-            Assert.IsTrue(created);
-            Assert.AreEqual(MissionOutcome.Failed, completed.Outcome);
-            Assert.AreEqual(MissionCompletionReason.TargetUnavailable, completed.CompletionReason);
-            Assert.AreEqual(0, game.GetSceneNodesByType<Mission>().Count);
+            Assert.IsFalse(mission.IsWaitingForParticipants());
+            Assert.AreEqual(1, mission.CurrentProgress);
         }
 
         [Test]
@@ -6113,6 +6151,88 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsTrue(created);
             Assert.AreEqual(targetPlanet, mission.GetParent());
             Assert.AreEqual(target.InstanceID, ((AbductionMission)mission).TargetOfficerInstanceID);
+        }
+
+        [TestCase(SabotageMission.MissionTypeID)]
+        [TestCase(AbductionMission.MissionTypeID)]
+        [TestCase(AssassinationMission.MissionTypeID)]
+        [TestCase(RescueMission.MissionTypeID)]
+        public void InitiateMission_AssumedArrivedTarget_FailsOnlyWhenTeamFindsItMissing(
+            string missionTypeID
+        )
+        {
+            bool rescue = missionTypeID == RescueMission.MissionTypeID;
+            (
+                GameRoot game,
+                Planet origin,
+                Planet targetPlanet,
+                Officer participant,
+                Officer target,
+                MissionCommands missions
+            ) = BuildOfficerTargetMissionScene(friendlyTarget: rescue, capturedTarget: rescue);
+            IMovable movingTarget = target;
+            if (missionTypeID == SabotageMission.MissionTypeID)
+            {
+                Regiment regiment = EntityFactory.CreateRegiment("regiment", "rebels");
+                regiment.ManufacturingStatus = ManufacturingStatus.Delivering;
+                game.AttachNode(regiment, targetPlanet);
+                movingTarget = regiment;
+            }
+            movingTarget.Movement = TestMovement.Create(transitTicks: 20, ticksElapsed: 15);
+            Faction observer = game.GetFactionByOwnerInstanceID("empire");
+            new FogOfWarRecorder().RecordEspionageSnapshot(
+                observer,
+                targetPlanet,
+                targetPlanet.GetParentOfType<PlanetSector>(),
+                10
+            );
+            game.CurrentTick = 14;
+            FogOfWarQueries visibility = new(game);
+            Planet beforeArrival = visibility
+                .BuildFactionView(observer)
+                .GetChildren<Planet>(recursive: true)
+                .Single(planet => planet.InstanceID == targetPlanet.InstanceID);
+            Assert.IsFalse(
+                new MissionQueries(game).CanCreateMission(
+                    CreateContext(
+                        missionTypeID,
+                        participant,
+                        beforeArrival,
+                        selectedTarget: beforeArrival
+                            .GetChildren<IMovable>(recursive: true)
+                            .Single(unit => unit.InstanceID == movingTarget.InstanceID)
+                    )
+                )
+            );
+            game.DetachNode(movingTarget);
+            game.CurrentTick = 15;
+            Planet arrived = visibility
+                .BuildFactionView(observer)
+                .GetChildren<Planet>(recursive: true)
+                .Single(planet => planet.InstanceID == targetPlanet.InstanceID);
+
+            bool created = missions.InitiateMission(
+                CreateContext(
+                    missionTypeID,
+                    participant,
+                    arrived,
+                    selectedTarget: arrived
+                        .GetChildren<IMovable>(recursive: true)
+                        .Single(unit => unit.InstanceID == movingTarget.InstanceID)
+                )
+            );
+            Assert.IsTrue(created);
+            Assert.IsNotNull(participant.Movement);
+            Assert.IsEmpty(missions.ProcessMissionTick(game).OfType<MissionCompletedResult>());
+            Assert.IsTrue(game.GetSceneNodesByType<Mission>().Single().IsWaitingForParticipants());
+
+            participant.Movement = null;
+            List<GameResult> results = missions.ProcessMissionTick(game);
+            MissionCompletedResult completed = results.OfType<MissionCompletedResult>().Single();
+            Assert.AreEqual(MissionOutcome.Failed, completed.Outcome);
+            Assert.AreEqual(MissionCompletionReason.TargetUnavailable, completed.CompletionReason);
+            Assert.IsEmpty(game.GetSceneNodesByType<Mission>());
+            Assert.IsNotNull(movingTarget.Movement);
         }
 
         [Test]

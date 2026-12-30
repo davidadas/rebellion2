@@ -304,10 +304,7 @@ namespace Rebellion.AI
                 productionTicks *= readiness * confidence;
                 List<Building> buildings = _assessment
                     .GetPlanetBuildings(planet)
-                    .Where(building =>
-                        building.ManufacturingStatus == ManufacturingStatus.Complete
-                        && building.Movement == null
-                    )
+                    .Where(building => building.IsAtAssignedContainer())
                     .ToList();
                 int resourceNodes = Math.Max(0, planet.GetRawResourceNodes());
                 nodes += resourceNodes * likelihood;
@@ -638,8 +635,7 @@ namespace Rebellion.AI
                     building.BuildingType is BuildingType.Mine or BuildingType.Refinery
                     && building.GetOwnerInstanceID() == planet.GetOwnerInstanceID()
                     && building.IsEnabled
-                    && building.ManufacturingStatus == ManufacturingStatus.Complete
-                    && building.Movement == null
+                    && building.IsAtAssignedContainer()
                 )
                 .OrderByDescending(building =>
                     building.BuildingType == BuildingType.Mine
@@ -1366,8 +1362,7 @@ namespace Rebellion.AI
                     .Count(building =>
                         building.GetOwnerInstanceID() == planet.GetOwnerInstanceID()
                         && building.IsPlanetaryShieldGenerator()
-                        && building.ManufacturingStatus == ManufacturingStatus.Complete
-                        && building.Movement == null
+                        && building.IsAtAssignedContainer()
                     ) >= shieldLimit
             )
                 return 0;
@@ -1781,8 +1776,7 @@ namespace Rebellion.AI
                 || fleet.IsInCombat
                 || capitalShip.GetParent() != fleet
                 || capitalShip.GetOwnerInstanceID() != fleet.GetOwnerInstanceID()
-                || capitalShip.ManufacturingStatus != ManufacturingStatus.Complete
-                || capitalShip.Movement != null
+                || !capitalShip.IsAtAssignedContainer()
                 || committedTransfers?.Contains(capitalShip) == true
             )
                 return false;
@@ -1838,8 +1832,7 @@ namespace Rebellion.AI
                 .GetChildren<CapitalShip>()
                 .Where(ship =>
                     ship != capitalShip
-                    && ship.ManufacturingStatus == ManufacturingStatus.Complete
-                    && ship.Movement == null
+                    && ship.IsAtAssignedContainer()
                     && committedTransfers?.Contains(ship) != true
                 )
                 .ToList();

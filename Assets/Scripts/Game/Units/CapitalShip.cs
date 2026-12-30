@@ -62,6 +62,7 @@ namespace Rebellion.Game.Units
         public long ManufacturingQueueSequence { get; set; }
         public int ConstructionCost { get; set; }
         public int MaintenanceCost { get; set; }
+        public bool IsAutoscrapRequested { get; set; }
         public int BaseBuildSpeed { get; set; }
         public List<string> ManufacturingFactionInstanceIDs { get; set; }
         public int ResearchOrder { get; set; }
@@ -84,8 +85,22 @@ namespace Rebellion.Game.Units
         [PersistableMember(Name = nameof(DamageControl))]
         private int _damageControl;
 
+        /// <summary>
+        /// Whether hull points need restoring.
+        /// </summary>
+        internal bool HasHullDamage => CurrentHullStrength < MaxHullStrength;
+
+        /// <summary>
+        /// Whether any installed part or weapon mount still needs a repair roll.
+        /// </summary>
         internal bool HasDamagedComponents =>
-            Components.EnumerateComponents().Any(component => component.NeedsRepair);
+            Components.Items.Exists(component => component.NeedsRepair)
+            || Components.Hardpoints.Exists(mount => mount.NeedsRepair);
+
+        /// <summary>
+        /// Whether the hull or any installed component still needs repairs.
+        /// </summary>
+        internal bool NeedsRepair => HasHullDamage || HasDamagedComponents;
 
         [PersistableIgnore]
         public ShipModel Model { get; set; }
@@ -654,6 +669,25 @@ namespace Rebellion.Game.Units
         }
 
         /// <summary>
+        /// Enumerates units aboard this ship, excluding reservations for future arrivals.
+        /// </summary>
+        /// <typeparam name="T">The type of passenger to include.</typeparam>
+        /// <param name="includeDisabled">Include inactive passengers when resolving a loss.</param>
+        /// <returns>Embarked units in ship order.</returns>
+        internal IEnumerable<T> GetEmbarkedUnits<T>(bool includeDisabled = false)
+            where T : class, IMovable =>
+            GetChildren<T>(includeDisabled: includeDisabled)
+                .Where(unit => unit.IsAtAssignedContainer());
+
+        /// <summary>
+        /// Counts the officers, regiments and special forces aboard the ship.
+        /// </summary>
+        /// <returns>The number of embarked personnel units.</returns>
+        internal int GetEmbarkedPersonnelCount() =>
+            GetEmbarkedUnits<IMovable>()
+                .Count(unit => unit is Officer or Regiment or SpecialForces);
+
+        /// <summary>
         /// Returns the maximum number of starfighters this ship can carry.
         /// </summary>
         /// <returns>The starfighter capacity of this ship.</returns>
@@ -833,7 +867,7 @@ namespace Rebellion.Game.Units
         /// <returns>The ship's active combat value, or zero when unavailable.</returns>
         public int GetCombatValue()
         {
-            if (ManufacturingStatus != ManufacturingStatus.Complete || Movement != null)
+            if (!this.IsAtAssignedContainer())
                 return 0;
 
             if (MaxHullStrength > 0 && CurrentHullStrength <= 0)
@@ -1090,10 +1124,10 @@ namespace Rebellion.Game.Units
         }
 
         /// <summary>
-        /// Returns true if this ship has hull damage that can be repaired.
+        /// Returns true if this ship has hull or installed-component damage that can be repaired.
         /// </summary>
-        /// <returns>True if current hull strength is below maximum hull strength.</returns>
-        public bool IsDamaged() => CurrentHullStrength < MaxHullStrength;
+        /// <returns>True if the hull or an installed component has not fully recovered.</returns>
+        public bool IsDamaged() => NeedsRepair;
 
         /// <summary>
         /// Repairs hull damage by the specified amount, capped at MaxHullStrength.

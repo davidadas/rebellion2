@@ -36,22 +36,20 @@ namespace Rebellion.Generation
         }
 
         /// <summary>
-        /// Scales research costs by the number of generated core planets.
+        /// Scales research costs by the number of planets in the generated galaxy.
         /// </summary>
         /// <param name="factions">The factions whose research costs are initialized.</param>
         /// <param name="sectors">The generated sectors containing the active planets.</param>
         private static void SetResearchCostScale(Faction[] factions, PlanetSector[] sectors)
         {
-            int corePlanetCount = sectors
-                .Where(sector => sector.SectorType == PlanetSectorType.Core)
-                .Sum(sector => sector.GetChildren<Planet>().Count);
-            if (corePlanetCount <= 0)
+            int planetCount = sectors.Sum(sector => sector.GetChildren<Planet>().Count);
+            if (planetCount <= 0)
                 throw new InvalidOperationException(
-                    "Research cost scaling requires at least one generated core planet."
+                    "Research cost scaling requires at least one generated planet."
                 );
 
             foreach (Faction faction in factions)
-                faction.ResearchState.CostScalePercent = corePlanetCount;
+                faction.ResearchState.CostScalePercent = planetCount;
         }
 
         /// <summary>

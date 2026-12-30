@@ -170,6 +170,14 @@ public sealed class ContentAssets : IContentAssetSource, IDisposable
     }
 
     /// <summary>
+    /// Distinguishes a cached lookup or decoding failure from a texture still loading.
+    /// </summary>
+    /// <param name="path">The application or pack content address.</param>
+    /// <returns>Whether this content session has already ruled out the texture.</returns>
+    internal bool IsTextureUnavailable(string path) =>
+        unavailableTextures.Contains(NormalizeAddress(path));
+
+    /// <summary>
     /// Checks whether a texture address resolves in the installed content.
     /// </summary>
     /// <param name="path">The application or pack content address.</param>

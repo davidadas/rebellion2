@@ -135,20 +135,8 @@ namespace Rebellion.Tests.ContentEditor
         [Test]
         public void SaveModCompatibility_GameplayFiles_RejectsConversionWithoutChangingManifest()
         {
-            string folder = Path.Combine(
-                ContentFileResolver.ResolveModsRootPath(contentRoot),
-                "balance"
-            );
-            using var project = ContentPackEditorStorage.CreateInFolder(
-                contentRoot,
-                "base-pack",
-                folder,
-                "balance",
-                "Balance",
-                "1.0.0",
-                asMod: true
-            );
-            string manifest = Path.Combine(folder, "pack.xml");
+            using var project = CreateWorkingMod("balance", "balance");
+            string manifest = project.ModManifest.TargetPath;
             string original = File.ReadAllText(manifest);
             Directory.CreateDirectory(project.PackRootPath);
             File.WriteAllText(
@@ -295,6 +283,68 @@ namespace Rebellion.Tests.ContentEditor
                 null
             );
             Assert.That(Directory.Exists(folder), Is.False);
+        }
+
+        [TestCase(false, "Mod.dll", true, "Code > Clean")]
+        [TestCase(true, "Mod.dll", true, "Code > Clean")]
+        [TestCase(false, "Mod.dll", false, "Move")]
+        [TestCase(true, "Mod.dll", false, "Move")]
+        [TestCase(false, "Imported.DLL", false, "Move")]
+        [TestCase(true, "Imported.DLL", true, "Move")]
+        public void SaveModCompatibility_GameplayDll_RejectsConversionWithoutChangingFiles(
+            bool allPacks,
+            string fileName,
+            bool withSource,
+            string expectedAction
+        )
+        {
+            using var project = CreateWorkingMod("balance", "balance");
+            var code = new ContentEditorCodeProject(project);
+            if (withSource)
+                code.Create();
+            string directory = Directory
+                .CreateDirectory(Path.GetDirectoryName(code.Output))
+                .FullName;
+            string dll = Path.Combine(directory, fileName);
+            File.WriteAllText(dll, "compiled mod");
+            string manifest = project.ModManifest.TargetPath;
+            byte[] before = File.ReadAllBytes(manifest);
+
+            var error = Assert.Throws<IOException>(() =>
+                ContentPackEditorStorage.SaveModCompatibility(
+                    project,
+                    project.Definition,
+                    true,
+                    allPacks
+                )
+            );
+
+            Assert.That(error.Message, Does.Contain(expectedAction));
+            Assert.That(File.ReadAllBytes(manifest), Is.EqualTo(before));
+            Assert.That(File.ReadAllText(dll), Is.EqualTo("compiled mod"));
+        }
+
+        [Test]
+        public void SaveModCompatibility_CleanedProject_AllowsConversionWithIdeOutput()
+        {
+            using var project = CreateWorkingMod("balance", "balance");
+            var code = new ContentEditorCodeProject(project);
+            code.Create();
+            Directory.CreateDirectory(Path.GetDirectoryName(code.Output));
+            File.WriteAllText(code.Output, "compiled mod");
+            string bin = Directory.CreateDirectory(Path.Combine(code.Source, "bin")).FullName;
+            File.WriteAllText(Path.Combine(bin, "Mod.dll"), "local build");
+            code.Clean();
+
+            using var visual = ContentPackEditorStorage.SaveModCompatibility(
+                project,
+                project.Definition,
+                true,
+                false
+            );
+
+            Assert.That(visual.Mod.ClientOnly, Is.True);
+            Assert.That(File.Exists(code.ProjectPath), Is.True);
         }
 
         [Test]

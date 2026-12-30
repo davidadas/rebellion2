@@ -1,11 +1,11 @@
 using System;
 using System.Collections.Generic;
-using System.Drawing;
 using System.Linq;
 using NUnit.Framework;
 using Rebellion.Game;
 using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
+using Rebellion.Game.Messages;
 using Rebellion.Game.Results;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
@@ -300,8 +300,12 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(8, owner.RefinedMaterialStockpile);
         }
 
-        [Test]
-        public void TryScrap_FleetContainsUnfinishedShip_PreservesFleetAndShips()
+        [TestCase(ManufacturingStatus.Building)]
+        [TestCase(ManufacturingStatus.Delivering)]
+        [TestCase(ManufacturingStatus.Complete)]
+        public void TryScrap_FleetWithReinforcements_ScrapsOnlyPresentShips(
+            ManufacturingStatus status
+        )
         {
             GameRoot game = CreateGame();
             Faction owner = CreateFaction("owner", "Owner");
@@ -321,25 +325,73 @@ namespace Rebellion.Tests.Gameplay
             {
                 InstanceID = "unfinished-ship",
                 OwnerInstanceID = owner.InstanceID,
-                ManufacturingStatus = ManufacturingStatus.Delivering,
+                ManufacturingStatus = status,
+                ConstructionCost = 100,
+                ProducerPlanetID = planet.InstanceID,
+                ManufacturingProgress = 5,
+                Movement =
+                    status == ManufacturingStatus.Building
+                        ? null
+                        : TestMovement.Create(
+                            transitTicks: 10,
+                            ticksElapsed: 3,
+                            destinationPlanetInstanceID: planet.InstanceID
+                        ),
             };
             game.AttachNode(fleet, planet);
             game.AttachNode(complete, fleet);
             game.AttachNode(unfinished, fleet);
+            if (status == ManufacturingStatus.Building)
+                planet.AddToManufacturingQueue(unfinished);
+            MovementState journey = unfinished.Movement;
             MaintenanceCommands maintenance = new MaintenanceCommands(game, new FixedRNG());
+            IReadOnlyList<GameResult> produced = null;
+            maintenance.ResultsProduced += results => produced = results;
 
             bool scrapped = maintenance.TryScrap(new ISceneNode[] { fleet }, owner.InstanceID);
 
-            Assert.IsFalse(scrapped);
-            Assert.AreSame(fleet, game.GetSceneNodeByInstanceID<Fleet>(fleet.InstanceID));
+            Assert.IsTrue(scrapped);
+            Assert.IsNull(game.GetSceneNodeByInstanceID<Fleet>(fleet.InstanceID));
+            Assert.IsNull(game.GetSceneNodeByInstanceID<CapitalShip>(complete.InstanceID));
             Assert.AreSame(
                 complete,
-                game.GetSceneNodeByInstanceID<CapitalShip>(complete.InstanceID)
+                produced.OfType<GameObjectScrappedResult>().Single().ScrappedObject
             );
+            Assert.AreEqual(0, owner.RefinedMaterialStockpile);
+            Assert.AreSame(planet.GetChildren<Fleet>().Single(), unfinished.GetParent());
+            Assert.AreEqual(status, unfinished.ManufacturingStatus);
+            Assert.AreSame(journey, unfinished.Movement);
+            if (status == ManufacturingStatus.Building)
+            {
+                Assert.AreSame(
+                    unfinished,
+                    planet.GetManufacturingQueue()[ManufacturingType.Ship].Single()
+                );
+                Assert.AreEqual(5, unfinished.ManufacturingProgress);
+            }
             Assert.AreSame(
                 unfinished,
                 game.GetSceneNodeByInstanceID<CapitalShip>(unfinished.InstanceID)
             );
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void TryScrap_NoShipsPresent_RejectsWithoutRemovingFleet(bool fleetInTransit)
+        {
+            var scene = BuildCarrierScrapScene();
+            Fleet fleet = scene.carrier.GetParentOfType<Fleet>();
+            if (fleetInTransit)
+                fleet.Movement = TestMovement.Create(transitTicks: 5);
+            else
+                scene.carrier.Movement = TestMovement.Create(transitTicks: 5);
+            MaintenanceCommands maintenance = new MaintenanceCommands(scene.game, new FixedRNG());
+
+            Assert.IsFalse(
+                maintenance.TryScrap(new ISceneNode[] { fleet }, fleet.GetOwnerInstanceID())
+            );
+            Assert.AreSame(fleet, scene.game.GetSceneNodeByInstanceID<Fleet>(fleet.InstanceID));
+            Assert.AreSame(fleet, scene.carrier.GetParent());
         }
 
         [Test]
@@ -1051,54 +1103,317 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsNotNull(game.GetSceneNodeByInstanceID<Regiment>("r1"));
         }
 
-        [Test]
-        public void ProcessTick_UnitInTransit_RemainsEligibleForAutoscrap()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ProcessTick_FighterOnFirstDelivery_ScrapsSelectedFighterOnlyOnArrival(
+            bool carrierCostsMaintenance
+        )
         {
-            GameRoot game = CreateGame();
-            Faction empire = CreateFaction("empire", "Empire");
-            game.GetFactions().Add(empire);
+            var scene = BuildCarrierScrapScene();
+            GameRoot game = scene.game;
+            Planet producer = scene.nearestDestination;
+            string owner = scene.owner.InstanceID;
+            scene.carrier.MaintenanceCost = carrierCostsMaintenance ? 1 : 0;
+            scene.carrier.StarfighterCapacity = 1;
+            scene.owner.RefinedMaterialStockpile = 10;
+            Building mine = CreateMine("mine", owner);
+            game.AttachNode(mine, producer);
+            game.AttachNode(CreateRefinery("refinery", owner), producer);
+            game.AttachNode(
+                new Building
+                {
+                    InstanceID = "shipyard",
+                    OwnerInstanceID = owner,
+                    BuildingType = BuildingType.Shipyard,
+                    ProductionType = ManufacturingType.Ship,
+                    ProcessRate = 1,
+                    ManufacturingStatus = ManufacturingStatus.Complete,
+                },
+                producer
+            );
+            using GameSession session = new(game, TestGameData.Create(game.Config));
+            var manufacturing = session.GetService<ManufacturingCommands>();
+            var movement = session.GetService<MovementCommands>();
+            // The fixed draw selects the fighter before the carrier in ordinal ID order.
+            var fighter = EntityFactory.CreateStarfighter("fighter", owner);
+            fighter.ConstructionCost = 1;
+            fighter.BaseBuildSpeed = 1;
+            fighter.MaintenanceCost = 1;
+            Assert.IsTrue(manufacturing.Enqueue(producer, fighter, scene.carrier));
+            new ManufacturingTickProcessor(manufacturing, movement).ProcessTick(game);
+            Assert.AreEqual(ManufacturingStatus.Delivering, fighter.ManufacturingStatus);
+            int travelTicks = fighter.Movement.TicksRemaining();
 
-            PlanetSector sector = new PlanetSector { InstanceID = "s1", DisplayName = "Sector" };
-            Planet planet = CreatePlanet("p1", "Coruscant", "empire");
-            planet.NumRawResourceNodes = 0;
-            game.AttachNode(sector, game.GetGalaxyMap());
-            game.AttachNode(planet, sector);
+            game.DeleteNode(mine);
+            scene.owner.NextMaintenanceAutoscrapTick = game.CurrentTick;
+            var maintenance = new MaintenanceTickProcessor(scene.maintenance);
+            var results = session.Results.Publish(maintenance.ProcessTick(game));
+            Assert.IsTrue(fighter.IsAutoscrapRequested);
+            Assert.IsEmpty(results.OfType<GameObjectAutoscrappedResult>());
 
-            Fleet fleet = EntityFactory.CreateFleet("f1", "empire");
-            game.AttachNode(fleet, planet);
-
-            CapitalShip ship = new CapitalShip
+            var ticker = new MovementTickProcessor(movement);
+            int arrivalTick = game.CurrentTick + travelTicks;
+            while (game.CurrentTick < arrivalTick)
             {
-                InstanceID = "cs1",
-                DisplayName = "Star Destroyer",
-                OwnerInstanceID = "empire",
-                ManufacturingStatus = ManufacturingStatus.Complete,
-                MaintenanceCost = 1,
-                ConstructionCost = 1,
-                Movement = TestMovement.Create(
-                    transitTicks: 10,
-                    ticksElapsed: 1,
-                    originPosition: new Point(0, 0),
-                    currentPosition: new Point(0, 0)
-                ),
-            };
-            game.AttachNode(ship, fleet);
+                game.CurrentTick++;
+                results.AddRange(session.Results.Publish(ticker.ProcessTick(game)));
+            }
+            var loss = results.OfType<GameObjectAutoscrappedResult>().Single();
+            Assert.AreSame(fighter, loss.DestroyedObject);
+            Assert.AreEqual(arrivalTick, loss.Tick);
+            Assert.IsFalse(
+                results
+                    .OfType<GameObjectDeployedResult>()
+                    .Any(result => result.GameObject == fighter)
+            );
+            Assert.IsNull(game.GetSceneNodeByInstanceID<Starfighter>(fighter.InstanceID));
+        }
 
-            FixedRNG rng = new FixedRNG();
-            MaintenanceCommands maintenanceSystem = new MaintenanceCommands(game, rng);
+        [TestCase(false, false, ManufacturingStatus.Complete)]
+        [TestCase(false, true, ManufacturingStatus.Delivering)]
+        [TestCase(true, false, ManufacturingStatus.Delivering)]
+        [TestCase(true, true, ManufacturingStatus.Complete)]
+        public void ProcessTick_CarrierScrappedAsReinforcementArrives_CompletesLocalDiversionImmediately(
+            bool regiment,
+            bool hasSpareCarrier,
+            ManufacturingStatus status
+        )
+        {
+            var scene = BuildCarrierScrapScene();
+            scene.carrier.StarfighterCapacity = 1;
+            scene.carrier.RegimentCapacity = 1;
+            scene.carrier.IsAutoscrapRequested = true;
+            Fleet fleet = scene.carrier.GetParentOfType<Fleet>();
+            fleet.Movement = TestMovement.Create(transitTicks: 1);
+            ContainerNode destination = scene.origin;
+            if (hasSpareCarrier)
+                destination = AddSpareCarrier(scene.game, fleet);
 
-            new MaintenanceTickProcessor(maintenanceSystem).ProcessTick(game);
-            game.CurrentTick = game.Config.Production.MaintenanceShortfallAutoscrapInterval;
+            IManufacturable unit = regiment
+                ? EntityFactory.CreateRegiment("inbound", scene.owner.InstanceID)
+                : EntityFactory.CreateStarfighter("inbound", scene.owner.InstanceID);
+            unit.ManufacturingStatus = status;
+            unit.Movement = TestMovement.Create(
+                transitTicks: 1,
+                previousLocationInstanceID: scene.nearestDestination.InstanceID,
+                destinationPlanetInstanceID: scene.origin.InstanceID
+            );
+            scene.game.AttachNode(unit, scene.carrier);
+            using GameSession session = new(scene.game, TestGameData.Create(scene.game.Config));
+            var movement = new MovementTickProcessor(session.GetService<MovementCommands>());
 
-            IReadOnlyList<GameResult> results = new MaintenanceTickProcessor(
-                maintenanceSystem
-            ).ProcessTick(game);
+            scene.game.CurrentTick++;
+            var results = session.Results.Publish(movement.ProcessTick(scene.game));
 
-            Assert.IsNull(game.GetSceneNodeByInstanceID<CapitalShip>(ship.InstanceID));
             Assert.AreSame(
-                ship,
+                unit,
+                scene.game.GetSceneNodeByInstanceID<IManufacturable>(unit.InstanceID)
+            );
+            Assert.AreSame(destination, unit.GetParent());
+            Assert.IsNull(unit.Movement);
+            Assert.AreEqual(ManufacturingStatus.Complete, unit.ManufacturingStatus);
+            Assert.AreEqual(
+                1,
+                results.OfType<UnitArrivedResult>().Count(result => result.Unit == unit)
+            );
+            Assert.AreEqual(
+                status == ManufacturingStatus.Delivering ? 1 : 0,
+                results
+                    .OfType<GameObjectDeployedResult>()
+                    .Count(result => result.GameObject == unit)
+            );
+        }
+
+        [TestCase(true, false)]
+        [TestCase(false, true)]
+        [TestCase(true, true)]
+        public void ProcessTick_CarrierScrappedAsPersonnelArrive_CompletesLocalDiversionOnce(
+            bool withOfficer,
+            bool withTeam
+        )
+        {
+            var scene = BuildCarrierScrapScene();
+            Fleet fleet = scene.carrier.GetParentOfType<Fleet>();
+            CapitalShip spare = AddSpareCarrier(scene.game, fleet);
+            fleet.Movement = TestMovement.Create(transitTicks: 1);
+            scene.carrier.IsAutoscrapRequested = true;
+            var party = new List<IMovable>();
+            if (withOfficer)
+                party.Add(scene.officer);
+            if (withTeam)
+            {
+                var team = new SpecialForces
+                {
+                    InstanceID = "team",
+                    OwnerInstanceID = scene.owner.InstanceID,
+                    ManufacturingStatus = ManufacturingStatus.Complete,
+                };
+                scene.game.AttachNode(team, scene.carrier);
+                party.Add(team);
+            }
+            foreach (IMovable unit in party)
+                unit.Movement = TestMovement.Create(
+                    transitTicks: 1,
+                    movementGroupID: "party",
+                    previousLocationInstanceID: scene.nearestDestination.InstanceID,
+                    destinationPlanetInstanceID: scene.origin.InstanceID
+                );
+            using GameSession session = TestGameData.CreateSession(scene.game);
+            var movement = new MovementTickProcessor(session.GetService<MovementCommands>());
+
+            scene.game.CurrentTick++;
+            var results = session.Results.Publish(movement.ProcessTick(scene.game));
+
+            foreach (IMovable unit in party)
+            {
+                Assert.AreSame(spare, unit.GetParent());
+                Assert.IsNull(unit.Movement);
+                var arrival = results.OfType<UnitArrivedResult>().Single(item => item.Unit == unit);
+                Assert.AreEqual("party", arrival.MovementGroupID);
+                Assert.AreEqual(scene.game.CurrentTick, arrival.Tick);
+            }
+        }
+
+        [Test]
+        public void ProcessTick_ReinforcementAfterLastShipScrapped_ReportsShipJoiningFleet()
+        {
+            var scene = BuildCarrierScrapScene();
+            Fleet fleet = scene.carrier.GetParentOfType<Fleet>();
+            fleet.Movement = TestMovement.Create(transitTicks: 1);
+            scene.carrier.IsAutoscrapRequested = true;
+            CapitalShip reinforcement = AddSpareCarrier(scene.game, fleet);
+            reinforcement.Movement = TestMovement.Create(transitTicks: 2);
+            using GameSession session = TestGameData.CreateSession(
+                scene.game,
+                new MessageDefinition
+                {
+                    ResultType = MessageResultType.FleetArrived,
+                    MessageType = MessageType.Fleet,
+                    Subject = "{fleet}",
+                    Body = "{system}",
+                },
+                new MessageDefinition
+                {
+                    ResultType = MessageResultType.ShipsArrived,
+                    MessageType = MessageType.Fleet,
+                    Subject = "{ships}",
+                    Body = "{system}",
+                }
+            );
+            var movement = new MovementTickProcessor(session.GetService<MovementCommands>());
+
+            scene.game.CurrentTick++;
+            session.Pipeline.ProcessResults(movement.ProcessTick(scene.game));
+            Assert.IsFalse(fleet.HasOperationalCapitalShips());
+            scene.game.CurrentTick++;
+            session.Pipeline.ProcessResults(movement.ProcessTick(scene.game));
+
+            var messages = scene.owner.Messages[MessageType.Fleet];
+            Assert.AreEqual(1, messages.Count(m => m.ResultType == MessageResultType.FleetArrived));
+            Assert.AreEqual(1, messages.Count(m => m.ResultType == MessageResultType.ShipsArrived));
+        }
+
+        [Test]
+        public void ProcessTick_FleetArrivesBeforeSelectedFighter_WaitsForFightersOwnArrival()
+        {
+            var scene = BuildCarrierScrapScene();
+            scene.carrier.StarfighterCapacity = 1;
+            scene.carrier.GetParentOfType<Fleet>().Movement = TestMovement.Create(transitTicks: 1);
+            var fighter = EntityFactory.CreateStarfighter("inbound", scene.owner.InstanceID);
+            fighter.ManufacturingStatus = ManufacturingStatus.Complete;
+            fighter.Movement = TestMovement.Create(transitTicks: 2);
+            fighter.IsAutoscrapRequested = true;
+            scene.game.AttachNode(fighter, scene.carrier);
+            using GameSession session = new(scene.game, TestGameData.Create(scene.game.Config));
+            var movement = new MovementTickProcessor(session.GetService<MovementCommands>());
+
+            scene.game.CurrentTick++;
+            session.Results.Publish(movement.ProcessTick(scene.game));
+            Assert.AreSame(
+                fighter,
+                scene.game.GetSceneNodeByInstanceID<Starfighter>(fighter.InstanceID)
+            );
+
+            scene.game.CurrentTick++;
+            var results = session.Results.Publish(movement.ProcessTick(scene.game));
+            Assert.AreSame(
+                fighter,
                 results.OfType<GameObjectAutoscrappedResult>().Single().DestroyedObject
             );
+            Assert.IsNull(scene.game.GetSceneNodeByInstanceID<Starfighter>(fighter.InstanceID));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ProcessTick_CarrierSelectedInTransit_KeepsOfficerAboardUntilArrival(
+            bool movingFleet
+        )
+        {
+            var scene = BuildCarrierScrapScene();
+            GameRoot game = scene.game;
+            Fleet fleet = scene.carrier.GetParentOfType<Fleet>();
+            Fleet receiving = EntityFactory.CreateFleet("receiving", scene.owner.InstanceID);
+            game.AttachNode(receiving, scene.fartherDestination);
+            scene.carrier.Hyperdrive = 100;
+            game.Config.Movement.DistanceDivisor = 5;
+            using GameSession session = new(game, TestGameData.Create(game.Config));
+            var movement = session.GetService<MovementCommands>();
+            if (movingFleet)
+                movement.RequestMove(fleet, scene.fartherDestination);
+            else
+                movement.RequestMove(scene.carrier, receiving);
+
+            var maintenance = new MaintenanceTickProcessor(scene.maintenance);
+            maintenance.ProcessTick(game);
+            var ticker = new MovementTickProcessor(movement);
+            int due = scene.owner.NextMaintenanceAutoscrapTick.Value;
+            while (game.CurrentTick < due)
+            {
+                game.CurrentTick++;
+                session.Results.Publish(ticker.ProcessTick(game));
+            }
+            MovementState journey = ((IMovable)scene.officer).GetTransitMovement();
+            Assert.Greater(journey.TicksRemaining(), 0);
+            List<GameResult> results = session.Results.Publish(maintenance.ProcessTick(game));
+
+            Assert.IsEmpty(results.OfType<GameObjectAutoscrappedResult>());
+            Assert.AreSame(scene.carrier, scene.officer.GetParent());
+            Assert.AreSame(journey, ((IMovable)scene.officer).GetTransitMovement());
+            Assert.IsFalse(movement.TryRequestMove(scene.officer, scene.origin));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ProcessTick_PendingAutoscrapAfterReload_ScrapsOnceOnArrival(bool movingFleet)
+        {
+            var scene = BuildCarrierScrapScene();
+            IMovable transport = movingFleet
+                ? scene.carrier.GetParentOfType<Fleet>()
+                : scene.carrier;
+            transport.Movement = TestMovement.Create(transitTicks: 3);
+            scene.owner.NextMaintenanceAutoscrapTick = scene.game.CurrentTick;
+            var maintenance = new MaintenanceTickProcessor(scene.maintenance);
+            scene.resultBus.Publish(maintenance.ProcessTick(scene.game));
+            GameRoot game = SerializationHelper.Deserialize<GameRoot>(
+                SerializationHelper.Serialize(scene.game)
+            );
+            game.SetConfig(scene.game.Config);
+            using GameSession session = new(game, TestGameData.Create(game.Config));
+            var moves = new MovementTickProcessor(session.GetService<MovementCommands>());
+            var results = new List<GameResult>();
+            for (int tick = 1; tick <= 4; tick++)
+            {
+                game.CurrentTick++;
+                results.AddRange(session.Results.Publish(moves.ProcessTick(game)));
+            }
+
+            var loss = results.OfType<GameObjectAutoscrappedResult>().Single();
+            Assert.AreEqual(scene.carrier.InstanceID, loss.DestroyedObject.InstanceID);
+            Assert.AreEqual(scene.game.CurrentTick + 3, loss.Tick);
+            Assert.IsNull(game.GetSceneNodeByInstanceID<CapitalShip>(scene.carrier.InstanceID));
+            Officer officer = game.GetSceneNodeByInstanceID<Officer>(scene.officer.InstanceID);
+            Assert.AreEqual(scene.origin.InstanceID, officer.GetParent().InstanceID);
+            Assert.IsNull(((IMovable)officer).GetTransitMovement());
         }
 
         [Test]
@@ -1307,6 +1622,27 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreSame(regiment, game.GetSceneNodeByInstanceID<Regiment>(regiment.InstanceID));
             Assert.AreSame(planet, regiment.GetParent());
             Assert.IsNull(results);
+        }
+
+        /// <summary>
+        /// Adds a second carrier with room for one fighter and one regiment.
+        /// </summary>
+        /// <param name="game">The game receiving the ship.</param>
+        /// <param name="fleet">The fleet containing the carrier marked for scrapping.</param>
+        /// <returns>The surviving carrier.</returns>
+        private static CapitalShip AddSpareCarrier(GameRoot game, Fleet fleet)
+        {
+            var spare = new CapitalShip
+            {
+                InstanceID = "spare",
+                OwnerInstanceID = fleet.OwnerInstanceID,
+                ManufacturingStatus = ManufacturingStatus.Complete,
+                CurrentHullStrength = 100,
+                StarfighterCapacity = 1,
+                RegimentCapacity = 1,
+            };
+            game.AttachNode(spare, fleet);
+            return spare;
         }
 
         /// <summary>

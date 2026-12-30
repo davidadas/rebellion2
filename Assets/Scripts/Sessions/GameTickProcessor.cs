@@ -121,6 +121,7 @@ namespace Rebellion.Gameplay
         private ITickProcessor _movement;
         private ITickProcessor _naming;
         private ITickProcessor _planetaryControl;
+        private PlanetaryControlObserver _planetaryControlObserver;
         private ITickProcessor _recovery;
         private ITickProcessor _research;
         private ITickProcessor _resourceProduction;
@@ -234,6 +235,7 @@ namespace Rebellion.Gameplay
             _planetaryControl = new PlanetaryControlTickProcessor(
                 services.GetService<PlanetaryControlCommands>()
             );
+            _planetaryControlObserver = services.GetService<PlanetaryControlObserver>();
             _uprising = new UprisingTickProcessor(services.GetService<UprisingResolver>());
             _jedi = new JediTickProcessor(services.GetService<JediCommands>());
         }
@@ -716,6 +718,14 @@ namespace Rebellion.Gameplay
             List<GameResult> results = new();
             foreach (IReadOnlyList<GameResult> encounter in _spaceCombat.ProcessEncounters())
                 results.AddRange(ProcessCombatEncounterResults(encounter, blockadeTransitions));
+
+            // A cancelled encounter clears combat flags without producing a battle result.
+            var departures = _planetaryControlObserver.ReconcileEvacuations();
+            if (departures.Count != 0)
+            {
+                results.AddRange(ProcessMovementPhaseResults(departures, blockadeTransitions));
+                results.AddRange(ProcessPendingEncounterResults(blockadeTransitions));
+            }
             return results;
         }
 

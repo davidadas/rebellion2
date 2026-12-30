@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Xml.Linq;
 using Rebellion.Game.Factions;
 using Rebellion.Game.GameEvents;
 using Rebellion.Game.Messages;
@@ -125,7 +126,24 @@ public sealed class ContentEditorNavigation
             ContentPackEditorCatalog[] matches = catalogs
                 .Where(catalog => catalog.Name == category)
                 .ToArray();
-            if (matches.Length > 0)
+            if (matches.Length == 0)
+                continue;
+            if (category == "Officers")
+            {
+                var arrivals = catalogs
+                    .Where(catalog => catalog.CanAddEvent)
+                    .SelectMany(catalog => catalog.Records)
+                    .SelectMany(record =>
+                        record
+                            .Element.Descendants("AddOfficer")
+                            .Elements("Officer")
+                            .Select(officer => new ContentPackEditorRecord(record.Catalog, officer))
+                    );
+                units.Children.Add(
+                    CreateUnitGroup("units/" + category, category, 1, matches, arrivals)
+                );
+            }
+            else
                 units.Children.Add(CreateCatalogGroup("units/" + category, category, 1, matches));
         }
         if (units.Children.Count > 0)
@@ -961,6 +979,7 @@ public sealed class ContentEditorNavigation
         return record == null
             || page?.Key.StartsWith("factions/", StringComparison.Ordinal) == true
             || record.Catalog.Name is "Factions" or "Galaxy map" or "Mod settings"
+            || record.IsEventOfficer
             || _unitCategories.Contains(record.Catalog.Name);
     }
 
@@ -1116,17 +1135,20 @@ public sealed class ContentEditorNavigation
     /// <param name="caption">The category caption.</param>
     /// <param name="depth">The category depth.</param>
     /// <param name="catalogs">The effective unit catalogs.</param>
+    /// <param name="arrivals">Officer records owned by event actions in the same project.</param>
     /// <returns>The unit category with exclusive and shared branches.</returns>
     private ContentEditorTreeNode CreateUnitGroup(
         string key,
         string caption,
         int depth,
-        IReadOnlyList<ContentPackEditorCatalog> catalogs
+        IReadOnlyList<ContentPackEditorCatalog> catalogs,
+        IEnumerable<ContentPackEditorRecord> arrivals = null
     )
     {
         ContentEditorTreeNode root = new(key, caption, depth);
         ContentPackEditorRecord[] records = catalogs
             .SelectMany(catalog => catalog.Records)
+            .Concat(arrivals ?? Enumerable.Empty<ContentPackEditorRecord>())
             .Where(record => !ContentEditorUnitArtworkLayout.IsHeadquartersIcon(record))
             .ToArray();
         ContentPackEditorCatalog destinationCatalog = catalogs.First(catalog => catalog.CanAddUnit);
@@ -1271,7 +1293,7 @@ public sealed class ContentEditorNavigation
     {
         return new ContentEditorTreeNode(
             record.Key,
-            record.Name,
+            record.IsEventOfficer ? record.Name + " [Event]" : record.Name,
             depth,
             record,
             record.Catalog,

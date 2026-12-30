@@ -54,6 +54,9 @@ namespace Rebellion.Game
         [PersistableMember(Name = nameof(ModProjectFolders))]
         private string[] _modProjectFolders = Array.Empty<string>();
 
+        [PersistableMember(Name = nameof(ModCodeHashes))]
+        private string[] _modCodeHashes = Array.Empty<string>();
+
         [PersistableMember(Name = nameof(OpeningBriefingCompleted))]
         private bool _openingBriefingCompleted;
 
@@ -177,6 +180,17 @@ namespace Rebellion.Game
         {
             get => _modProjectFolders ?? Array.Empty<string>();
             set => _modProjectFolders = value;
+        }
+
+        /// <summary>
+        /// SHA-256 of each gameplay mod's DLL in load order. XML layers have empty entries.
+        /// The entire array is empty when no layer supplies code.
+        /// </summary>
+        [PersistableIgnore]
+        public string[] ModCodeHashes
+        {
+            get => _modCodeHashes;
+            set => _modCodeHashes = value ?? Array.Empty<string>();
         }
 
         [PersistableIgnore]

@@ -202,6 +202,65 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Screen
         }
 
         [Test]
+        public async Task Pause_DuringSegmentPreload_PreservesPoseAndDefersVoiceUntilResumeAsync()
+        {
+            var advisor = CreateAdvisorTheme();
+            var briefing = CreateBriefing();
+            briefing.UseProtocolModel = true;
+            briefing.Segments.Add(CreateSegment("First"));
+            var next = CreateSegment("Second");
+            next.Audio = "SecondVoice";
+            briefing.Segments.Add(next);
+            var idle = new Texture2D(1, 1);
+            var first = new Texture2D(1, 1);
+            var textures = CreateTextures(advisor, idle);
+            textures[briefing.GetFramePath("First", 0)] = first;
+            var loading = new TaskCompletionSource<bool>();
+            bool requested = false;
+            bool ready = false;
+            GameObject root = UIComponentTestHelper.InstantiatePrefab(_prefabPath);
+            try
+            {
+                using var controller = CreateController(
+                    CreateGame(),
+                    advisor,
+                    textures,
+                    root,
+                    _ =>
+                    {
+                        requested = true;
+                        return loading.Task;
+                    },
+                    _ => ready = true
+                );
+                var view = root.GetComponentInChildren<StrategyAdvisorView>(true);
+                var starts = new List<string>();
+                view.PlaybackStarted += cue => starts.Add(cue.AudioPath);
+                bool? skipped = null;
+                controller.Play(briefing, value => skipped = value);
+                view.AdvanceAnimation(.5f);
+                await WaitUntilAsync(() => requested);
+                controller.Pause();
+                loading.SetResult(true);
+                await WaitUntilAsync(() => ready);
+                view.AdvanceAnimation(1f);
+                Assert.IsNull(skipped);
+                Assert.AreEqual(1, starts.Count);
+                Assert.AreSame(first, GetProtocolImage(root).texture);
+                controller.Resume();
+                Assert.AreEqual(briefing.GetAudioPath(next.Audio), starts[1]);
+                view.AdvanceAnimation(.5f);
+                Assert.IsFalse(skipped);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(first);
+                UnityEngine.Object.DestroyImmediate(idle);
+                UnityEngine.Object.DestroyImmediate(root);
+            }
+        }
+
+        [Test]
         public void Play_NoSegments_CompletesWithoutSkipping()
         {
             GameRoot game = CreateGame();
@@ -259,6 +318,51 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Screen
             {
                 UnityEngine.Object.DestroyImmediate(idle);
                 UnityEngine.Object.DestroyImmediate(rootObject);
+            }
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void Play_ModelBriefingWithoutProtocolRole_PreservesDelayVoiceAndCompletion(
+            bool hasImages
+        )
+        {
+            StrategyAdvisorTheme advisor = CreateAdvisorTheme();
+            StrategyBriefingTheme briefing = CreateBriefing();
+            briefing.UseProtocolModel = true;
+            var segment = CreateSegment("Introduction");
+            segment.DelayBeforeSeconds = .25f;
+            segment.Audio = "IntroVoice";
+            briefing.Segments.Add(segment);
+            Texture2D idle = new(1, 1);
+            Texture2D image = new(1, 1);
+            var textures = CreateTextures(advisor, idle);
+            if (hasImages)
+                textures[briefing.GetFramePath("Introduction", 0)] = image;
+            GameObject root = UIComponentTestHelper.InstantiatePrefab(_prefabPath);
+            try
+            {
+                using var controller = CreateController(CreateGame(), advisor, textures, root);
+                var view = root.GetComponentInChildren<StrategyAdvisorView>(true);
+                List<string> starts = new();
+                view.PlaybackStarted += playback => starts.Add(playback.AudioPath);
+                bool? skipped = null;
+                controller.Play(briefing, value => skipped = value);
+                view.AdvanceAnimation(.125f);
+                Assert.IsEmpty(starts);
+                view.AdvanceAnimation(.125f);
+                Assert.AreSame(hasImages ? image : idle, GetProtocolImage(root).texture);
+                Assert.IsNull(skipped);
+                view.AdvanceAnimation(.5f);
+                Assert.IsFalse(skipped);
+                CollectionAssert.AreEqual(new[] { briefing.GetAudioPath("IntroVoice") }, starts);
+                Assert.AreSame(idle, GetProtocolImage(root).texture);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(image);
+                UnityEngine.Object.DestroyImmediate(idle);
+                UnityEngine.Object.DestroyImmediate(root);
             }
         }
 

@@ -163,8 +163,7 @@ namespace Rebellion.AI.Proposals
                 .Assessment.GetPlanetStarfighters(planet)
                 .Where(fighter =>
                     fighter.GetOwnerInstanceID() == context.Faction.InstanceID
-                    && fighter.ManufacturingStatus == ManufacturingStatus.Complete
-                    && fighter.Movement == null
+                    && fighter.IsAtAssignedContainer()
                     && fighter.CurrentSquadronSize > 0
                 )
                 .Sum(fighter => (long)fighter.CalculateCombatValue(fighter.CurrentSquadronSize));

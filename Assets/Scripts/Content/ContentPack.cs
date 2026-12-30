@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Rebellion.Game;
+using Rebellion.Modding;
 
 /// <summary>
 /// Represents one selected content pack, scenario, and composed game-data catalog.
@@ -25,6 +26,13 @@ public sealed class ContentPack
     /// Gets the layered file resolver for this pack and its active mods.
     /// </summary>
     public ContentFileResolver FileResolver { get; }
+
+    private readonly Lazy<IReadOnlyList<CodeMod>> _codeMods;
+
+    /// <summary>
+    /// Keeps the same inspected bytes for approval, loading, campaign identity and multiplayer.
+    /// </summary>
+    internal IReadOnlyList<CodeMod> CodeMods => _codeMods.Value;
 
     /// <summary>
     /// Gets this pack's definition.
@@ -79,6 +87,7 @@ public sealed class ContentPack
             contentRootPath ?? throw new ArgumentNullException(nameof(contentRootPath));
         PackRootPath = packRootPath ?? throw new ArgumentNullException(nameof(packRootPath));
         FileResolver = fileResolver ?? throw new ArgumentNullException(nameof(fileResolver));
+        _codeMods = new Lazy<IReadOnlyList<CodeMod>>(() => CodeMod.Read(FileResolver));
         Definition = definition ?? throw new ArgumentNullException(nameof(definition));
         Scenario = scenario ?? throw new ArgumentNullException(nameof(scenario));
         Scenarios = scenarios ?? new[] { Scenario };
@@ -152,7 +161,8 @@ public sealed class ContentPack
                 summary.ScenarioID,
                 summary.ModIDs,
                 summary.ModVersions,
-                summary.ModProjectFolders
+                summary.ModProjectFolders,
+                summary.ModCodeHashes
             );
     }
 
@@ -170,8 +180,63 @@ public sealed class ContentPack
                 metadata.ScenarioID,
                 metadata.ModIDs,
                 metadata.ModVersions,
-                metadata.ModProjectFolders
+                metadata.ModProjectFolders,
+                metadata.ModCodeHashes
             );
+    }
+
+    /// <summary>
+    /// Captures executable content alongside the ordered gameplay IDs and versions.
+    /// </summary>
+    /// <returns>One digest per gameplay layer when any layer has code.</returns>
+    private string[] GetCodeHashes()
+    {
+        if (CodeMods.Count == 0)
+            return Array.Empty<string>();
+
+        var hashes = CodeMods.ToDictionary(
+            mod => mod.Manifest.ID,
+            mod => mod.Digest,
+            StringComparer.Ordinal
+        );
+        return FileResolver
+            .GameplayMods.Select(mod =>
+                hashes.TryGetValue(mod.ID, out string hash) ? hash : string.Empty
+            )
+            .ToArray();
+    }
+
+    /// <summary>
+    /// Identifies the first executable difference in an otherwise matching mod selection.
+    /// </summary>
+    /// <param name="expected">The ordered digests captured by the campaign.</param>
+    /// <returns>A repair message for the player or null for a match.</returns>
+    internal string CodeMismatch(IReadOnlyList<string> expected)
+    {
+        var mods = FileResolver.GameplayMods;
+        int count = expected?.Count ?? 0;
+        if (count != 0 && count != mods.Count)
+            return "The save's gameplay DLL list does not match its mod list.";
+
+        string[] actual = GetCodeHashes();
+        if (count == 0 && actual.Length == 0)
+            return null;
+
+        for (int i = 0; i < mods.Count; i++)
+        {
+            string required = count == 0 ? string.Empty : expected[i];
+            string installed = actual.Length == 0 ? string.Empty : actual[i];
+            if (required == installed)
+                continue;
+
+            string issue =
+                string.IsNullOrEmpty(installed) ? "missing"
+                : string.IsNullOrEmpty(required) ? "unexpected"
+                : "different";
+            return $"The gameplay DLL for '{mods[i].ID}' version {mods[i].Version} is {issue}. Install the matching mod files and restart.";
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -183,6 +248,7 @@ public sealed class ContentPack
     /// <param name="modIDs">The serialized mod identifiers in load order.</param>
     /// <param name="modVersions">The serialized mod versions in load order.</param>
     /// <param name="projectFolders">The working folders required by this selection.</param>
+    /// <param name="modCodeHashes">DLL digests for the saved gameplay layers.</param>
     /// <returns>True when the serialized identity exactly matches this pack.</returns>
     private bool MatchesContentIdentity(
         string packID,
@@ -190,7 +256,8 @@ public sealed class ContentPack
         string scenarioID,
         IReadOnlyList<string> modIDs,
         IReadOnlyList<string> modVersions,
-        IReadOnlyList<string> projectFolders
+        IReadOnlyList<string> projectFolders,
+        IReadOnlyList<string> modCodeHashes
     )
     {
         string[] activeModIDs = FileResolver.GameplayMods.Select(mod => mod.ID).ToArray();
@@ -202,7 +269,8 @@ public sealed class ContentPack
             && (modVersions ?? Array.Empty<string>()).SequenceEqual(activeModVersions)
             && projectFolders.SequenceEqual(
                 ContentModDefinition.GetProjectFolders(FileResolver.GameplayMods)
-            );
+            )
+            && CodeMismatch(modCodeHashes) == null;
     }
 
     /// <summary>
@@ -226,6 +294,7 @@ public sealed class ContentPack
             ModIDs = FileResolver.GameplayMods.Select(mod => mod.ID).ToArray(),
             ModVersions = FileResolver.GameplayMods.Select(mod => mod.Version).ToArray(),
             ModProjectFolders = ContentModDefinition.GetProjectFolders(FileResolver.GameplayMods),
+            ModCodeHashes = GetCodeHashes(),
         };
     }
 }

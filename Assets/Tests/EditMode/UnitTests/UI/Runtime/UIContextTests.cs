@@ -1,11 +1,15 @@
 using System;
 using System.IO;
+using System.Linq;
 using NUnit.Framework;
 using Rebellion.Game;
 using Rebellion.Game.Encyclopedia;
 using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
+using Rebellion.Game.Scripting;
 using Rebellion.Game.Units;
+using Rebellion.Gameplay.Scripting;
+using Rebellion.Util.Serialization;
 using UnityEngine;
 
 namespace Rebellion.Tests.UI.Runtime
@@ -124,6 +128,139 @@ namespace Rebellion.Tests.UI.Runtime
             _assets?.Dispose();
             if (Directory.Exists(_directory))
                 Directory.Delete(_directory, true);
+        }
+
+        [Test]
+        public void ReplaceGame_AuthoredArrivalEntry_RemainsPrivateToReceivingFactionAfterTransferAndReload()
+        {
+            Officer pilot = new()
+            {
+                InstanceID = "pilot",
+                TypeID = "T",
+                OwnerInstanceID = _playerFactionId,
+            };
+            EncyclopediaEntries entries = new()
+            {
+                new EncyclopediaEntry
+                {
+                    TypeID = "T",
+                    Category = EncyclopediaEntryCategory.Personnel,
+                    DisplayName = "Secret",
+                },
+            };
+            EncyclopediaCatalog pack = new EncyclopediaCatalogBuilder().Build(
+                entries,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                Array.Empty<Officer>(),
+                arrivalOfficers: new[] { pilot }
+            );
+            _game.GetFactions().Add(new Faction { InstanceID = "FNEMP1" });
+            UIContext ui = new(_game, _themeLibrary, pack, _assets.GetTexture);
+            Assert.That(ui.EncyclopediaCatalog.FindEntry("T", "FNEMP1"), Is.Null);
+            Assert.That(ui.EncyclopediaCatalog.GetRows(null, _playerFactionId), Is.Empty);
+            PlanetSector sector = new() { InstanceID = "sector" };
+            _game.AttachNode(sector, _game.Galaxy);
+            _game.AttachNode(
+                new Planet { InstanceID = "planet", OwnerInstanceID = _playerFactionId },
+                sector
+            );
+            new GameActionCommands(_game, _game.Random).Execute(
+                new[]
+                {
+                    new AddOfficerAction { Officer = pilot, PlanetInstanceID = "planet" },
+                },
+                null
+            );
+            Assert.That(
+                ui.EncyclopediaCatalog.FindEntry("T", _playerFactionId).DisplayName,
+                Is.EqualTo("Secret")
+            );
+            _game.ChangeOwnership(_game.GetSceneNodeByInstanceID<Officer>("pilot"), "FNEMP1");
+            Assert.That(ui.EncyclopediaCatalog.FindEntry("T", "FNEMP1"), Is.Null);
+            GameRoot restored = SerializationHelper.Deserialize<GameRoot>(
+                SerializationHelper.Serialize(_game)
+            );
+            restored.SetConfig(TestConfig.Create());
+            restored.RebuildSceneState();
+            ui.ReplaceGame(restored);
+            Assert.That(ui.EncyclopediaCatalog.FindEntry("T", _playerFactionId), Is.Not.Null);
+            Assert.That(ui.EncyclopediaCatalog.FindEntry("T", "FNEMP1"), Is.Null);
+            ui.ReplaceGame(CreateGame(_playerFactionId));
+            Assert.That(ui.EncyclopediaCatalog.Count, Is.Zero);
+        }
+
+        [Test]
+        public void ReplaceGame_BranchingArrival_ShowsOnlyTheOfficerWhoJoinedInThatSave()
+        {
+            PlanetSector sector = new() { InstanceID = "sector" };
+            Planet planet = new() { InstanceID = "planet", OwnerInstanceID = _playerFactionId };
+            _game.AttachNode(sector, _game.Galaxy);
+            _game.AttachNode(planet, sector);
+            RandomOutcome Outcome(string id) =>
+                new()
+                {
+                    Actions =
+                    {
+                        new AddOfficerAction
+                        {
+                            PlanetInstanceID = planet.InstanceID,
+                            Officer = new Officer
+                            {
+                                InstanceID = id,
+                                TypeID = id,
+                                OwnerInstanceID = _playerFactionId,
+                                DisplayName = id,
+                                EncyclopediaDescription = "An officer.",
+                            },
+                        },
+                    },
+                };
+
+            RollOutcomeAction roll = new() { Outcomes = { Outcome("east"), Outcome("west") } };
+            Assert.That(_context.EncyclopediaCatalog.Count, Is.Zero);
+            new GameActionCommands(_game, _game.Random).Execute(new[] { roll }, null);
+            string joined = _game.RegisteredOfficers.Single().InstanceID;
+            string absent = joined == "east" ? "west" : "east";
+            Assert.That(
+                _context.EncyclopediaCatalog.FindEntry(joined, _playerFactionId),
+                Is.Not.Null
+            );
+            Assert.That(_context.EncyclopediaCatalog.FindEntry(absent, _playerFactionId), Is.Null);
+            Assert.That(_context.EncyclopediaCatalog.FindEntry(joined, "other"), Is.Null);
+
+            string save = SerializationHelper.Serialize(_game);
+            _context.ReplaceGame(CreateGame(_playerFactionId));
+            Assert.That(_context.EncyclopediaCatalog.FindEntry(joined, _playerFactionId), Is.Null);
+            Assert.That(_context.EncyclopediaCatalog.GetRows(null, _playerFactionId), Is.Empty);
+
+            GameRoot restored = SerializationHelper.Deserialize<GameRoot>(save);
+            restored.SetConfig(TestConfig.Create());
+            restored.RebuildSceneState();
+            _context.ReplaceGame(restored);
+            Assert.That(
+                _context.EncyclopediaCatalog.FindEntry(joined, _playerFactionId),
+                Is.Not.Null
+            );
+            Assert.That(
+                _context.EncyclopediaCatalog.GetRows(null, _playerFactionId).Single().TypeID,
+                Is.EqualTo(joined)
+            );
+        }
+
+        [Test]
+        public void EncyclopediaCatalog_OfficerWithoutTypeOrEntry_SkipsOfficer()
+        {
+            Planet planet = new() { InstanceID = "planet", OwnerInstanceID = _playerFactionId };
+            _game.AttachNode(
+                new Officer { InstanceID = "pilot", OwnerInstanceID = _playerFactionId },
+                planet
+            );
+            Assert.That(_context.EncyclopediaCatalog.Count, Is.Zero);
         }
 
         [Test]

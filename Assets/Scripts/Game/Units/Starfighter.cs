@@ -40,6 +40,7 @@ namespace Rebellion.Game.Units
         // Construction Info.
         public int ConstructionCost { get; set; }
         public int MaintenanceCost { get; set; }
+        public bool IsAutoscrapRequested { get; set; }
         public int BaseBuildSpeed { get; set; }
         public List<string> ManufacturingFactionInstanceIDs { get; set; }
         public int ResearchOrder { get; set; }
@@ -497,7 +498,7 @@ namespace Rebellion.Game.Units
         /// <returns>The squadron's combat value, or zero when it is unavailable.</returns>
         public int GetCombatValue()
         {
-            if (ManufacturingStatus != ManufacturingStatus.Complete || Movement != null)
+            if (!this.IsAtAssignedContainer())
                 return 0;
 
             return CalculateCombatValue(CurrentSquadronSize);

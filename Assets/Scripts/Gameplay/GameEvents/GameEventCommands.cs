@@ -58,6 +58,19 @@ namespace Rebellion.Gameplay.GameEvents
                         $"Game event instance ID '{gameEvent.InstanceID}' is missing or duplicated."
                     );
                 ValidateDefinition(gameEvent);
+                foreach (
+                    AddOfficerAction arrival in GameAction
+                        .EnumerateDefinitions(gameEvent.Actions)
+                        .OfType<AddOfficerAction>()
+                )
+                    if (
+                        !_game
+                            .GetFactions()
+                            .Any(f => f.InstanceID == arrival.Officer.OwnerInstanceID)
+                    )
+                        throw new InvalidOperationException(
+                            $"Event '{gameEvent.InstanceID}' officer '{arrival.Officer.InstanceID}' references unknown faction '{arrival.Officer.OwnerInstanceID}'."
+                        );
             }
 
             foreach (GameEvent gameEvent in definitions)
@@ -225,10 +238,22 @@ namespace Rebellion.Gameplay.GameEvents
             IReadOnlyDictionary<string, Type> aliases
         )
         {
-            foreach (GameAction action in actions ?? Enumerable.Empty<GameAction>())
+            foreach (GameAction action in GameAction.EnumerateDefinitions(actions))
             {
                 switch (action)
                 {
+                    case AddOfficerAction arrival:
+                        if (
+                            arrival.Officer == null
+                            || string.IsNullOrWhiteSpace(arrival.Officer.InstanceID)
+                            || string.IsNullOrWhiteSpace(arrival.Officer.TypeID)
+                            || string.IsNullOrWhiteSpace(arrival.Officer.OwnerInstanceID)
+                            || arrival.Officer.IsRecruitable
+                        )
+                            throw new InvalidOperationException(
+                                $"Event '{gameEvent.InstanceID}' AddOfficer '{arrival.Officer?.InstanceID}' requires a non-recruitable officer with InstanceID, TypeID and OwnerInstanceID."
+                            );
+                        break;
                     case SendMessageAction message:
                         if (
                             string.IsNullOrWhiteSpace(message.RecipientFactionInstanceID)
@@ -260,21 +285,6 @@ namespace Rebellion.Gameplay.GameEvents
                         break;
                     case TriggerDuelAction duel:
                         ValidateTriggerDuelAction(gameEvent, duel);
-                        break;
-                    case RollOutcomeAction rollOutcome:
-                        foreach (RandomOutcome outcome in rollOutcome.Outcomes)
-                            ValidateActions(gameEvent, outcome?.Actions, aliases);
-                        break;
-                    case RollChanceAction rollChance:
-                        ValidateActions(gameEvent, rollChance.Actions, aliases);
-                        break;
-                    case IfAction conditional:
-                        ValidateActions(gameEvent, conditional.Actions, aliases);
-                        ValidateActions(gameEvent, conditional.Else, aliases);
-                        break;
-                    case PerformSkillCheckAction skillCheck:
-                        ValidateActions(gameEvent, skillCheck.OnSuccess, aliases);
-                        ValidateActions(gameEvent, skillCheck.OnFailure, aliases);
                         break;
                 }
             }
@@ -908,6 +918,8 @@ namespace Rebellion.Gameplay.GameEvents
             GameActionContext execution = _actions.Prepare(gameEvent.Actions, context);
             if (execution.RetryRequested)
             {
+                if (execution.ArrivalRejected)
+                    RearmRecurringSchedule(gameEvent, state);
                 results = new List<GameResult>();
                 return false;
             }

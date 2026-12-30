@@ -57,6 +57,22 @@ namespace Rebellion.Tests.UI.Components
         }
 
         [Test]
+        public void OnPointerClick_ReleaseConsumed_DoesNotAlsoDoubleClick()
+        {
+            var pointer = new PointerEventData(null)
+            {
+                button = PointerEventData.InputButton.Left,
+                clickCount = 2,
+            };
+            _relay.Released += item => item.Use();
+            _relay.DoubleClicked += _ => Assert.Fail("The release already consumed the click.");
+
+            _relay.OnPointerClick(pointer);
+
+            Assert.IsTrue(pointer.used);
+        }
+
+        [Test]
         public void OnPointerClick_LeftDoubleClick_RaisesReleaseAndDoubleClick()
         {
             PointerEventData eventData = new PointerEventData(null)

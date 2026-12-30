@@ -104,8 +104,8 @@ public static class ContentPackEditorPrefabBuilder
         Stretch(menuStrip.rectTransform);
         menuStrip.rectTransform.anchorMin = Vector2.up;
         menuStrip.rectTransform.offsetMin = new Vector2(0, -28);
-        string[] headings = { "File", "Edit", "View", "Test" };
-        string[] members = { "fileButton", "editButton", "viewButton", "testButton" };
+        string[] headings = { "File", "Edit", "View", "Code", "Test" };
+        string[] members = { "fileButton", "editButton", "viewButton", "codeButton", "testButton" };
         MenuBarHeadingView[] menuHeadings = new MenuBarHeadingView[headings.Length];
         for (int i = 0; i < headings.Length; i++)
         {
@@ -114,6 +114,8 @@ public static class ContentPackEditorPrefabBuilder
             button.GetComponentInChildren<TMP_Text>().fontSize = 13;
             button.interactable = headings[i] is not ("Edit" or "Test");
             Assign(view, members[i], button);
+            if (headings[i] == "Code")
+                button.gameObject.SetActive(false);
             MenuBarHeadingView menuHeading = button.gameObject.AddComponent<MenuBarHeadingView>();
             menuHeadings[i] = menuHeading;
         }

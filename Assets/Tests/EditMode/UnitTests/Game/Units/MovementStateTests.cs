@@ -11,6 +11,43 @@ namespace Rebellion.Tests.Game.Units
     [TestFixture]
     public sealed class MovementStateTests
     {
+        [TestCase(105, false)]
+        [TestCase(106, false)]
+        [TestCase(115, false)]
+        [TestCase(116, true)]
+        [TestCase(117, true)]
+        public void HasObservedArrival_ContinuedJourney_UsesFinalArrival(
+            int currentTick,
+            bool arrived
+        )
+        {
+            MovementState movement = CreateContinuedJourney();
+            movement.MarkObserved(100);
+
+            Assert.AreEqual(arrived, movement.HasObservedArrival(currentTick));
+            Assert.AreEqual(16, movement.TicksRemaining());
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void HasObservedArrival_UndatedMovement_DoesNotInferArrival(bool observation)
+        {
+            MovementState movement = CreateContinuedJourney();
+            if (observation)
+                movement.MarkObserved();
+
+            Assert.IsFalse(movement.HasObservedArrival(int.MaxValue));
+        }
+
+        [Test]
+        public void HasObservedArrival_ArrivalBeyondTickRange_DoesNotOverflow()
+        {
+            MovementState movement = CreateContinuedJourney();
+            movement.MarkObserved(int.MaxValue - 5);
+
+            Assert.IsFalse(movement.HasObservedArrival(int.MaxValue));
+        }
+
         [Test]
         public void Advance_PartialLeg_InterpolatesPositionAndRemainingTime()
         {
@@ -151,6 +188,28 @@ namespace Rebellion.Tests.Game.Units
             Assert.AreEqual("final-stop", movement.NextLeg.DestinationPlanetInstanceID);
             Assert.AreEqual(16, movement.TicksRemaining());
             Assert.AreEqual(7, copy.TicksRemaining());
+        }
+
+        [Test]
+        public void Serialize_ShipRecovery_PreservesLeaderAndArrivalEncounterAfterCopyAndReload()
+        {
+            MovementState movement = new MovementState(
+                new MovementLeg(10, new Point(10, 20), "destination"),
+                "origin",
+                "group"
+            )
+            {
+                RecoveryLeaderInstanceID = "leader",
+            };
+            movement.Advance(4, new Point(110, 70));
+
+            string xml = SerializationHelper.Serialize(movement.CreateCopy());
+            MovementState restored = SerializationHelper.Deserialize<MovementState>(xml);
+
+            Assert.AreEqual("leader", restored.RecoveryLeaderInstanceID);
+            Assert.AreEqual("group", restored.MovementGroupID);
+            Assert.AreEqual(6, restored.TicksRemaining());
+            Assert.IsTrue(restored.ResolveEncounterOnArrival);
         }
 
         [Test]

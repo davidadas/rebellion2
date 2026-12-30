@@ -257,8 +257,9 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Fleet
             Assert.AreSame(_fleet, target.GetMoveDestination());
         }
 
-        [Test]
-        public void TrySelectTarget_FleetRowPointer_SelectsExactFleet()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void TrySelectTarget_FleetRowPointer_SelectsExactFleet(bool mission)
         {
             FleetWindowView view = OpenWindow(out UIWindow window);
 
@@ -266,7 +267,11 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Fleet
             FleetListRowView row = view.GetComponentsInChildren<FleetListRowView>(true)
                 .Single(item => item.Index == 0 && item.gameObject.activeInHierarchy);
             RecordingTargetingReceiver receiver = new RecordingTargetingReceiver();
-            _targetingController.Begin(new TargetingRequest("Target", null, receiver));
+            _targetingController.Begin(
+                mission
+                    ? CreateTargetingRequest(window, StrategyMenuAction.CreateMission, receiver)
+                    : new TargetingRequest("Target", null, receiver)
+            );
             PointerEventData eventData = new PointerEventData(null)
             {
                 button = PointerEventData.InputButton.Left,
@@ -666,6 +671,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Fleet
                 clickCount = 2,
             };
 
+            row.GetComponent<UIPointerGestureRelay>().OnPointerDown(eventData);
             row.GetComponent<UIPointerGestureRelay>().OnPointerClick(eventData);
             _controller.RenderWindow(view, window, true);
 
@@ -693,6 +699,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Fleet
 
             Assert.AreSame(ship, ((StrategyMissionTarget)receiver.Target).Item);
 
+            row.GetComponent<UIPointerGestureRelay>().OnPointerDown(eventData);
             row.GetComponent<UIPointerGestureRelay>().OnPointerClick(eventData);
             _controller.RenderWindow(view, window, true);
 
@@ -730,6 +737,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Fleet
                 button = PointerEventData.InputButton.Left,
             };
 
+            card.GetComponent<UIPointerGestureRelay>().OnPointerDown(eventData);
             card.GetComponent<UIPointerGestureRelay>().OnPointerClick(eventData);
 
             Assert.AreEqual(1, completedDragCount);
@@ -766,6 +774,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Fleet
                 button = PointerEventData.InputButton.Left,
             };
 
+            row.GetComponent<UIPointerGestureRelay>().OnPointerDown(eventData);
             row.GetComponent<UIPointerGestureRelay>().OnPointerClick(eventData);
 
             Assert.AreEqual(1, completedDragCount);
@@ -828,6 +837,239 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Fleet
             Assert.AreEqual(2, request.Commands.Count);
             Assert.IsTrue(
                 request.Commands.Cast<StrategyMenuCommand>().All(command => !command.Enabled)
+            );
+        }
+
+        [Test]
+        public void MissionShortcut_FleetOfficerSelected_IgnoresFleetRowUnderPointer()
+        {
+            FleetWindowView view = OpenWindow(out UIWindow window);
+            Assert.IsTrue(_controller.SelectTarget(view, _officer));
+            _controller.RenderWindow(view, window, true);
+            StrategyContextMenuPresenter presenter =
+                UIComponentTestHelper.InstantiatePrefabComponent<StrategyContextMenuPresenter>(
+                    _strategyViewPrefabPath
+                );
+            presenter.transform.SetParent(_rootObject.transform, false);
+            var router = new StrategyContextMenuRouter(
+                presenter,
+                new ContextMenuController(),
+                _windowManager,
+                new IStrategyContextMenuProvider[] { _controller }
+            );
+            PointerEventData pointer = CreateFleetPointerEvent(view);
+
+            Assert.IsTrue(
+                router.TryExecuteShortcut(pointer, 10, 20, StrategyMenuAction.CreateMission)
+            );
+            var source = (StrategyWindowTargetingSource)_targetingController.ActiveRequest.Source;
+            Assert.AreSame(_officer, source.Items.Single());
+            _targetingController.Cancel();
+
+            _planet.Planet.RemoveChild(_fleet);
+            _controller.ReconcileWindow(view, _planet);
+            Assert.IsFalse(
+                router.TryExecuteShortcut(pointer, 10, 20, StrategyMenuAction.CreateMission)
+            );
+            Assert.IsFalse(_targetingController.IsTargeting);
+        }
+
+        [TestCase(true, true)]
+        [TestCase(true, false)]
+        [TestCase(false, true)]
+        [TestCase(false, false)]
+        public void Targeting_ReplacedFleetDuringClick_DoesNotTargetReusedControl(
+            bool row,
+            bool redraw
+        )
+        {
+            FleetWindowView view = OpenWindow(out UIWindow window);
+            _controller.RenderWindow(view, window, true);
+            GameObject control = row
+                ? view.GetComponentInChildren<FleetListRowView>().gameObject
+                : view.GetComponentInChildren<StrategyUnitCardView>().gameObject;
+            var receiver = new RecordingTargetingReceiver();
+            _targetingController.Begin(new TargetingRequest("Target", null, receiver));
+            var pointer = new PointerEventData(null)
+            {
+                button = PointerEventData.InputButton.Left,
+                clickCount = 2,
+            };
+            ExecuteEvents.Execute(control, pointer, ExecuteEvents.pointerDownHandler);
+
+            _planet.Planet.RemoveChild(_fleet);
+            GameFleet replacement = CreateFleet("replacement", "Replacement Fleet", out _);
+            _planet.Planet.AddChild(replacement);
+            AttachFleetGraph(_planet.Planet, replacement);
+            _controller.ReconcileWindow(view, _planet);
+            if (redraw)
+                _controller.RenderWindow(view, window, true);
+            Assert.IsTrue(
+                ExecuteEvents.Execute(control, pointer, ExecuteEvents.pointerClickHandler)
+            );
+
+            Assert.IsNull(receiver.Target);
+            Assert.IsTrue(_targetingController.IsTargeting);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void Targeting_DropBeforeRedraw_DoesNotTargetReplacement(bool row)
+        {
+            FleetWindowView view = OpenWindow(out UIWindow window);
+            _controller.RenderWindow(view, window, true);
+            GameObject control = row
+                ? view.GetComponentInChildren<FleetListRowView>().gameObject
+                : view.GetComponentInChildren<StrategyUnitCardView>().gameObject;
+            var receiver = new RecordingTargetingReceiver();
+            _targetingController.Begin(new TargetingRequest("Target", null, receiver));
+            _planet.Planet.RemoveChild(_fleet);
+            GameFleet replacement = CreateFleet("replacement", "Replacement Fleet", out _);
+            _planet.Planet.AddChild(replacement);
+            AttachFleetGraph(_planet.Planet, replacement);
+            _controller.ReconcileWindow(view, _planet);
+
+            Assert.IsTrue(
+                ExecuteEvents.Execute(
+                    control,
+                    new PointerEventData(null),
+                    ExecuteEvents.dropHandler
+                )
+            );
+            Assert.IsNull(receiver.Target);
+            Assert.IsTrue(_targetingController.IsTargeting);
+            Assert.IsFalse(_controller.TrySelectTarget(view, CreateFleetPointerEvent(view)));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void Targeting_UnchangedFleetBeforeRedraw_AcceptsClick(bool row)
+        {
+            FleetWindowView view = OpenWindow(out UIWindow window);
+            _controller.RenderWindow(view, window, true);
+            _controller.ReconcileWindow(view, _planet);
+            GameObject control = row
+                ? view.GetComponentInChildren<FleetListRowView>().gameObject
+                : view.GetComponentInChildren<StrategyUnitCardView>().gameObject;
+            var receiver = new RecordingTargetingReceiver();
+            _targetingController.Begin(new TargetingRequest("Target", null, receiver));
+            var pointer = new PointerEventData(null)
+            {
+                button = PointerEventData.InputButton.Left,
+                clickCount = 2,
+            };
+            ExecuteEvents.Execute(control, pointer, ExecuteEvents.pointerDownHandler);
+            ExecuteEvents.Execute(control, pointer, ExecuteEvents.pointerClickHandler);
+
+            _controller.RenderWindow(view, window, true);
+            Assert.AreEqual(
+                1,
+                view.GetComponentsInChildren<FleetListRowView>().Length,
+                "A targeting click must not expand the fleet."
+            );
+            Assert.AreSame(
+                row ? (ISceneNode)_fleet : _fleet.GetChildren<CapitalShip>().Single(),
+                ((StrategyMissionTarget)receiver.Target)?.Item
+            );
+        }
+
+        [TestCase(FleetWindowTab.CapitalShips)]
+        [TestCase(FleetWindowTab.Personnel)]
+        public void TabClick_AnotherWindowActive_FocusesFleetWindow(FleetWindowTab tab)
+        {
+            FleetWindowView view = OpenWindow(out UIWindow window);
+            _controller.RenderWindow(view, window, true);
+            var planet = new Planet
+            {
+                InstanceID = "other",
+                DisplayName = "Other",
+                OwnerInstanceID = _playerFactionId,
+            };
+            UIWindow other = _controller.Open(
+                new GalaxyMapPlanet(new GalaxyPlanetSector(), planet, _playerFactionId),
+                10,
+                20,
+                out bool _
+            );
+            Assert.AreSame(other, _windowManager.LastInteractedWindow);
+            Button button = view.GetComponentsInChildren<Button>()
+                .Single(item => item.name == $"{tab}TabButtonImage");
+            ExecuteEvents.Execute(
+                button.gameObject,
+                new PointerEventData(null) { button = PointerEventData.InputButton.Left },
+                ExecuteEvents.pointerClickHandler
+            );
+
+            Assert.AreSame(window, _windowManager.LastInteractedWindow);
+            Assert.AreEqual(tab, _controller.GetActiveTab(view));
+        }
+
+        [Test]
+        public void Shortcut_ReplacedFleet_WaitsForRedrawBeforeHovering()
+        {
+            FleetWindowView view = OpenWindow(out UIWindow window);
+            _controller.RenderWindow(view, window, true);
+            PointerEventData pointer = CreateFleetPointerEvent(view);
+            IStrategyShortcutProvider shortcuts = _controller;
+            _planet.Planet.RemoveChild(_fleet);
+            GameFleet replacement = CreateFleet("replacement", "Replacement Fleet", out _);
+            _planet.Planet.AddChild(replacement);
+            AttachFleetGraph(_planet.Planet, replacement);
+            _controller.ReconcileWindow(view, _planet);
+
+            Assert.IsNull(shortcuts.CreateShortcutRequest(window, pointer, 10, 20));
+            Assert.IsNull(shortcuts.CreateShortcutRequest(window, null, 10, 20));
+            _controller.RenderWindow(view, window, true);
+            ContextMenuRequest hovered = shortcuts.CreateShortcutRequest(
+                window,
+                CreateFleetPointerEvent(view),
+                10,
+                20
+            );
+            StrategyMenuCommand move = hovered
+                .Commands.Cast<StrategyMenuCommand>()
+                .Single(command => command.Action == StrategyMenuAction.Move);
+            Assert.IsTrue(move.Enabled);
+            _controller.OnContextMenuCommandSelected(hovered, move);
+            var source = (StrategyWindowTargetingSource)_targetingController.ActiveRequest.Source;
+            Assert.AreSame(replacement, source.Items.Single());
+        }
+
+        [Test]
+        public void Shortcut_HoveredFleet_UsesMenuRulesWithoutSelectingRow()
+        {
+            FleetWindowView view = OpenWindow(out UIWindow window);
+            _controller.RenderWindow(view, window, true);
+            PointerEventData pointer = CreateFleetPointerEvent(view);
+            IStrategyShortcutProvider shortcuts = _controller;
+
+            ContextMenuRequest hovered = shortcuts.CreateShortcutRequest(window, pointer, 10, 20);
+
+            Assert.IsNotNull(hovered);
+            Assert.IsEmpty(_controller.GetContextItems(window));
+            Assert.IsNull(shortcuts.CreateShortcutRequest(window, null, 10, 20));
+            Assert.IsNotNull(shortcuts.CreateShortcutRequest(window, pointer, 10, 20));
+            Assert.IsTrue(
+                _controller.TryCreateContextMenu(
+                    new StrategyContextMenuProviderContext(
+                        window,
+                        new StrategyContextMenuLayout(1, 177, 188, 4, 5, 6, 7),
+                        pointer,
+                        10,
+                        20
+                    ),
+                    out ContextMenuRequest clicked,
+                    out _
+                )
+            );
+            CollectionAssert.AreEqual(new[] { _fleet }, _controller.GetContextItems(window));
+            CollectionAssert.AreEqual(
+                clicked
+                    .Commands.Cast<StrategyMenuCommand>()
+                    .Select(command => (command.Action, command.Enabled)),
+                hovered
+                    .Commands.Cast<StrategyMenuCommand>()
+                    .Select(command => (command.Action, command.Enabled))
             );
         }
 

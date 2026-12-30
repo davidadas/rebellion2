@@ -140,6 +140,9 @@ namespace Rebellion.Game.Galaxy
         [PersistableMember(Name = "ReservedManufacturingTypes")]
         private List<ManufacturingType> _reservedManufacturingTypes = new List<ManufacturingType>();
 
+        [PersistableMember(Name = "ManufacturingDestinations")]
+        private Dictionary<ManufacturingType, string> _manufacturingDestinations = new();
+
         [PersistableIgnore]
         public Dictionary<ManufacturingType, List<IManufacturable>> ManufacturingQueue
         {
@@ -233,6 +236,9 @@ namespace Rebellion.Game.Galaxy
             copy.NextUprisingTimerOrder = NextUprisingTimerOrder;
             copy.NextBlockadeSupportShiftTick = NextBlockadeSupportShiftTick;
             copy.BlockadeSupportShiftIntervalTicks = BlockadeSupportShiftIntervalTicks;
+            copy._manufacturingDestinations = new Dictionary<ManufacturingType, string>(
+                _manufacturingDestinations
+            );
             copy._reservedManufacturingTypes.Clear();
             copy._reservedManufacturingTypes.AddRange(_reservedManufacturingTypes);
         }
@@ -783,8 +789,7 @@ namespace Rebellion.Game.Galaxy
             return _buildings
                 .Where(building =>
                     building.GetProductionType() == manufacturingType
-                    && building.GetManufacturingStatus() == ManufacturingStatus.Complete
-                    && building.Movement == null
+                    && building.IsAtAssignedContainer()
                     && building.GetProcessRate() > 0
                 )
                 .Sum(building => 1.0 / building.GetProcessRate());
@@ -798,6 +803,55 @@ namespace Rebellion.Game.Galaxy
         public double GetProductionRate(ManufacturingType type)
         {
             return GetCombinedProductionRate(type);
+        }
+
+        /// <summary>
+        /// Removes private production targets from a foreign projection or a lost system.
+        /// </summary>
+        internal void ClearManufacturingDestinations() => _manufacturingDestinations.Clear();
+
+        /// <summary>
+        /// Restores local delivery for idle managers whose selected target became invalid.
+        /// </summary>
+        /// <param name="targetId">The lost or blockaded target.</param>
+        internal void ResetIdleManufacturingDestinations(string targetId)
+        {
+            if (_manufacturingDestinations.Count == 0 || string.IsNullOrEmpty(targetId))
+                return;
+
+            ResetIfIdle(ManufacturingType.Ship);
+            ResetIfIdle(ManufacturingType.Building);
+            ResetIfIdle(ManufacturingType.Troop);
+
+            void ResetIfIdle(ManufacturingType type)
+            {
+                if (
+                    GetManufacturingDestinationID(type) == targetId
+                    && (!ManufacturingQueue.TryGetValue(type, out var items) || items.Count == 0)
+                )
+                    SetManufacturingDestinationID(type, null);
+            }
+        }
+
+        /// <summary>
+        /// Returns the lane's chosen delivery target even when no product is queued.
+        /// </summary>
+        /// <param name="type">The production lane.</param>
+        /// <returns>The destination ID, or null for local delivery.</returns>
+        public string GetManufacturingDestinationID(ManufacturingType type) =>
+            _manufacturingDestinations.TryGetValue(type, out string id) ? id : null;
+
+        /// <summary>
+        /// Stores a delivery target or restores the producing system as the default.
+        /// </summary>
+        /// <param name="type">The production lane.</param>
+        /// <param name="id">The target ID, or null to restore local delivery.</param>
+        public void SetManufacturingDestinationID(ManufacturingType type, string id)
+        {
+            if (string.IsNullOrEmpty(id) || id == InstanceID)
+                _manufacturingDestinations.Remove(type);
+            else
+                _manufacturingDestinations[type] = id;
         }
 
         /// <summary>
@@ -942,8 +996,7 @@ namespace Rebellion.Game.Galaxy
         /// <returns>True for a complete, stationary facility with a positive cycle length.</returns>
         private static bool IsActiveProductionFacility(Building building, ManufacturingType type) =>
             building.GetProductionType() == type
-            && building.GetManufacturingStatus() == ManufacturingStatus.Complete
-            && building.Movement == null
+            && building.IsAtAssignedContainer()
             && building.GetProcessRate() > 0;
 
         /// <summary>
@@ -1111,7 +1164,7 @@ namespace Rebellion.Game.Galaxy
             return _buildings.Any(building =>
                 building.BuildingType == BuildingType.Weapon
                 && building.DefenseWeaponEffect == DefenseWeaponEffect.ShieldDamage
-                && IsEntityActive(building)
+                && building.IsAtAssignedContainer()
             );
         }
 
@@ -1122,7 +1175,7 @@ namespace Rebellion.Game.Galaxy
         public int GetDefenseStrength()
         {
             return GetAllBuildings()
-                .Where(b => (b.IsShieldGenerator()) && IsEntityActive(b))
+                .Where(b => b.IsShieldGenerator() && b.IsAtAssignedContainer())
                 .Sum(b => b.ShieldStrength);
         }
 
@@ -1133,7 +1186,9 @@ namespace Rebellion.Game.Galaxy
         /// <returns>The count of active buildings of the specified type.</returns>
         public int GetBuildingTypeCount(BuildingType buildingType)
         {
-            return _buildings.Count(b => b.GetBuildingType() == buildingType && IsEntityActive(b));
+            return _buildings.Count(b =>
+                b.GetBuildingType() == buildingType && b.IsAtAssignedContainer()
+            );
         }
 
         /// <summary>
@@ -1145,17 +1200,6 @@ namespace Rebellion.Game.Galaxy
         public int GetTotalBuildingTypeCount(BuildingType buildingType)
         {
             return _buildings.Count(b => b.GetBuildingType() == buildingType);
-        }
-
-        /// <summary>
-        /// Returns whether a manufactured entity is complete and stationary.
-        /// </summary>
-        /// <param name="entity">The manufactured entity to inspect.</param>
-        /// <returns>True when the entity is complete and has no active movement.</returns>
-        private static bool IsEntityActive(IManufacturable entity)
-        {
-            return entity.ManufacturingStatus == ManufacturingStatus.Complete
-                && entity.Movement == null;
         }
 
         /// <summary>
@@ -1202,6 +1246,13 @@ namespace Rebellion.Game.Galaxy
         {
             _buildings.Remove(building);
         }
+
+        /// <summary>
+        /// Holds a ship survivor while recovery is resolved, even in a hostile system.
+        /// Normal stationing still requires permission from the planet owner.
+        /// </summary>
+        /// <param name="officer">The survivor detached from the destroyed ship.</param>
+        internal void AddShipSurvivor(Officer officer) => _officers.Add(officer);
 
         /// <summary>
         /// Adds an officer to the planet.
@@ -1356,6 +1407,15 @@ namespace Rebellion.Game.Galaxy
         }
 
         /// <summary>
+        /// Enumerates active units stationed directly on the planet.
+        /// </summary>
+        /// <typeparam name="T">The kind of unit to include.</typeparam>
+        /// <returns>Arrived units in planet order, excluding passengers and mission participants.</returns>
+        internal IEnumerable<T> GetStationedUnits<T>()
+            where T : class, IMovable =>
+            GetChildren<T>().Where(unit => unit.IsAtAssignedContainer());
+
+        /// <summary>
         /// Returns whether this planet has an active, complete unit of the supplied faction
         /// stationed directly on it rather than in transit, aboard a ship, or on a mission.
         /// </summary>
@@ -1366,16 +1426,8 @@ namespace Rebellion.Game.Galaxy
             if (string.IsNullOrEmpty(ownerInstanceId))
                 return false;
 
-            return GetChildren<IMovable>()
-                .Any(unit =>
-                    unit is not Building
-                    && unit.GetOwnerInstanceID() == ownerInstanceId
-                    && unit.GetTransitMovement() == null
-                    && (
-                        unit is not IManufacturable manufacturable
-                        || manufacturable.ManufacturingStatus == ManufacturingStatus.Complete
-                    )
-                );
+            return GetStationedUnits<IMovable>()
+                .Any(unit => unit is not Building && unit.GetOwnerInstanceID() == ownerInstanceId);
         }
 
         /// <summary>

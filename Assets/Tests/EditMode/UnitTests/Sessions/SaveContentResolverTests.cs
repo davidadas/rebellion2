@@ -54,6 +54,50 @@ namespace Rebellion.Tests.Content
         }
 
         [Test]
+        public void Open_SameReleaseInstalled_RequiresTheSavedProjectAndItsBuild()
+        {
+            string mods = Path.Combine(_directory, "Mods");
+            string projects = Path.Combine(_directory, "Projects");
+            try
+            {
+                WriteMod(mods, "raid");
+                WriteMod(projects, "raid", folderName: "work");
+                string dll = Path.Combine(projects, "work", "Assemblies", "raid.dll");
+                Directory.CreateDirectory(Path.GetDirectoryName(dll));
+                TestPackFixture.WriteAssembly(dll, "first build");
+                ContentPack draft = ContentPackLoader.OpenDefaultScenario(
+                    _fixturePack.ContentRootPath,
+                    _fixturePack.Definition.ID,
+                    Array.Empty<string>(),
+                    new[] { "raid" },
+                    appliedModVersions: new[] { "1.0.0" },
+                    modProjectFolders: new[] { "work" }
+                );
+                GameSummary summary = draft.CreateDefaultGameSummary();
+                Assert.That(summary.ModCodeHashes.Single(), Is.Not.Empty);
+
+                ContentPack restored = SaveContentResolver.Open(_fixturePack, summary);
+                Assert.That(
+                    restored.FileResolver.GameplayMods.Single().ProjectFolder,
+                    Is.EqualTo("work")
+                );
+
+                TestPackFixture.WriteAssembly(dll, "different build");
+                var error = Assert.Throws<InvalidOperationException>(() =>
+                    SaveContentResolver.Open(_fixturePack, summary)
+                );
+                Assert.That(error.Message, Does.Contain("gameplay DLL").And.Contain("different"));
+            }
+            finally
+            {
+                if (Directory.Exists(mods))
+                    Directory.Delete(mods, true);
+                if (Directory.Exists(projects))
+                    Directory.Delete(projects, true);
+            }
+        }
+
+        [Test]
         public void Resolve_MatchingInstalledContent_ReturnsExactSelection()
         {
             ContentPack activePack = _fixturePack;

@@ -768,6 +768,39 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
+        public void ProcessTick_HullFinishesBeforeComponentRepair_PreservesHullResultOnly()
+        {
+            (GameRoot game, Planet planet) = BuildScene();
+            CapitalShip ship = CreateSystemDamagedShip(game, planet);
+            ship.CurrentHullStrength = 99;
+            ship.DamageControl = 0;
+            ship.ScheduleRepair(0, 30);
+            game.CurrentTick = 30;
+
+            IReadOnlyList<GameResult> results = new RecoveryTickProcessor().ProcessTick(game);
+
+            Assert.IsTrue(results.Any(result => result is ShipHullDamageResult));
+            Assert.IsFalse(results.Any(result => result is CapitalShipRepairedResult));
+            Assert.IsTrue(ship.NeedsRepair);
+        }
+
+        [Test]
+        public void ProcessTick_ComponentOnlyRepairFinishes_EmitsRepairResultOnly()
+        {
+            (GameRoot game, Planet planet) = BuildScene();
+            CapitalShip ship = CreateSystemDamagedShip(game, planet);
+            ship.ScheduleRepair(0, 30);
+            game.Random = new FixedRandomProvider(new[] { 0.0, 0.0 });
+            game.CurrentTick = 30;
+
+            IReadOnlyList<GameResult> results = new RecoveryTickProcessor().ProcessTick(game);
+
+            Assert.IsFalse(results.Any(result => result is ShipHullDamageResult));
+            Assert.IsTrue(results.Any(result => result is CapitalShipRepairedResult));
+            Assert.IsFalse(ship.NeedsRepair);
+        }
+
+        [Test]
         public void ProcessTick_DepletedSquadronWithoutShipyard_WaitsForNormalInterval()
         {
             (GameRoot game, Planet planet) = BuildScene();

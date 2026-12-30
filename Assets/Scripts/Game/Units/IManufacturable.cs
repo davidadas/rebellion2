@@ -31,6 +31,7 @@ namespace Rebellion.Game.Units
         // Construction Info.
         public int ConstructionCost { get; set; }
         public int MaintenanceCost { get; set; }
+        public bool IsAutoscrapRequested { get; set; }
         public int BaseBuildSpeed { get; set; }
         public List<string> ManufacturingFactionInstanceIDs { get; set; }
 
@@ -45,6 +46,22 @@ namespace Rebellion.Game.Units
         public long ManufacturingQueueSequence { get; set; }
         public int ManufacturingProgress { get; set; }
         public ManufacturingStatus ManufacturingStatus { get; set; }
+
+        /// <summary>
+        /// Resolves the requested system or fleet while it still contains the assigned carrier.
+        /// A carrier that has split away becomes the delivery target in its own right.
+        /// </summary>
+        /// <returns>The current delivery target, or null after detachment.</returns>
+        public ISceneNode GetManufacturingDestination()
+        {
+            ISceneNode assigned = GetParent();
+            ISceneNode group = assigned?.GetParent();
+            return
+                ManufacturingDestinationID != null
+                && group?.InstanceID == ManufacturingDestinationID
+                ? group
+                : assigned;
+        }
 
         /// <summary>
         /// Records the selected destination when it differs from the item's assigned container.

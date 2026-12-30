@@ -96,7 +96,7 @@ namespace Rebellion.Gameplay
                 if (hasQueuedItems && planet.GetProductionFacilityCount(type) == 0)
                 {
                     _commands.ClearQueue(planet, type);
-                    yield return new GameResult[] { CreateQueueIdleResult(planet, type) };
+                    yield return new GameResult[] { _commands.CreateQueueIdleResult(planet, type) };
                     continue;
                 }
 
@@ -109,7 +109,13 @@ namespace Rebellion.Gameplay
                 if (!hasQueuedItems)
                 {
                     if (queue.Remove(type) && hadQueuedItems)
-                        yield return new GameResult[] { CreateQueueIdleResult(planet, type) };
+                    {
+                        planet.SetManufacturingDestinationID(type, null);
+                        yield return new GameResult[]
+                        {
+                            _commands.CreateQueueIdleResult(planet, type),
+                        };
+                    }
 
                     DiscardReadyProductionPoints(readyFacilities);
                     continue;
@@ -169,8 +175,7 @@ namespace Rebellion.Gameplay
             List<ManufacturingType> types = planet
                 .GetChildren<Building>()
                 .Where(facility =>
-                    facility.ManufacturingStatus == ManufacturingStatus.Complete
-                    && facility.Movement == null
+                    facility.IsAtAssignedContainer()
                     && facility.ProcessRate > 0
                     && facility.ProductionType != ManufacturingType.None
                 )
@@ -245,6 +250,7 @@ namespace Rebellion.Gameplay
                         item.ProducerOwnerID,
                         StringComparison.Ordinal
                     )
+                    && !MovementQueries.CanLandDivertedRegiment(item, destination)
                 );
         }
 
@@ -267,8 +273,7 @@ namespace Rebellion.Gameplay
                 .GetChildren<Building>()
                 .Where(facility =>
                     facility.ProductionType == type
-                    && facility.ManufacturingStatus == ManufacturingStatus.Complete
-                    && facility.Movement == null
+                    && facility.IsAtAssignedContainer()
                     && facility.ProcessRate > 0
                 )
                 .ToList();
@@ -473,7 +478,10 @@ namespace Rebellion.Gameplay
             if (completed.Count == 0 || GetQueuedItems(planet, type).Count > 0)
                 return;
 
-            results.Add(CreateQueueIdleResult(planet, type));
+            // Only a transition to zero resets the lane. A destination chosen while
+            // already idle remains in effect until a production run ends.
+            planet.SetManufacturingDestinationID(type, null);
+            results.Add(_commands.CreateQueueIdleResult(planet, type));
         }
 
         /// <summary>
@@ -487,23 +495,6 @@ namespace Rebellion.Gameplay
             return planet.GetManufacturingQueue().TryGetValue(type, out List<IManufacturable> items)
                 ? items
                 : new List<IManufacturable>();
-        }
-
-        /// <summary>
-        /// Creates the result emitted when a manufacturing queue becomes idle.
-        /// </summary>
-        /// <param name="planet">The production planet.</param>
-        /// <param name="type">The idle manufacturing type.</param>
-        /// <returns>The queue-idle result.</returns>
-        private ManufacturingIdleResult CreateQueueIdleResult(Planet planet, ManufacturingType type)
-        {
-            return new ManufacturingIdleResult
-            {
-                ProductionPlanet = planet,
-                Faction = _game.GetFactionByOwnerInstanceID(planet.GetOwnerInstanceID()),
-                ManufacturingType = type,
-                Tick = _game.CurrentTick,
-            };
         }
 
         /// <summary>

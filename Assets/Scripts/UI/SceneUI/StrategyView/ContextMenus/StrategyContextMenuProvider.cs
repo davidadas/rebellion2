@@ -22,6 +22,34 @@ public interface IStrategyContextMenuProvider
 }
 
 /// <summary>
+/// Resolves shortcut commands without capturing a right-click or changing selection.
+/// </summary>
+internal interface IStrategyShortcutProvider : IStrategyContextMenuProvider
+{
+    /// <summary>
+    /// Checks whether a selection or pending redraw prevents using the pointer for a shortcut.
+    /// </summary>
+    /// <param name="window">The last window the player interacted with.</param>
+    /// <returns>True when only a valid selection may receive the command.</returns>
+    bool RequiresShortcutSelection(UIWindow window);
+
+    /// <summary>
+    /// Uses the same command availability as a context menu, including disabled commands.
+    /// </summary>
+    /// <param name="window">The window to query.</param>
+    /// <param name="pointer">The hovered target, or null to query the explicit selection.</param>
+    /// <param name="x">The initial targeting cursor's horizontal position.</param>
+    /// <param name="y">The initial targeting cursor's vertical position.</param>
+    /// <returns>The target's commands, or null if no target was found.</returns>
+    ContextMenuRequest CreateShortcutRequest(
+        UIWindow window,
+        PointerEventData pointer,
+        int x,
+        int y
+    );
+}
+
+/// <summary>
 /// Contains the immutable pointer and layout data for one context-menu invocation.
 /// </summary>
 public sealed class StrategyContextMenuProviderContext : IStrategyContextMenuSource

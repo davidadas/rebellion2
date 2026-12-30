@@ -15,17 +15,26 @@ namespace Rebellion.Game.Galaxy
         private List<Officer> _officers = new();
 
         /// <summary>
+        /// Identifies a faction prison where regular captivity rules apply.
+        /// </summary>
+        [PersistableAttribute]
+        internal bool IsPrison { get; set; }
+
+        /// <summary>
         /// Creates an empty copy for the scene graph to populate.
         /// </summary>
         /// <returns>An empty off-map location.</returns>
-        protected override BaseSceneNode CreateNodeCopy() => new OffMapLocation();
+        protected override BaseSceneNode CreateNodeCopy() =>
+            new OffMapLocation { IsPrison = IsPrison };
 
         /// <summary>
         /// Checks whether the location can hold this node.
         /// </summary>
         /// <param name="child">The candidate occupant.</param>
-        /// <returns>True for officers.</returns>
-        public override bool CanAcceptChild(ISceneNode child) => child is Officer;
+        /// <returns>True for officers, restricted in prisons to the holding faction's captives.</returns>
+        public override bool CanAcceptChild(ISceneNode child) =>
+            child is Officer officer
+            && (!IsPrison || officer.IsCaptured && officer.CaptorInstanceID == OwnerInstanceID);
 
         /// <summary>
         /// Adds an officer to the location.

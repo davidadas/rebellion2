@@ -650,6 +650,36 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(20, transitTicks);
         }
 
+        [TestCase(1, 0, 1)]
+        [TestCase(2, 0, 1)]
+        [TestCase(8, 0, 7)]
+        [TestCase(8, 2, 8)]
+        [TestCase(16, 0, 15)]
+        [TestCase(16, 1, 16)]
+        [TestCase(10, 0, 10)]
+        public void CalculateTransitTicks_PersonnelAtDistanceBoundary_UsesWholeMapDistance(
+            int x,
+            int y,
+            int expected
+        )
+        {
+            GameConfig config = CreateMovementConfig();
+            config.Movement.DistanceDivisor = 1;
+            var (game, origin, destination, officer, movement) = BuildScene(config);
+            destination.PositionX = x;
+            destination.PositionY = y;
+            SpecialForces escort = new()
+            {
+                InstanceID = "escort",
+                OwnerInstanceID = officer.OwnerInstanceID,
+                ManufacturingStatus = ManufacturingStatus.Complete,
+            };
+            game.AttachNode(escort, origin);
+
+            Assert.AreEqual(expected, movement.CalculateTransitTicks(officer, origin, destination));
+            Assert.AreEqual(expected, movement.CalculateTransitTicks(escort, origin, destination));
+        }
+
         [Test]
         public void CalculateTransitTicks_SpecialForces_UsesConfiguredOfficerHyperdrive()
         {

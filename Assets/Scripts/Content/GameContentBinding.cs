@@ -44,6 +44,11 @@ internal sealed class GameContentBinding
         if (!_contentPack.MatchesContentIdentity(summary))
         {
             var active = _contentPack.FileResolver.GameplayMods;
+            if (
+                summary.ModIDs?.SequenceEqual(active.Select(mod => mod.ID)) == true
+                && _contentPack.CodeMismatch(summary.ModCodeHashes) is string error
+            )
+                throw new InvalidOperationException(error);
             string[] activeFolders = ContentModDefinition.GetProjectFolders(active);
             bool showSources = summary.ModProjectFolders.Length > 0 || activeFolders.Length > 0;
             string requiredMods = FormatModIdentity(
@@ -51,6 +56,7 @@ internal sealed class GameContentBinding
                 summary.ModVersions,
                 showSources ? summary.ModProjectFolders : null
             );
+
             string activeMods = FormatModIdentity(
                 active.Select(mod => mod.ID).ToArray(),
                 active.Select(mod => mod.Version).ToArray(),

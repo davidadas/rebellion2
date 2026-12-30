@@ -29,17 +29,13 @@ namespace Rebellion.Gameplay
                 return _percentScale;
 
             int ships = 0;
-            int fighters = planet.GetChildren<Starfighter>().Count(IsCompleteAndStationary);
-            foreach (Fleet fleet in planet.GetChildren<Fleet>())
+            int fighters = planet.GetStationedUnits<Starfighter>().Count();
+            foreach (Fleet fleet in planet.GetStationedUnits<Fleet>())
             {
-                if (fleet.Movement != null)
-                    continue;
-                foreach (CapitalShip ship in fleet.GetChildren<CapitalShip>())
+                foreach (CapitalShip ship in fleet.GetOperationalCapitalShips())
                 {
-                    if (!IsCompleteAndStationary(ship))
-                        continue;
                     ships++;
-                    fighters += ship.GetChildren<Starfighter>().Count(IsCompleteAndStationary);
+                    fighters += ship.GetEmbarkedUnits<Starfighter>().Count();
                 }
             }
 
@@ -112,8 +108,7 @@ namespace Rebellion.Gameplay
                     break;
                 if (
                     !fighter.IsEnabled
-                    || fighter.ManufacturingStatus != ManufacturingStatus.Complete
-                    || fighter.Movement != null
+                    || !fighter.IsAtAssignedContainer()
                     || liveGame != null && !IsRegistered(liveGame, fighter)
                 )
                     continue;
@@ -154,14 +149,6 @@ namespace Rebellion.Gameplay
                 )
                     yield return fleet;
         }
-
-        /// <summary>
-        /// Checks whether a manufactured orbital unit is complete and stationary.
-        /// </summary>
-        /// <param name="unit">The orbital unit to count.</param>
-        /// <returns>Whether the unit contributes to the withdrawal penalty.</returns>
-        private static bool IsCompleteAndStationary(IManufacturable unit) =>
-            unit.ManufacturingStatus == ManufacturingStatus.Complete && unit.Movement == null;
 
         /// <summary>
         /// Checks whether this exact scene node belongs to the campaign's live registry.

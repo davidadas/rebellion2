@@ -138,7 +138,14 @@ public sealed class StrategyDragController
     /// <param name="eventData">The originating pointer press.</param>
     /// <param name="x">The source-space horizontal press coordinate.</param>
     /// <param name="y">The source-space vertical press coordinate.</param>
-    public void StartItemCandidate(UIWindow window, PointerEventData eventData, int x, int y)
+    /// <param name="request">The targeting request, or null for an ordinary move.</param>
+    public void StartItemCandidate(
+        UIWindow window,
+        PointerEventData eventData,
+        int x,
+        int y,
+        TargetingRequest request = null
+    )
     {
         if (window == null || !TryTrackItemPointer(eventData))
         {
@@ -146,7 +153,7 @@ public sealed class StrategyDragController
             return;
         }
 
-        itemDragController.StartCandidate(window, x, y);
+        itemDragController.StartCandidate(window, x, y, request);
     }
 
     /// <summary>
@@ -201,7 +208,10 @@ public sealed class StrategyDragController
         if (!HasItemCandidate)
             return StrategyDragEventResult.None;
 
+        var manufacturingCandidate = itemDragController.ManufacturingCandidate;
         StrategyDragEventResult result = TryStartItemDragFromCandidateForPointerMove(x, y);
+        if (itemDragController.SourceDragActive)
+            manufacturingCandidate?.BeginDrag(eventData, resolvePointerPosition, x, y);
         if (!HasItemState)
             ClearTrackedItemPointer();
         return result;

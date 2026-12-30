@@ -211,8 +211,15 @@ internal static class ContentEditorInspectorLayout
                 "GrowsForceOnMission",
             };
             foreach (string member in optional)
+            {
+                if (
+                    record.IsEventOfficer
+                    && member is "IsRecruitable" or "RecruitingFactionInstanceIDs"
+                )
+                    continue;
                 if (!fields.Any(field => field.Group == member))
                     fields.Add(record.GetField(member));
+            }
         }
         return fields;
     }

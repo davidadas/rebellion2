@@ -35,19 +35,17 @@ namespace Rebellion.Tests.Generation
             Assert.AreEqual(7, alliance.GetHighestUnlockedOrder(ResearchDiscipline.ShipDesign));
         }
 
-        [Test]
-        public void Seed_CorePlanets_SetsResearchCostScaleForEveryFaction()
+        [TestCase(PlanetSectorType.Core)]
+        [TestCase(PlanetSectorType.OuterRim)]
+        public void Seed_SingleSectorType_SetsResearchCostScaleForEveryFaction(
+            PlanetSectorType sectorType
+        )
         {
             Faction empire = new Faction { InstanceID = "FNEMP1" };
             Faction alliance = new Faction { InstanceID = "FNALL1" };
             GenerationContext context = BuildContext(new[] { empire, alliance }, 0, 0);
-            PlanetSector secondCoreSector = new PlanetSector
-            {
-                InstanceID = "core-2",
-                SectorType = PlanetSectorType.Core,
-            };
-            secondCoreSector.AddChild(new Planet { InstanceID = "core-planet-2" });
-            context.Sectors = new[] { context.Sectors[0], secondCoreSector };
+            context.Sectors[0].SectorType = sectorType;
+            context.Sectors[0].AddChild(new Planet { InstanceID = "planet-2" });
 
             new FactionSeeder().Seed(context);
 

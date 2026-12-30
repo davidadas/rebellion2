@@ -63,6 +63,107 @@ namespace Rebellion.Tests.UI.Audio
         }
 
         [UnityTest]
+        public IEnumerator PlaySfxInstance_ListenerPaused_KeepsVoiceForResume()
+        {
+            bool previous = AudioListener.pause;
+            AudioPlaybackHandle voice = manager.PlaySfxInstance(track.clip, true);
+            try
+            {
+                yield return null;
+                Assert.IsTrue(voice.Source.isPlaying);
+                AudioListener.pause = true;
+                yield return null;
+                yield return null;
+                Assert.IsTrue(voice.IsActive);
+
+                AudioListener.pause = false;
+                yield return null;
+                Assert.IsTrue(voice.Source.isPlaying);
+            }
+            finally
+            {
+                AudioListener.pause = previous;
+                voice.Stop();
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator PauseSfx_VoiceStillLoading_DefersPlaybackUntilResume()
+        {
+            const string path = "Pack/tone.wav";
+            AudioPlaybackHandle voice = manager.PlaySfxInstance(path);
+            Assert.IsNotNull(voice.LoadCoroutine);
+            manager.PauseSfx();
+            var load = assets.LoadAudioAsync(path);
+            float timeout = Time.realtimeSinceStartup + 10f;
+            while (!load.IsCompleted && Time.realtimeSinceStartup < timeout)
+                yield return null;
+            Assert.IsTrue(load.IsCompletedSuccessfully, load.Exception?.ToString());
+            yield return null;
+
+            Assert.IsTrue(voice.IsActive);
+            Assert.IsNull(voice.Source);
+            Assert.IsTrue(track.isPlaying);
+
+            manager.ResumeSfx();
+            timeout = Time.realtimeSinceStartup + 10f;
+            while (voice.Source == null && voice.IsActive && Time.realtimeSinceStartup < timeout)
+                yield return null;
+            Assert.IsNotNull(voice.Source);
+            Assert.AreSame(load.Result, voice.Source.clip);
+            Assert.IsTrue(voice.Source.isPlaying);
+            voice.Stop();
+        }
+
+        [UnityTest]
+        public IEnumerator StopSfx_PausedVoiceStillLoading_DoesNotStartOnResume()
+        {
+            const string path = "Pack/tone.wav";
+            AudioPlaybackHandle voice = manager.PlaySfxInstance(path);
+            manager.PauseSfx();
+            manager.StopSfx();
+            manager.ResumeSfx();
+
+            var load = assets.LoadAudioAsync(path);
+            float timeout = Time.realtimeSinceStartup + 10f;
+            while (!load.IsCompleted && Time.realtimeSinceStartup < timeout)
+                yield return null;
+            Assert.IsTrue(load.IsCompletedSuccessfully, load.Exception?.ToString());
+            yield return null;
+
+            Assert.IsFalse(voice.IsActive);
+            Assert.IsNull(voice.LoadCoroutine);
+            Assert.IsNull(voice.Source);
+            Assert.IsTrue(track.isPlaying);
+        }
+
+        [UnityTest]
+        public IEnumerator PauseSfx_MissingVoice_ReleasesHandleWithoutResume()
+        {
+            AudioPlaybackHandle voice = manager.PlaySfxInstance("Pack/MissingVoice");
+            manager.PauseSfx();
+            float timeout = Time.realtimeSinceStartup + 10f;
+            while (voice.IsActive && Time.realtimeSinceStartup < timeout)
+                yield return null;
+
+            Assert.IsFalse(voice.IsActive);
+            Assert.IsNull(voice.LoadCoroutine);
+            Assert.IsNull(voice.Source);
+        }
+
+        [UnityTest]
+        public IEnumerator PlaySfxInstance_InvalidContentAddress_ReleasesHandleWithoutStartingSource()
+        {
+            AudioPlaybackHandle voice = manager.PlaySfxInstance("/Invalid/Voice");
+            yield return null;
+
+            Assert.IsFalse(voice.IsActive);
+            Assert.IsNull(voice.LoadCoroutine);
+            Assert.IsNull(voice.Source);
+            Assert.IsTrue(track.isPlaying);
+        }
+
+        [UnityTest]
         public IEnumerator FocusLost_BackgroundEnabled_MusicAndAlertContinue()
         {
             Application.runInBackground = true;

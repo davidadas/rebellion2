@@ -410,6 +410,21 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Facility
         }
 
         [Test]
+        public void RebindPlanet_ForeignOwner_DiscardsCachedDestination()
+        {
+            _planet.OwnerInstanceID = "original";
+            _session.SetDestination(ManufacturingType.Ship, "remote", "fleet");
+            Planet captured = new() { InstanceID = _planet.InstanceID, OwnerInstanceID = "new" };
+            _session.RebindPlanet(
+                new GalaxyMapPlanet(_mapPlanet.PlanetSector, captured, string.Empty)
+            );
+
+            _session.GetDestination(ManufacturingType.Ship, out string planetId, out string itemId);
+            Assert.AreEqual(captured.InstanceID, planetId);
+            Assert.IsNull(itemId);
+        }
+
+        [Test]
         public void GetDestination_WithoutOverride_ReturnsRepresentedPlanet()
         {
             _session.GetDestination(ManufacturingType.Ship, out string planetId, out string itemId);

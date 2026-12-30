@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using Rebellion.Game;
 using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
@@ -13,6 +15,38 @@ namespace Rebellion.Gameplay
     /// </summary>
     internal static class CaptiveStateTransition
     {
+        /// <summary>
+        /// Finds the capture that still controls each prisoner's placement. Repeated notices from
+        /// the same guard preserve the first observation until a release or a change of guard.
+        /// </summary>
+        /// <param name="results">The ordered results of the encounter.</param>
+        /// <returns>Unreleased captures indexed by officer.</returns>
+        internal static Dictionary<string, OfficerCaptureStateResult> GetCurrentCaptures(
+            IEnumerable<GameResult> results
+        )
+        {
+            Dictionary<string, OfficerCaptureStateResult> current = new(StringComparer.Ordinal);
+            foreach (GameResult result in results)
+            {
+                if (
+                    result
+                    is not OfficerCaptureStateResult { TargetOfficer: Officer officer } change
+                )
+                    continue;
+
+                string id = officer.InstanceID;
+                if (!change.IsCaptured)
+                    current.Remove(id);
+                else if (
+                    !current.TryGetValue(id, out var prior)
+                    || prior.CapturingUnit != change.CapturingUnit
+                    || prior.CaptorInstanceID != change.CaptorInstanceID
+                )
+                    current[id] = change;
+            }
+            return current;
+        }
+
         /// <summary>
         /// Captures an officer and describes the resulting custody change.
         /// </summary>

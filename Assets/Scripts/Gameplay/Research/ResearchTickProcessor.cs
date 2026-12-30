@@ -150,10 +150,7 @@ namespace Rebellion.Gameplay
             {
                 total += planet
                     .GetBuildings(facilityType)
-                    .Count(building =>
-                        building.GetManufacturingStatus() == ManufacturingStatus.Complete
-                        && building.Movement == null
-                    );
+                    .Count(building => building.IsAtAssignedContainer());
             }
             return total;
         }

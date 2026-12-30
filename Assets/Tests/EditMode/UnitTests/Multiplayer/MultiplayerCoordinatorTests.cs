@@ -13,6 +13,7 @@ namespace Rebellion.Tests.Multiplayer
 {
     public sealed class MultiplayerCoordinatorTests
     {
+        private ContentPack _activePack;
         private GameObject _owner;
         private MultiplayerCoordinator _coordinator;
         private bool _previousRunInBackground;
@@ -26,8 +27,9 @@ namespace Rebellion.Tests.Multiplayer
             _previousRunInBackground = Application.runInBackground;
             _owner = new GameObject("Multiplayer coordinator test");
             _coordinator = _owner.AddComponent<MultiplayerCoordinator>();
+            _activePack = null;
             _coordinator.Initialize(
-                () => TestContent.Pack,
+                () => _activePack ?? TestContent.Pack,
                 new SaveGameManager(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"))),
                 () => null,
                 () => false,
@@ -153,6 +155,33 @@ namespace Rebellion.Tests.Multiplayer
             Assert.That(_coordinator.IsCompatible(game, CreateSummary()), Is.True);
         }
 
+        [TestCase("host-build", true)]
+        [TestCase("rebuilt", false)]
+        [TestCase(null, false)]
+        public void IsCompatible_SameModRelease_RequiresAdvertisedCodeHash(
+            string codeHash,
+            bool compatible
+        )
+        {
+            var summary = CreateSummary();
+            summary.ModIDs = new[] { "raid" };
+            summary.ModVersions = new[] { "1.0.0" };
+            summary.ModCodeHashes = codeHash == null ? Array.Empty<string>() : new[] { codeHash };
+            var listing = new MultiplayerGameListing
+            {
+                transport = EpicLobbyListing.Transport,
+                contentFingerprint = EpicLobbyListing.HashContent(
+                    "pack|1|scenario|raid@1.0.0|host-build"
+                ),
+            };
+
+            var received = MultiplayerSnapshotCodec.DeserializeSummary(
+                MultiplayerSnapshotCodec.SerializeSummary(summary)
+            );
+
+            Assert.AreEqual(compatible, _coordinator.IsCompatible(listing, received));
+        }
+
         [Test]
         public void IsCompatible_DifferentContentVersion_ReturnsFalse()
         {
@@ -162,6 +191,36 @@ namespace Rebellion.Tests.Multiplayer
                 contentFingerprint = EpicLobbyListing.HashContent("pack|2|scenario|"),
             };
             Assert.That(_coordinator.IsCompatible(game, CreateSummary()), Is.False);
+        }
+
+        [TestCase("draft", "host-build", true)]
+        [TestCase("draft", "rebuilt", false)]
+        [TestCase("other", "host-build", false)]
+        [TestCase("draft", null, false)]
+        public void IsCompatible_DevelopmentMod_RequiresMatchingFolderAndCode(
+            string folder,
+            string hash,
+            bool compatible
+        )
+        {
+            var listing = new MultiplayerGameListing
+            {
+                transport = EpicLobbyListing.Transport,
+                contentFingerprint = EpicLobbyListing.HashContent(
+                    "pack|1|scenario|raid@1.0.0|projects=draft|host-build"
+                ),
+            };
+            var summary = CreateSummary();
+            summary.ModIDs = new[] { "raid" };
+            summary.ModVersions = new[] { "1.0.0" };
+            summary.ModProjectFolders = new[] { folder };
+            summary.ModCodeHashes = hash == null ? Array.Empty<string>() : new[] { hash };
+
+            var received = MultiplayerSnapshotCodec.DeserializeSummary(
+                MultiplayerSnapshotCodec.SerializeSummary(summary)
+            );
+
+            Assert.AreEqual(compatible, _coordinator.IsCompatible(listing, received));
         }
 
         [Test]
@@ -299,6 +358,30 @@ namespace Rebellion.Tests.Multiplayer
             Assert.AreSame(failure, _coordinator.Failure);
             Assert.IsFalse(_coordinator.IsSynchronized);
             Assert.AreEqual("Game synchronization stopped.", observedStatus);
+        }
+
+        [Test]
+        public async Task HostAsync_UnloadedGameplayDll_RejectsBeforeAdvertisingAsync()
+        {
+            string root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+            try
+            {
+                var pack = TestPackFixture.Install(Path.Combine(root, "Content"));
+                _activePack = TestPackFixture.WithCodeMod(pack);
+                GameSummary summary = _activePack.CreateDefaultGameSummary();
+                await _coordinator.HostAsync("Player", "Game", summary);
+
+                Assert.That(
+                    _coordinator.Status,
+                    Does.Contain("Restart with the selected code mods")
+                );
+                Assert.That(_coordinator.Role, Is.EqualTo(MultiplayerRole.None));
+                Assert.That(_coordinator.Lobby, Is.Null);
+            }
+            finally
+            {
+                Directory.Delete(root, true);
+            }
         }
 
         [Test]

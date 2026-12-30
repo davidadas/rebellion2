@@ -235,6 +235,68 @@ namespace Rebellion.Tests.UI.Components
         }
 
         [Test]
+        public void RequestFocus_FixedWindow_RecordsInteractionWithoutChangingStack()
+        {
+            UIWindowManager windowManager = CreateWindowManager();
+            UIWindow active = CreateWindow(windowManager, 1, modal: false, canFocus: true);
+            UIWindow fixedWindow = CreateWindow(windowManager, 2, modal: false, canFocus: false);
+
+            Assert.IsFalse(fixedWindow.RequestFocus());
+            Assert.AreSame(fixedWindow, windowManager.LastInteractedWindow);
+            Assert.AreSame(active, windowManager.ActiveWindow);
+
+            Assert.IsTrue(active.RequestFocus());
+            Assert.AreSame(active, windowManager.LastInteractedWindow);
+            fixedWindow.RequestFocus();
+            windowManager.Unregister(fixedWindow);
+            Assert.AreSame(active, windowManager.LastInteractedWindow);
+        }
+
+        [Test]
+        public void Unregister_NestedDialogs_RestoresFixedWindowWithoutChangingFocus()
+        {
+            UIWindowManager manager = CreateWindowManager();
+            UIWindow active = CreateWindow(manager, 1, modal: false, canFocus: true);
+            UIWindow sector = CreateWindow(manager, 2, modal: false, canFocus: false);
+            sector.RequestFocus();
+            UIWindow dialog = CreateWindow(manager, 3, modal: true, canFocus: true);
+            UIWindow prompt = CreateWindow(manager, 4, modal: true, canFocus: true);
+
+            manager.Unregister(prompt);
+            Assert.AreSame(dialog, manager.LastInteractedWindow);
+            manager.Unregister(dialog);
+
+            Assert.AreSame(sector, manager.LastInteractedWindow);
+            Assert.AreSame(active, manager.ActiveWindow);
+        }
+
+        [Test]
+        public void Unregister_PreviousWindowClosedWhileBlocked_SkipsClosedWindow()
+        {
+            UIWindowManager manager = CreateWindowManager();
+            UIWindow active = CreateWindow(manager, 1, modal: false, canFocus: true);
+            UIWindow sector = CreateWindow(manager, 2, modal: false, canFocus: false);
+            sector.RequestFocus();
+            UIWindow dialog = CreateWindow(manager, 3, modal: true, canFocus: true);
+
+            manager.Unregister(sector);
+            manager.Unregister(dialog);
+
+            Assert.AreSame(active, manager.LastInteractedWindow);
+        }
+
+        [Test]
+        public void RequestFocus_BlockedByModal_KeepsModalAsLastInteraction()
+        {
+            UIWindowManager windowManager = CreateWindowManager();
+            UIWindow blocked = CreateWindow(windowManager, 1, modal: false, canFocus: true);
+            UIWindow modal = CreateWindow(windowManager, 2, modal: true, canFocus: true);
+
+            Assert.IsFalse(blocked.RequestFocus());
+            Assert.AreSame(modal, windowManager.LastInteractedWindow);
+        }
+
+        [Test]
         public void Focus_ActiveWindow_DoesNotEmitFocusChanged()
         {
             UIWindowManager windowManager = CreateWindowManager();

@@ -57,6 +57,25 @@ namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
         }
 
         [Test]
+        public void SetStatus_AfterLoading_ShowsAndClearsTheMovieWaitOverlay()
+        {
+            var view = _prefab.GetComponent<TacticalCombatView>();
+            var status = _prefab
+                .transform.Find("Canvas/Frame/Viewport/Loading")
+                .GetComponent<TextMeshProUGUI>();
+            view.SetStatus(string.Empty);
+            Assert.IsFalse(status.gameObject.activeSelf);
+
+            view.SetStatus("Waiting for the other player");
+            Assert.IsTrue(status.gameObject.activeSelf);
+            Assert.AreEqual("Waiting for the other player", status.text);
+            Assert.IsFalse(status.raycastTarget);
+
+            view.SetStatus(string.Empty);
+            Assert.IsFalse(status.gameObject.activeSelf);
+        }
+
+        [Test]
         public void AuthoredPrefab_ViewportAndRightPanel_KeepTheirReferencePixelExtents()
         {
             RectTransform frame = _prefab.transform.Find("Canvas/Frame") as RectTransform;

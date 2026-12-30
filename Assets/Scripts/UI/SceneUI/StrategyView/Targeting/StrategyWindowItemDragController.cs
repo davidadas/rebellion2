@@ -32,7 +32,7 @@ public enum StrategyWindowItemDragStartResult
 }
 
 /// <summary>
-/// Owns strategy-window item-drag candidates, source previews, and move targeting requests.
+/// Owns strategy-window item-drag candidates, source previews, and targeting requests.
 /// </summary>
 public sealed class StrategyWindowItemDragController : ITargetingReceiver
 {
@@ -46,7 +46,12 @@ public sealed class StrategyWindowItemDragController : ITargetingReceiver
     private int candidateHotspotY;
     private List<ISceneNode> candidateItems = new List<ISceneNode>();
     private DragPreview candidatePreview;
+    private TargetingRequest candidateRequest;
+    private TargetingRequest activeDragRequest;
     private bool candidateHasPreview;
+
+    internal FacilityWindowController.FacilityDestinationTargetingSource ManufacturingCandidate =>
+        candidateRequest?.Source as FacilityWindowController.FacilityDestinationTargetingSource;
 
     public bool HasCandidate => dragController.HasCandidate;
 
@@ -97,7 +102,8 @@ public sealed class StrategyWindowItemDragController : ITargetingReceiver
     /// <param name="window">The source strategy window.</param>
     /// <param name="x">The horizontal source-space coordinate.</param>
     /// <param name="y">The vertical source-space coordinate.</param>
-    public void StartCandidate(UIWindow window, int x, int y)
+    /// <param name="request">The targeting request, or null for an ordinary move.</param>
+    public void StartCandidate(UIWindow window, int x, int y, TargetingRequest request = null)
     {
         if (window == null)
             return;
@@ -105,6 +111,7 @@ public sealed class StrategyWindowItemDragController : ITargetingReceiver
         candidateHotspotX = x;
         candidateHotspotY = y;
         CaptureCandidate(window, x, y);
+        candidateRequest = request;
         dragController.StartCandidate(new DragRequest(window), x, y);
     }
 
@@ -137,7 +144,11 @@ public sealed class StrategyWindowItemDragController : ITargetingReceiver
     /// <returns>The candidate transition result.</returns>
     public StrategyWindowItemDragStartResult TryStartMoveDragFromCandidate(int x, int y)
     {
-        if (!dragController.HasCandidateDragStarted(x, y))
+        if (
+            ManufacturingCandidate != null
+                ? x == candidateHotspotX && y == candidateHotspotY
+                : !dragController.HasCandidateDragStarted(x, y)
+        )
             return StrategyWindowItemDragStartResult.None;
 
         object candidateSource = dragController.CandidateRequest?.Source;
@@ -158,7 +169,7 @@ public sealed class StrategyWindowItemDragController : ITargetingReceiver
             return StrategyWindowItemDragStartResult.CandidateCleared;
         }
 
-        if (candidateItems.Count > 0)
+        if (candidateRequest == null && candidateItems.Count > 0)
         {
             StartMoveTargeting(window, x, y);
             return StrategyWindowItemDragStartResult.TargetingStarted;
@@ -191,7 +202,14 @@ public sealed class StrategyWindowItemDragController : ITargetingReceiver
         if (!dragController.End(x, y, out _))
             return false;
 
-        if (!TrySelectGalaxyMapDropTarget(eventData) && targetingController.IsTargeting)
+        // A window may already have handled the drop before Unity ends the source drag.
+        TargetingRequest request = activeDragRequest;
+        activeDragRequest = null;
+        if (
+            request == targetingController.ActiveRequest
+            && request != null
+            && !TrySelectGalaxyMapDropTarget(eventData)
+        )
             targetingController.Cancel();
 
         return true;
@@ -244,6 +262,8 @@ public sealed class StrategyWindowItemDragController : ITargetingReceiver
         if (ReferenceEquals(dragController.CandidateRequest?.Source, window))
             ClearCapturedCandidate();
 
+        if (ReferenceEquals(dragController.ActiveRequest?.Source, window))
+            CancelDragTargeting();
         dragController.ClearSource(window);
     }
 
@@ -263,10 +283,21 @@ public sealed class StrategyWindowItemDragController : ITargetingReceiver
     /// </summary>
     public void Clear()
     {
+        CancelDragTargeting();
         dragController.Clear();
         candidateHotspotX = 0;
         candidateHotspotY = 0;
         ClearCapturedCandidate();
+    }
+
+    /// <summary>
+    /// Cancels only the request that belongs to the abandoned drag.
+    /// </summary>
+    private void CancelDragTargeting()
+    {
+        if (activeDragRequest != null && activeDragRequest == targetingController.ActiveRequest)
+            targetingController.Cancel();
+        activeDragRequest = null;
     }
 
     /// <summary>
@@ -327,7 +358,8 @@ public sealed class StrategyWindowItemDragController : ITargetingReceiver
         if (!candidateHasPreview || candidatePreview == null)
             return false;
 
-        targetingController.Begin(CreateMoveTargetingRequest(window));
+        activeDragRequest = candidateRequest ?? CreateMoveTargetingRequest(window);
+        targetingController.Begin(activeDragRequest);
         dragController.BeginDrag(candidatePreview, x, y);
         ClearCapturedCandidate();
         return true;
@@ -406,6 +438,7 @@ public sealed class StrategyWindowItemDragController : ITargetingReceiver
     private void ClearCapturedCandidate()
     {
         candidateItems = new List<ISceneNode>();
+        candidateRequest = null;
         candidatePreview = null;
         candidateHasPreview = false;
     }

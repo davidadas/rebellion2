@@ -4,6 +4,7 @@ using System.Linq;
 using NUnit.Framework;
 using Rebellion.Game;
 using Rebellion.Game.Galaxy;
+using Rebellion.Game.Messages;
 using Rebellion.Game.Missions;
 using Rebellion.Game.Results;
 using Rebellion.Game.Units;
@@ -92,6 +93,91 @@ namespace Rebellion.Tests.Gameplay
                 result.DefendingUnits.Select(unit => unit.Unit.GetInstanceID()),
                 inTransitRegiment.GetInstanceID()
             );
+        }
+
+        [Test]
+        public void TryExecute_InboundOfficer_DefenderReportListsOnlyOfficersAboard()
+        {
+            GameRoot game = CreateGame();
+            (Planet planet, _) = CreatePlanet(game, "p1", "alliance");
+            Fleet fleet = AddAssaultFleet(game, planet, "empire", regimentCount: 1);
+            CapitalShip ship = fleet.GetChildren<CapitalShip>().Single();
+            Officer inbound = EntityFactory.CreateOfficer("inbound", "empire");
+            inbound.Movement = TestMovement.Create(transitTicks: 10, ticksElapsed: 2);
+            game.AttachNode(inbound, ship);
+            game.AttachNode(EntityFactory.CreateOfficer("aboard", "empire"), ship);
+
+            PlanetaryAssaultResult result = MakePlanetaryAssault(game, new SequenceRNG())
+                .TryExecute(new[] { fleet }, planet);
+            CombatReport report = CombatReport.Capture(result, "alliance", null, null);
+
+            CollectionAssert.AreEqual(
+                new[] { "aboard" },
+                report
+                    .AttackingUnits.Where(unit =>
+                        unit.Category == CombatReportUnitCategory.Personnel
+                    )
+                    .Select(unit => unit.InstanceID)
+            );
+        }
+
+        [Test]
+        public void TryExecute_InboundCarrier_DefenderReportOmitsCarrierAndItsFighters()
+        {
+            GameRoot game = CreateGame();
+            (Planet planet, _) = CreatePlanet(game, "p1", "alliance");
+            Fleet fleet = AddAssaultFleet(game, planet, "empire", regimentCount: 1);
+            CapitalShip transport = fleet.GetChildren<CapitalShip>().Single();
+            transport.StarfighterCapacity = 1;
+            CapitalShip carrier = new CapitalShip
+            {
+                InstanceID = "carrier",
+                OwnerInstanceID = "empire",
+                StarfighterCapacity = 1,
+                ManufacturingStatus = ManufacturingStatus.Complete,
+                Movement = TestMovement.Create(transitTicks: 10, ticksElapsed: 2),
+            };
+            game.AttachNode(carrier, fleet);
+            Starfighter present = EntityFactory.CreateStarfighter("present", "empire");
+            Starfighter inbound = EntityFactory.CreateStarfighter("inbound", "empire");
+            present.ManufacturingStatus = ManufacturingStatus.Complete;
+            inbound.ManufacturingStatus = ManufacturingStatus.Complete;
+            game.AttachNode(present, transport);
+            game.AttachNode(inbound, carrier);
+            CollectionAssert.AreEqual(new[] { inbound }, carrier.GetEmbarkedUnits<Starfighter>());
+
+            PlanetaryAssaultResult result = MakePlanetaryAssault(game, new SequenceRNG())
+                .TryExecute(new[] { fleet }, planet);
+            CombatReport report = CombatReport.Capture(result, "alliance", null, null);
+
+            CollectionAssert.AreEquivalent(
+                new[] { transport.InstanceID, "present" },
+                report
+                    .AttackingUnits.Where(unit =>
+                        unit.Category
+                            is CombatReportUnitCategory.CapitalShip
+                                or CombatReportUnitCategory.Starfighter
+                    )
+                    .Select(unit => unit.InstanceID)
+            );
+        }
+
+        [Test]
+        public void CaptureFleetUnits_MovingFleet_KeepsPassengersAboardButOmitsFleetAtDestination()
+        {
+            GameRoot game = CreateGame();
+            (Planet planet, _) = CreatePlanet(game, "p1", "alliance");
+            Fleet fleet = AddAssaultFleet(game, planet, "empire", regimentCount: 1);
+            CapitalShip ship = fleet.GetChildren<CapitalShip>().Single();
+            Officer incoming = EntityFactory.CreateOfficer("incoming", "empire");
+            incoming.Movement = TestMovement.Create();
+            game.AttachNode(incoming, ship);
+            fleet.Movement = TestMovement.Create();
+
+            Assert.AreEqual(1, ship.GetEmbarkedPersonnelCount());
+            Assert.AreEqual(1, fleet.GetOperationalCapitalShipCount());
+            Assert.IsEmpty(planet.GetStationedUnits<Fleet>());
+            Assert.IsEmpty(CombatUnitSnapshot.CaptureFleetUnits(new[] { fleet }));
         }
 
         [Test]

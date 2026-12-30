@@ -225,18 +225,7 @@ namespace Rebellion.Gameplay
                 .GetOwnedUnitsByType<Planet>()
                 .Where(planet => !IsProductionSuspended(game, planet))
                 .OrderBy(planet => planet.InstanceID, StringComparer.Ordinal)
-                .Select(planet =>
-                    (
-                        planet,
-                        planet
-                            .GetChildren<Building>()
-                            .Where(building =>
-                                building.ManufacturingStatus == ManufacturingStatus.Complete
-                                && building.Movement == null
-                            )
-                            .ToArray()
-                    )
-                )
+                .Select(planet => (planet, planet.GetStationedUnits<Building>().ToArray()))
                 .ToArray();
         }
 
@@ -414,8 +403,7 @@ namespace Rebellion.Gameplay
             IEnumerable<Building> facilities = buildings.Where(building =>
                 building.BuildingType == buildingType
                 && excluded?.Contains(building.InstanceID) != true
-                && building.ManufacturingStatus == ManufacturingStatus.Complete
-                && building.Movement == null
+                && building.IsAtAssignedContainer()
                 && building.ProcessRate > 0
             );
             return buildingType == BuildingType.Mine
@@ -460,9 +448,7 @@ namespace Rebellion.Gameplay
                         )
                     )
                     .OrderBy(building =>
-                        building.ManufacturingStatus == ManufacturingStatus.Complete
-                        && building.Movement == null
-                            ? 0
+                        building.IsAtAssignedContainer() ? 0
                         : building.ManufacturingStatus == ManufacturingStatus.Delivering
                         || building.Movement != null
                             ? 1

@@ -258,6 +258,24 @@ public static class OptionsMenuPrefabBuilder
         );
         packValue.overflowMode = TextOverflowModes.Ellipsis;
         CreateOptionsSectionHeader(modsPage, "LoadedModsHeader", "MODS", 74, accent);
+        const int forgetWidth = 174;
+        Button forget = CreateMenuActionButton(
+            modsPage,
+            "ForgetCodeApprovalsButton",
+            "FORGET CODE APPROVALS",
+            20,
+            accent,
+            forgetWidth
+        );
+        SetSourceRect(
+            (RectTransform)forget.transform,
+            _optionsPageWidth - _optionsContentInset - forgetWidth,
+            73,
+            forgetWidth,
+            18
+        );
+        AssignReference(view, "_forgetCodeApprovalsButton", forget);
+        forget.gameObject.SetActive(false);
 
         RectTransform listPanel = CreateChildLayer("ModsListPanel", modsPage);
         SetSourceRect(

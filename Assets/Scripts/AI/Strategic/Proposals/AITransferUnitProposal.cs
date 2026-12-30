@@ -168,7 +168,7 @@ namespace Rebellion.AI.Proposals
             if (Unit.GetParent() != SourceContainer)
                 return false;
 
-            if (Unit.Movement != null || Unit.ManufacturingStatus != ManufacturingStatus.Complete)
+            if (!Unit.IsAtAssignedContainer())
                 return false;
 
             if (SourceContainer is Fleet sourceFleet)

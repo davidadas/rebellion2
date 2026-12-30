@@ -325,8 +325,11 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Facility
             );
         }
 
-        [Test]
-        public void CreateRenderData_ActiveQueueItem_UsesLiveDeliveryDestination()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void CreateRenderData_ActiveQueueItem_UsesLiveDeliveryDestination(
+            bool selectedSystem
+        )
         {
             Rebellion.Game.Units.Fleet liveDestination = new Rebellion.Game.Units.Fleet
             {
@@ -338,6 +341,8 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Facility
             ship.ManufacturingStatus = ManufacturingStatus.Building;
             _game.AttachNode(liveDestination, _planet);
             _game.AttachNode(ship, liveDestination);
+            if (selectedSystem)
+                ((IManufacturable)ship).RecordManufacturingDestination(_planet);
             _planet.ManufacturingQueue[ManufacturingType.Ship] = new List<IManufacturable> { ship };
             Dictionary<ManufacturingType, string> staleDestinations = new Dictionary<
                 ManufacturingType,
@@ -354,7 +359,9 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Facility
             );
 
             Assert.AreEqual(
-                "Destination: Live Destination",
+                selectedSystem
+                    ? "Destination: " + _planet.GetDisplayName()
+                    : "Destination: Live Destination",
                 data.ManufacturingCards[0].DestinationText
             );
         }

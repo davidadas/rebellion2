@@ -126,7 +126,7 @@ namespace Rebellion.Gameplay
             int activeShieldCount = planet
                 .GetAllBuildings()
                 .Count(building =>
-                    IsActiveAssaultUnit(building) && building.IsPlanetaryShieldGenerator()
+                    building.IsAtAssignedContainer() && building.IsPlanetaryShieldGenerator()
                 );
             return activeShieldCount >= shieldGeneratorLimit;
         }
@@ -186,7 +186,8 @@ namespace Rebellion.Gameplay
                     attackers,
                     GetAssaultDefense(planet, config),
                     config,
-                    minimumRemainingRegiments
+                    minimumRemainingRegiments,
+                    projected: projected
                 );
         }
 
@@ -207,10 +208,15 @@ namespace Rebellion.Gameplay
                 planet
                     .GetAllBuildings()
                     .Where(building =>
-                        IsActiveAssaultUnit(building) && IsAssaultDefenseFacility(building)
+                        building.IsAtAssignedContainer() && IsAssaultDefenseFacility(building)
                     )
                     .ToList(),
-                GetLeadershipBonus(planet.GetAllOfficers(), OfficerRank.General, defenderId, config)
+                GetLeadershipBonus(
+                    planet.GetStationedUnits<Officer>(),
+                    OfficerRank.General,
+                    defenderId,
+                    config
+                )
             );
         }
 
@@ -221,14 +227,16 @@ namespace Rebellion.Gameplay
         /// <param name="defense">The defending regiments, weapons, and leadership.</param>
         /// <param name="config">The planetary-assault rules.</param>
         /// <param name="minimumRemainingRegiments">The troops that must survive capture.</param>
-        /// <param name="attackerLeadershipBonus">The projected command bonus, or null to read the live fleet.</param>
+        /// <param name="attackerLeadershipBonus">A precomputed bonus for a planned departure.</param>
+        /// <param name="projected">Whether to include officers still joining each attacking fleet.</param>
         /// <returns>The conservative capture chance with the required survivors.</returns>
         internal static int EstimateSuccessPercent(
             IReadOnlyList<AssaultTroop> attackers,
             AssaultDefense defense,
             GameConfig.PlanetaryAssaultConfig config,
             int minimumRemainingRegiments,
-            int? attackerLeadershipBonus = null
+            int? attackerLeadershipBonus = null,
+            bool projected = false
         )
         {
             minimumRemainingRegiments = Math.Max(1, minimumRemainingRegiments);
@@ -247,7 +255,8 @@ namespace Rebellion.Gameplay
                         defense.Regiments,
                         defense.LeadershipBonus,
                         config,
-                        attackerLeadershipBonus
+                        attackerLeadershipBonus,
+                        projected
                     )
                 )
                 .OrderBy(probability => probability)
@@ -297,7 +306,7 @@ namespace Rebellion.Gameplay
                 Building facility in planet
                     .GetAllBuildings()
                     .Where(building =>
-                        IsActiveAssaultUnit(building) && IsAssaultDefenseFacility(building)
+                        building.IsAtAssignedContainer() && IsAssaultDefenseFacility(building)
                     )
             )
             {
@@ -380,13 +389,13 @@ namespace Rebellion.Gameplay
         {
             Fleet fleet = attacker.Ship.GetParentOfType<Fleet>();
             int attackerBonus = GetLeadershipBonus(
-                fleet?.GetOfficers(),
+                fleet?.GetEmbarkedOfficers(),
                 OfficerRank.General,
                 fleet?.GetOwnerInstanceID(),
                 _config
             );
             int defenderBonus = GetLeadershipBonus(
-                planet.GetAllOfficers(),
+                planet.GetStationedUnits<Officer>(),
                 OfficerRank.General,
                 planet.GetOwnerInstanceID(),
                 _config
@@ -470,7 +479,7 @@ namespace Rebellion.Gameplay
                 .GetAllBuildings()
                 .Where(building =>
                     building.BuildingType != BuildingType.Headquarters
-                    && IsActiveAssaultUnit(building)
+                    && building.IsAtAssignedContainer()
                     && !destroyedBuildings.Contains(building)
                 )
                 .Select(building => new CollateralTarget
@@ -508,9 +517,9 @@ namespace Rebellion.Gameplay
                         : IsActiveAssaultUnit(ship)
                 )
                 .SelectMany(ship =>
-                    ship.GetChildren<Regiment>()
-                        .Where(regiment => projected || IsActiveAssaultUnit(regiment))
-                        .Select(regiment => new AssaultTroop { Regiment = regiment, Ship = ship })
+                    (
+                        projected ? ship.GetChildren<Regiment>() : ship.GetEmbarkedUnits<Regiment>()
+                    ).Select(regiment => new AssaultTroop { Regiment = regiment, Ship = ship })
                 )
                 .ToList();
         }
@@ -524,10 +533,8 @@ namespace Rebellion.Gameplay
         private static List<Regiment> GetActiveDefenders(Planet planet, string defenderId)
         {
             return planet
-                .GetAllRegiments()
-                .Where(regiment =>
-                    IsActiveAssaultUnit(regiment) && regiment.GetOwnerInstanceID() == defenderId
-                )
+                .GetStationedUnits<Regiment>()
+                .Where(regiment => regiment.GetOwnerInstanceID() == defenderId)
                 .ToList();
         }
 
@@ -607,14 +614,16 @@ namespace Rebellion.Gameplay
         /// <param name="defenders">The regiments defending the planet.</param>
         /// <param name="defenderBonus">The leadership bonus applied to every defender.</param>
         /// <param name="config">The planetary-assault rules.</param>
-        /// <param name="attackerLeadershipBonus">The projected command bonus when provided.</param>
+        /// <param name="attackerLeadershipBonus">A precomputed bonus for a planned departure.</param>
+        /// <param name="projected">Whether to include officers still joining each attacking fleet.</param>
         /// <returns>The attacker's lowest contest win probability.</returns>
         private static double GetMinimumContestWinProbability(
             AssaultTroop attacker,
             IReadOnlyList<Regiment> defenders,
             int defenderBonus,
             GameConfig.PlanetaryAssaultConfig config,
-            int? attackerLeadershipBonus
+            int? attackerLeadershipBonus,
+            bool projected
         )
         {
             if (defenders.Count == 0)
@@ -627,7 +636,7 @@ namespace Rebellion.Gameplay
             {
                 Fleet fleet = attacker.Ship.GetParentOfType<Fleet>();
                 attackerBonus = GetLeadershipBonus(
-                    fleet?.GetOfficers(),
+                    projected ? fleet?.GetOfficers() : fleet?.GetEmbarkedOfficers(),
                     OfficerRank.General,
                     fleet?.GetOwnerInstanceID(),
                     config
@@ -759,24 +768,13 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Determines whether a manufacturable unit is complete and stationary.
-        /// </summary>
-        /// <param name="unit">The unit to inspect.</param>
-        /// <returns>True when the unit can participate in an assault.</returns>
-        private static bool IsActiveAssaultUnit(IManufacturable unit)
-        {
-            return unit.ManufacturingStatus == ManufacturingStatus.Complete
-                && unit.Movement == null;
-        }
-
-        /// <summary>
         /// Determines whether a capital ship can supply assault troops.
         /// </summary>
         /// <param name="ship">The capital ship to inspect.</param>
         /// <returns>True when the ship is active and has remaining hull strength.</returns>
         private static bool IsActiveAssaultUnit(CapitalShip ship)
         {
-            return IsActiveAssaultUnit((IManufacturable)ship) && ship.CurrentHullStrength > 0;
+            return ship.IsAtAssignedContainer() && ship.CurrentHullStrength > 0;
         }
 
         /// <summary>

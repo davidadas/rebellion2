@@ -30,6 +30,7 @@ public sealed class ContentPackEditorRecord
             return string.IsNullOrWhiteSpace(displayName) ? null : displayName;
         }
     }
+    internal bool IsEventOfficer => Kind == "Officer" && Element.Parent?.Name == "AddOfficer";
     public string Name => AuthoredDisplayName ?? Element.Element("Name")?.Value ?? ID;
     public string ID =>
         Element.Element("TypeID")?.Value
@@ -45,9 +46,29 @@ public sealed class ContentPackEditorRecord
         Catalog.Document.Address
         + "#"
         + (
-            ContentPackEditorCatalog.GetIdentityValues(Element).Any()
-                ? ID
-                : Kind + "[" + Element.ElementsBeforeSelf(Element.Name).Count() + "]"
+            IsEventOfficer ? EventOfficerKey
+            : ContentPackEditorCatalog.GetIdentityValues(Element).Any() ? ID
+            : Kind + "[" + Element.ElementsBeforeSelf(Element.Name).Count() + "]"
+        );
+
+    // Mutually exclusive actions can introduce the same officer at different destinations.
+    private string EventOfficerKey =>
+        "event-officer/"
+        + string.Join(
+            "/",
+            Element
+                .Ancestors()
+                .Reverse()
+                .Select(node =>
+                    node.Name.LocalName == "GameEvent" && node.Element("InstanceID") is XElement id
+                        ? Uri.EscapeDataString(id.Value)
+                        : node.Name.LocalName
+                            + "["
+                            + node.ElementsBeforeSelf(node.Name)
+                                .Count()
+                                .ToString(CultureInfo.InvariantCulture)
+                            + "]"
+                )
         );
     public string ImageAddress =>
         new[]

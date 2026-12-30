@@ -209,7 +209,16 @@ internal static class ContentPackEditorExporter
         {
             // Validate the in-memory draft first. Save handles disk conflicts separately so
             // authors can choose whether to reload or overwrite the changed file.
-            await StageSnapshotAsync(project, staging, cancellationToken, IsValidationDocument);
+            await StageSnapshotAsync(
+                project,
+                staging,
+                cancellationToken,
+                path =>
+                    IsValidationDocument(path)
+                    || path.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)
+                    || ContentEditorCodeProject.IsWorkspaceMarker(path),
+                requireBuild: checkStartupAndMedia
+            );
             using ContentPackEditorProject snapshot = ContentPackEditorStorage.OpenSnapshot(
                 project,
                 staging
@@ -266,7 +275,7 @@ internal static class ContentPackEditorExporter
         string releaseVersion = null
     )
     {
-        await WriteSnapshotAsync(project, staging, cancellationToken);
+        await WriteSnapshotAsync(project, staging, cancellationToken, forExport: true);
         using ContentPackEditorProject snapshot = ContentPackEditorStorage.OpenSnapshot(
             project,
             staging
@@ -417,16 +426,18 @@ internal static class ContentPackEditorExporter
     /// <param name="project">The open project.</param>
     /// <param name="staging">The owned staging directory.</param>
     /// <param name="cancellationToken">The requested cancellation.</param>
+    /// <param name="forExport">Whether release media checks are required.</param>
     /// <returns>The completion of the snapshot copy.</returns>
     internal static Task WriteSnapshotAsync(
         ContentPackEditorProject project,
         string staging,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        bool forExport = false
     )
     {
         foreach (ContentPackEditorDocument document in project.AllDocuments)
             document.VerifyUnchangedTarget();
-        return StageSnapshotAsync(project, staging, cancellationToken, null);
+        return StageSnapshotAsync(project, staging, cancellationToken, null, forExport: forExport);
     }
 
     /// <summary>
@@ -436,12 +447,16 @@ internal static class ContentPackEditorExporter
     /// <param name="staging">The owned staging directory.</param>
     /// <param name="cancellationToken">The requested cancellation.</param>
     /// <param name="include">An optional filter for validation documents.</param>
+    /// <param name="requireBuild">Whether this snapshot must be ready to run.</param>
+    /// <param name="forExport">Require full validation of media shipped in a release archive.</param>
     /// <returns>The completion of the snapshot copy.</returns>
     private static async Task StageSnapshotAsync(
         ContentPackEditorProject project,
         string staging,
         CancellationToken cancellationToken,
-        Func<string, bool> include
+        Func<string, bool> include,
+        bool requireBuild = true,
+        bool forExport = false
     )
     {
         foreach (ContentPackEditorDocument document in project.AllDocuments)
@@ -481,22 +496,71 @@ internal static class ContentPackEditorExporter
                     .Select(document => document.TargetPath)
             )
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        List<string> sources = new();
+        List<string> files = new();
         ContentEditorPaths.VisitProjectFiles(
             root,
             project.Mod != null,
             source =>
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (
-                    !source.EndsWith(".meta", StringComparison.OrdinalIgnoreCase)
-                    && !source.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase)
-                    && !removed.Contains(source)
-                    && (include == null || include(source))
-                )
-                    sources.Add(source);
+                if (include == null || include(source))
+                    files.Add(source);
             }
         );
+        var markers = files
+            .Where(ContentEditorCodeProject.IsWorkspaceMarker)
+            .ToHashSet(StringComparer.Ordinal);
+        string[] workspaces = markers
+            .Select(Path.GetDirectoryName)
+            .Where(folder =>
+                folder != root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+            )
+            .Distinct(StringComparer.Ordinal)
+            .Select(folder => folder + Path.DirectorySeparatorChar)
+            .ToArray();
+        string[] sources = files
+            .Where(source =>
+            {
+                string relative = Path.GetRelativePath(root, source);
+                string entry = relative.Split(Path.DirectorySeparatorChar)[0];
+                // A workspace marker must never hide a runtime DLL from snapshot validation.
+                bool runtimeDll =
+                    relative.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(
+                        Path.GetDirectoryName(relative),
+                        "Assemblies",
+                        StringComparison.OrdinalIgnoreCase
+                    );
+                return !source.EndsWith(".meta", StringComparison.OrdinalIgnoreCase)
+                    && !source.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase)
+                    && !ModPackageStore.IsUnsupportedBuildFile(source)
+                    && (
+                        project.Mod == null
+                        || !entry.Equals("Source", StringComparison.OrdinalIgnoreCase)
+                    )
+                    && !markers.Contains(source)
+                    && (
+                        runtimeDll
+                        || !workspaces.Any(folder =>
+                            source.StartsWith(folder, StringComparison.Ordinal)
+                        )
+                    )
+                    && !removed.Contains(source);
+            })
+            .ToArray();
+        if (forExport && LaunchArguments.DisableVideos)
+        {
+            string video = sources.FirstOrDefault(path =>
+                path.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase)
+                || path.EndsWith(".webm", StringComparison.OrdinalIgnoreCase)
+            );
+            if (video != null)
+                throw new InvalidDataException(
+                    $"Cannot verify the video '{Path.GetRelativePath(root, video)}'. "
+                        + "Enable video playback in the launcher and restart the editor before exporting or publishing this package."
+                );
+        }
+
         foreach (string source in sources)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -528,5 +592,11 @@ internal static class ContentPackEditorExporter
             File.WriteAllText(document.Path, document.Text);
             await Task.Yield();
         }
+        ContentEditorCodeProject.ValidateSnapshot(
+            project,
+            staging,
+            cancellationToken,
+            requireBuild
+        );
     }
 }

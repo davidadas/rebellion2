@@ -11,7 +11,7 @@ namespace Rebellion.Tests.UI.Components.SelectableList
         [TestCase(true, true)]
         public void Complete_MatchingPress_ReturnsCapturedModifiers(bool control, bool shift)
         {
-            SelectionClick click = new();
+            SelectionClick<string> click = new();
             click.Capture("unit", -1, new SelectionModifierState(control, shift));
 
             SelectionModifierState? result = click.Complete("unit", -1);
@@ -24,7 +24,7 @@ namespace Rebellion.Tests.UI.Components.SelectableList
         [Test]
         public void Complete_NoPress_ReturnsNoSnapshot()
         {
-            SelectionClick click = new();
+            SelectionClick<string> click = new();
 
             Assert.IsNull(click.Complete("unit", -1));
         }
@@ -33,7 +33,7 @@ namespace Rebellion.Tests.UI.Components.SelectableList
         [TestCase("unit", 2)]
         public void Complete_DifferentItemOrPointer_DiscardsSnapshot(string itemId, int pointerId)
         {
-            SelectionClick click = new();
+            SelectionClick<string> click = new();
             click.Capture("unit", -1, new SelectionModifierState(false, true));
 
             Assert.IsNull(click.Complete(itemId, pointerId));
@@ -43,7 +43,7 @@ namespace Rebellion.Tests.UI.Components.SelectableList
         [Test]
         public void Complete_RepeatedRelease_DoesNotReuseSnapshot()
         {
-            SelectionClick click = new();
+            SelectionClick<string> click = new();
             click.Capture("unit", -1, new SelectionModifierState(true, false));
             click.Complete("unit", -1);
 
@@ -53,7 +53,7 @@ namespace Rebellion.Tests.UI.Components.SelectableList
         [Test]
         public void Capture_NewPress_ReplacesUnfinishedGesture()
         {
-            SelectionClick click = new();
+            SelectionClick<string> click = new();
             click.Capture("first", -1, new SelectionModifierState(false, true));
 
             click.Capture("second", 2, new SelectionModifierState(true, false));
@@ -67,8 +67,8 @@ namespace Rebellion.Tests.UI.Components.SelectableList
         [Test]
         public void Capture_SeparateWindows_KeepIndependentSnapshots()
         {
-            SelectionClick first = new();
-            SelectionClick second = new();
+            SelectionClick<string> first = new();
+            SelectionClick<string> second = new();
             first.Capture("unit", -1, new SelectionModifierState(false, true));
 
             second.Capture("unit", -1, new SelectionModifierState(true, false));

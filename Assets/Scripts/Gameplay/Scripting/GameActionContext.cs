@@ -14,12 +14,15 @@ namespace Rebellion.Gameplay.Scripting
     public sealed class GameActionContext
     {
         private Stack<Action> _preparationUndo;
+        private SystemRandomProvider _arrivalStream;
+        private int _sequenceDepth;
         private bool _hasCommittedEffects;
 
         public GameRoot Game { get; }
         public IRandomNumberProvider Random { get; }
         public GameEvaluationContext Evaluation { get; }
         internal bool StopRequested { get; private set; }
+        internal bool ArrivalRejected { get; private set; }
         internal bool RetryRequested => StopRequested && !_hasCommittedEffects;
         internal EventOfficerReservation OfficerReservation { get; set; }
         internal List<(
@@ -58,24 +61,67 @@ namespace Rebellion.Gameplay.Scripting
         }
 
         /// <summary>
+        /// Tracks nested action sequences sharing an arrival checkpoint.
+        /// </summary>
+        internal void EnterSequence() => _sequenceDepth++;
+
+        /// <summary>
+        /// Releases the arrival checkpoint when the outermost sequence ends.
+        /// </summary>
+        internal void ExitSequence()
+        {
+            if (--_sequenceDepth == 0)
+                FinishArrivals();
+        }
+
+        /// <summary>
+        /// Keep the shared stream reversible from the first provisional arrival.
+        /// </summary>
+        internal void BeginArrival()
+        {
+            if (
+                _sequenceDepth == 0
+                || _hasCommittedEffects
+                || _arrivalStream != null
+                || Random is not SystemRandomProvider seeded
+            )
+                return;
+            seeded.BeginCheckpoint();
+            _arrivalStream = seeded;
+        }
+
+        /// <summary>
+        /// Releases the checkpoint even if action interpretation exits with an exception.
+        /// </summary>
+        private void FinishArrivals()
+        {
+            _arrivalStream?.EndCheckpoint(rollback: RetryRequested);
+            _arrivalStream = null;
+        }
+
+        /// <summary>
         /// Preserves applied effects and their results if a later transfer cannot start.
         /// </summary>
         internal void CommitEffects()
         {
             _hasCommittedEffects = true;
             _preparationUndo = null;
+            FinishArrivals();
         }
 
         /// <summary>
         /// Stops the actions after a rejected transfer and undoes preparation when retry is safe.
         /// </summary>
-        internal void StopAfterRejectedTransfer()
+        /// <param name="arrivalRejected">Whether a recurring officer arrival must wait for its next interval.</param>
+        internal void StopAfterRejectedTransfer(bool arrivalRejected = false)
         {
+            ArrivalRejected = arrivalRejected;
             StopRequested = true;
             if (RetryRequested && _preparationUndo != null)
             {
                 while (_preparationUndo.TryPop(out Action undo))
                     undo();
+                FinishArrivals();
             }
         }
 

@@ -123,8 +123,7 @@ namespace Rebellion.Game.Galaxy
         /// <returns>True when the ship is complete, stationary, and active.</returns>
         private static bool IsActiveSuppressionSource(CapitalShip ship)
         {
-            return ship.ManufacturingStatus == ManufacturingStatus.Complete
-                && ship.Movement == null
+            return ship.IsAtAssignedContainer()
                 && ship.GetParentOfType<Fleet>()?.Movement == null
                 && ship.IsActive();
         }

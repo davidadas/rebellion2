@@ -940,6 +940,204 @@ namespace Rebellion.Tests.Gameplay
             }
         }
 
+        [TestCase(true, true)]
+        [TestCase(true, false)]
+        [TestCase(false, true)]
+        [TestCase(false, false)]
+        public void Tick_PlacingFleetAndPassengersTogether_ScrapsOnlySelectedUnit(
+            bool fleetFirst,
+            bool scrapCarrier
+        )
+        {
+            Planet destination = CreatePlanet("destination", _faction.InstanceID, 100);
+            destination.SetFullPopularSupport(_faction.InstanceID);
+            _game.AttachNode(destination, _planet.GetParent());
+            Fleet fleet = CreateCombatFleet(_game, "fleet", _faction.InstanceID, _planet, 100, 0);
+            CapitalShip carrier = fleet.GetChildren<CapitalShip>().Single();
+            carrier.Hyperdrive = 100;
+            carrier.RegimentCapacity = 1;
+            carrier.MaintenanceCost = scrapCarrier ? 1 : 0;
+            Officer officer = EntityFactory.CreateOfficer("officer", _faction.InstanceID);
+            _game.AttachNode(officer, carrier);
+            Regiment regiment = CreateRegiment();
+            regiment.MaintenanceCost = scrapCarrier ? 0 : 1;
+            _game.MoveNode(regiment, carrier);
+            IManufacturable victim = scrapCarrier ? carrier : regiment;
+            victim.ConstructionCost = 20;
+            Assert.IsTrue(
+                _session.GetService<MovementCommands>().TryRequestMove(fleet, destination)
+            );
+            Assert.Greater(fleet.Movement.TicksRemaining(), 1);
+            List<GameSelector> units = new()
+            {
+                new SelectFleets { InstanceID = fleet.InstanceID },
+                new SelectOfficers { InstanceID = officer.InstanceID },
+                new SelectRegiments { InstanceID = regiment.InstanceID },
+            };
+            if (!fleetFirst)
+                units.Reverse();
+            GameEvent placement = ScheduleAction(
+                "PLACE",
+                new PlaceUnitsAction { Units = units, DestinationInstanceID = _planet.InstanceID }
+            );
+            _session.GameEventCommands.InstallDefinitions(new[] { placement });
+            _faction.NextMaintenanceAutoscrapTick = 1;
+            int stockpile = _faction.RefinedMaterialStockpile;
+            List<GameObjectAutoscrappedResult> losses = new();
+            using var observation = _session.Results.Observe<GameObjectAutoscrappedResult>(
+                results => losses.AddRange(results)
+            );
+
+            _session.Tick.ProcessTick();
+
+            Assert.AreSame(victim, losses.Single().DestroyedObject);
+            Assert.AreEqual(placement.InstanceID, losses.Single().SourceEventInstanceID);
+            Assert.IsNull(_game.GetSceneNodeByInstanceID<ISceneNode>(victim.InstanceID, true));
+            Assert.AreEqual(
+                stockpile + 20 / _game.Config.Production.ScrapRefundDivisor,
+                _faction.RefinedMaterialStockpile
+            );
+            Assert.AreSame(_planet, officer.GetParent());
+            Assert.AreSame(officer, _game.GetSceneNodeByInstanceID<Officer>(officer.InstanceID));
+            Assert.AreEqual(scrapCarrier, _planet.GetChildren<Regiment>().Contains(regiment));
+            IManufacturable survivor = scrapCarrier ? regiment : carrier;
+            Assert.AreSame(
+                survivor,
+                _game.GetSceneNodeByInstanceID<IManufacturable>(survivor.InstanceID)
+            );
+        }
+
+        [Test]
+        public void Tick_RepeatedPlacementOfAutoscrappedRegiment_DoesNotRestoreIt()
+        {
+            Planet destination = CreatePlanet("destination", _faction.InstanceID, 100);
+            destination.SetFullPopularSupport(_faction.InstanceID);
+            _game.AttachNode(destination, _planet.GetParent());
+            Regiment regiment = CreateRegiment();
+            regiment.MaintenanceCost = 1;
+            Assert.IsTrue(
+                _session.GetService<MovementCommands>().TryRequestMove(regiment, destination)
+            );
+            Assert.Greater(regiment.Movement.TicksRemaining(), 1);
+            GameEvent placement = ScheduleAction(
+                "PLACE",
+                new PlaceUnitsAction
+                {
+                    UnitInstanceID = regiment.InstanceID,
+                    DestinationInstanceID = destination.InstanceID,
+                }
+            );
+            placement.Actions.Add(
+                new PlaceUnitsAction
+                {
+                    UnitInstanceID = regiment.InstanceID,
+                    DestinationInstanceID = _planet.InstanceID,
+                }
+            );
+            _session.GameEventCommands.InstallDefinitions(new[] { placement });
+            _faction.NextMaintenanceAutoscrapTick = 1;
+
+            _session.Tick.ProcessTick();
+
+            Assert.IsNull(regiment.GetParent());
+            Assert.IsNull(_game.GetSceneNodeByInstanceID<Regiment>(regiment.InstanceID, true));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void Tick_FirstDestinationScrappedByEarlierOrder_UsesNextLiveDestination(bool send)
+        {
+            Planet destination = CreatePlanet("destination", _faction.InstanceID, 100);
+            destination.SetFullPopularSupport(_faction.InstanceID);
+            _game.AttachNode(destination, _planet.GetParent());
+            Fleet fleet = CreateCombatFleet(_game, "fleet", _faction.InstanceID, _planet, 100, 0);
+            CapitalShip carrier = fleet.GetChildren<CapitalShip>().Single();
+            carrier.Hyperdrive = 100;
+            carrier.RegimentCapacity = 1;
+            carrier.MaintenanceCost = 1;
+            Regiment regiment = CreateRegiment();
+            Assert.IsTrue(
+                _session.GetService<MovementCommands>().TryRequestMove(fleet, destination)
+            );
+            Assert.Greater(fleet.Movement.TicksRemaining(), 1);
+            GameEvent placement = ScheduleAction(
+                "PLACE",
+                new PlaceUnitsAction
+                {
+                    UnitInstanceID = fleet.InstanceID,
+                    DestinationInstanceID = destination.InstanceID,
+                }
+            );
+            UnitTransferAction transfer = send ? new SendUnitsAction() : new PlaceUnitsAction();
+            transfer.UnitInstanceID = regiment.InstanceID;
+            transfer.Destination.Add(
+                new SelectFirst
+                {
+                    Selectors =
+                    {
+                        new SelectCapitalShips { InstanceID = carrier.InstanceID },
+                        new SelectPlanets { InstanceID = destination.InstanceID },
+                    },
+                }
+            );
+            placement.Actions.Add(transfer);
+            _session.GameEventCommands.InstallDefinitions(new[] { placement });
+            _faction.NextMaintenanceAutoscrapTick = 1;
+
+            _session.Tick.ProcessTick();
+
+            Assert.IsNull(_game.GetSceneNodeByInstanceID<CapitalShip>(carrier.InstanceID, true));
+            Assert.AreSame(destination, regiment.GetParent());
+            Assert.AreEqual(send, regiment.Movement != null);
+        }
+
+        [Test]
+        public void Tick_SentUnitAutoscrappedOnArrival_TriggersLossForSendingEvent()
+        {
+            Planet destination = CreatePlanet("destination", _faction.InstanceID, 100);
+            destination.SetFullPopularSupport(_faction.InstanceID);
+            _game.AttachNode(destination, _planet.GetParent());
+            Regiment regiment = CreateRegiment();
+            regiment.MaintenanceCost = 1;
+            GameEvent send = ScheduleAction(
+                "SEND",
+                new SendUnitsAction
+                {
+                    UnitInstanceID = regiment.InstanceID,
+                    DestinationInstanceID = destination.InstanceID,
+                }
+            );
+            GameEvent loss = new()
+            {
+                InstanceID = "LOSS",
+                Triggers =
+                {
+                    new UnitDestroyedTrigger
+                    {
+                        UnitInstanceID = regiment.InstanceID,
+                        SourceEventInstanceID = send.InstanceID,
+                        Reason = UnitDestructionReason.Maintenance,
+                    },
+                },
+            };
+            GameEvent arrival = new()
+            {
+                InstanceID = "ARRIVAL",
+                Triggers = { new UnitArrivedTrigger { UnitInstanceID = regiment.InstanceID } },
+            };
+            _session.GameEventCommands.InstallDefinitions(new[] { send, loss, arrival });
+            _session.Tick.ProcessTick();
+            Assert.AreEqual(send.InstanceID, regiment.Movement?.SourceEventInstanceID);
+            TestMovement.AdvanceTo(regiment.Movement, regiment.Movement.TransitTicks - 1);
+            _faction.NextMaintenanceAutoscrapTick = _game.CurrentTick + 1;
+
+            _session.Tick.ProcessTick();
+
+            Assert.IsNull(_game.GetSceneNodeByInstanceID<Regiment>(regiment.InstanceID, true));
+            Assert.AreEqual(1, _game.EventRuntime.GetState(loss.InstanceID).ActivationCount);
+            Assert.Zero(_game.EventRuntime.GetState(arrival.InstanceID).ActivationCount);
+        }
+
         [Test]
         public void Tick_PlacedMobileHeadquarters_ReportsLossAtNewLocation()
         {
@@ -1271,7 +1469,10 @@ namespace Rebellion.Tests.Gameplay
             // The journey is complete when control changes. There is no time to divert.
             TestMovement.AdvanceTo(headquarters.Movement, headquarters.Movement.TransitTicks);
             if (blockaded)
+            {
+                _planet.EnergyCapacity = 0;
                 CreateCombatFleet(_game, "blockade", attacker.InstanceID, destination, 100, 0);
+            }
             else
             {
                 PlanetOwnershipChangedResult change = _session
@@ -1361,7 +1562,7 @@ namespace Rebellion.Tests.Gameplay
 
         [TestCase(true)]
         [TestCase(false)]
-        public void Tick_ScriptedBlockadeCutsOffHeadquarters_UsesSenderOrBlockadeEvent(
+        public void Tick_ScriptedBlockadeCutsOffHeadquarters_ResolvesLossOnArrival(
             bool scriptedRelocation
         )
         {
@@ -1408,7 +1609,7 @@ namespace Rebellion.Tests.Gameplay
             GameEvent reaction = HeadquartersLossEvent(
                 destination,
                 HeadquartersLossOutcome.Destroyed,
-                scriptedRelocation ? "MOVE_HQ" : blockade.InstanceID,
+                scriptedRelocation ? "MOVE_HQ" : null,
                 attacker
             );
             events.Add(reaction);
@@ -1421,12 +1622,17 @@ namespace Rebellion.Tests.Gameplay
 
             _session.Tick.ProcessTick();
 
+            Assert.IsFalse(_faction.HasLostHeadquarters);
+            Assert.IsNotNull(hq.Movement);
+            hq.Movement.Advance(hq.Movement.TicksRemaining() - 1, destination.GetPosition());
+            _session.Tick.ProcessTick();
+
             Assert.IsTrue(_faction.HasLostHeadquarters);
             Assert.AreEqual(1, _game.EventRuntime.GetState(reaction.InstanceID).ActivationCount);
         }
 
         [Test]
-        public void Tick_DisabledHeadquartersDivertedByBlockade_ReturnsWhenReactivated()
+        public void Tick_DisabledHeadquartersArrivingAtBlockade_DivertsAfterReactivation()
         {
             (Faction attacker, Building hq) = ConfigureMobileHeadquartersVictory();
             Planet destination = CreatePlanet("destination", _faction.InstanceID, 100);
@@ -1471,10 +1677,17 @@ namespace Rebellion.Tests.Gameplay
             _session.Tick.ProcessTick();
 
             Assert.IsFalse(hq.IsEnabled);
-            Assert.AreSame(_planet, hq.GetParent());
+            Assert.AreSame(destination, hq.GetParent());
             Assert.AreEqual(send.InstanceID, hq.Movement.SourceEventInstanceID);
             _session.Tick.ProcessTick();
             Assert.IsTrue(hq.IsEnabled);
+            Assert.AreSame(destination, hq.GetParent());
+            hq.Movement.Advance(hq.Movement.TicksRemaining() - 1, destination.GetPosition());
+            _session.Tick.ProcessTick();
+
+            Assert.AreSame(_planet, hq.GetParent());
+            Assert.IsNotNull(hq.Movement);
+            Assert.AreEqual(send.InstanceID, hq.Movement.SourceEventInstanceID);
             hq.Movement.Advance(hq.Movement.TicksRemaining() - 1, _planet.GetPosition());
             _session.Tick.ProcessTick();
             Assert.IsTrue(_planet.IsHeadquarters);
@@ -1539,6 +1752,16 @@ namespace Rebellion.Tests.Gameplay
                     _session.GetService<MovementCommands>().TryRequestMove(fleet, destination)
                 );
                 _session.Tick.ProcessTick();
+
+                Assert.AreSame(destination, headquarters.GetParent());
+                Assert.IsNotNull(headquarters.Movement);
+                Assert.IsFalse(_faction.HasLostHeadquarters);
+
+                headquarters.Movement.Advance(
+                    headquarters.Movement.TicksRemaining() - 1,
+                    destination.GetPosition()
+                );
+                _session.Tick.ProcessTick();
             }
             else
             {
@@ -1561,14 +1784,25 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.AreSame(_planet, headquarters.GetParent());
             Assert.AreEqual(send.InstanceID, headquarters.Movement.SourceEventInstanceID);
-            Assert.AreEqual(
-                destination.InstanceID,
-                headquarters.Movement.DestinationPlanetInstanceID
-            );
-            Assert.AreEqual(
-                _planet.InstanceID,
-                headquarters.Movement.NextLeg.DestinationPlanetInstanceID
-            );
+            if (cause == typeof(BlockadeChangedResult))
+            {
+                Assert.AreEqual(
+                    _planet.InstanceID,
+                    headquarters.Movement.DestinationPlanetInstanceID
+                );
+                Assert.IsNull(headquarters.Movement.NextLeg);
+            }
+            else
+            {
+                Assert.AreEqual(
+                    destination.InstanceID,
+                    headquarters.Movement.DestinationPlanetInstanceID
+                );
+                Assert.AreEqual(
+                    _planet.InstanceID,
+                    headquarters.Movement.NextLeg.DestinationPlanetInstanceID
+                );
+            }
             Assert.IsFalse(_planet.IsHeadquarters);
             headquarters.Movement.Advance(
                 headquarters.Movement.TicksRemaining() - 1,
@@ -3132,6 +3366,40 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
+        public void Tick_HullRepairsBeforeDrivesAndShields_DeliversOneNoticeAfterLastRepair()
+        {
+            (GameSession manager, _, CapitalShip ship, _) = CreateRecoveryGame();
+            ship.Hyperdrives = new[]
+            {
+                new Hyperdrive { Rating = 80, CurrentHealth = 0 },
+                new Hyperdrive { Rating = 180, CurrentHealth = 0 },
+            };
+            ship.ShieldGenerator = new ShieldGenerator { RechargeRate = 10, CurrentHealth = 50 };
+            ship.DamageControl = 0;
+            int notices = 0;
+            manager.Pipeline.MessageDelivered += result =>
+            {
+                if (result.Message.ResultType == MessageResultType.CapitalShipRepaired)
+                    notices++;
+            };
+
+            manager.Tick.ProcessTick();
+
+            Assert.AreEqual(ship.MaxHullStrength, ship.CurrentHullStrength);
+            Assert.AreEqual(0, notices);
+            ship.DamageControl = 100;
+            for (int pulse = 0; pulse < 3; pulse++)
+                manager.Tick.ProcessTick();
+
+            Assert.AreEqual(0, notices);
+            manager.Tick.ProcessTick();
+            Assert.IsFalse(ship.HasDamagedComponents);
+            Assert.AreEqual(1, notices);
+            manager.Tick.ProcessTick();
+            Assert.AreEqual(1, notices);
+        }
+
+        [Test]
         public void Tick_InjuredOfficerAtFriendlyPlanet_Heals()
         {
             GameConfig config = TestConfig.Create();
@@ -4127,6 +4395,85 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreSame(destination, fleet.GetParent());
             Assert.IsNotNull(fleet.Movement);
             CollectionAssert.AreEqual(new[] { destination.InstanceID }, fleet.Waypoints);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Tick_PendingPrisonerEscape_ResolvesBeforeWaypointContinuation(bool reload)
+        {
+            GameRoot game = TestGame.Create(TestConfig.Create());
+            game.Config.Movement.SameSectorMinTransitTicks = reload ? 2 : 1;
+            game.Config.Captive.EscapeTable = new() { [int.MinValue] = 100 };
+            game.Config.Captive.EscapeAttemptInterval.Minimum = 100;
+            game.Config.Captive.EscapeAttemptInterval.Maximum = 100;
+            game.Config.ProbabilityTables.Mission.Foil = new() { [int.MinValue] = 100 };
+            Faction captor = new() { InstanceID = "CAPTOR", DisplayName = "Captor" };
+            Faction owner = new() { InstanceID = "OWNER", DisplayName = "Owner" };
+            game.GetFactions().Add(captor);
+            game.GetFactions().Add(owner);
+            PlanetSector sector = new() { InstanceID = "SECTOR" };
+            game.AttachNode(sector, game.GetGalaxyMap());
+            Planet origin = CreatePlanet("ORIGIN", captor.InstanceID, 0);
+            Planet waypoint = CreatePlanet("WAYPOINT", captor.InstanceID, 10);
+            Planet destination = CreatePlanet("DESTINATION", captor.InstanceID, 20);
+            Planet refuge = CreatePlanet("REFUGE", owner.InstanceID, 30);
+            game.AttachNode(origin, sector);
+            game.AttachNode(waypoint, sector);
+            game.AttachNode(destination, sector);
+            game.AttachNode(refuge, sector);
+            Fleet fleet = CreateCombatFleet(
+                game,
+                "ROUTE_FLEET",
+                captor.InstanceID,
+                origin,
+                1000,
+                100
+            );
+            Officer captive = EntityFactory.CreateOfficer("PRISONER", owner.InstanceID);
+            captive.IsCaptured = true;
+            captive.CaptorInstanceID = captor.InstanceID;
+            captive.CanEscape = true;
+            captive.NextEscapeAttemptTick = 1;
+            game.AttachNode(captive, fleet.GetChildren<CapitalShip>().Single());
+            using GameSession session = TestGameData.CreateSession(game);
+            Assert.IsTrue(
+                session
+                    .GetService<MovementCommands>()
+                    .TrySetFleetWaypointRoute(
+                        new ISceneNode[] { fleet },
+                        new[] { waypoint.InstanceID, destination.InstanceID },
+                        captor.InstanceID
+                    )
+            );
+
+            if (reload)
+            {
+                session.Tick.ProcessTick();
+                Assert.IsTrue(captive.EscapeRequested);
+                using MemoryStream save = new();
+                new GameSerializer(typeof(GameRoot)).Serialize(save, game);
+                save.Position = 0;
+                game = SaveGameManager.DeserializeGame(save);
+                session.ReplaceGame(game);
+                captive = game.GetSceneNodeByInstanceID<Officer>(captive.InstanceID);
+                fleet = game.GetSceneNodeByInstanceID<Fleet>(fleet.InstanceID);
+                destination = game.GetSceneNodeByInstanceID<Planet>(destination.InstanceID);
+                refuge = game.GetSceneNodeByInstanceID<Planet>(refuge.InstanceID);
+                Assert.IsTrue(captive.EscapeRequested);
+                Assert.AreEqual(101, captive.NextEscapeAttemptTick);
+            }
+            TestMovement.AdvanceTo(fleet.Movement, fleet.Movement.TransitTicks - 1);
+
+            session.Tick.ProcessTick();
+
+            Assert.IsFalse(captive.EscapeRequested);
+            Assert.IsFalse(captive.IsCaptured);
+            Assert.IsFalse(captive.IsKilled);
+            Assert.IsNotNull(fleet.Movement);
+            Assert.AreSame(destination, fleet.GetParent());
+            Assert.AreSame(refuge, captive.GetParent());
+            Assert.IsNull(captive.GetParentOfType<Fleet>());
+            Assert.AreEqual(0, captive.NextEscapeAttemptTick);
         }
 
         [Test]

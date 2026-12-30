@@ -80,8 +80,7 @@ namespace Rebellion.AI.Proposals
                 .GetChildren<CapitalShip>()
                 .Any(ship =>
                     ship.OwnerInstanceID == Fleet.OwnerInstanceID
-                    && ship.ManufacturingStatus == ManufacturingStatus.Complete
-                    && ship.Movement == null
+                    && ship.IsAtAssignedContainer()
                     && ship.GetOperationalHyperdrive() > 0
                 );
 
@@ -92,8 +91,7 @@ namespace Rebellion.AI.Proposals
         /// <returns>True for an owned, completed ship outside transit with no working or disabled drive.</returns>
         private bool IsStationary(CapitalShip ship) =>
             ship.OwnerInstanceID == Fleet.OwnerInstanceID
-            && ship.ManufacturingStatus == ManufacturingStatus.Complete
-            && ship.Movement == null
+            && ship.IsAtAssignedContainer()
             && ship.GetOperationalHyperdrive() <= 0
             && !MovementQueries.HasDisabledHyperdrives(ship);
     }

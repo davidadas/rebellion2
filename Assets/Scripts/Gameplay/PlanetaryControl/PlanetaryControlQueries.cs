@@ -55,10 +55,7 @@ namespace Rebellion.Gameplay
         {
             return planet
                 .GetAllRegiments()
-                .Where(regiment =>
-                    regiment.ManufacturingStatus == ManufacturingStatus.Complete
-                    && regiment.Movement == null
-                )
+                .Where(regiment => regiment.IsAtAssignedContainer())
                 .Select(regiment => regiment.GetOwnerInstanceID())
                 .Where(ownerId => !string.IsNullOrEmpty(ownerId))
                 .Distinct()

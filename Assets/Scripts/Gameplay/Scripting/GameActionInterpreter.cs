@@ -59,28 +59,36 @@ namespace Rebellion.Gameplay.Scripting
             IGameActionExecutor executor
         )
         {
-            foreach (GameAction action in actions ?? Enumerable.Empty<GameAction>())
+            context.EnterSequence();
+            try
             {
-                if (context.StopRequested)
-                    break;
-                try
+                foreach (GameAction action in actions ?? Enumerable.Empty<GameAction>())
                 {
-                    ExecuteAction(action, context, executor);
+                    if (context.StopRequested)
+                        break;
+                    try
+                    {
+                        ExecuteAction(action, context, executor);
+                    }
+                    catch (GameActionCommandException)
+                    {
+                        throw;
+                    }
+                    catch (Exception exception)
+                    {
+                        context?.CommitEffects();
+                        string eventInstanceId = context?.Evaluation?.SourceID ?? "unknown";
+                        string actionName = action?.GetType().Name ?? "null";
+                        GameLogger.Log(
+                            $"{context?.Evaluation?.SourceKind ?? "Event"} '{eventInstanceId}' action '{actionName}' failed: {exception}",
+                            GameLogger.LogLevel.Error
+                        );
+                    }
                 }
-                catch (GameActionCommandException)
-                {
-                    throw;
-                }
-                catch (Exception exception)
-                {
-                    context?.CommitEffects();
-                    string eventInstanceId = context?.Evaluation?.SourceID ?? "unknown";
-                    string actionName = action?.GetType().Name ?? "null";
-                    GameLogger.Log(
-                        $"{context?.Evaluation?.SourceKind ?? "Event"} '{eventInstanceId}' action '{actionName}' failed: {exception}",
-                        GameLogger.LogLevel.Error
-                    );
-                }
+            }
+            finally
+            {
+                context.ExitSequence();
             }
         }
 

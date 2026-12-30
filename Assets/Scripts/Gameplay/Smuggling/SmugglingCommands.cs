@@ -334,15 +334,13 @@ namespace Rebellion.Gameplay
             GameConfig.SmugglingConfig config = _game.Config.Smuggling;
             int support = planet.GetPopularSupport(controller.InstanceID);
             Fleet[] fleets = planet
-                .GetChildren<Fleet>()
-                .Where(fleet =>
-                    fleet.OwnerInstanceID == controller.InstanceID && fleet.Movement == null
-                )
+                .GetStationedUnits<Fleet>()
+                .Where(fleet => fleet.OwnerInstanceID == controller.InstanceID)
                 .ToArray();
             if (
                 fleets
-                    .SelectMany(fleet => fleet.GetChildren<CapitalShip>())
-                    .Any(ship => IsOperational(ship) && ship.CanDestroyPlanets)
+                    .SelectMany(fleet => fleet.GetOperationalCapitalShips())
+                    .Any(ship => ship.CanDestroyPlanets)
             )
                 return 0;
 
@@ -373,12 +371,8 @@ namespace Rebellion.Gameplay
             string controllerInstanceID
         ) =>
             planet
-                .GetChildren<Starfighter>()
-                .Where(starfighter =>
-                    starfighter.OwnerInstanceID == controllerInstanceID
-                    && starfighter.ManufacturingStatus == ManufacturingStatus.Complete
-                    && starfighter.Movement == null
-                );
+                .GetStationedUnits<Starfighter>()
+                .Where(starfighter => starfighter.OwnerInstanceID == controllerInstanceID);
 
         /// <summary>
         /// Returns completed, stationary regiments owned by the controller that are stationed
@@ -392,12 +386,8 @@ namespace Rebellion.Gameplay
             string controllerInstanceID
         ) =>
             planet
-                .GetChildren<Regiment>()
-                .Where(regiment =>
-                    regiment.OwnerInstanceID == controllerInstanceID
-                    && regiment.ManufacturingStatus == ManufacturingStatus.Complete
-                    && regiment.Movement == null
-                );
+                .GetStationedUnits<Regiment>()
+                .Where(regiment => regiment.OwnerInstanceID == controllerInstanceID);
 
         /// <summary>
         /// Selects the opposing faction with the strongest local support.
@@ -429,17 +419,6 @@ namespace Rebellion.Gameplay
                 return null;
 
             return _game.GetFactions().FirstOrDefault(faction => faction.InstanceID == instanceId);
-        }
-
-        /// <summary>
-        /// Returns whether a capital ship is complete and stationary.
-        /// </summary>
-        /// <param name="ship">The ship to inspect.</param>
-        /// <returns>True when the ship can suppress smuggling.</returns>
-        private static bool IsOperational(CapitalShip ship)
-        {
-            return ship.ManufacturingStatus == ManufacturingStatus.Complete
-                && ship.Movement == null;
         }
     }
 }

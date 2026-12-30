@@ -40,7 +40,7 @@ public interface IFleetWindowActions : IOfficerCommandActions
 /// Owns fleet-window sessions, selection, targeting, and semantic command routing.
 /// </summary>
 public sealed class FleetWindowController
-    : IStrategyContextMenuProvider,
+    : IStrategyShortcutProvider,
         IContextMenuReceiver,
         ITargetingReceiver,
         ITargetingSubmissionReceiver,
@@ -248,6 +248,7 @@ public sealed class FleetWindowController
             ?.GetTheme(session.SelectedFleet?.OwnerInstanceID ?? session.Planet.OwnerFactionId);
         view.ApplyLayout(factionTheme?.StrategyWindows?.Fleet?.Layout);
         view.Render(projector.Build(session, window, active));
+        session.AwaitingRender = false;
         windowManager.ApplyInterfaceLayers(view.gameObject, factionTheme?.InterfaceLayers);
     }
 
@@ -460,19 +461,67 @@ public sealed class FleetWindowController
         )
             return false;
 
-        CaptureContextTarget(view, session, context.EventData);
-        List<ISceneNode> items = session.GetContextItems();
-        StrategyStatusTarget statusTarget =
-            items.Count == 1 ? new StrategyStatusTarget(session.Planet, items[0]) : null;
+        ISceneNode hit = GetPointerItem(view, session, context.EventData, out bool fleetRow);
+        if (hit == null)
+            session.ClearContext();
+        else if (fleetRow)
+            session.CaptureFleetListContext(hit);
+        else
+            session.CaptureContext(hit);
+
         request = CreateContextMenuRequest(
             context.Window,
             context.X,
             context.Y,
-            items,
-            statusTarget
+            session.GetContextItems(),
+            session.Planet
         );
         width = GetContextMenuWidth(request.Commands, context.Layout);
         return true;
+    }
+
+    /// <summary>
+    /// Checks for a deliberate selection or a pending redraw of the fleet lists.
+    /// </summary>
+    /// <param name="window">The window receiving the shortcut.</param>
+    /// <returns>True when a pointer index must not be used.</returns>
+    bool IStrategyShortcutProvider.RequiresShortcutSelection(UIWindow window) =>
+        TryGetSession(window, out _, out FleetWindowSession session)
+        && (session.AwaitingRender || session.HasExplicitSelection);
+
+    /// <summary>
+    /// Builds commands for selected or hovered fleet rows and detail cards.
+    /// </summary>
+    /// <param name="window">The window receiving the shortcut.</param>
+    /// <param name="pointer">The hovered item, or null for the selection.</param>
+    /// <param name="x">The horizontal targeting position.</param>
+    /// <param name="y">The vertical targeting position.</param>
+    /// <returns>The command request, or null when no row or card was found.</returns>
+    ContextMenuRequest IStrategyShortcutProvider.CreateShortcutRequest(
+        UIWindow window,
+        PointerEventData pointer,
+        int x,
+        int y
+    )
+    {
+        if (!TryGetSession(window, out FleetWindowView view, out FleetWindowSession session))
+            return null;
+
+        List<ISceneNode> items;
+        if (pointer == null)
+            items = session.GetSelectedItems();
+        else
+        {
+            if (session.AwaitingRender)
+                return null;
+            ISceneNode hovered = GetPointerItem(view, session, pointer, out bool fleetRow);
+            if (hovered == null)
+                return null;
+            items = session.ResolveCurrentItems(new[] { hovered }, fleetRow);
+        }
+        return items.Count == 0
+            ? null
+            : CreateContextMenuRequest(window, x, y, items, session.Planet);
     }
 
     /// <summary>
@@ -495,13 +544,7 @@ public sealed class FleetWindowController
         if (fleet == null)
             throw new ArgumentNullException(nameof(fleet));
 
-        return CreateContextMenuRequest(
-            null,
-            hotspotX,
-            hotspotY,
-            new[] { fleet },
-            new StrategyStatusTarget(planet, fleet)
-        );
+        return CreateContextMenuRequest(null, hotspotX, hotspotY, new[] { fleet }, planet);
     }
 
     /// <summary>
@@ -511,16 +554,18 @@ public sealed class FleetWindowController
     /// <param name="hotspotX">The source-space horizontal menu position.</param>
     /// <param name="hotspotY">The source-space vertical menu position.</param>
     /// <param name="items">The selected fleet-window entities.</param>
-    /// <param name="statusTarget">The singular status target represented by the request.</param>
+    /// <param name="planet">The planet containing the requested units.</param>
     /// <returns>The normal fleet context-menu request.</returns>
     private ContextMenuRequest CreateContextMenuRequest(
         UIWindow window,
         int hotspotX,
         int hotspotY,
         IReadOnlyList<ISceneNode> items,
-        StrategyStatusTarget statusTarget
+        GalaxyMapPlanet planet
     )
     {
+        StrategyStatusTarget statusTarget =
+            items.Count == 1 ? new StrategyStatusTarget(planet, items[0]) : null;
         string playerFactionId = getUIContext()?.GetPlayerFactionInstanceID();
         Planet targetPlanet = GetFleetCommandTargetPlanet(window, items.OfType<Fleet>().ToList());
         List<StrategyMenuCommand> commands = FleetWindowContextMenuBuilder.Build(
@@ -894,32 +939,29 @@ public sealed class FleetWindowController
     }
 
     /// <summary>
-    /// Captures the exact row or detail card under a context-menu pointer event.
+    /// Finds the row or detail card under the pointer without changing selection.
     /// </summary>
     /// <param name="view">The source fleet view.</param>
     /// <param name="session">The controller-owned fleet session.</param>
     /// <param name="eventData">The pointer event.</param>
-    private static void CaptureContextTarget(
+    /// <param name="fleetRow">Whether the hit is in the fleet list.</param>
+    /// <returns>The hit item, or null for empty space.</returns>
+    private static ISceneNode GetPointerItem(
         FleetWindowView view,
         FleetWindowSession session,
-        PointerEventData eventData
+        PointerEventData eventData,
+        out bool fleetRow
     )
     {
-        if (view.TryGetFleetRowIndex(eventData, out int fleetListItemIndex))
-        {
-            if (session.TryGetFleetListItem(fleetListItemIndex, out ISceneNode item))
-                session.CaptureFleetListContext(item);
-            return;
-        }
+        fleetRow = view.TryGetFleetRowIndex(eventData, out int rowIndex);
+        if (fleetRow)
+            return session.TryGetFleetListItem(rowIndex, out ISceneNode row) ? row : null;
 
-        if (view.TryGetDetailItemIndex(eventData, out int detailItemIndex))
-        {
-            if (session.TryGetDetailItem(detailItemIndex, out ISceneNode item))
-                session.CaptureContext(item);
-            return;
-        }
-
-        session.ClearContext();
+        return
+            view.TryGetDetailItemIndex(eventData, out int itemIndex)
+            && session.TryGetDetailItem(itemIndex, out ISceneNode item)
+            ? item
+            : null;
     }
 
     /// <summary>
@@ -930,24 +972,11 @@ public sealed class FleetWindowController
     /// <returns>True when an active targeting request accepted the resolved target.</returns>
     internal bool TrySelectTarget(FleetWindowView view, PointerEventData eventData)
     {
-        if (!TryGetSession(view, out FleetWindowSession session))
+        if (!TryGetSession(view, out FleetWindowSession session) || session.AwaitingRender)
             return false;
 
-        if (
-            view.TryGetFleetRowIndex(eventData, out int fleetListItemIndex)
-            && session.TryGetFleetListItem(fleetListItemIndex, out ISceneNode fleetListItem)
-        )
-        {
-            ISceneNode target = fleetListItem is Fleet fleet
-                ? ResolveFleetContainerTarget(fleet)
-                : fleetListItem;
-            return TrySelectTarget(session, target);
-        }
-
-        if (
-            view.TryGetDetailItemIndex(eventData, out int itemIndex)
-            && session.TryGetDetailItem(itemIndex, out ISceneNode item)
-        )
+        ISceneNode item = GetPointerItem(view, session, eventData, out _);
+        if (item != null)
             return TrySelectTarget(session, item);
 
         if (view.IsFleetDetailClick(eventData))
@@ -982,16 +1011,11 @@ public sealed class FleetWindowController
         PointerEventData eventData
     )
     {
-        if (
-            !TryGetSession(view, out FleetWindowSession session)
-            || !session.TryGetFleetListItem(fleetListItemIndex, out ISceneNode item)
-        )
+        if (!TryGetSession(view, out FleetWindowSession session))
             return;
 
-        if (item is Fleet fleet)
-            HandleItemPressed(view, session, fleet, fleetListItemIndex, eventData);
-        else
-            HandleFleetListChildPressed(session, item, eventData);
+        session.TryGetFleetListItem(fleetListItemIndex, out ISceneNode item);
+        HandleItemPressed(view, session, item, fleetListItemIndex, eventData, fleetRow: true);
     }
 
     /// <summary>
@@ -1006,32 +1030,11 @@ public sealed class FleetWindowController
         PointerEventData eventData
     )
     {
-        if (
-            !TryGetSession(view, out FleetWindowSession session)
-            || !session.TryGetFleetListItem(fleetListItemIndex, out ISceneNode item)
-        )
+        if (!TryGetSession(view, out FleetWindowSession session))
             return;
 
-        if (item is Fleet fleet)
-        {
-            HandleItemReleased(view, session, fleet, eventData);
-            return;
-        }
-
-        if (eventData?.button == PointerEventData.InputButton.Left)
-        {
-            SelectionModifierState modifiers =
-                session.SelectionClick.Complete(item.InstanceID, eventData.pointerId)
-                ?? getSelectionModifiers();
-            bool targetSelected = TrySelectTarget(session, item);
-            endItemDrag(eventData);
-            if (targetSelected || modifiers.HasAnyModifier)
-                return;
-
-            session.SelectFleetListItem(item, modifiers);
-            RenderWindow(view, session.Window, session.Window.ActiveWindow);
-            renderSelectionRoutes();
-        }
+        session.TryGetFleetListItem(fleetListItemIndex, out ISceneNode item);
+        HandleItemReleased(view, session, item, eventData, fleetRow: true);
     }
 
     /// <summary>
@@ -1077,47 +1080,6 @@ public sealed class FleetWindowController
     }
 
     /// <summary>
-    /// Handles context and focus behavior for an expanded capital-ship row.
-    /// </summary>
-    /// <param name="session">The controller-owned fleet session.</param>
-    /// <param name="item">The expanded fleet-list item.</param>
-    /// <param name="eventData">The pointer event.</param>
-    private void HandleFleetListChildPressed(
-        FleetWindowSession session,
-        ISceneNode item,
-        PointerEventData eventData
-    )
-    {
-        if (eventData == null)
-            return;
-
-        SelectionModifierState modifiers = getSelectionModifiers();
-        if (eventData.button == PointerEventData.InputButton.Left)
-        {
-            session.Window.RequestFocus();
-            session.SelectionClick.Capture(item.InstanceID, eventData.pointerId, modifiers);
-        }
-        if (
-            targetingController.IsTargeting
-            && eventData.button == PointerEventData.InputButton.Left
-        )
-            return;
-        if (eventData.button != PointerEventData.InputButton.Right)
-        {
-            if (eventData.button == PointerEventData.InputButton.Left && modifiers.HasAnyModifier)
-            {
-                session.SelectFleetListItem(item, modifiers);
-                markDirty();
-            }
-            return;
-        }
-
-        session.CaptureFleetListContext(item);
-        markDirty();
-        session.Window.RequestContext(eventData);
-    }
-
-    /// <summary>
     /// Handles a detail-card press and starts selection, context, or drag flow.
     /// </summary>
     /// <param name="view">The source fleet view.</param>
@@ -1129,13 +1091,11 @@ public sealed class FleetWindowController
         PointerEventData eventData
     )
     {
-        if (
-            !TryGetSession(view, out FleetWindowSession session)
-            || !session.TryGetDetailItem(itemIndex, out ISceneNode item)
-        )
+        if (!TryGetSession(view, out FleetWindowSession session))
             return;
 
-        HandleItemPressed(view, session, item, itemIndex, eventData);
+        session.TryGetDetailItem(itemIndex, out ISceneNode item);
+        HandleItemPressed(view, session, item, itemIndex, eventData, fleetRow: false);
     }
 
     /// <summary>
@@ -1150,13 +1110,11 @@ public sealed class FleetWindowController
         PointerEventData eventData
     )
     {
-        if (
-            !TryGetSession(view, out FleetWindowSession session)
-            || !session.TryGetDetailItem(itemIndex, out ISceneNode item)
-        )
+        if (!TryGetSession(view, out FleetWindowSession session))
             return;
 
-        HandleItemReleased(view, session, item, eventData);
+        session.TryGetDetailItem(itemIndex, out ISceneNode item);
+        HandleItemReleased(view, session, item, eventData, fleetRow: false);
     }
 
     /// <summary>
@@ -1186,32 +1144,31 @@ public sealed class FleetWindowController
     /// <param name="item">The pressed fleet or detail item.</param>
     /// <param name="itemIndex">The item's visual index in its collection.</param>
     /// <param name="eventData">The pointer event.</param>
+    /// <param name="fleetRow">Whether the press belongs to the fleet tree, including expanded ships.</param>
     private void HandleItemPressed(
         FleetWindowView view,
         FleetWindowSession session,
         ISceneNode item,
         int itemIndex,
-        PointerEventData eventData
+        PointerEventData eventData,
+        bool fleetRow
     )
     {
         if (eventData == null)
             return;
-
-        SelectionModifierState modifiers = getSelectionModifiers();
-        if (eventData.button == PointerEventData.InputButton.Left)
+        session.Window.RequestFocus();
+        if (session.AwaitingRender || item == null)
         {
-            session.Window.RequestFocus();
-            session.SelectionClick.Capture(item.InstanceID, eventData.pointerId, modifiers);
-        }
-        if (
-            targetingController.IsTargeting
-            && eventData.button == PointerEventData.InputButton.Left
-        )
+            session.SelectionClick.Cancel();
             return;
+        }
 
         if (eventData.button == PointerEventData.InputButton.Right)
         {
-            session.CaptureContext(item);
+            if (fleetRow)
+                session.CaptureFleetListContext(item);
+            else
+                session.CaptureContext(item);
             markDirty();
             session.Window.RequestContext(eventData);
             return;
@@ -1219,14 +1176,27 @@ public sealed class FleetWindowController
         if (eventData.button != PointerEventData.InputButton.Left)
             return;
 
+        SelectionModifierState modifiers = getSelectionModifiers();
+        session.SelectionClick.Capture(item.InstanceID, eventData.pointerId, modifiers);
+        if (targetingController.IsTargeting)
+            return;
+
+        if (fleetRow && item is CapitalShip)
+        {
+            if (modifiers.HasAnyModifier)
+            {
+                session.SelectFleetListItem(item, modifiers);
+                markDirty();
+            }
+            return;
+        }
+
         bool canStartDrag = session.PrepareDragSelection(item, modifiers);
-        bool hasSelectionModifier = modifiers.HasAnyModifier;
-        if (hasSelectionModifier || item is not Fleet)
-            RenderSelection(view, session, item);
-        bool containsDragSource =
-            item is Fleet
-                ? view.FleetRowContainsDragSource(itemIndex, eventData)
-                : view.DetailItemContainsDragSource(itemIndex, eventData);
+        if (modifiers.HasAnyModifier || !fleetRow)
+            RenderSelection(view, session, fleetRow);
+        bool containsDragSource = fleetRow
+            ? view.FleetRowContainsDragSource(itemIndex, eventData)
+            : view.DetailItemContainsDragSource(itemIndex, eventData);
         bool itemSelected = item is Fleet fleet
             ? session.IsFleetSelected(fleet)
             : session.SelectedDetailItems.Contains(itemIndex);
@@ -1244,26 +1214,40 @@ public sealed class FleetWindowController
     /// <param name="session">The controller-owned fleet session.</param>
     /// <param name="item">The released fleet or detail item.</param>
     /// <param name="eventData">The pointer event.</param>
+    /// <param name="fleetRow">Whether the click belongs to the fleet tree, including expanded ships.</param>
     private void HandleItemReleased(
         FleetWindowView view,
         FleetWindowSession session,
         ISceneNode item,
-        PointerEventData eventData
+        PointerEventData eventData,
+        bool fleetRow
     )
     {
         if (eventData?.button != PointerEventData.InputButton.Left)
             return;
 
-        SelectionModifierState modifiers =
-            session.SelectionClick.Complete(item.InstanceID, eventData.pointerId)
-            ?? getSelectionModifiers();
+        if (
+            session.SelectionClick.Complete(item?.InstanceID, eventData.pointerId)
+                is not SelectionModifierState modifiers
+            || item == null
+        )
+        {
+            eventData.Use();
+            endItemDrag(eventData);
+            return;
+        }
         bool targetSelected = TrySelectTarget(session, item);
+        if (targetSelected)
+            eventData.Use();
         endItemDrag(eventData);
         if (targetSelected || modifiers.HasAnyModifier)
             return;
 
-        session.SelectItem(item, modifiers);
-        RenderSelection(view, session, item);
+        if (fleetRow)
+            session.SelectFleetListItem(item, modifiers);
+        else
+            session.SelectItem(item, modifiers);
+        RenderSelection(view, session, fleetRow);
     }
 
     /// <summary>
@@ -1271,10 +1255,10 @@ public sealed class FleetWindowController
     /// </summary>
     /// <param name="view">The changed fleet view.</param>
     /// <param name="session">The controller-owned fleet session.</param>
-    /// <param name="item">The fleet row or detail item whose selection changed.</param>
-    private void RenderSelection(FleetWindowView view, FleetWindowSession session, ISceneNode item)
+    /// <param name="fleetRow">Whether a fleet tree selection also changed the detail panel.</param>
+    private void RenderSelection(FleetWindowView view, FleetWindowSession session, bool fleetRow)
     {
-        if (item is Fleet)
+        if (fleetRow)
         {
             RenderWindow(view, session.Window, session.Window.ActiveWindow);
             renderSelectionRoutes();
@@ -1296,7 +1280,8 @@ public sealed class FleetWindowController
     /// <param name="item">The drop target.</param>
     private void HandleItemDropped(FleetWindowSession session, ISceneNode item)
     {
-        TrySelectTarget(session, item);
+        if (!session.AwaitingRender)
+            TrySelectTarget(session, item);
     }
 
     /// <summary>
@@ -1306,7 +1291,7 @@ public sealed class FleetWindowController
     /// <param name="eventData">The pointer event.</param>
     private void HandleFleetDestinationDropped(FleetWindowView view, PointerEventData eventData)
     {
-        if (TryGetSession(view, out FleetWindowSession session))
+        if (TryGetSession(view, out FleetWindowSession session) && !session.AwaitingRender)
             TrySelectTarget(session, session.SelectedFleet);
     }
 
@@ -1359,10 +1344,12 @@ public sealed class FleetWindowController
     /// <param name="tab">The requested fleet tab.</param>
     private void HandleTabRequested(FleetWindowView view, FleetWindowTab tab)
     {
-        if (!TryGetSession(view, out FleetWindowSession session) || !session.SelectTab(tab))
+        if (!TryGetSession(view, out FleetWindowSession session))
             return;
 
-        markDirty();
+        session.Window.RequestFocus();
+        if (session.SelectTab(tab))
+            markDirty();
     }
 
     /// <summary>

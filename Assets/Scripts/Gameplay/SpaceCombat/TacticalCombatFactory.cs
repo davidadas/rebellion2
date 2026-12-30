@@ -335,17 +335,15 @@ namespace Rebellion.Gameplay
                         EncounterSide fighterSide = GetFactionSide(fighter.OwnerInstanceID);
                         RegisterUnit(fighter, fighterSide, fighterSide.ReserveRegistrationIndex());
                     }
-                    foreach (Officer officer in ship.GetChildren<Officer>())
+                    foreach (Officer officer in ship.GetEmbarkedUnits<Officer>())
                     {
-                        if (((IMovable)officer).GetTransitMovement() != null)
-                            continue;
                         GetFactionSide(officer.OwnerInstanceID).ReserveRegistrationIndex();
                         personnelHostInstanceIDs.Add(ship.InstanceID);
                     }
                     foreach (
-                        ISceneNode payload in ship.GetChildren<SpecialForces>()
+                        ISceneNode payload in ship.GetEmbarkedUnits<SpecialForces>()
                             .Cast<ISceneNode>()
-                            .Concat(ship.GetChildren<Regiment>())
+                            .Concat(ship.GetEmbarkedUnits<Regiment>())
                     )
                         GetFactionSide(payload.OwnerInstanceID).ReserveRegistrationIndex();
                 }
@@ -408,10 +406,7 @@ namespace Rebellion.Gameplay
                 if (participant.Source is CapitalShip ship)
                 {
                     unit.HasPlanetaryProtection = HasPlanetaryProtection(ship, planet);
-                    unit.PayloadCount =
-                        ship.GetChildren<Officer>().Count
-                        + ship.GetChildren<Regiment>().Count
-                        + ship.GetChildren<SpecialForces>().Count;
+                    unit.PayloadCount = ship.GetEmbarkedPersonnelCount();
                 }
                 TacticalCombatDeployment.InitializeUnit(unit, participant.Side, participant.Index);
                 rosters[(int)participant.Side].Add(unit);
@@ -582,12 +577,8 @@ namespace Rebellion.Gameplay
             if (ship?.CanDestroyPlanets != true)
                 return false;
             return planet
-                .GetChildren<Building>()
-                .Any(facility =>
-                    facility.ManufacturingStatus == ManufacturingStatus.Complete
-                    && facility.Movement == null
-                    && facility.ProtectedUnitTypeIDs?.Contains(ship.TypeID) == true
-                );
+                .GetStationedUnits<Building>()
+                .Any(facility => facility.ProtectedUnitTypeIDs?.Contains(ship.TypeID) == true);
         }
 
         /// <summary>
