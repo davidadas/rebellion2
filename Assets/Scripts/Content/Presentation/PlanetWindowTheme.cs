@@ -62,6 +62,54 @@ public class PlanetOverlayIcons
 }
 
 /// <summary>
+/// Defines tiered orbital shipyard overlay artwork for planets.
+/// </summary>
+[PersistableObject]
+public class PlanetShipyardOverlayTheme
+{
+    private const int _level2MinShipyards = 5;
+    private const int _level3MinShipyards = 10;
+
+    public string Level1ImagePath { get; set; }
+
+    public string Level2ImagePath { get; set; }
+
+    public string Level3ImagePath { get; set; }
+
+    /// <summary>
+    /// Resolves the overlay image path for a completed shipyard count.
+    /// </summary>
+    /// <param name="shipyardCount">The number of completed shipyards on the planet.</param>
+    /// <returns>The configured image address for the matching tier, or null when none applies.</returns>
+    public string GetImagePathForCount(int shipyardCount)
+    {
+        if (shipyardCount <= 0)
+            return null;
+
+        if (shipyardCount >= _level3MinShipyards)
+            return FirstNonEmpty(Level3ImagePath, Level2ImagePath, Level1ImagePath);
+
+        if (shipyardCount >= _level2MinShipyards)
+            return FirstNonEmpty(Level2ImagePath, Level1ImagePath);
+
+        return FirstNonEmpty(Level1ImagePath);
+    }
+
+    /// <summary>
+    /// Returns the first candidate image path that contains non-whitespace characters.
+    /// </summary>
+    /// <param name="candidates">Candidate image addresses ordered by preference.</param>
+    /// <returns>The first populated image address, or null when all candidates are empty.</returns>
+    private static string FirstNonEmpty(params string[] candidates)
+    {
+        foreach (string candidate in candidates)
+            if (!string.IsNullOrWhiteSpace(candidate))
+                return candidate;
+        return null;
+    }
+}
+
+/// <summary>
 /// Defines galaxy and planet-sector overlay presentation.
 /// </summary>
 [PersistableObject]
@@ -74,6 +122,8 @@ public class PlanetOverlayTheme
     public string GalaxyHeadquartersImagePath { get; set; }
 
     public string PlanetSectorHeadquartersImagePath { get; set; }
+
+    public PlanetShipyardOverlayTheme PlanetSectorShipyardOverlays { get; set; }
 
     public string PlanetSectorUprisingImagePath { get; set; }
 }

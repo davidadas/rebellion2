@@ -141,6 +141,8 @@ public sealed class PlanetSectorPlanetRenderData
 
     public PlanetIcon SelectedIcon { get; }
 
+    public Texture2D ShipyardTexture { get; }
+
     public PlanetSectorBarRenderData SupportBar { get; }
 
     public Texture2D UprisingTexture { get; }
@@ -169,6 +171,7 @@ public sealed class PlanetSectorPlanetRenderData
     /// <param name="rawResourceBar">The raw-resource status bar.</param>
     /// <param name="supportBar">The popular-support status bar.</param>
     /// <param name="galacticInformationTexture">The active filter's star-marker artwork.</param>
+    /// <param name="shipyardTexture">The tiered orbital shipyard overlay image.</param>
     public PlanetSectorPlanetRenderData(
         int planetIndex,
         Vector2Int galaxyOffset,
@@ -190,12 +193,14 @@ public sealed class PlanetSectorPlanetRenderData
         PlanetSectorBarRenderData energyBar,
         PlanetSectorBarRenderData rawResourceBar,
         PlanetSectorBarRenderData supportBar,
-        Texture2D galacticInformationTexture = null
+        Texture2D galacticInformationTexture = null,
+        Texture2D shipyardTexture = null
     )
     {
         PlanetIndex = planetIndex;
         GalaxyOffset = galaxyOffset;
         PlanetTexture = planetTexture;
+        ShipyardTexture = shipyardTexture;
         UprisingTexture = uprisingTexture;
         FacilityTexture = facilityTexture;
         FacilityPressedTexture = facilityPressedTexture;

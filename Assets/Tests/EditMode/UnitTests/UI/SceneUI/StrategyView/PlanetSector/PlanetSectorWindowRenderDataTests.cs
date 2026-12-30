@@ -146,6 +146,38 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.PlanetSector
             );
 
             Assert.AreEqual(string.Empty, data.Name);
+            Assert.IsNull(data.ShipyardTexture);
+        }
+
+        [Test]
+        public void Planet_ShipyardTexture_PreservesAssignedTexture()
+        {
+            PlanetSectorPlanetRenderData data = new PlanetSectorPlanetRenderData(
+                0,
+                Vector2Int.zero,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                "Kuat",
+                default,
+                PlanetIcon.None,
+                PlanetIcon.None,
+                _bar,
+                _bar,
+                _bar,
+                null,
+                _texture
+            );
+
+            Assert.AreSame(_texture, data.ShipyardTexture);
         }
 
         /// <summary>

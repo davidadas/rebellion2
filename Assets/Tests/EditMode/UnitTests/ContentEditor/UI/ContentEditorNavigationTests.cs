@@ -518,6 +518,56 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
+        public void Render_PlanetSectorShipyardOverlays_CategorizesUnderPlanetSectorWithShipyardHeading()
+        {
+            ContentPackEditorProject project = ContentEditorTestData.CreateProject(directory);
+            ContentPackEditorRecord defaults = ContentEditorPresentation.GetNeutralThemeRecord(
+                project.GetCatalogs()
+            );
+            ContentPackEditorRecord faction = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .First(record => record.Kind == nameof(FactionTheme) && record != defaults);
+
+            foreach (ContentPackEditorRecord theme in new[] { defaults, faction })
+            {
+                theme.Element.SetElementValue(nameof(FactionTheme.PlanetOverlayTheme), null);
+                theme.Element.Add(
+                    XElement.Parse(
+                        "<PlanetOverlayTheme><PlanetSectorShipyardOverlays>"
+                            + "<Level1ImagePath>Pack/yard-1</Level1ImagePath>"
+                            + "<Level2ImagePath>Pack/yard-2</Level2ImagePath>"
+                            + "<Level3ImagePath>Pack/yard-3</Level3ImagePath>"
+                            + "</PlanetSectorShipyardOverlays></PlanetOverlayTheme>"
+                    )
+                );
+            }
+
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+
+            foreach (ContentPackEditorRecord theme in new[] { defaults, faction })
+            {
+                ContentPackEditorField[] overlayFields = theme
+                    .GetFields()
+                    .Where(field => field.ContainerType == typeof(PlanetShipyardOverlayTheme))
+                    .ToArray();
+                Assert.That(overlayFields.Length, Is.EqualTo(3));
+                foreach (ContentPackEditorField field in overlayFields)
+                {
+                    Assert.That(
+                        ContentEditorContentSections.FactionArtworkCategory(field),
+                        Is.EqualTo(ContentEditorContentSections.PlanetSectorCategory)
+                    );
+                    Assert.That(
+                        ContentEditorContentSections.FactionArtworkSections(field),
+                        Is.EqualTo(new[] { "Shipyard overlay" })
+                    );
+                }
+            }
+        }
+
+        [Test]
         public void Render_AuthoredGalaxy_SortsSectorsAndPlanetsByName()
         {
             ContentPackEditorProject project = ContentEditorTestData.CreateProject(directory);

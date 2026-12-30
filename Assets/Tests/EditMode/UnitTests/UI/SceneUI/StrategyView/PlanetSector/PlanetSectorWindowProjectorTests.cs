@@ -1204,6 +1204,360 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.PlanetSector
             commands.RequestMove(item, destination);
         }
 
+        [TestCase(0, null)]
+        [TestCase(1, "Pack/alliance-shipyard-1")]
+        [TestCase(4, "Pack/alliance-shipyard-1")]
+        [TestCase(5, "Pack/alliance-shipyard-2")]
+        [TestCase(9, "Pack/alliance-shipyard-2")]
+        [TestCase(10, "Pack/alliance-shipyard-3")]
+        [TestCase(12, "Pack/alliance-shipyard-3")]
+        public void CreateRenderData_CompletedShipyardCounts_SelectExpectedOverlayTier(
+            int shipyardCount,
+            string expectedPath
+        )
+        {
+            Dictionary<string, Texture2D> textures = new(StringComparer.Ordinal);
+            try
+            {
+                UIContext context = CreateShipyardOverlayContext(
+                    textures,
+                    new PlanetShipyardOverlayTheme
+                    {
+                        Level1ImagePath = "Pack/alliance-shipyard-1",
+                        Level2ImagePath = "Pack/alliance-shipyard-2",
+                        Level3ImagePath = "Pack/alliance-shipyard-3",
+                    },
+                    neutralOverlays: null
+                );
+                Planet planet = CreatePlanet("kuat", _playerFactionId, 13, 25);
+                planet.IsColonized = true;
+                planet.EnergyCapacity = 20;
+                for (int i = 0; i < shipyardCount; i++)
+                {
+                    Building shipyard = new Building
+                    {
+                        InstanceID = $"yard-{i}",
+                        OwnerInstanceID = _playerFactionId,
+                        BuildingType = BuildingType.Shipyard,
+                        ManufacturingStatus = ManufacturingStatus.Complete,
+                    };
+                    _game.AttachNode(shipyard, planet);
+                }
+
+                PlanetSectorWindowRenderData data = new PlanetSectorWindowProjector(() =>
+                    context
+                ).CreateRenderData(
+                    CreateSector(new GalaxyMapPlanet(_planetSector, planet, string.Empty)),
+                    null,
+                    PlanetIcon.None,
+                    null,
+                    PlanetIcon.None
+                );
+
+                Texture2D expected = expectedPath == null ? null : textures[expectedPath];
+                Assert.AreSame(expected, data.Planets.Single().ShipyardTexture);
+            }
+            finally
+            {
+                foreach (Texture2D texture in textures.Values)
+                    UnityEngine.Object.DestroyImmediate(texture);
+            }
+        }
+
+        [Test]
+        public void CreateRenderData_BuildingOrDeliveringShipyards_AreExcludedFromOverlayTier()
+        {
+            Dictionary<string, Texture2D> textures = new(StringComparer.Ordinal);
+            try
+            {
+                UIContext context = CreateShipyardOverlayContext(
+                    textures,
+                    new PlanetShipyardOverlayTheme
+                    {
+                        Level1ImagePath = "Pack/alliance-shipyard-1",
+                        Level2ImagePath = "Pack/alliance-shipyard-2",
+                        Level3ImagePath = "Pack/alliance-shipyard-3",
+                    },
+                    neutralOverlays: null
+                );
+                Planet planet = CreatePlanet("kuat", _playerFactionId, 13, 25);
+                planet.IsColonized = true;
+                planet.EnergyCapacity = 20;
+                for (int i = 0; i < 4; i++)
+                {
+                    _game.AttachNode(
+                        new Building
+                        {
+                            InstanceID = $"complete-{i}",
+                            OwnerInstanceID = _playerFactionId,
+                            BuildingType = BuildingType.Shipyard,
+                            ManufacturingStatus = ManufacturingStatus.Complete,
+                        },
+                        planet
+                    );
+                }
+                _game.AttachNode(
+                    new Building
+                    {
+                        InstanceID = "building",
+                        OwnerInstanceID = _playerFactionId,
+                        BuildingType = BuildingType.Shipyard,
+                        ManufacturingStatus = ManufacturingStatus.Building,
+                    },
+                    planet
+                );
+                _game.AttachNode(
+                    new Building
+                    {
+                        InstanceID = "delivering",
+                        OwnerInstanceID = _playerFactionId,
+                        BuildingType = BuildingType.Shipyard,
+                        ManufacturingStatus = ManufacturingStatus.Delivering,
+                        Movement = TestMovement.Create(transitTicks: 5),
+                    },
+                    planet
+                );
+
+                PlanetSectorWindowRenderData data = new PlanetSectorWindowProjector(() =>
+                    context
+                ).CreateRenderData(
+                    CreateSector(new GalaxyMapPlanet(_planetSector, planet, string.Empty)),
+                    null,
+                    PlanetIcon.None,
+                    null,
+                    PlanetIcon.None
+                );
+
+                Assert.AreSame(
+                    textures["Pack/alliance-shipyard-1"],
+                    data.Planets.Single().ShipyardTexture
+                );
+            }
+            finally
+            {
+                foreach (Texture2D texture in textures.Values)
+                    UnityEngine.Object.DestroyImmediate(texture);
+            }
+        }
+
+        [TestCase(true, false)]
+        [TestCase(false, true)]
+        public void CreateRenderData_UnexploredOrDestroyedPlanet_HidesShipyardOverlay(
+            bool unexplored,
+            bool destroyed
+        )
+        {
+            Dictionary<string, Texture2D> textures = new(StringComparer.Ordinal);
+            try
+            {
+                UIContext context = CreateShipyardOverlayContext(
+                    textures,
+                    new PlanetShipyardOverlayTheme
+                    {
+                        Level1ImagePath = "Pack/alliance-shipyard-1",
+                        Level2ImagePath = "Pack/alliance-shipyard-2",
+                        Level3ImagePath = "Pack/alliance-shipyard-3",
+                    },
+                    neutralOverlays: null
+                );
+                Planet planet = CreatePlanet("kuat", _playerFactionId, 13, 25);
+                planet.IsColonized = true;
+                planet.EnergyCapacity = 20;
+                _game.AttachNode(
+                    new Building
+                    {
+                        InstanceID = "yard",
+                        OwnerInstanceID = _playerFactionId,
+                        BuildingType = BuildingType.Shipyard,
+                        ManufacturingStatus = ManufacturingStatus.Complete,
+                    },
+                    planet
+                );
+                planet.IsUnexploredView = unexplored;
+                planet.IsDestroyed = destroyed;
+
+                PlanetSectorWindowRenderData data = new PlanetSectorWindowProjector(() =>
+                    context
+                ).CreateRenderData(
+                    CreateSector(new GalaxyMapPlanet(_planetSector, planet, string.Empty)),
+                    null,
+                    PlanetIcon.None,
+                    null,
+                    PlanetIcon.None
+                );
+
+                Assert.IsNull(data.Planets.Single().ShipyardTexture);
+            }
+            finally
+            {
+                foreach (Texture2D texture in textures.Values)
+                    UnityEngine.Object.DestroyImmediate(texture);
+            }
+        }
+
+        [TestCase(null)]
+        [TestCase(_opposingFactionId)]
+        public void CreateRenderData_PlanetWithoutFactionShipyardOverlays_FallsBackToNeutralTheme(
+            string ownerFactionId
+        )
+        {
+            Dictionary<string, Texture2D> textures = new(StringComparer.Ordinal);
+            try
+            {
+                UIContext context = CreateShipyardOverlayContext(
+                    textures,
+                    playerOverlays: null,
+                    neutralOverlays: new PlanetShipyardOverlayTheme
+                    {
+                        Level1ImagePath = "Pack/neutral-shipyard-1",
+                        Level2ImagePath = "Pack/neutral-shipyard-2",
+                        Level3ImagePath = "Pack/neutral-shipyard-3",
+                    }
+                );
+                Planet planet = CreatePlanet("kuat", ownerFactionId, 13, 25);
+                planet.IsColonized = true;
+                planet.EnergyCapacity = 20;
+                for (int i = 0; i < 6; i++)
+                {
+                    _game.AttachNode(
+                        new Building
+                        {
+                            InstanceID = $"yard-{i}",
+                            OwnerInstanceID = ownerFactionId,
+                            BuildingType = BuildingType.Shipyard,
+                            ManufacturingStatus = ManufacturingStatus.Complete,
+                        },
+                        planet
+                    );
+                }
+
+                PlanetSectorWindowRenderData data = new PlanetSectorWindowProjector(() =>
+                    context
+                ).CreateRenderData(
+                    CreateSector(new GalaxyMapPlanet(_planetSector, planet, string.Empty)),
+                    null,
+                    PlanetIcon.None,
+                    null,
+                    PlanetIcon.None
+                );
+
+                Assert.AreSame(
+                    textures["Pack/neutral-shipyard-2"],
+                    data.Planets.Single().ShipyardTexture
+                );
+            }
+            finally
+            {
+                foreach (Texture2D texture in textures.Values)
+                    UnityEngine.Object.DestroyImmediate(texture);
+            }
+        }
+
+        [Test]
+        public void CreateRenderData_PartialShipyardOverlayConfig_FallsBackToLowerConfiguredTier()
+        {
+            Dictionary<string, Texture2D> textures = new(StringComparer.Ordinal);
+            try
+            {
+                UIContext context = CreateShipyardOverlayContext(
+                    textures,
+                    new PlanetShipyardOverlayTheme { Level1ImagePath = "Pack/alliance-shipyard-1" },
+                    neutralOverlays: null
+                );
+                Planet planet = CreatePlanet("kuat", _playerFactionId, 13, 25);
+                planet.IsColonized = true;
+                planet.EnergyCapacity = 20;
+                for (int i = 0; i < 10; i++)
+                {
+                    _game.AttachNode(
+                        new Building
+                        {
+                            InstanceID = $"yard-{i}",
+                            OwnerInstanceID = _playerFactionId,
+                            BuildingType = BuildingType.Shipyard,
+                            ManufacturingStatus = ManufacturingStatus.Complete,
+                        },
+                        planet
+                    );
+                }
+
+                PlanetSectorWindowRenderData data = new PlanetSectorWindowProjector(() =>
+                    context
+                ).CreateRenderData(
+                    CreateSector(new GalaxyMapPlanet(_planetSector, planet, string.Empty)),
+                    null,
+                    PlanetIcon.None,
+                    null,
+                    PlanetIcon.None
+                );
+
+                Assert.AreSame(
+                    textures["Pack/alliance-shipyard-1"],
+                    data.Planets.Single().ShipyardTexture
+                );
+            }
+            finally
+            {
+                foreach (Texture2D texture in textures.Values)
+                    UnityEngine.Object.DestroyImmediate(texture);
+            }
+        }
+
+        /// <summary>
+        /// Creates a UI context configured with faction and neutral shipyard overlay textures.
+        /// </summary>
+        /// <param name="textures">The dictionary tracking created test textures.</param>
+        /// <param name="playerOverlays">The player faction's shipyard overlay theme.</param>
+        /// <param name="neutralOverlays">The neutral theme's shipyard overlay theme.</param>
+        /// <returns>The configured UI context.</returns>
+        private UIContext CreateShipyardOverlayContext(
+            IDictionary<string, Texture2D> textures,
+            PlanetShipyardOverlayTheme playerOverlays,
+            PlanetShipyardOverlayTheme neutralOverlays
+        )
+        {
+            FactionThemes themes = new FactionThemes
+            {
+                new FactionTheme
+                {
+                    FactionInstanceID = "DEFAULT",
+                    PlanetOverlayTheme = new PlanetOverlayTheme
+                    {
+                        PlanetSectorShipyardOverlays = neutralOverlays,
+                    },
+                },
+                new FactionTheme
+                {
+                    FactionInstanceID = _playerFactionId,
+                    PlanetOverlayTheme = new PlanetOverlayTheme
+                    {
+                        PlanetSectorShipyardOverlays = playerOverlays,
+                    },
+                },
+                new FactionTheme
+                {
+                    FactionInstanceID = _opposingFactionId,
+                    PlanetOverlayTheme = new PlanetOverlayTheme(),
+                },
+            };
+            return new UIContext(
+                _game,
+                new FactionThemeLibrary(themes),
+                new Rebellion.Game.Encyclopedia.EncyclopediaCatalog(
+                    Array.Empty<Rebellion.Game.Encyclopedia.EncyclopediaEntry>()
+                ),
+                address =>
+                {
+                    if (!textures.TryGetValue(address, out Texture2D texture))
+                    {
+                        texture = new Texture2D(16, 16) { name = address };
+                        textures[address] = texture;
+                    }
+                    return texture;
+                }
+            );
+        }
+
         /// <summary>
         /// Creates planet.
         /// </summary>

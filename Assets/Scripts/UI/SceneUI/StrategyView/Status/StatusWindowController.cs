@@ -360,6 +360,13 @@ public sealed class StatusWindowController
         )
             return ResolveShipArtwork(uiContext, ship);
 
+        if (
+            info.Images.Count == 0
+            && info.ImageItems.Count == 1
+            && info.ImageItems[0] is Planet planet
+        )
+            return ResolvePlanetArtwork(uiContext, planet);
+
         List<Texture2D> textures = new List<Texture2D>();
         foreach (StatusWindowImage image in info.Images)
             textures.Add(uiContext.GetTexture(GetImageThemePath(theme, image)));
@@ -411,6 +418,31 @@ public sealed class StatusWindowController
         }
 
         return (textures.AsReadOnly(), new Vector2Int(hull.width, hull.height));
+    }
+
+    /// <summary>
+    /// Resolves a planet image and its active orbital shipyard overlay.
+    /// </summary>
+    /// <param name="uiContext">The current strategy presentation context.</param>
+    /// <param name="planet">The planet represented by the status window.</param>
+    /// <returns>The planet artwork stack and shared pixel size when layered.</returns>
+    private static (
+        IReadOnlyList<Texture2D> Textures,
+        Vector2Int? SharedPixelSize
+    ) ResolvePlanetArtwork(UIContext uiContext, Planet planet)
+    {
+        Texture2D planetTexture = uiContext.GetPlanetTexture(planet);
+        if (planetTexture == null)
+            return (Array.Empty<Texture2D>(), null);
+
+        Texture2D shipyardTexture = uiContext.GetPlanetShipyardOverlayTexture(planet);
+        if (shipyardTexture == null)
+            return (new[] { planetTexture }, null);
+
+        return (
+            new[] { planetTexture, shipyardTexture },
+            new Vector2Int(planetTexture.width, planetTexture.height)
+        );
     }
 
     /// <summary>

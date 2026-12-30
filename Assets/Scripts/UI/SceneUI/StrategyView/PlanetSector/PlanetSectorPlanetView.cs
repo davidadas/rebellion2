@@ -34,6 +34,9 @@ public sealed class PlanetSectorPlanetView
     private RawImage planetImage;
 
     [SerializeField]
+    private RawImage shipyardImage;
+
+    [SerializeField]
     private RawImage galacticInformationImage;
 
     [SerializeField]
@@ -180,6 +183,8 @@ public sealed class PlanetSectorPlanetView
 
         RenderGalacticInformationMarker(data.GalacticInformationTexture, planetTemplate);
         SetImage(planetImage, data.PlanetTexture);
+        SetImage(shipyardImage, data.ShipyardTexture);
+        shipyardImage.raycastTarget = false;
         SetImage(uprisingImage, data.UprisingTexture);
         uprisingImage.raycastTarget = false;
         RenderIcon(
@@ -1032,6 +1037,8 @@ public sealed class PlanetSectorPlanetView
             throw new MissingReferenceException($"{name}/HitAreaImage is missing.");
         if (planetImage == null)
             throw new MissingReferenceException($"{name}/PlanetImage is missing.");
+        if (shipyardImage == null)
+            throw new MissingReferenceException($"{name}/ShipyardImage is missing.");
         if (galacticInformationImage == null)
             throw new MissingReferenceException($"{name}/GalacticInformationImage is missing.");
         if (uprisingImage == null)

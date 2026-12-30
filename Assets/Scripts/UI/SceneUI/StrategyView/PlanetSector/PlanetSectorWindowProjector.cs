@@ -336,7 +336,8 @@ internal sealed class PlanetSectorWindowProjector
             showPlanetDetails
                 ? CreateSupportBar(uiContext, planet, popularSupport)
                 : CreateHiddenBar(),
-            galacticInformationTexture
+            galacticInformationTexture,
+            showPlanetDetails ? uiContext.GetPlanetShipyardOverlayTexture(planet) : null
         );
     }
 

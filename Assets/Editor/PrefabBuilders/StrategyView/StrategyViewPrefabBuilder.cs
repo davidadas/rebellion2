@@ -7881,6 +7881,16 @@ public static class StrategyViewPrefabBuilder
             GameplayArtworkLayout.PlanetIconSize,
             GameplayArtworkLayout.PlanetIconSize
         );
+        RawImage shipyard = CreateRawImage(
+            "ShipyardImage",
+            root.transform,
+            PreviewTheme?.PlanetOverlayTheme?.PlanetSectorShipyardOverlays?.Level1ImagePath,
+            10,
+            1,
+            GameplayArtworkLayout.PlanetIconSize,
+            GameplayArtworkLayout.PlanetIconSize
+        );
+        shipyard.raycastTarget = false;
         RawImage uprising = CreateRawImage(
             "UprisingImage",
             root.transform,
@@ -8000,6 +8010,7 @@ public static class StrategyViewPrefabBuilder
         AssignReference(planetView, "hitAreaImage", hitArea);
         AssignReference(planetView, "galacticInformationImage", galacticInformation);
         AssignReference(planetView, "planetImage", planet);
+        AssignReference(planetView, "shipyardImage", shipyard);
         AssignReference(planetView, "uprisingImage", uprising);
         AssignReference(planetView, "facilityImage", facility);
         AssignReference(planetView, "defenseImage", defense);

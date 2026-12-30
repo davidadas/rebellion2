@@ -369,6 +369,46 @@ public sealed class UIContext
     }
 
     /// <summary>
+    /// Resolves the tiered orbital shipyard overlay texture for a planet.
+    /// </summary>
+    /// <param name="planet">The planet to represent.</param>
+    /// <returns>The resolved overlay texture, or <see langword="null"/>.</returns>
+    public Texture2D GetPlanetShipyardOverlayTexture(Planet planet)
+    {
+        if (planet?.IsDestroyed != false || planet.IsUnexploredView)
+            return null;
+
+        int shipyardCount = planet.GetBuildingTypeCount(BuildingType.Shipyard);
+        if (shipyardCount <= 0)
+            return null;
+
+        string path = null;
+        if (
+            !string.IsNullOrEmpty(planet.OwnerInstanceID)
+            && themeLibrary.TryGetTheme(planet.OwnerInstanceID, out FactionTheme ownerTheme)
+        )
+        {
+            path =
+                ownerTheme?.PlanetOverlayTheme?.PlanetSectorShipyardOverlays?.GetImagePathForCount(
+                    shipyardCount
+                );
+        }
+
+        if (
+            string.IsNullOrWhiteSpace(path)
+            && themeLibrary.TryGetTheme(null, out FactionTheme neutralTheme)
+        )
+        {
+            path =
+                neutralTheme?.PlanetOverlayTheme?.PlanetSectorShipyardOverlays?.GetImagePathForCount(
+                    shipyardCount
+                );
+        }
+
+        return GetSmoothTexture(path);
+    }
+
+    /// <summary>
     /// Gets all configured non-default faction themes in load order.
     /// </summary>
     /// <returns>An isolated list of faction themes.</returns>

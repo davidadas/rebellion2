@@ -796,6 +796,16 @@ public sealed class ContentEditorSectorPreview
         Color factionColor = theme?.GetPrimaryColor() ?? Color.white;
         PlanetOverlayTheme overlays = theme?.PlanetOverlayTheme;
         PlanetOverlayIcons factionIcons = hasOwner ? overlays?.PlanetOverlayIcons : null;
+        PlanetShipyardOverlayTheme shipyardOverlays = overlays?.PlanetSectorShipyardOverlays;
+        string shipyardPath =
+            destroyedPlanetTexture != null || shipyardOverlays == null
+                ? null
+                : (index % 3) switch
+                {
+                    0 => shipyardOverlays.Level1ImagePath,
+                    1 => shipyardOverlays.Level2ImagePath,
+                    _ => shipyardOverlays.Level3ImagePath,
+                };
         return new PlanetSectorPlanetRenderData(
             planetIndex: index,
             galaxyOffset: new Vector2Int(planet.X - sector.X, planet.Y - sector.Y),
@@ -863,7 +873,8 @@ public sealed class ContentEditorSectorPreview
                 Color.clear,
                 factionColor,
                 "Popular Support 0/100"
-            )
+            ),
+            shipyardTexture: LoadSmoothTexture(assets, shipyardPath)
         );
     }
 

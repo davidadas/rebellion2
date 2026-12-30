@@ -24,6 +24,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.PlanetSector
         private Texture2D _normalTexture;
         private Texture2D _planetTexture;
         private Texture2D _pressedTexture;
+        private Texture2D _shipyardTexture;
         private Texture2D _uprisingTexture;
         private GameObject _rootObject;
         private PlanetSectorPlanetView _view;
@@ -44,6 +45,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.PlanetSector
                 _galacticInformationTexturePixelSize
             );
             _headquartersTexture = new Texture2D(16, 16);
+            _shipyardTexture = new Texture2D(37, 37);
             _uprisingTexture = new Texture2D(167, 167);
             UIComponentTestHelper.InvokeLifecycle(_view, "Awake");
             Canvas.ForceUpdateCanvases();
@@ -60,6 +62,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.PlanetSector
             UnityEngine.Object.DestroyImmediate(_pressedTexture);
             UnityEngine.Object.DestroyImmediate(_normalTexture);
             UnityEngine.Object.DestroyImmediate(_planetTexture);
+            UnityEngine.Object.DestroyImmediate(_shipyardTexture);
             UnityEngine.Object.DestroyImmediate(_uprisingTexture);
             UnityEngine.Object.DestroyImmediate(_rootObject);
         }
@@ -588,6 +591,43 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.PlanetSector
             );
         }
 
+        [Test]
+        public void Render_ShipyardOverlay_RendersBetweenPlanetAndUprisingWithoutRaycast()
+        {
+            _view.Render(CreateData(shipyardTexture: _shipyardTexture), Vector2Int.zero);
+
+            RawImage planetImage = GetField<RawImage>("planetImage");
+            RawImage shipyardImage = GetField<RawImage>("shipyardImage");
+            RawImage uprisingImage = GetField<RawImage>("uprisingImage");
+            Assert.IsTrue(shipyardImage.gameObject.activeSelf);
+            Assert.AreSame(_shipyardTexture, shipyardImage.texture);
+            Assert.IsFalse(shipyardImage.raycastTarget);
+            Assert.AreEqual(
+                GetSourceRect(planetImage.transform),
+                GetSourceRect(shipyardImage.transform)
+            );
+            Assert.Greater(
+                shipyardImage.transform.GetSiblingIndex(),
+                planetImage.transform.GetSiblingIndex()
+            );
+            Assert.Less(
+                shipyardImage.transform.GetSiblingIndex(),
+                uprisingImage.transform.GetSiblingIndex()
+            );
+        }
+
+        [Test]
+        public void Render_NullShipyardOverlay_HidesShipyardImage()
+        {
+            _view.Render(CreateData(shipyardTexture: _shipyardTexture), Vector2Int.zero);
+
+            _view.Render(CreateData(shipyardTexture: null), Vector2Int.zero);
+
+            RawImage shipyardImage = GetField<RawImage>("shipyardImage");
+            Assert.IsFalse(shipyardImage.gameObject.activeSelf);
+            Assert.IsNull(shipyardImage.texture);
+        }
+
         /// <summary>
         /// Creates data.
         /// </summary>
@@ -598,6 +638,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.PlanetSector
         /// <param name="supportBar">The support bar.</param>
         /// <param name="galacticInformationTexture">The active filter marker texture.</param>
         /// <param name="showDefense">Whether to show a defense icon.</param>
+        /// <param name="shipyardTexture">The orbital shipyard overlay texture.</param>
         /// <returns>The created data.</returns>
         private PlanetSectorPlanetRenderData CreateData(
             PlanetIcon selectedIcon = PlanetIcon.None,
@@ -606,7 +647,8 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.PlanetSector
             PlanetSectorBarRenderData rawBar = null,
             PlanetSectorBarRenderData supportBar = null,
             Texture2D galacticInformationTexture = null,
-            bool showDefense = false
+            bool showDefense = false,
+            Texture2D shipyardTexture = null
         )
         {
             return new PlanetSectorPlanetRenderData(
@@ -630,7 +672,8 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.PlanetSector
                 energyBar ?? CreateSegmentedBar(true, 4, 2),
                 rawBar ?? CreateSegmentedBar(true, 4, 2),
                 supportBar ?? CreateContinuousBar(true, 0.5f),
-                galacticInformationTexture
+                galacticInformationTexture,
+                shipyardTexture
             );
         }
 

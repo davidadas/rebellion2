@@ -300,6 +300,107 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Status
             }
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void RenderWindow_PlanetShipyardOverlay_LayersOverlayWithSharedPixelSize(
+            bool hasShipyards
+        )
+        {
+            Texture2D planetTexture = new Texture2D(120, 120);
+            Texture2D shipyardTexture = new Texture2D(833, 833);
+            try
+            {
+                GameRoot game = TestGame.Create(TestConfig.Create());
+                game.GetFactions()
+                    .Add(new Faction { InstanceID = _playerFactionId, DisplayName = "Player" });
+                game.Summary.PlayerFactionID = _playerFactionId;
+                game.SetFactionController(_playerFactionId, "PLAYER1", PlayerControllerType.Human);
+                FactionThemes themes = new FactionThemes
+                {
+                    new FactionTheme
+                    {
+                        FactionInstanceID = "DEFAULT",
+                        PlanetOverlayTheme = new PlanetOverlayTheme(),
+                    },
+                    new FactionTheme
+                    {
+                        FactionInstanceID = _playerFactionId,
+                        PlanetOverlayTheme = new PlanetOverlayTheme
+                        {
+                            PlanetSectorShipyardOverlays = new PlanetShipyardOverlayTheme
+                            {
+                                Level1ImagePath = "shipyard-level-1",
+                            },
+                        },
+                    },
+                };
+                _uiContext = new UIContext(
+                    game,
+                    new FactionThemeLibrary(themes),
+                    new EncyclopediaCatalog(Array.Empty<EncyclopediaEntry>()),
+                    address =>
+                        address switch
+                        {
+                            "planet-icon" => planetTexture,
+                            "shipyard-level-1" => shipyardTexture,
+                            _ => null,
+                        }
+                );
+                Planet planet = new Planet
+                {
+                    InstanceID = "kuat",
+                    DisplayName = "Kuat",
+                    OwnerInstanceID = _playerFactionId,
+                    IsColonized = true,
+                    EnergyCapacity = 10,
+                    PlanetIconPath = "planet-icon",
+                };
+                if (hasShipyards)
+                {
+                    game.AttachNode(
+                        new Building
+                        {
+                            InstanceID = "yard-1",
+                            OwnerInstanceID = _playerFactionId,
+                            BuildingType = BuildingType.Shipyard,
+                            ManufacturingStatus = ManufacturingStatus.Complete,
+                        },
+                        planet
+                    );
+                }
+
+                _controller.Open(new StrategyStatusTarget(null, planet));
+                UIWindow window = _windowManager.Windows.Single();
+                _windowManager.TryGetWindowView(window, out StatusWindowView view);
+                UIComponentTestHelper.InvokeLifecycle(view, "Awake");
+                _controller.RenderWindow(view, window);
+
+                RawImage[] layers = view.GetComponentsInChildren<RawImage>()
+                    .Where(image =>
+                        image.name.StartsWith("StatusImage", StringComparison.Ordinal)
+                        && image.name != "StatusImageTemplate"
+                    )
+                    .ToArray();
+                Texture2D[] expected = hasShipyards
+                    ? new[] { planetTexture, shipyardTexture }
+                    : new[] { planetTexture };
+                CollectionAssert.AreEqual(expected, layers.Select(layer => layer.texture));
+                RectInt bounds = UILayout.GetFittedImageRect(
+                    new Vector2Int(planetTexture.width, planetTexture.height),
+                    view.LayoutRegions[nameof(StatusWindowLayout.ImageArea)].Bounds
+                );
+                Assert.That(
+                    layers.Select(layer => UILayout.GetSourceRect(layer.rectTransform)),
+                    Is.All.EqualTo(bounds)
+                );
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(shipyardTexture);
+                UnityEngine.Object.DestroyImmediate(planetTexture);
+            }
+        }
+
         [Test]
         public void ManufacturingSourceRequest_BuildingItem_RoutesCurrentProducerAndWindowPosition()
         {

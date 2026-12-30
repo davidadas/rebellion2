@@ -940,6 +940,12 @@ internal static class ContentEditorContentSections
             "Strategy view" or "Advisor" => false,
             "Missions" or MissionCreateCategory or "Messages" => false,
             "Planet sector" => field.Group == nameof(FactionTheme.StrategyBookmarkIcons)
+                || field
+                    .XmlElement.Ancestors()
+                    .Any(element =>
+                        element.Name.LocalName
+                        == nameof(PlanetOverlayTheme.PlanetSectorShipyardOverlays)
+                    )
                 || (
                     field.XmlElement.Parent?.Parent?.Name.LocalName
                         == nameof(PlanetOverlayTheme.PlanetOverlayIcons)
@@ -1279,7 +1285,9 @@ internal static class ContentEditorContentSections
                 field
                     .XmlElement.Ancestors()
                     .Any(element =>
-                        element.Name.LocalName == nameof(PlanetOverlayTheme.PlanetOverlayIcons)
+                        element.Name.LocalName
+                            is nameof(PlanetOverlayTheme.PlanetOverlayIcons)
+                                or nameof(PlanetOverlayTheme.PlanetSectorShipyardOverlays)
                     )
                 || field.MemberName
                     is nameof(PlanetOverlayTheme.PlanetSectorHeadquartersImagePath)
@@ -1448,6 +1456,15 @@ internal static class ContentEditorContentSections
             .FirstOrDefault(element => element.Parent?.Name.LocalName == "PlanetOverlayIcons");
         if (overlay != null)
             return ContentPackEditorField.FormatName(overlay.Name.LocalName) + " overlay";
+        if (
+            field
+                .XmlElement.Ancestors()
+                .Any(element =>
+                    element.Name.LocalName
+                    == nameof(PlanetOverlayTheme.PlanetSectorShipyardOverlays)
+                )
+        )
+            return "Shipyard overlay";
         if (field.XmlElement.Ancestors().Any(element => element.Name.LocalName == "UnitTileIcons"))
             return field.MemberName switch
             {
