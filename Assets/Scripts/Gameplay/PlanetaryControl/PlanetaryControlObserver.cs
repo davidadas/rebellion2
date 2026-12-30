@@ -645,21 +645,18 @@ namespace Rebellion.Gameplay
         {
             foreach (Planet planet in recipients)
             {
-                Faction previousController = _queries.GetPlanetOwner(planet);
                 PlanetSupportChangedResult supportChange = _commands.ChangePopularSupport(
                     planet,
                     beneficiary,
                     shift
                 );
-                if (supportChange != null)
-                    results.Add(supportChange);
-                Faction controller = _queries.GetPlanetController(planet);
-                if (previousController?.InstanceID == controller?.InstanceID)
+                if (supportChange == null)
                     continue;
 
+                results.Add(supportChange);
                 PlanetOwnershipChangedResult reaction = _commands.ChangePlanetOwner(
                     planet,
-                    controller
+                    _queries.GetPlanetController(planet)
                 );
                 if (reaction == null)
                     continue;

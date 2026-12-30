@@ -177,6 +177,21 @@ namespace Rebellion.Tests.Gameplay
             _observer.Dispose();
         }
 
+        [Test]
+        public void HandleResults_CapitalBonusAtFullSupport_DoesNotTransferNeutralPlanet()
+        {
+            ConfigureFixedCapital();
+            _targetPlanet.SetFullPopularSupport(_rebels.InstanceID);
+            _empirePlanet.SetFullPopularSupport(_rebels.InstanceID);
+
+            List<GameResult> results = _observer.HandleResults(
+                new[] { _commands.TransferPlanet(_empirePlanet, _rebels) }
+            );
+
+            Assert.IsNull(_targetPlanet.OwnerInstanceID);
+            Assert.IsEmpty(results.OfType<PlanetOwnershipChangedResult>());
+        }
+
         [TestCase("empire", "rebels", 99, 16)]
         [TestCase("empire", "rebels", 100, 0)]
         [TestCase("rebels", "empire", 89, 26)]
