@@ -36,10 +36,8 @@ namespace Rebellion.Gameplay.Scripting
                 )
             )
                 return false;
-            foreach (var pair in definition.Filters)
+            foreach (var pair in definition.ActiveFilters)
             {
-                if (pair.Value is string text && string.IsNullOrWhiteSpace(text))
-                    continue;
                 var filter = definition.Contract.Filters[pair.Key];
                 object actual = filter.Property.GetValue(result);
                 if (actual is IGameEntity entity)

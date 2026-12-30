@@ -37,7 +37,14 @@ namespace Rebellion.Game.Scripting
                     ? contract
                     : throw new InvalidOperationException($"Unknown result '{value}'.");
         }
-        IEnumerable<KeyValuePair<string, object>> IXmlAttributeRecord.Attributes => Filters;
+        IEnumerable<KeyValuePair<string, object>> IXmlAttributeRecord.Attributes => ActiveFilters;
+
+        [PersistableIgnore]
+        internal IEnumerable<KeyValuePair<string, object>> ActiveFilters =>
+            Filters.Where(pair =>
+                pair.Value != null
+                && !(pair.Value is string text && string.IsNullOrWhiteSpace(text))
+            );
 
         /// <summary>
         /// Creates an empty subscription for XML deserialization.
