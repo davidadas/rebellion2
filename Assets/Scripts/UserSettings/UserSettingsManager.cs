@@ -685,7 +685,7 @@ public sealed class UserSettingsManager
             packVersion: packVersion,
             modProjectFolders: selection.GetModProjectFolders(packID, packVersion)
         );
-        if (ids != null && ids.Except(remaining.FileResolver.Mods.Select(mod => mod.ID)).Any())
+        if (ids?.Except(remaining.FileResolver.Mods.Select(mod => mod.ID)).Any() == true)
             return;
         if (!remaining.Scenarios.Any(scenario => scenario.ID == selection.ActiveScenarioID))
             selection.ActiveScenarioID = remaining.Scenario.ID;
