@@ -112,7 +112,7 @@ namespace Rebellion.Gameplay
         private GameEventTickProcessor _gameEvents;
         private GameRoot _game;
         private ITickProcessor _jedi;
-        private ITickProcessor _maintenance;
+        private MaintenanceTickProcessor _maintenance;
         private ManufacturingCommands _manufacturingCommands;
         private ManufacturingTickProcessor _manufacturing;
         private ITickProcessor _messages;
@@ -129,7 +129,7 @@ namespace Rebellion.Gameplay
         private SpaceCombatAftermath _spaceCombatAftermath;
         private SpaceCombatTickProcessor _spaceCombat;
         private BlockadeTransitionResolver _blockadeTransitionResolver;
-        private ITickProcessor _uprising;
+        private UprisingTickProcessor _uprising;
         private bool _tickInProgress;
         private TickExecutionState _tickState;
 
@@ -333,7 +333,10 @@ namespace Rebellion.Gameplay
             _advisorAutomation.ProcessTick(_game);
             yield return null;
 
-            ProcessResults(_maintenance.ProcessTick(_game));
+            foreach (
+                IReadOnlyList<GameResult> losses in _maintenance.ProcessTickIncrementally(_game)
+            )
+                ProcessResults(losses);
             ProcessResults(_recovery.ProcessTick(_game));
             ProcessResults(_captive.ProcessTick(_game));
             yield return null;
@@ -399,7 +402,10 @@ namespace Rebellion.Gameplay
             ProcessResults(aiResults);
 
             ProcessResults(_planetaryControl.ProcessTick(_game));
-            ProcessResults(_uprising.ProcessTick(_game));
+            foreach (
+                IReadOnlyList<GameResult> incidents in _uprising.ProcessTickIncrementally(_game)
+            )
+                ProcessResults(incidents);
 
             ProcessResults(_research.ProcessTick(_game));
             ProcessResults(_jedi.ProcessTick(_game));

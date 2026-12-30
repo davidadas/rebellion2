@@ -287,6 +287,82 @@ namespace Rebellion.Tests.Gameplay
             );
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Connect_TwoGarrisonsWithdrawnTogether_KeepsLoyalNeighborUnderRebelControl(
+            bool capitalFirst
+        )
+        {
+            ConfigureFixedCapital();
+            _game.Config.SupportShift.GarrisonRemovalSupportShift = 10;
+            _game.ChangeOwnership(_targetPlanet, _rebels.InstanceID);
+            _targetPlanet.SetPopularSupport(_rebels.InstanceID, 90);
+            _targetPlanet.SetPopularSupport(_empire.InstanceID, 10);
+            _game.ChangeOwnership(_empirePlanet, _rebels.InstanceID);
+            _empirePlanet.SetFullPopularSupport(_empire.InstanceID);
+            Planet other = new Planet
+            {
+                InstanceID = "other",
+                OwnerInstanceID = _rebels.InstanceID,
+                IsColonized = true,
+            };
+            _game.AttachNode(other, _targetPlanet.GetParentOfType<PlanetSector>());
+            other.SetFullPopularSupport(_empire.InstanceID);
+            GameResultBus bus = new();
+            _observer.Connect(bus);
+
+            bus.Publish(
+                new[]
+                {
+                    new PlanetGarrisonChangedResult
+                    {
+                        Planet = capitalFirst ? _empirePlanet : other,
+                    },
+                    new PlanetGarrisonChangedResult
+                    {
+                        Planet = capitalFirst ? other : _empirePlanet,
+                    },
+                }
+            );
+
+            Assert.AreEqual(30, _targetPlanet.GetPopularSupport(_empire.InstanceID));
+            Assert.AreEqual(_rebels.InstanceID, _targetPlanet.OwnerInstanceID);
+        }
+
+        [TestCase(89, 27)]
+        [TestCase(90, 21)]
+        [TestCase(100, 10)]
+        public void Connect_SectorShiftCapturesCapital_ChecksNeighborWhenCapitalChangesHands(
+            int rebelSupport,
+            int expectedEmpireSupport
+        )
+        {
+            ConfigureFixedCapital();
+            _game.Config.SupportShift.GarrisonRemovalSupportShift = 10;
+            _game.Config.SupportShift.ControlChangeSupportShift = 1;
+            _game.ChangeOwnership(_targetPlanet, _rebels.InstanceID);
+            _targetPlanet.SetFullPopularSupport(_empire.InstanceID);
+            _game.ChangeOwnership(_empirePlanet, null);
+            _empirePlanet.SetPopularSupport(_rebels.InstanceID, 48);
+            _empirePlanet.SetPopularSupport(_empire.InstanceID, 52);
+            Planet neighbor = new Planet
+            {
+                InstanceID = "neighbor",
+                OwnerInstanceID = _rebels.InstanceID,
+                IsColonized = true,
+            };
+            _game.AttachNode(neighbor, _targetPlanet.GetParentOfType<PlanetSector>());
+            neighbor.SetPopularSupport(_rebels.InstanceID, rebelSupport);
+            neighbor.SetPopularSupport(_empire.InstanceID, 100 - rebelSupport);
+            GameResultBus bus = new();
+            _observer.Connect(bus);
+
+            bus.Publish(new PlanetGarrisonChangedResult { Planet = _targetPlanet });
+
+            Assert.AreEqual(_empire.InstanceID, _empirePlanet.OwnerInstanceID);
+            Assert.AreEqual(expectedEmpireSupport, neighbor.GetPopularSupport(_empire.InstanceID));
+        }
+
         [TestCase(true)]
         [TestCase(false)]
         public void HandleResults_MobileHeadquartersOrDisabledBonus_DoesNotShiftSupport(bool mobile)

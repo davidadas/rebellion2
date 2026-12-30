@@ -235,6 +235,75 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsTrue(_tick.IsSettled);
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ProcessTick_BothFactionsLoseGarrisons_SettlesEachLossBeforeTheNext(
+            bool uprising
+        )
+        {
+            _game.Config.SupportShift.GarrisonRemovalSupportShift = 10;
+            _game.Config.SupportShift.ControlChangeSupportShift = 1;
+            _game.Config.SupportShift.OwnershipTransferThreshold = 60;
+            _game.Summary.VictoryCondition = GameVictoryCondition.Conquest;
+            Faction first = new() { InstanceID = "first" };
+            Faction second = new() { InstanceID = "second" };
+            _game.GetFactions().AddRange(new[] { first, second });
+            first.Settings.FixedCapitalSupportShift = 10;
+            first.Settings.FixedCapitalOpposingSupportLimit = 100;
+            second.Settings.FixedCapitalSupportShift = 5;
+            second.Settings.FixedCapitalOpposingSupportLimit = 90;
+            second.HQInstanceID = "capital";
+            PlanetSector sector = new() { InstanceID = "sector" };
+            _game.AttachNode(sector, _game.Galaxy);
+            Planet capital = AddGarrisonedPlanet(sector, first, "capital");
+            Planet other = AddGarrisonedPlanet(sector, second, "other");
+            Planet neighbor = new()
+            {
+                InstanceID = "neighbor",
+                OwnerInstanceID = first.InstanceID,
+                IsColonized = true,
+            };
+            _game.AttachNode(neighbor, sector);
+            capital.SetPopularSupport(first.InstanceID, 55);
+            capital.SetPopularSupport(second.InstanceID, 45);
+            other.SetPopularSupport(first.InstanceID, 41);
+            other.SetPopularSupport(second.InstanceID, 59);
+            neighbor.SetPopularSupport(first.InstanceID, 74);
+            neighbor.SetPopularSupport(second.InstanceID, 26);
+            if (uprising)
+            {
+                _game.Config.Uprising.PrimaryConsequenceTable.Clear();
+                _game.Config.Uprising.PrimaryConsequenceTable.Add(int.MinValue, 2);
+                _game.Config.Uprising.SecondaryConsequenceTable.Clear();
+                foreach (Planet planet in new[] { capital, other })
+                {
+                    planet.BeginUprising();
+                    planet.NextUprisingIncidentTick = 1;
+                    planet.NextUprisingSupportDriftTick = 10;
+                }
+            }
+            else
+            {
+                first.NextMaintenanceAutoscrapTick = 1;
+                second.NextMaintenanceAutoscrapTick = 1;
+            }
+
+            List<Planet> departures = new();
+            using IDisposable observation = _session.Results.Subscribe<PlanetGarrisonChangedResult>(
+                losses =>
+                {
+                    // Fail before opposing garrison losses can cause a repeating support cycle.
+                    Assert.That(losses, Has.Count.EqualTo(1));
+                    departures.Add(losses[0].Planet);
+                }
+            );
+
+            _tick.ProcessTick();
+
+            CollectionAssert.AreEqual(new[] { capital, other }, departures);
+            Assert.AreEqual(28, capital.GetPopularSupport(first.InstanceID));
+        }
+
         [Test]
         public void ProcessTick_OpposingDiplomacyCompletesOnSameTick_DoesNotReverseFirstControlChange()
         {
@@ -1400,6 +1469,35 @@ namespace Rebellion.Tests.Gameplay
             _game.AttachNode(fleet, planet);
             _game.AttachNode(ship, fleet);
             return fleet;
+        }
+
+        /// <summary>
+        /// Adds a populated planet controlled by one completed regiment.
+        /// </summary>
+        /// <param name="sector">Sector containing the planet.</param>
+        /// <param name="owner">Faction holding the garrison.</param>
+        /// <param name="id">Planet instance identifier.</param>
+        /// <returns>The garrisoned planet.</returns>
+        private Planet AddGarrisonedPlanet(PlanetSector sector, Faction owner, string id)
+        {
+            Planet planet = new()
+            {
+                InstanceID = id,
+                OwnerInstanceID = owner.InstanceID,
+                IsColonized = true,
+            };
+            _game.AttachNode(planet, sector);
+            _game.AttachNode(
+                new Regiment
+                {
+                    InstanceID = id + "-regiment",
+                    OwnerInstanceID = owner.InstanceID,
+                    ManufacturingStatus = ManufacturingStatus.Complete,
+                    MaintenanceCost = 1,
+                },
+                planet
+            );
+            return planet;
         }
 
         /// <summary>
