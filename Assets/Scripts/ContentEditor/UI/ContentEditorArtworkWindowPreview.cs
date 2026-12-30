@@ -1037,11 +1037,12 @@ public sealed class ContentEditorArtworkWindowPreview
         {
             foreach (var scroll in window.GetComponentsInChildren<ScrollRect>(true))
             {
+                // The Finder tab strip inherits the editor's scroll area outside the preview.
                 var area = scroll.GetComponentInParent<ScrollAreaView>(true);
-                // Finder's tab strip can scroll when it overflows. Its tabs are authored buttons.
-                if (area == null && scroll.GetComponentInParent<TMP_Dropdown>(true) == null)
-                    continue;
-                SuspendListInput(area != null ? area.gameObject : scroll.gameObject);
+                if (area && area.transform.IsChildOf(window))
+                    SuspendListInput(area.gameObject);
+                else if (scroll.GetComponentInParent<TMP_Dropdown>(true) != null)
+                    SuspendListInput(scroll.gameObject);
             }
             if (window.TryGetComponent(out FacilityWindowView facility))
                 SuspendListInput(

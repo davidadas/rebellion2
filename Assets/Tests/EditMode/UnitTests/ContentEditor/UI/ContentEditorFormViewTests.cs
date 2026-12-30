@@ -7479,6 +7479,32 @@ namespace Rebellion.Tests.ContentEditor.UI
             );
         }
 
+        [TestCase("systems")]
+        [TestCase("fleets")]
+        [TestCase("ships")]
+        [TestCase("troops")]
+        [TestCase("officers")]
+        [TestCase("special forces")]
+        public void Render_FinderPage_KeepsTheElementPickerClickable(string subject)
+        {
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(
+                navigation
+                    .Find("interfaces")
+                    .Children.Single(node => node.Caption == $"Finder window ({subject})")
+            );
+            Canvas.ForceUpdateCanvases();
+
+            Graphic picker = GetInterfaceElementPicker().targetGraphic;
+            RectTransform rect = picker.rectTransform;
+            Vector2 center = RectTransformUtility.WorldToScreenPoint(
+                null,
+                rect.TransformPoint(rect.rect.center)
+            );
+            Assert.That(picker.Raycast(center, null), Is.True);
+        }
+
         [TestCase("systems", false, 5, 1)]
         [TestCase("fleets", false, 3, 1)]
         [TestCase("ships", false, 3, 1)]
