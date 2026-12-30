@@ -56,6 +56,51 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
+        /// Checks whether the last report still puts a unit or its carrier en route.
+        /// </summary>
+        /// <param name="faction">The faction holding the report.</param>
+        /// <param name="planet">The location checked by the mission.</param>
+        /// <param name="entityId">The selected target's instance ID.</param>
+        /// <returns>True if the report predicts an arrival after the current tick.</returns>
+        internal bool HasPendingArrival(Faction faction, Planet planet, string entityId)
+        {
+            PlanetSnapshot snapshot = faction?.Fog.GetPlanetSnapshot(planet.InstanceID);
+            if (snapshot == null)
+                return false;
+
+            // Stored reports have child lists but no parent links after a save is loaded.
+            bool ContainsIncomingTarget(ISceneNode node, bool inTransit)
+            {
+                if (
+                    node is IMovable
+                    {
+                        Movement: { IsObservation: true, ObservedAtTick: not null } movement
+                    }
+                )
+                    inTransit |= !movement.HasObservedArrival(_game.CurrentTick);
+
+                if (node.InstanceID == entityId)
+                    return inTransit;
+                if (node is ContainerNode)
+                {
+                    foreach (ISceneNode child in node.GetChildren(includeDisabled: true))
+                        if (ContainsIncomingTarget(child, inTransit))
+                            return true;
+                }
+                return false;
+            }
+
+            bool IsIncoming(ISceneNode node) => ContainsIncomingTarget(node, false);
+            return snapshot.Officers.Exists(IsIncoming)
+                || snapshot.Regiments.Exists(IsIncoming)
+                || snapshot.SpecialForces.Exists(IsIncoming)
+                || snapshot.Starfighters.Exists(IsIncoming)
+                || snapshot.Buildings.Exists(IsIncoming)
+                || snapshot.Missions.Exists(IsIncoming)
+                || snapshot.Fleets.Exists(IsIncoming);
+        }
+
+        /// <summary>
         /// Determines whether a faction can observe current political changes on a planet.
         /// Core politics are public. Other planets require current ownership or fleet visibility.
         /// </summary>
@@ -128,6 +173,8 @@ namespace Rebellion.Gameplay
             GalaxyMap factionView = new GalaxyMap();
             IReadOnlyList<Faction> factions = _game.GetFactions();
             HashSet<string> projectedUnitIds = new(StringComparer.Ordinal);
+            List<(Planet View, bool Visible)> planets = new();
+            List<IMovable> reportedMovements = new();
 
             foreach (PlanetSector masterSector in _game.Galaxy.GetChildren<PlanetSector>())
             {
@@ -171,6 +218,7 @@ namespace Rebellion.Gameplay
                             masterPlanet,
                             faction,
                             planetSnapshot,
+                            reportedMovements,
                             ref activeMasterChildren
                         );
                     }
@@ -180,7 +228,13 @@ namespace Rebellion.Gameplay
                             planetSnapshot == null
                                 ? UnexploredPlanetView(masterPlanet)
                                 : BlankPlanetView(masterPlanet);
-                        ApplyKnownState(viewPlanet, masterPlanet, masterSector, planetSnapshot);
+                        ApplyKnownState(
+                            viewPlanet,
+                            masterPlanet,
+                            masterSector,
+                            planetSnapshot,
+                            reportedMovements
+                        );
                     }
 
                     if (masterPlanet.OwnerInstanceID != faction.InstanceID)
@@ -196,7 +250,7 @@ namespace Rebellion.Gameplay
                         projectedUnitIds
                     );
 
-                    AddObservedMissions(viewPlanet, planetSnapshot);
+                    AddObservedMissions(viewPlanet, planetSnapshot, reportedMovements);
 
                     foreach (
                         Mission mission in activeMasterChildren
@@ -217,12 +271,99 @@ namespace Rebellion.Gameplay
                     AttachDetachedChildrenToView(viewPlanet);
                     viewPlanet.SetParent(viewSector);
                     viewSector.AddChild(viewPlanet);
+                    planets.Add((viewPlanet, planetIsVisible));
                 }
 
                 factionView.AddChild(viewSector);
             }
 
+            ApplyObservedArrivals(reportedMovements, planets);
             return factionView;
+        }
+
+        /// <summary>
+        /// Projects dated arrivals on copied intelligence without advancing live units or stored reports.
+        /// </summary>
+        /// <param name="reportedMovements">Moving units collected while copying reports for this view.</param>
+        /// <param name="planets">Projected planets and their visibility when the view was built.</param>
+        private void ApplyObservedArrivals(
+            List<IMovable> reportedMovements,
+            List<(Planet View, bool Visible)> planets
+        )
+        {
+            Dictionary<string, (Planet View, bool Visible)> destinations = null;
+            List<(Planet Destination, IMovable Unit)> transfers = null;
+            foreach (IMovable unit in reportedMovements)
+            {
+                MovementState movement = unit.Movement;
+                if (movement?.HasObservedArrival(_game.CurrentTick) != true)
+                    continue;
+
+                unit.Movement = null;
+                if (
+                    unit is IManufacturable
+                    {
+                        ManufacturingStatus: ManufacturingStatus.Delivering
+                    } delivered
+                )
+                    delivered.ManufacturingStatus = ManufacturingStatus.Complete;
+
+                string destinationID =
+                    movement.NextLeg?.DestinationPlanetInstanceID
+                    ?? movement.DestinationPlanetInstanceID;
+                if (
+                    destinationID == null
+                    || unit.GetParent() is not Planet previous
+                    || previous.InstanceID == destinationID
+                )
+                    continue;
+
+                // Only a redirected arrival needs a lookup across completed planet views.
+                destinations ??= planets.ToDictionary(
+                    p => p.View.InstanceID,
+                    StringComparer.Ordinal
+                );
+                if (
+                    !destinations.TryGetValue(destinationID, out var destination)
+                    || destination.View.IsUnexploredView
+                )
+                    continue;
+
+                previous.RemoveChild(unit);
+                unit.SetParent(null);
+                if (!destination.Visible)
+                    (transfers ??= new()).Add((destination.View, unit));
+            }
+
+            if (transfers == null)
+                return;
+
+            // A redirected group can arrive together. Merge its reports once per destination.
+            foreach (var group in transfers.GroupBy(transfer => transfer.Destination))
+            {
+                Planet destination = group.Key;
+                HashSet<string> present = destination
+                    .GetChildren<ISceneNode>(recursive: true, includeDisabled: true)
+                    .Select(child => child.InstanceID)
+                    .ToHashSet(StringComparer.Ordinal);
+                List<ISceneNode> children = destination.GetChildren(includeDisabled: true).ToList();
+                foreach (var transfer in group)
+                {
+                    if (!present.Add(transfer.Unit.InstanceID))
+                        continue;
+                    children.Add(transfer.Unit);
+                    transfer.Unit.SetParent(destination);
+                }
+                destination.SetChildren(
+                    children.OfType<Fleet>(),
+                    children.OfType<Officer>(),
+                    children.OfType<Regiment>(),
+                    children.OfType<SpecialForces>(),
+                    children.OfType<Starfighter>(),
+                    children.OfType<Mission>(),
+                    children.OfType<Building>()
+                );
+            }
         }
 
         /// <summary>
@@ -248,7 +389,12 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="viewPlanet">The faction-view planet receiving mission copies.</param>
         /// <param name="snapshot">The latest intelligence snapshot, if any.</param>
-        private static void AddObservedMissions(Planet viewPlanet, PlanetSnapshot snapshot)
+        /// <param name="reportedMovements">Moving participants collected from copied missions.</param>
+        private static void AddObservedMissions(
+            Planet viewPlanet,
+            PlanetSnapshot snapshot,
+            List<IMovable> reportedMovements
+        )
         {
             if (snapshot == null)
                 return;
@@ -261,7 +407,10 @@ namespace Rebellion.Gameplay
                 )
                     continue;
 
-                Mission viewMission = FogOfWarRecorder.CopySnapshotForView(mission);
+                Mission viewMission = FogOfWarRecorder.CopySnapshotForView(
+                    mission,
+                    reportedMovements
+                );
                 viewMission.SetParent(viewPlanet);
                 viewPlanet.AddChild(viewMission);
             }
@@ -431,6 +580,7 @@ namespace Rebellion.Gameplay
         /// <param name="masterPlanet">The authoritative planet data source.</param>
         /// <param name="faction">The faction whose view is being built.</param>
         /// <param name="planetSnapshot">The prior snapshot for the planet, if any.</param>
+        /// <param name="reportedMovements">Moving units collected from intelligence that supplements live sightings.</param>
         /// <param name="activeMasterChildren">
         /// The active authoritative children already read for visibility, or null when the owner
         /// fast path did not need them.
@@ -440,6 +590,7 @@ namespace Rebellion.Gameplay
             Planet masterPlanet,
             Faction faction,
             PlanetSnapshot planetSnapshot,
+            List<IMovable> reportedMovements,
             ref IReadOnlyList<ISceneNode> activeMasterChildren
         )
         {
@@ -506,9 +657,15 @@ namespace Rebellion.Gameplay
             if (masterPlanet.OwnerInstanceID == faction.InstanceID)
                 viewPlanet.ManufacturingQueue = CopyLiveManufacturingQueue(masterPlanet);
             else
-                ApplyManufacturingIntelligence(viewPlanet, planetSnapshot);
+                ApplyManufacturingIntelligence(viewPlanet, planetSnapshot, reportedMovements);
 
-            ApplyIncomingFleetIntelligence(viewPlanet, planetSnapshot, faction);
+            ApplyIncomingFleetIntelligence(
+                viewPlanet,
+                masterPlanet,
+                planetSnapshot,
+                faction,
+                reportedMovements
+            );
         }
 
         /// <summary>
@@ -518,11 +675,13 @@ namespace Rebellion.Gameplay
         /// <param name="masterPlanet">The authoritative planet data source.</param>
         /// <param name="masterSector">The sector containing the planet.</param>
         /// <param name="planetSnapshot">The prior snapshot, or null for an unexplored world.</param>
+        /// <param name="reportedMovements">Moving units collected from detached reports.</param>
         private void ApplyKnownState(
             Planet viewPlanet,
             Planet masterPlanet,
             PlanetSector masterSector,
-            PlanetSnapshot planetSnapshot
+            PlanetSnapshot planetSnapshot,
+            List<IMovable> reportedMovements
         )
         {
             if (masterSector.SectorType == PlanetSectorType.Core)
@@ -551,14 +710,22 @@ namespace Rebellion.Gameplay
             viewPlanet.AllocatedEnergy = planetSnapshot.AllocatedEnergy;
             viewPlanet.NumRawResourceNodes = planetSnapshot.NumRawResourceNodes;
 
+            IEnumerable<T> CopyReports<T>(List<T> reports)
+                where T : class, ISceneNode =>
+                reports.Count == 0
+                    ? Array.Empty<T>()
+                    : reports.Select(unit =>
+                        FogOfWarRecorder.CopySnapshotForView(unit, reportedMovements)
+                    );
+
             viewPlanet.SetChildren(
-                planetSnapshot.Fleets.Select(FogOfWarRecorder.CopySnapshotForView),
-                planetSnapshot.Officers.Select(FogOfWarRecorder.CopySnapshotForView),
-                planetSnapshot.Regiments.Select(FogOfWarRecorder.CopySnapshotForView),
-                planetSnapshot.SpecialForces.Select(FogOfWarRecorder.CopySnapshotForView),
-                planetSnapshot.Starfighters.Select(FogOfWarRecorder.CopySnapshotForView),
+                CopyReports(planetSnapshot.Fleets),
+                CopyReports(planetSnapshot.Officers),
+                CopyReports(planetSnapshot.Regiments),
+                CopyReports(planetSnapshot.SpecialForces),
+                CopyReports(planetSnapshot.Starfighters),
                 viewPlanet.GetChildren<Mission>(includeDisabled: true),
-                planetSnapshot.Buildings.Select(FogOfWarRecorder.CopySnapshotForView)
+                CopyReports(planetSnapshot.Buildings)
             );
             ApplyManufacturingQueue(viewPlanet, planetSnapshot);
         }
@@ -567,16 +734,21 @@ namespace Rebellion.Gameplay
         /// Adds incoming enemy fleets revealed by espionage to an otherwise live planet view.
         /// </summary>
         /// <param name="viewPlanet">The faction-view planet receiving known incoming fleets.</param>
+        /// <param name="masterPlanet">The currently visible planet.</param>
         /// <param name="snapshot">The latest intelligence snapshot, if any.</param>
         /// <param name="faction">The faction whose view is being built.</param>
-        private static void ApplyIncomingFleetIntelligence(
+        /// <param name="reportedMovements">Incoming fleets and their moving passengers in this view.</param>
+        private void ApplyIncomingFleetIntelligence(
             Planet viewPlanet,
+            Planet masterPlanet,
             PlanetSnapshot snapshot,
-            Faction faction
+            Faction faction,
+            List<IMovable> reportedMovements
         )
         {
             if (
                 snapshot == null
+                || snapshot.Fleets.Count == 0
                 || (
                     !snapshot.HasIntelligence(PlanetIntelligenceCategory.CapitalShips)
                     && !snapshot.HasIntelligence(PlanetIntelligenceCategory.Fleets)
@@ -584,23 +756,28 @@ namespace Rebellion.Gameplay
             )
                 return;
 
+            HashSet<string> visible = null;
+            bool AlreadyVisible(ISceneNode unit)
+            {
+                visible ??= viewPlanet
+                    .GetChildren<ISceneNode>(recursive: true, includeDisabled: true)
+                    .Select(child => child.InstanceID)
+                    .ToHashSet(StringComparer.Ordinal);
+                return visible.Contains(unit.InstanceID);
+            }
+
             foreach (
-                Fleet fleet in snapshot.Fleets.Where(fleet =>
-                    fleet.Movement != null
-                    && viewPlanet
-                        .GetChildren<Fleet>(includeDisabled: true)
-                        .All(current => current.InstanceID != fleet.InstanceID)
+                Fleet fleet in FogOfWarRecorder.CopyIncomingFleetReports(
+                    masterPlanet,
+                    snapshot.Fleets,
+                    _game.CurrentTick,
+                    AlreadyVisible,
+                    reportedMovements
                 )
             )
             {
-                Fleet fleetCopy = FogOfWarRecorder.CopyObservedFleetForSnapshot(
-                    fleet,
-                    faction.InstanceID,
-                    includeManufacturing: true,
-                    includeInTransit: true
-                );
-                if (fleetCopy != null)
-                    viewPlanet.AddChild(fleetCopy);
+                if (!IsOwnedBy(fleet, faction))
+                    viewPlanet.AddChild(fleet);
             }
         }
 
@@ -625,18 +802,31 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="viewPlanet">The faction-view planet to update.</param>
         /// <param name="snapshot">The snapshot containing manufacturing intelligence.</param>
+        /// <param name="reportedMovements">Moving units copied from production reports.</param>
         private static void ApplyManufacturingIntelligence(
             Planet viewPlanet,
-            PlanetSnapshot snapshot
+            PlanetSnapshot snapshot,
+            List<IMovable> reportedMovements
         )
         {
             if (snapshot?.HasManufacturingIntelligence != true)
                 return;
 
-            FogOfWarRecorder.MergeManufacturingEntities(viewPlanet, snapshot.Regiments);
-            FogOfWarRecorder.MergeManufacturingEntities(viewPlanet, snapshot.SpecialForces);
-            FogOfWarRecorder.MergeManufacturingEntities(viewPlanet, snapshot.Buildings);
-            FogOfWarRecorder.MergeManufacturingEntities(viewPlanet, snapshot.Starfighters);
+            void Merge<T>(List<T> reports)
+                where T : class, IManufacturable
+            {
+                if (reports.Count > 0)
+                    FogOfWarRecorder.MergeManufacturingEntities(
+                        viewPlanet,
+                        reports,
+                        reportedMovements
+                    );
+            }
+
+            Merge(snapshot.Regiments);
+            Merge(snapshot.SpecialForces);
+            Merge(snapshot.Buildings);
+            Merge(snapshot.Starfighters);
             ApplyManufacturingQueue(viewPlanet, snapshot);
         }
 

@@ -1911,6 +1911,67 @@ namespace Rebellion.Tests.AI
             );
         }
 
+        [TestCase(10, true, 1, 4)]
+        [TestCase(11, true, 0, 3)]
+        [TestCase(13, true, 0, 1)]
+        [TestCase(14, false, 0, 0)]
+        public void TryGetOfficerMissionWindow_ObservedArrival_KeepsTargetUntilMissionEnds(
+            int tick,
+            bool expectedTarget,
+            int expectedArrival,
+            int expectedRemaining
+        )
+        {
+            GameRoot game = AITestSceneBuilder.CreateFleetPlanningGame(
+                out Faction empire,
+                out Faction rebels
+            );
+            PlanetSector sector = AITestSceneBuilder.AddSector(game, "sector");
+            Planet planet = AITestSceneBuilder.AddPlanet(game, sector, "home", empire.InstanceID);
+            Officer target = EntityFactory.CreateOfficer("spy", rebels.InstanceID);
+            EspionageMission mission = new()
+            {
+                InstanceID = "espionage",
+                OwnerInstanceID = rebels.InstanceID,
+                LocationInstanceID = planet.InstanceID,
+            };
+            game.AttachNode(mission, planet);
+            game.AttachNode(target, mission);
+            mission.Initiate(3);
+            target.Movement = TestMovement.Create(
+                transitTicks: 8,
+                ticksElapsed: 7,
+                destinationPlanetInstanceID: planet.InstanceID
+            );
+            new FogOfWarRecorder().RecordEspionageSnapshot(empire, planet, sector, 10);
+            target.Movement = null;
+            game.CurrentTick = tick;
+
+            GalaxyMap view = new FogOfWarQueries(game).BuildFactionView(empire);
+            Officer observed = view.GetChildren<Officer>(recursive: true)
+                .Single(officer => officer.InstanceID == target.InstanceID);
+            AIAssessment assessment = new(game, empire, view);
+            bool available = assessment.TryGetOfficerMissionWindow(
+                observed,
+                out int arrival,
+                out int remaining,
+                out int age
+            );
+
+            Assert.AreEqual(expectedArrival > 0, observed.Movement != null);
+            Assert.AreEqual(expectedTarget, available);
+            Assert.AreEqual(expectedArrival, arrival);
+            Assert.AreEqual(expectedRemaining, remaining);
+            Assert.AreEqual(tick - 10, age);
+            Assert.IsFalse(assessment.TryGetOfficerMissionWindow(target, out _, out _, out _));
+            Assert.AreEqual(
+                expectedTarget,
+                assessment.TargetableEnemyOfficerMissionTargets.Any(t =>
+                    t.TargetOfficer == observed
+                )
+            );
+        }
+
         [Test]
         public void Constructor_WithEnemyOfficer_BuildsTargetableEnemyOfficerTargets()
         {
@@ -3581,6 +3642,66 @@ namespace Rebellion.Tests.AI
             Assert.AreEqual(
                 SpaceCombatStrengthCalculator.GetCapitalShipFirepowerAgainstCapitalShips(observed),
                 assessment.GetHostileOrbitalCapabilitiesAtArrival(planet, 10).CapitalFirepower
+            );
+        }
+
+        [TestCase(PlanetIntelligenceCategory.Fleets, 14)]
+        [TestCase(PlanetIntelligenceCategory.Fleets, 15)]
+        [TestCase(PlanetIntelligenceCategory.CapitalShips, 16)]
+        public void GetReachableHostileFleetStrength_PartialReport_CountsReinforcementsAcrossArrival(
+            PlanetIntelligenceCategory category,
+            int tick
+        )
+        {
+            GameRoot game = AITestSceneBuilder.CreateFleetPlanningGame(
+                out Faction empire,
+                out Faction rebels
+            );
+            PlanetSector sector = AITestSceneBuilder.AddSector(game, "sector");
+            Planet origin = AITestSceneBuilder.AddPlanet(game, sector, "origin", rebels.InstanceID);
+            Planet target = AITestSceneBuilder.AddPlanet(
+                game,
+                sector,
+                "neighbor",
+                rebels.InstanceID,
+                10
+            );
+            Fleet fleet = EntityFactory.CreateFleet("reinforcements", rebels.InstanceID);
+            fleet.Movement = TestMovement.Create(
+                transitTicks: 5,
+                destinationPlanetInstanceID: origin.InstanceID
+            );
+            game.AttachNode(fleet, origin);
+            game.AttachNode(AITestSceneBuilder.CreateCapitalShip("ship", rebels.InstanceID), fleet);
+            new FogOfWarRecorder().RecordIntelligenceSnapshot(empire, origin, sector, 10, category);
+            int strength = SpaceCombatStrengthCalculator.GetFleetCombatValueAgainstCapitalShips(
+                fleet,
+                game.Config.Combat.SpaceCombat
+            );
+            Assert.Greater(strength, 0);
+            game.AttachNode(
+                AITestSceneBuilder.CreateCapitalShip(
+                    "unseen",
+                    rebels.InstanceID,
+                    combatStrength: 300
+                ),
+                fleet
+            );
+            game.CurrentTick = tick;
+            GalaxyMap view = new FogOfWarQueries(game).BuildFactionView(empire);
+            AIAssessment assessment = new(game, empire, view);
+            MovementQueries movement = new(game);
+            int travel = movement.CalculateTransitTicks(fleet, origin, target);
+            int response = travel + (tick < 15 ? 1 : 0);
+
+            Assert.AreEqual(int.MaxValue, assessment.GetPlanetOrbitalIntelAge(origin));
+            Assert.AreEqual(
+                0,
+                assessment.GetReachableHostileFleetStrength(target, response - 1, movement)
+            );
+            Assert.AreEqual(
+                strength,
+                assessment.GetReachableHostileFleetStrength(target, response, movement)
             );
         }
 

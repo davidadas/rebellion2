@@ -852,7 +852,8 @@ namespace Rebellion.Tests.Gameplay
             using CaptiveObserver captiveObserver = new(
                 _game,
                 _movementSystem,
-                new MovementQueries(_game)
+                new MovementQueries(_game),
+                new CaptiveCommands(_game, _game.Random, _movementSystem)
             );
             GameResultBus bus = new();
             _observer.Connect(bus);
