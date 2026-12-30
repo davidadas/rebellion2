@@ -82,9 +82,17 @@ The first phase of the project (parity with the original game + QoL upgrades) is
 
 ## Documentation
 
-- [Development setup](Docs/Development.md)
-- [Modding and content packs](Docs/Modding/Index.md)
-- [Creating game events](Docs/Modding/Scripting/Events/Index.md)
+Browse the [community wiki](https://github.com/davidadas/rebellion2/wiki) or edit a guide directly on GitHub.
+
+- **Players** · [Install mods](https://github.com/davidadas/rebellion2/wiki/Installing-mods) ·
+  [Load a modded save](https://github.com/davidadas/rebellion2/wiki/Loading-a-modded-save)
+- **Mod authors** · [Create a mod](https://github.com/davidadas/rebellion2/wiki/Creating-a-mod) ·
+  [Create a campaign event](https://github.com/davidadas/rebellion2/wiki/Creating-an-event) ·
+  [Build a C# mod](https://github.com/davidadas/rebellion2/wiki/Building-a-code-mod)
+- **Reference** · [Content packs](Docs/Modding/Index.md) ·
+  [Event XML](Docs/Modding/Scripting/Events/Index.md) ·
+  [C# API](Docs/Modding/Scripting/Index.md#c-gameplay-mods)
+- **Contributors** · [Development setup](Docs/Development.md)
 
 Game assets and generated UI artifacts live outside this source repository. Development checkouts
 use the separate `rebellion2-media` repository and the ignored asset directories described in the
