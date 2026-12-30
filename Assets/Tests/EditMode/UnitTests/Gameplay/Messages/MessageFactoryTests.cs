@@ -1633,6 +1633,74 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
+        public void CreateMessages_RelocatingHeadquartersAndNewFacilityLost_ReportsEachLossOnce()
+        {
+            var (game, alliance, empire, destination, _) = BuildTwoFactionMessageScene();
+            Building headquarters = new Building
+            {
+                DisplayName = "Headquarters",
+                OwnerInstanceID = alliance.InstanceID,
+                BuildingType = BuildingType.Headquarters,
+                ManufacturingStatus = ManufacturingStatus.Complete,
+            };
+            Building shipyard = new Building
+            {
+                DisplayName = "Shipyard",
+                OwnerInstanceID = alliance.InstanceID,
+                BuildingType = BuildingType.Shipyard,
+                ManufacturingStatus = ManufacturingStatus.Delivering,
+            };
+            MessageDefinition[] definitions =
+            {
+                Definition(
+                    MessageResultType.FacilityLost,
+                    MessageType.Manufacturing,
+                    "Lost",
+                    "{item}"
+                ),
+                Definition(
+                    MessageResultType.HeadquartersDestroyed,
+                    MessageType.Mission,
+                    "HQ",
+                    "Headquarters destroyed"
+                ),
+            };
+
+            List<MessageDelivery> messages = CreateMessages(
+                game,
+                definitions,
+                new GameObjectDestroyedOnArrivalResult
+                {
+                    DestroyedObject = headquarters,
+                    Context = destination,
+                },
+                new GameObjectDestroyedOnArrivalResult
+                {
+                    DestroyedObject = shipyard,
+                    Context = destination,
+                },
+                new HeadquartersDestroyedResult
+                {
+                    Headquarters = headquarters,
+                    Planet = destination,
+                    Defender = alliance,
+                    Attacker = empire,
+                }
+            );
+
+            CollectionAssert.AreEquivalent(
+                new[] { "Headquarters destroyed", "Shipyard" },
+                messages
+                    .Where(delivery => delivery.Recipient == alliance)
+                    .Select(delivery => delivery.Message.Body)
+            );
+            Assert.AreEqual(
+                "Headquarters destroyed",
+                messages.Single(delivery => delivery.Recipient == empire).Message.Body
+            );
+        }
+
+        [Test]
         public void CreateMessages_RegimentDestroyedOnArrival_DoesNotReturnFacilityLostReport()
         {
             (GameRoot game, Faction alliance, _, Planet destination) = BuildMessageScene();

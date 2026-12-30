@@ -46,7 +46,6 @@ namespace Rebellion.Gameplay
 
             _subscriptions = new IDisposable[]
             {
-                results.Subscribe<BlockadeChangedResult>(HandleResults),
                 results.Subscribe<PlanetOwnershipChangedResult>(HandleLostDestinations),
                 results.Subscribe<UnitOwnershipChangedResult>(HandleCrewTransfers),
                 results.Subscribe<BombardmentResult>(HandleLostDestinations),
@@ -197,68 +196,6 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Applies movement reactions to newly started blockades.
-        /// </summary>
-        /// <param name="results">The blockade changes to inspect.</param>
-        /// <returns>The movement and destruction results caused by blockade starts.</returns>
-        public List<GameResult> HandleResults(IReadOnlyList<BlockadeChangedResult> results)
-        {
-            List<GameResult> reactions = new List<GameResult>();
-            if (results == null)
-                return reactions;
-
-            HashSet<string> handledPlanets = new HashSet<string>(StringComparer.Ordinal);
-            foreach (BlockadeChangedResult result in results)
-            {
-                if (
-                    result?.Blockaded != true
-                    || result.Planet == null
-                    || result.BlockadingFleet == null
-                    || !BlockadeQueries.IsBlockaded(_game, result.Planet)
-                    || !handledPlanets.Add(result.Planet.InstanceID)
-                )
-                    continue;
-
-                HandleBlockadeStarted(result, reactions);
-            }
-
-            return reactions;
-        }
-
-        /// <summary>
-        /// Redirects or destroys inbound units after a blockade begins.
-        /// </summary>
-        /// <param name="result">The completed blockade change.</param>
-        /// <param name="reactions">The collection receiving movement and destruction facts.</param>
-        private void HandleBlockadeStarted(
-            BlockadeChangedResult result,
-            ICollection<GameResult> reactions
-        )
-        {
-            string blockadingOwner = result.BlockadingFleet.GetOwnerInstanceID();
-            if (string.IsNullOrEmpty(blockadingOwner))
-                return;
-
-            List<IMovable> inboundUnits = result
-                .Planet.GetChildren<IMovable>(recursive: true, includeDisabled: true)
-                .Where(unit => unit.Movement != null)
-                .Where(unit => unit.IsActive() || unit is Building hq && IsInboundHeadquarters(hq))
-                .Where(unit => unit.GetOwnerInstanceID() != blockadingOwner)
-                .ToList();
-            foreach (IMovable unit in inboundUnits)
-            {
-                if (unit is Building || ShouldAutorouteFromBlockade(unit))
-                    RedirectOrDestroyInboundUnit(
-                        unit,
-                        result.Planet,
-                        result.BlockadingFleet,
-                        result.SourceEventInstanceID,
-                        reactions
-                    );
-            }
-        }
-
-        /// <summary>
         /// Diverts inbound headquarters after loss of control and personnel after surface destruction.
         /// </summary>
         /// <param name="results">The control changes or bombardments.</param>
@@ -334,27 +271,11 @@ namespace Rebellion.Gameplay
             && unit.Movement != null;
 
         /// <summary>
-        /// Returns whether an inbound unit must seek another destination.
-        /// </summary>
-        /// <param name="unit">The inbound unit.</param>
-        /// <returns>True when the blockade forces autorouting.</returns>
-        private static bool ShouldAutorouteFromBlockade(IMovable unit)
-        {
-            return unit switch
-            {
-                Starfighter => true,
-                Regiment => true,
-                SpecialForces specialForces => !specialForces.IsOnMission(),
-                _ => false,
-            };
-        }
-
-        /// <summary>
         /// Keeps the unfinished journey when a safe diversion exists. A stranded unit is lost.
         /// </summary>
         /// <param name="unit">The unit in transit.</param>
         /// <param name="planet">The destination that became unsafe.</param>
-        /// <param name="cause">The blockading fleet, attacker, or new controller, if any.</param>
+        /// <param name="cause">The attacker or new controller, if any.</param>
         /// <param name="sourceEventInstanceID">The event that interrupted the journey, if any.</param>
         /// <param name="reactions">The resulting movement or destruction.</param>
         private void RedirectOrDestroyInboundUnit(

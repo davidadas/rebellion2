@@ -1271,7 +1271,10 @@ namespace Rebellion.Tests.Gameplay
             // The journey is complete when control changes. There is no time to divert.
             TestMovement.AdvanceTo(headquarters.Movement, headquarters.Movement.TransitTicks);
             if (blockaded)
+            {
+                _planet.EnergyCapacity = 0;
                 CreateCombatFleet(_game, "blockade", attacker.InstanceID, destination, 100, 0);
+            }
             else
             {
                 PlanetOwnershipChangedResult change = _session
@@ -1361,7 +1364,7 @@ namespace Rebellion.Tests.Gameplay
 
         [TestCase(true)]
         [TestCase(false)]
-        public void Tick_ScriptedBlockadeCutsOffHeadquarters_UsesSenderOrBlockadeEvent(
+        public void Tick_ScriptedBlockadeCutsOffHeadquarters_ResolvesLossOnArrival(
             bool scriptedRelocation
         )
         {
@@ -1408,7 +1411,7 @@ namespace Rebellion.Tests.Gameplay
             GameEvent reaction = HeadquartersLossEvent(
                 destination,
                 HeadquartersLossOutcome.Destroyed,
-                scriptedRelocation ? "MOVE_HQ" : blockade.InstanceID,
+                scriptedRelocation ? "MOVE_HQ" : null,
                 attacker
             );
             events.Add(reaction);
@@ -1421,12 +1424,17 @@ namespace Rebellion.Tests.Gameplay
 
             _session.Tick.ProcessTick();
 
+            Assert.IsFalse(_faction.HasLostHeadquarters);
+            Assert.IsNotNull(hq.Movement);
+            hq.Movement.Advance(hq.Movement.TicksRemaining() - 1, destination.GetPosition());
+            _session.Tick.ProcessTick();
+
             Assert.IsTrue(_faction.HasLostHeadquarters);
             Assert.AreEqual(1, _game.EventRuntime.GetState(reaction.InstanceID).ActivationCount);
         }
 
         [Test]
-        public void Tick_DisabledHeadquartersDivertedByBlockade_ReturnsWhenReactivated()
+        public void Tick_DisabledHeadquartersArrivingAtBlockade_DivertsAfterReactivation()
         {
             (Faction attacker, Building hq) = ConfigureMobileHeadquartersVictory();
             Planet destination = CreatePlanet("destination", _faction.InstanceID, 100);
@@ -1471,10 +1479,17 @@ namespace Rebellion.Tests.Gameplay
             _session.Tick.ProcessTick();
 
             Assert.IsFalse(hq.IsEnabled);
-            Assert.AreSame(_planet, hq.GetParent());
+            Assert.AreSame(destination, hq.GetParent());
             Assert.AreEqual(send.InstanceID, hq.Movement.SourceEventInstanceID);
             _session.Tick.ProcessTick();
             Assert.IsTrue(hq.IsEnabled);
+            Assert.AreSame(destination, hq.GetParent());
+            hq.Movement.Advance(hq.Movement.TicksRemaining() - 1, destination.GetPosition());
+            _session.Tick.ProcessTick();
+
+            Assert.AreSame(_planet, hq.GetParent());
+            Assert.IsNotNull(hq.Movement);
+            Assert.AreEqual(send.InstanceID, hq.Movement.SourceEventInstanceID);
             hq.Movement.Advance(hq.Movement.TicksRemaining() - 1, _planet.GetPosition());
             _session.Tick.ProcessTick();
             Assert.IsTrue(_planet.IsHeadquarters);
@@ -1539,6 +1554,16 @@ namespace Rebellion.Tests.Gameplay
                     _session.GetService<MovementCommands>().TryRequestMove(fleet, destination)
                 );
                 _session.Tick.ProcessTick();
+
+                Assert.AreSame(destination, headquarters.GetParent());
+                Assert.IsNotNull(headquarters.Movement);
+                Assert.IsFalse(_faction.HasLostHeadquarters);
+
+                headquarters.Movement.Advance(
+                    headquarters.Movement.TicksRemaining() - 1,
+                    destination.GetPosition()
+                );
+                _session.Tick.ProcessTick();
             }
             else
             {
@@ -1561,14 +1586,25 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.AreSame(_planet, headquarters.GetParent());
             Assert.AreEqual(send.InstanceID, headquarters.Movement.SourceEventInstanceID);
-            Assert.AreEqual(
-                destination.InstanceID,
-                headquarters.Movement.DestinationPlanetInstanceID
-            );
-            Assert.AreEqual(
-                _planet.InstanceID,
-                headquarters.Movement.NextLeg.DestinationPlanetInstanceID
-            );
+            if (cause == typeof(BlockadeChangedResult))
+            {
+                Assert.AreEqual(
+                    _planet.InstanceID,
+                    headquarters.Movement.DestinationPlanetInstanceID
+                );
+                Assert.IsNull(headquarters.Movement.NextLeg);
+            }
+            else
+            {
+                Assert.AreEqual(
+                    destination.InstanceID,
+                    headquarters.Movement.DestinationPlanetInstanceID
+                );
+                Assert.AreEqual(
+                    _planet.InstanceID,
+                    headquarters.Movement.NextLeg.DestinationPlanetInstanceID
+                );
+            }
             Assert.IsFalse(_planet.IsHeadquarters);
             headquarters.Movement.Advance(
                 headquarters.Movement.TicksRemaining() - 1,
