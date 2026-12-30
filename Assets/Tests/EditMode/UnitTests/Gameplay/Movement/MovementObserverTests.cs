@@ -3376,9 +3376,9 @@ namespace Rebellion.Tests.Gameplay
                         InstanceID = "follow-up",
                         Triggers =
                         {
-                            new UnitDestroyedTrigger
+                            new GameTrigger("UnitDestroyed")
                             {
-                                UnitInstanceID = fighter.InstanceID,
+                                Filters = { ["UnitInstanceID"] = fighter.InstanceID },
                                 SourceEventInstanceID = "strike",
                             },
                         },
