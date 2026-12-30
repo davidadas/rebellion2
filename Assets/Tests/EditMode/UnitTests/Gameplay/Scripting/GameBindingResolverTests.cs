@@ -290,7 +290,7 @@ namespace Rebellion.Tests.Gameplay.Scripting
         {
             Officer officer = new Officer { InstanceID = "officer" };
             DuelCompletedResult result = new DuelCompletedResult { EncounteredOfficer = officer };
-            GameTrigger trigger = new GameTrigger("Duel")
+            GameTrigger trigger = new GameTrigger("DuelCompleted")
             {
                 Bindings =
                 {
@@ -364,7 +364,7 @@ namespace Rebellion.Tests.Gameplay.Scripting
                 EncounteredOfficer = first,
                 OpposingOfficer = second,
             };
-            GameTrigger trigger = new GameTrigger("Duel")
+            GameTrigger trigger = new GameTrigger("DuelCompleted")
             {
                 Bindings =
                 {

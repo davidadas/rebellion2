@@ -531,7 +531,10 @@ namespace Rebellion.Tests.Gameplay
                     {
                         InstanceID = "PLACE_AFTER_COMBAT",
                         MaximumActivations = 1,
-                        Triggers = new List<GameTrigger> { new GameTrigger("SpaceCombat") },
+                        Triggers = new List<GameTrigger>
+                        {
+                            new GameTrigger("SpaceCombatCompleted"),
+                        },
                         Actions = new List<GameAction>
                         {
                             new PlaceUnitsAction

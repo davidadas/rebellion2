@@ -558,7 +558,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             GameEvent current = new GameEvent
             {
                 InstanceID = "current",
-                Triggers = new List<GameTrigger> { new GameTrigger("GameObjectCreated") },
+                Triggers = new List<GameTrigger> { new GameTrigger("UnitQueuedForProduction") },
                 Actions = new List<GameAction>
                 {
                     new SetEventVariableAction { Key = "value", Operand = 2 },
@@ -582,7 +582,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             GameEvent current = new GameEvent
             {
                 InstanceID = "listener",
-                Triggers = new List<GameTrigger> { new GameTrigger("GameObjectCreated") },
+                Triggers = new List<GameTrigger> { new GameTrigger("UnitQueuedForProduction") },
             };
 
             _system.InstallDefinitions(new[] { current });
@@ -602,7 +602,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             {
                 InstanceID = "listener",
                 MaximumActivations = 1,
-                Triggers = new List<GameTrigger> { new GameTrigger("GameObjectCreated") },
+                Triggers = new List<GameTrigger> { new GameTrigger("UnitQueuedForProduction") },
             };
 
             _system.InstallDefinitions(new[] { current });
@@ -2233,7 +2233,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                     {
                         Bindings = TriggerBindings(("Unit", "result")),
                     },
-                    new GameTrigger("Duel"),
+                    new GameTrigger("DuelCompleted"),
                 },
             };
             InvalidOperationException exception = Assert.Throws<InvalidOperationException>(() =>
@@ -2576,7 +2576,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             GameEvent gameEvent = new GameEvent
             {
                 InstanceID = "RESULT_ONLY",
-                Triggers = new List<GameTrigger> { new GameTrigger("Duel") },
+                Triggers = new List<GameTrigger> { new GameTrigger("DuelCompleted") },
                 Actions = new List<GameAction>
                 {
                     new SetEventVariableAction { Key = "unexpected", Operand = 1 },
@@ -3723,7 +3723,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             GameEvent gameEvent = new GameEvent
             {
                 InstanceID = "EMPTY_TRIGGERED_SELECTION",
-                Triggers = new List<GameTrigger> { new GameTrigger("GameObjectCreated") },
+                Triggers = new List<GameTrigger> { new GameTrigger("UnitQueuedForProduction") },
                 Bindings = new List<GameBinding>
                 {
                     new GameBinding
@@ -4969,7 +4969,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                         InstanceID = "completed-duel",
                         Triggers = new List<GameTrigger>
                         {
-                            new GameTrigger("Duel")
+                            new GameTrigger("DuelCompleted")
                             {
                                 Filters =
                                 {
@@ -5018,7 +5018,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                         InstanceID = "completed-duel",
                         Triggers = new List<GameTrigger>
                         {
-                            new GameTrigger("Duel")
+                            new GameTrigger("DuelCompleted")
                             {
                                 Filters =
                                 {
@@ -5059,7 +5059,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                     new GameEvent
                     {
                         InstanceID = "duel-outcome",
-                        Triggers = new List<GameTrigger> { new GameTrigger("Duel") },
+                        Triggers = new List<GameTrigger> { new GameTrigger("DuelCompleted") },
                         Actions = new List<GameAction>
                         {
                             new PlayVideoAction { Path = "outcome.mp4" },
@@ -5114,7 +5114,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                     new GameEvent
                     {
                         InstanceID = "count-duels",
-                        Triggers = new List<GameTrigger> { new GameTrigger("Duel") },
+                        Triggers = new List<GameTrigger> { new GameTrigger("DuelCompleted") },
                         Actions = new List<GameAction>
                         {
                             new SetEventVariableAction
@@ -5167,7 +5167,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                         InstanceID = "stationary-duel",
                         Triggers = new List<GameTrigger>
                         {
-                            new GameTrigger("Duel")
+                            new GameTrigger("DuelCompleted")
                             {
                                 Filters =
                                 {
@@ -5247,7 +5247,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                     new GameEvent
                     {
                         InstanceID = "completion",
-                        Triggers = new List<GameTrigger> { new GameTrigger("Duel") },
+                        Triggers = new List<GameTrigger> { new GameTrigger("DuelCompleted") },
                         Conditionals = new List<GameConditional>
                         {
                             new HasEventActivatedConditional
@@ -5289,7 +5289,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                     new GameEvent
                     {
                         InstanceID = "completion",
-                        Triggers = new List<GameTrigger> { new GameTrigger("Duel") },
+                        Triggers = new List<GameTrigger> { new GameTrigger("DuelCompleted") },
                         Conditionals = new List<GameConditional>
                         {
                             new IsEventCompleteConditional { EventInstanceID = "authored-action" },
@@ -5454,7 +5454,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 EncounteredOfficer = luke,
                 AudioPath = "selected-encounter-voice",
             };
-            GameTrigger trigger = new GameTrigger("Duel")
+            GameTrigger trigger = new GameTrigger("DuelCompleted")
             {
                 Bindings = new List<GameBinding>
                 {
@@ -6120,7 +6120,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
         private static List<GameTrigger> EncounterTrigger() =>
             new List<GameTrigger>
             {
-                new GameTrigger("Duel")
+                new GameTrigger("DuelCompleted")
                 {
                     Bindings = TriggerBindings(
                         ("EncounteredParticipant", "encounteredParticipant"),

@@ -3335,7 +3335,7 @@ namespace Rebellion.Tests.Gameplay
                     new GameEvent
                     {
                         InstanceID = "capture-participant",
-                        Triggers = new List<GameTrigger> { new GameTrigger("Duel") },
+                        Triggers = new List<GameTrigger> { new GameTrigger("DuelCompleted") },
                         Actions = new List<GameAction>
                         {
                             new SetCaptureStatusAction
@@ -6375,7 +6375,7 @@ namespace Rebellion.Tests.Gameplay
                     new GameEvent
                     {
                         InstanceID = "encounter-observer",
-                        Triggers = new List<GameTrigger> { new GameTrigger("Duel") },
+                        Triggers = new List<GameTrigger> { new GameTrigger("DuelCompleted") },
                         Actions = new List<GameAction>
                         {
                             new SetEventVariableAction
