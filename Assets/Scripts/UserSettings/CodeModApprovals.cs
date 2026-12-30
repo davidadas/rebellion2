@@ -1,9 +1,7 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Text.RegularExpressions;
 using Rebellion.Modding;
 using Rebellion.Util.IO;
 
@@ -26,70 +24,9 @@ internal sealed class CodeModApprovals
     {
         if (mods.Count == 0)
             return null;
-        var approved = ReadIdentities();
-        CodeMod mod = mods.FirstOrDefault(item =>
-            !approved.Contains(CodeMod.Identity(new[] { item }))
-        );
+        var isApproved = ReadSnapshot();
+        CodeMod mod = mods.FirstOrDefault(item => !isApproved(item));
         return mod == null ? null : new CodeModApproval(this, mod);
-    }
-
-    /// <summary>
-    /// Reopens startup content without unapproved releases or add-ons that require them.
-    /// </summary>
-    /// <param name="pack">The remembered selection.</param>
-    /// <returns>The approved selection in its previous relative order.</returns>
-    internal ContentPack FilterStartup(ContentPack pack)
-    {
-        var excluded = new HashSet<string>(StringComparer.Ordinal);
-        HashSet<string> approved = null;
-        try
-        {
-            foreach (var mod in pack.CodeMods)
-            {
-                approved ??= ReadIdentities();
-                if (!approved.Contains(CodeMod.Identity(new[] { mod })))
-                    excluded.Add(mod.Manifest.ID);
-            }
-        }
-        catch (InvalidDataException)
-        {
-            approved ??= ReadIdentities();
-            CodeMod.Read(
-                pack.FileResolver,
-                excluded,
-                mod => approved.Contains(CodeMod.Identity(new[] { mod }))
-            );
-            if (excluded.Count == 0)
-                throw;
-        }
-        if (excluded.Count == 0)
-            return pack;
-
-        var retained = pack.FileResolver.Mods.Where(mod => !excluded.Contains(mod.ID)).ToArray();
-        var active = ContentModLoadOrder.Resolve(
-            retained,
-            new List<ContentModIssue>(),
-            retained.Select(mod => mod.ID).ToArray()
-        );
-        ContentPack filtered = ContentPackLoader.OpenDefaultScenario(
-            pack.ContentRootPath,
-            pack.Definition.ID,
-            excluded,
-            active.Select(mod => mod.ID).ToArray(),
-            requireValidSelection: true,
-            appliedModVersions: active.Select(mod => mod.Version).ToArray(),
-            packVersion: pack.Definition.Version
-        );
-        if (
-            filtered.Scenario.ID == pack.Scenario.ID
-            || !filtered.Scenarios.Any(item => item.ID == pack.Scenario.ID)
-        )
-            return filtered;
-        return ContentPackLoader.LoadPack(
-            filtered.FileResolver,
-            filtered.Definition,
-            pack.Scenario.ID
-        );
     }
 
     /// <summary>
@@ -110,9 +47,19 @@ internal sealed class CodeModApprovals
     /// <summary>
     /// Opens one snapshot of the decisions for a resolved load order.
     /// </summary>
-    /// <returns>The approved release identities in this profile.</returns>
-    private HashSet<string> ReadIdentities() =>
-        Read().Split('\n').ToHashSet(StringComparer.Ordinal);
+    /// <returns>A release check that uses the same decisions for the entire selection.</returns>
+    internal Func<CodeMod, bool> ReadSnapshot()
+    {
+        var identities = Read().Split('\n').ToHashSet(StringComparer.Ordinal);
+        return mod => identities.Contains(Identity(mod));
+    }
+
+    /// <summary>
+    /// Identifies the single release that the player reviewed.
+    /// </summary>
+    /// <param name="mod">The inspected mod.</param>
+    /// <returns>The identity of its ID, version and exact DLL contents.</returns>
+    private static string Identity(CodeMod mod) => CodeMod.Identity(new[] { mod });
 
     /// <summary>
     /// Records the exact release shown to the player, never a later file at the same path.
@@ -120,7 +67,7 @@ internal sealed class CodeModApprovals
     /// <param name="mod">The inspected release.</param>
     internal void Remember(CodeMod mod)
     {
-        string identity = CodeMod.Identity(new[] { mod });
+        string identity = Identity(mod);
         AtomicTextFile.UpdateAllText(
             _path,
             () =>
@@ -137,41 +84,4 @@ internal sealed class CodeModApprovals
     /// Clears only executable approvals in the shared profile.
     /// </summary>
     internal void ForgetAll() => AtomicTextFile.WriteAllText(_path, string.Empty);
-
-    /// <summary>
-    /// Displays a bounded, plain-text identity above the game's own warning and button actions.
-    /// </summary>
-    /// <param name="mod">The inspected executable and its manifest.</param>
-    /// <param name="showChoices">Whether the dialog uses the game's Yes and No buttons.</param>
-    /// <returns>The confirmation dialog text.</returns>
-    internal static string Prompt(CodeMod mod, bool showChoices = true)
-    {
-        string name = Label(mod.Manifest.DisplayName, 32);
-        if (name.Length == 0)
-            name = Label(mod.Manifest.ID, 32);
-        return $"Enable \u201c{name}\u201d?\n"
-            + $"Version {Label(mod.Manifest.Version, 16)} \u00b7 SHA-256 {mod.Digest[..12]}\n"
-            + "This mod includes executable code. Only run it if you trust the source."
-            + (
-                showChoices
-                    ? "\nYes \u2014 Enable and remember this choice.\nNo \u2014 Leave disabled."
-                    : string.Empty
-            );
-    }
-
-    /// <summary>
-    /// Keeps manifest text on one line, excluding direction overrides and control characters.
-    /// </summary>
-    /// <param name="value">Text supplied by the mod author.</param>
-    /// <param name="limit">Maximum text elements to display.</param>
-    /// <returns>A short label suitable for a plain-text dialog.</returns>
-    private static string Label(string value, int limit)
-    {
-        var text = new StringInfo(
-            Regex.Replace(value ?? string.Empty, @"[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\\<>]+", " ").Trim()
-        );
-        return text.LengthInTextElements <= limit
-            ? text.String
-            : text.SubstringByTextElements(0, limit - 1) + "\u2026";
-    }
 }

@@ -104,7 +104,10 @@ public sealed class ContentEditorPlaySession : IDisposable
             cancellationToken.ThrowIfCancellationRequested();
             ContentEditorPackValidator.ValidateStartup(pack, summary);
             Directory.CreateDirectory(session.ProfilePath);
-            session.PendingApproval = CodeModApproval.PrepareTest(pack, session.ProfilePath);
+            session.PendingApproval = CodeModStartup.Player.PrepareProfile(
+                pack,
+                session.ProfilePath
+            );
             using FileStream output = new FileStream(
                 session.RequestPath,
                 FileMode.CreateNew,

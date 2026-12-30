@@ -3,7 +3,7 @@ using System.IO;
 using NUnit.Framework;
 using Rebellion.Modding;
 
-namespace Rebellion.Tests.Sessions
+namespace Rebellion.Tests.Content
 {
     public sealed class CodeModTests
     {

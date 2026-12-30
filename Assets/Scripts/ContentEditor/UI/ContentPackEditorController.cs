@@ -585,7 +585,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
                 session.Dispose();
                 view.RenderStatus("Test game requires code approval.", false);
                 view.ShowPackageAction(
-                    pending.Message,
+                    CodeModApprovalPrompt.Format(pending, showChoices: false),
                     "Approve and test",
                     () =>
                         RunOperation(() =>
@@ -593,7 +593,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
                             pending.Approve();
                             PlayGame(options);
                         }),
-                    "This choice is remembered for this version and DLL."
+                    CodeModApprovalPrompt.Reminder
                 );
                 return;
             }

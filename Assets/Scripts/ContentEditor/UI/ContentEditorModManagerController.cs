@@ -1226,7 +1226,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
     private void RequestCodeApproval(CodeModApproval approval, Action retry)
     {
         confirm(
-            approval.Message,
+            CodeModApprovalPrompt.Format(approval, showChoices: false),
             "Enable",
             () =>
             {
@@ -1242,7 +1242,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
                     recovery.ShowError(exception);
                 }
             },
-            "This choice is remembered for this version and DLL."
+            CodeModApprovalPrompt.Reminder
         );
     }
 

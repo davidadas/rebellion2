@@ -449,7 +449,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
             if (pending == null)
                 return true;
             RequestConfirm(
-                pending.GamePrompt,
+                CodeModApprovalPrompt.Format(pending, showChoices: true),
                 () =>
                 {
                     try

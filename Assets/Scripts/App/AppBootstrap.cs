@@ -183,7 +183,7 @@ public sealed class AppBootstrap : MonoBehaviour
                 startupContent.GetPackVersion
             );
             unfiltered = _contentPack;
-            _contentPack = CodeModApprovals.Player.FilterStartup(unfiltered);
+            _contentPack = CodeModStartup.Player.FilterSelection(unfiltered);
         }
         _mainMenuApplicationPreload = ContentPackLoader.LoadApplicationPreloadManifest(
             _contentPack.FileResolver,
