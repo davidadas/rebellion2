@@ -44,6 +44,7 @@ namespace Rebellion.Gameplay
             {
                 results.Subscribe<GameObjectDestroyedResult>(HandleResults),
                 results.Subscribe<GameObjectScrappedResult>(HandleResults),
+                results.Subscribe<BlockadeChangedResult>(HandleResults),
                 results.Subscribe<BombardmentResult>(HandleResults),
                 results.Subscribe<PlanetaryAssaultResult>(HandleResults),
                 results.Subscribe<PlanetOwnershipChangedResult>(HandleResults),
@@ -57,6 +58,22 @@ namespace Rebellion.Gameplay
         {
             foreach (IDisposable subscription in _subscriptions ?? Array.Empty<IDisposable>())
                 subscription.Dispose();
+        }
+
+        /// <summary>
+        /// Resets idle managers referencing a target lost through a world event or fleet removal.
+        /// </summary>
+        /// <param name="game">The authoritative game graph.</param>
+        /// <param name="target">The affected destination.</param>
+        internal static void ResetIdleTargets(GameRoot game, IGameEntity target)
+        {
+            if (
+                target is not (Planet or Fleet or CapitalShip)
+                || string.IsNullOrEmpty(target.InstanceID)
+            )
+                return;
+            foreach (Planet producer in game.GetSceneNodesByType<Planet>())
+                producer.ResetIdleManufacturingDestinations(target.InstanceID);
         }
 
         /// <summary>
@@ -135,6 +152,21 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
+        /// Restores local delivery only for idle lanes targeting a newly blockaded system.
+        /// </summary>
+        /// <param name="results">The blockade transitions.</param>
+        /// <returns>No additional results.</returns>
+        public List<GameResult> HandleResults(IReadOnlyList<BlockadeChangedResult> results)
+        {
+            foreach (
+                BlockadeChangedResult result in results ?? Array.Empty<BlockadeChangedResult>()
+            )
+                if (result?.Blockaded == true)
+                    ResetIdleTargets(_game, result.Planet);
+            return new List<GameResult>();
+        }
+
+        /// <summary>
         /// Removes destroyed orders and cancels production that lost its facilities.
         /// </summary>
         /// <param name="results">The destruction results to inspect.</param>
@@ -147,6 +179,7 @@ namespace Rebellion.Gameplay
 
             foreach (GameObjectDestroyedResult result in results)
             {
+                ResetIdleTargets(_game, result?.DestroyedObject);
                 if (
                     result?.DestroyedObject is IManufacturable
                     {
@@ -183,6 +216,9 @@ namespace Rebellion.Gameplay
             if (results == null)
                 return new List<GameResult>();
 
+            foreach (GameObjectScrappedResult result in results)
+                ResetIdleTargets(_game, result?.ScrappedObject);
+
             foreach (
                 IGrouping<Planet, GameObjectScrappedResult> planetResults in results
                     .Where(result => result?.ScrappedObject is Building && result.Context is Planet)
@@ -210,7 +246,10 @@ namespace Rebellion.Gameplay
                 foreach (BombardmentResult result in results)
                 {
                     if (result?.PlanetDestroyed == true)
+                    {
+                        ResetIdleTargets(_game, result.Planet);
                         ClearPlanetQueues(result.Planet);
+                    }
                     else
                         ClearUnsupportedProduction(result?.Planet, result?.DestroyedBuildings);
                 }
@@ -250,6 +289,7 @@ namespace Rebellion.Gameplay
                     ?? Array.Empty<PlanetOwnershipChangedResult>()
             )
             {
+                ResetIdleTargets(_game, result?.Planet);
                 CancelOrdersAssignedToPlanet(result?.Planet, result?.NewOwner?.InstanceID);
                 ClearPlanetQueues(result?.Planet);
             }
@@ -297,7 +337,7 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Clears every populated manufacturing lane on a planet.
+        /// Clears production and saved delivery targets, including idle lanes.
         /// </summary>
         /// <param name="planet">The planet whose manufacturing lanes are cleared.</param>
         private void ClearPlanetQueues(Planet planet)
@@ -305,6 +345,7 @@ namespace Rebellion.Gameplay
             if (planet == null)
                 return;
 
+            planet.ClearManufacturingDestinations();
             foreach (ManufacturingType type in planet.GetManufacturingQueue().Keys.ToList())
                 _commands.ClearQueue(planet, type);
         }

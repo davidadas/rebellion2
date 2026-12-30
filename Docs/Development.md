@@ -55,3 +55,28 @@ The Create Mission planet preview displays the full-resolution `PlanetIconPath`
 artwork inside a centered 37 × 37 layout area. A 37 × 37 icon fills the area
 at its native size. Higher-resolution replacements fit the same area, preserving
 their aspect ratio and point sampling.
+
+## Intelligence arrival estimates
+
+Units revealed in transit by espionage are assumed to have arrived once their
+reported remaining travel time has elapsed. The faction view then shows their
+normal unit state and permits applicable missions, including against delivered
+units and cargo aboard an arriving fleet. Each estimate uses the original
+observation time. An unrelated planet report leaves that time unchanged.
+
+The projection leaves the stored report and live units unchanged. Undated
+observations stay in transit until refreshed. A hidden planet keeps the
+last report even if the fleet diverts. When a scout or mission team checks
+the planet, it clears ships that diverted without revealing their new
+destination. Ships still inbound keep their original estimate. A newer
+passenger sighting takes precedence. On or after the expected day an
+empty orbit clears the report. The AI can
+count a reported fleet as a possible reinforcement after arrival even when
+the report covered only fleets or capital ships.
+
+Abduction, assassination, rescue and sabotage teams check the actual target
+when they arrive. A target that returns in time is eligible. A missing or
+unavailable target fails the mission. If the target or its carrier is still
+inbound and a newer report predicts a later arrival, the faction keeps it.
+Losing the team or the destination planet can still end the mission during
+travel.

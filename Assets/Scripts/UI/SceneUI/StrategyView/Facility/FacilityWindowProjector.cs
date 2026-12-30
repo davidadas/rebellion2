@@ -203,20 +203,8 @@ internal sealed class FacilityWindowProjector
         );
         int? cardIndex = FacilityManufacturingLaneCatalog.GetCardIndex(manufacturingTab);
         bool selected = cardIndex.HasValue && selectedCards?.Contains(cardIndex.Value) == true;
-        FactionTheme factionTheme = uiContext.GetTheme(ownerFactionId);
-        ManufacturingLaneStateTheme stateTheme = factionTheme
-            ?.PlanetWindowTheme
-            ?.BuildingsPane
-            ?.ManufacturingLaneState;
-
         return new ManufacturingLaneCardRenderData(
-            uiContext.GetFactionMask(
-                selected ? stateTheme?.ActiveImagePath : stateTheme?.InactiveImagePath,
-                factionTheme,
-                selected
-                    ? FactionMaskColor.ActiveBuildingPaneColorHex
-                    : FactionMaskColor.InactiveBuildingPaneColorHex
-            ),
+            GetLaneHeader(uiContext, ownerFactionId, selected),
             GetManufacturingTexture(uiContext, current),
             current?.GetManufacturingProgress() ?? 0,
             current?.GetConstructionCost() ?? 0,
@@ -227,6 +215,34 @@ internal sealed class FacilityWindowProjector
             "Destination: " + GetDestinationName(planet, type, current, destinationNames),
             $"{activeFacilityCount}:{facilities.Count}",
             current != null
+        );
+    }
+
+    /// <summary>
+    /// Resolves the same faction header for the full lane and its drag preview.
+    /// </summary>
+    /// <param name="uiContext">The source of themed artwork.</param>
+    /// <param name="ownerFactionId">The faction controlling the producer.</param>
+    /// <param name="selected">Whether to render the selected header.</param>
+    /// <returns>The faction-colored lane header.</returns>
+    internal static Texture2D GetLaneHeader(
+        UIContext uiContext,
+        string ownerFactionId,
+        bool selected
+    )
+    {
+        FactionTheme factionTheme = uiContext.GetTheme(ownerFactionId);
+        ManufacturingLaneStateTheme stateTheme = factionTheme
+            ?.PlanetWindowTheme
+            ?.BuildingsPane
+            ?.ManufacturingLaneState;
+
+        return uiContext.GetFactionMask(
+            selected ? stateTheme?.ActiveImagePath : stateTheme?.InactiveImagePath,
+            factionTheme,
+            selected
+                ? FactionMaskColor.ActiveBuildingPaneColorHex
+                : FactionMaskColor.InactiveBuildingPaneColorHex
         );
     }
 
@@ -256,7 +272,7 @@ internal sealed class FacilityWindowProjector
         IReadOnlyDictionary<ManufacturingType, string> destinationNames
     )
     {
-        if (current is ISceneNode node && node.GetParent() is ISceneNode destination)
+        if (current?.GetManufacturingDestination() is ISceneNode destination)
             return destination.GetDisplayName();
 
         return

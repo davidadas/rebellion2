@@ -47,7 +47,11 @@ namespace Rebellion.Tests.AI
         [Test]
         public void GetFleetDeparture_OneFreeRegimentBerth_CountsOnlyPassengerThatFits()
         {
-            GameRoot game = AITestSceneBuilder.CreateGame(out Faction empire, out Faction rebels);
+            GameRoot game = AITestSceneBuilder.CreateGame(
+                out Faction empire,
+                out Faction rebels,
+                TestConfig.Create()
+            );
             PlanetSector sector = AITestSceneBuilder.AddSector(game, "sector");
             Planet origin = AITestSceneBuilder.AddPlanet(game, sector, "origin", empire.InstanceID);
             Planet target = AITestSceneBuilder.AddPlanet(game, sector, "target", rebels.InstanceID);

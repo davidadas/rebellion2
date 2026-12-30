@@ -48,6 +48,22 @@ namespace Rebellion.Game.Units
         public ManufacturingStatus ManufacturingStatus { get; set; }
 
         /// <summary>
+        /// Resolves the requested system or fleet while it still contains the assigned carrier.
+        /// A carrier that has split away becomes the delivery target in its own right.
+        /// </summary>
+        /// <returns>The current delivery target, or null after detachment.</returns>
+        public ISceneNode GetManufacturingDestination()
+        {
+            ISceneNode assigned = GetParent();
+            ISceneNode group = assigned?.GetParent();
+            return
+                ManufacturingDestinationID != null
+                && group?.InstanceID == ManufacturingDestinationID
+                ? group
+                : assigned;
+        }
+
+        /// <summary>
         /// Records the selected destination when it differs from the item's assigned container.
         /// </summary>
         /// <param name="destination">The destination selected for the item.</param>

@@ -53,5 +53,18 @@ namespace Rebellion.Game.FogOfWar
             _entityLastSeenAt = new Dictionary<string, string>();
             _planetToSector = new Dictionary<string, string>();
         }
+
+        /// <summary>
+        /// Looks up the faction's stored intelligence for a planet.
+        /// </summary>
+        /// <param name="planetId">The observed planet's instance ID.</param>
+        /// <returns>The latest snapshot, or null if the faction has no report.</returns>
+        internal PlanetSnapshot GetPlanetSnapshot(string planetId) =>
+            !string.IsNullOrEmpty(planetId)
+            && _planetToSector.TryGetValue(planetId, out string sectorId)
+            && _snapshots.TryGetValue(sectorId, out PlanetSectorSnapshot sector)
+            && sector.Planets.TryGetValue(planetId, out PlanetSnapshot snapshot)
+                ? snapshot
+                : null;
     }
 }

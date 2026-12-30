@@ -46,8 +46,8 @@ namespace Rebellion.Gameplay
 
             _subscriptions = new IDisposable[]
             {
-                results.Subscribe<BlockadeChangedResult>(HandleResults),
                 results.Subscribe<PlanetOwnershipChangedResult>(HandleLostDestinations),
+                results.Subscribe<UnitOwnershipChangedResult>(HandleCrewTransfers),
                 results.Subscribe<BombardmentResult>(HandleLostDestinations),
                 results.Subscribe<GameObjectDestroyedResult>(HandleResults),
                 results.Subscribe<GameObjectScrappedResult>(HandleResults),
@@ -62,6 +62,101 @@ namespace Rebellion.Gameplay
         {
             foreach (IDisposable subscription in _subscriptions ?? Array.Empty<IDisposable>())
                 subscription.Dispose();
+        }
+
+        /// <summary>
+        /// Disembarks officers and fighters separated from a patrol by a change of allegiance.
+        /// </summary>
+        /// <param name="results">Ownership changes after all selected units have transferred.</param>
+        /// <returns>Prisoner releases and departures from the transferred units.</returns>
+        private List<GameResult> HandleCrewTransfers(
+            IReadOnlyList<UnitOwnershipChangedResult> results
+        )
+        {
+            List<GameResult> reactions = new();
+            HashSet<CapitalShip> handled = new();
+            foreach (UnitOwnershipChangedResult change in results)
+            {
+                CapitalShip ship =
+                    change.Unit as CapitalShip
+                    ?? (change.Unit as Officer)?.GetParent() as CapitalShip;
+                if (
+                    ship == null
+                    || !handled.Add(ship)
+                    || ship.GetParentOfType<Planet>() is not Planet origin
+                )
+                    continue;
+
+                foreach (Officer captive in ship.GetEmbarkedUnits<Officer>(includeDisabled: true))
+                    if (
+                        captive.IsCaptured
+                        && !captive.IsKilled
+                        && captive.OwnerInstanceID == ship.OwnerInstanceID
+                    )
+                        reactions.Add(
+                            CaptiveStateTransition.Release(
+                                captive,
+                                origin,
+                                change.Tick,
+                                captive.CaptorInstanceID
+                            )
+                        );
+
+                var displaced = ship.GetChildren<IMovable>(includeDisabled: true)
+                    .Where(unit =>
+                        MovementQueries.GetMovementControlOwner(unit) != ship.OwnerInstanceID
+                    )
+                    .ToList();
+                // A passenger cannot leave a moving carrier before it completes its leg.
+                if (((IMovable)ship).GetTransitMovement() is MovementState journey)
+                    foreach (IMovable unit in displaced)
+                        if (unit.IsAtAssignedContainer() && unit is Officer or Starfighter)
+                            unit.Movement = journey.CreateCopy();
+                _commands.DivertInboundOfficers(origin, reactions, displaced);
+                foreach (IMovable unit in displaced)
+                {
+                    if (unit.GetParent() != ship || unit is Officer { IsKilled: true })
+                        continue;
+                    if (unit.Movement != null && unit is not Officer)
+                    {
+                        RedirectOrDestroyInboundUnit(
+                            unit,
+                            origin,
+                            change.NewOwner,
+                            change.SourceEventInstanceID,
+                            reactions
+                        );
+                        continue;
+                    }
+                    // Inactive officers skipped the group diversion but still need a valid parent.
+                    if (
+                        unit is not Officer
+                        && (unit is not Starfighter || !unit.IsAtAssignedContainer())
+                    )
+                        continue;
+                    // The new fleet cannot provide a berth for the old faction's squadrons.
+                    Fleet previousFleet = unit is Officer ? ship.GetParentOfType<Fleet>() : null;
+                    RelocateDisplacedOccupant(
+                        unit,
+                        previousFleet,
+                        origin,
+                        change.SourceEventInstanceID,
+                        reactions
+                    );
+                    if (unit is Starfighter && unit.GetParent() == ship)
+                    {
+                        reactions.Add(
+                            CreateInboundLoss(
+                                unit,
+                                origin,
+                                sourceEventInstanceID: change.SourceEventInstanceID
+                            )
+                        );
+                        _game.DeleteNode(unit);
+                    }
+                }
+            }
+            return reactions;
         }
 
         /// <summary>
@@ -98,68 +193,6 @@ namespace Rebellion.Gameplay
                 );
             }
             return reactions;
-        }
-
-        /// <summary>
-        /// Applies movement reactions to newly started blockades.
-        /// </summary>
-        /// <param name="results">The blockade changes to inspect.</param>
-        /// <returns>The movement and destruction results caused by blockade starts.</returns>
-        public List<GameResult> HandleResults(IReadOnlyList<BlockadeChangedResult> results)
-        {
-            List<GameResult> reactions = new List<GameResult>();
-            if (results == null)
-                return reactions;
-
-            HashSet<string> handledPlanets = new HashSet<string>(StringComparer.Ordinal);
-            foreach (BlockadeChangedResult result in results)
-            {
-                if (
-                    result?.Blockaded != true
-                    || result.Planet == null
-                    || result.BlockadingFleet == null
-                    || !BlockadeQueries.IsBlockaded(_game, result.Planet)
-                    || !handledPlanets.Add(result.Planet.InstanceID)
-                )
-                    continue;
-
-                HandleBlockadeStarted(result, reactions);
-            }
-
-            return reactions;
-        }
-
-        /// <summary>
-        /// Redirects or destroys inbound units after a blockade begins.
-        /// </summary>
-        /// <param name="result">The completed blockade change.</param>
-        /// <param name="reactions">The collection receiving movement and destruction facts.</param>
-        private void HandleBlockadeStarted(
-            BlockadeChangedResult result,
-            ICollection<GameResult> reactions
-        )
-        {
-            string blockadingOwner = result.BlockadingFleet.GetOwnerInstanceID();
-            if (string.IsNullOrEmpty(blockadingOwner))
-                return;
-
-            List<IMovable> inboundUnits = result
-                .Planet.GetChildren<IMovable>(recursive: true, includeDisabled: true)
-                .Where(unit => unit.Movement != null)
-                .Where(unit => unit.IsActive() || unit is Building hq && IsInboundHeadquarters(hq))
-                .Where(unit => unit.GetOwnerInstanceID() != blockadingOwner)
-                .ToList();
-            foreach (IMovable unit in inboundUnits)
-            {
-                if (unit is Building || ShouldAutorouteFromBlockade(unit))
-                    RedirectOrDestroyInboundUnit(
-                        unit,
-                        result.Planet,
-                        result.BlockadingFleet,
-                        result.SourceEventInstanceID,
-                        reactions
-                    );
-            }
         }
 
         /// <summary>
@@ -238,27 +271,11 @@ namespace Rebellion.Gameplay
             && unit.Movement != null;
 
         /// <summary>
-        /// Returns whether an inbound unit must seek another destination.
-        /// </summary>
-        /// <param name="unit">The inbound unit.</param>
-        /// <returns>True when the blockade forces autorouting.</returns>
-        private static bool ShouldAutorouteFromBlockade(IMovable unit)
-        {
-            return unit switch
-            {
-                Starfighter => true,
-                Regiment => true,
-                SpecialForces specialForces => !specialForces.IsOnMission(),
-                _ => false,
-            };
-        }
-
-        /// <summary>
         /// Keeps the unfinished journey when a safe diversion exists. A stranded unit is lost.
         /// </summary>
         /// <param name="unit">The unit in transit.</param>
         /// <param name="planet">The destination that became unsafe.</param>
-        /// <param name="cause">The blockading fleet, attacker, or new controller, if any.</param>
+        /// <param name="cause">The attacker or new controller, if any.</param>
         /// <param name="sourceEventInstanceID">The event that interrupted the journey, if any.</param>
         /// <param name="reactions">The resulting movement or destruction.</param>
         private void RedirectOrDestroyInboundUnit(
@@ -544,7 +561,7 @@ namespace Rebellion.Gameplay
                     continue;
                 }
 
-                RelocateRemovedCapitalShipOccupant(
+                RelocateDisplacedOccupant(
                     occupant,
                     liveFleet,
                     origin,
@@ -578,10 +595,10 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="occupant">The surviving occupant.</param>
         /// <param name="fleet">The former fleet when it remains active.</param>
-        /// <param name="origin">The planet where removal occurred.</param>
-        /// <param name="sourceEventInstanceID">The event that removed the carrier, if any.</param>
+        /// <param name="origin">The planet where the occupant lost its carrier.</param>
+        /// <param name="sourceEventInstanceID">The event that displaced the occupant, if any.</param>
         /// <param name="results">The collection receiving recovery facts.</param>
-        private void RelocateRemovedCapitalShipOccupant(
+        private void RelocateDisplacedOccupant(
             IMovable occupant,
             Fleet fleet,
             Planet origin,

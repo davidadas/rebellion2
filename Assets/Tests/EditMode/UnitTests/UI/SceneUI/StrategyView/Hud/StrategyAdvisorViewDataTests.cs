@@ -9,6 +9,35 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Hud
     public class StrategyAdvisorViewDataTests
     {
         [Test]
+        public void AnimationData_ModelCue_PreservesSourceTimingWithoutAllocatingFrames()
+        {
+            var data = new StrategyAdvisorAnimationViewData(
+                "Briefings__Opening",
+                71,
+                false,
+                "Pack/Voices/Opening",
+                .3f,
+                6f,
+                true
+            );
+
+            Assert.IsEmpty(data.Frames);
+            Assert.AreEqual(71, data.FrameCount);
+            Assert.AreEqual("Briefings__Opening", data.ModelClip);
+            Assert.AreEqual(.3f, data.DelayBeforeSeconds);
+            Assert.AreEqual(6f, data.MinimumPlaybackSeconds);
+            Assert.IsTrue(data.HoldFinalFrame);
+        }
+
+        [Test]
+        public void AnimationData_ModelCueWithZeroDuration_RejectsInvalidCount()
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(() =>
+                new StrategyAdvisorAnimationViewData("Idle", 0, false, null, 0f, 0f)
+            );
+        }
+
+        [Test]
         public void AnimationData_NullFrames_UsesEmptySnapshot()
         {
             StrategyAdvisorAnimationViewData data = new StrategyAdvisorAnimationViewData(
@@ -41,6 +70,8 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Hud
             source[0] = second;
 
             CollectionAssert.AreEqual(new[] { first, second }, data.Frames);
+            Assert.AreEqual(2, data.FrameCount);
+            Assert.IsNull(data.ModelClip);
             Assert.IsFalse(data.UsesDroid);
             Assert.IsNull(data.AudioPath);
             Assert.Throws<NotSupportedException>(() => ((IList<Texture2D>)data.Frames).Add(first));

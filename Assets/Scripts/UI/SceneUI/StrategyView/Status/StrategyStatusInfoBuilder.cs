@@ -2,8 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Rebellion.Game;
+using Rebellion.Game.Combat;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Missions;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 using Rebellion.SceneGraph;
@@ -543,10 +545,12 @@ internal sealed class StrategyStatusInfoBuilder
             "Fleet Status",
             fleet.GetDisplayName()
         );
+        IReadOnlyList<CapitalShip> ships = fleet.GetChildren<CapitalShip>();
+        int damagedShips = ships.Count(ship => ship.NeedsRepair);
         info.Images.Clear();
         if (fleet.Movement != null)
             info.Images.Add(StatusWindowImage.FleetBannerEnroute);
-        if (fleet.GetChildren<CapitalShip>().Any(ship => ship.IsDamaged()))
+        if (damagedShips > 0)
             info.Images.Add(StatusWindowImage.FleetBannerDamaged);
         info.Images.Add(StatusWindowImage.FleetBanner);
         info.Rows.Add(
@@ -565,12 +569,7 @@ internal sealed class StrategyStatusInfoBuilder
                 FindFleetOfficerByRank(fleet, OfficerRank.Commander)
             )
         );
-        info.Rows.Add(
-            new StrategyStatusRow(
-                "Number of Ships:",
-                fleet.GetChildren<CapitalShip>().Count.ToString()
-            )
-        );
+        info.Rows.Add(new StrategyStatusRow("Number of Ships:", ships.Count.ToString()));
         info.Rows.Add(new StrategyStatusRow("Capacity:", " "));
         info.Rows.Add(
             new StrategyStatusRow("Fighter Squadrons:", fleet.GetStarfighterCapacity().ToString())
@@ -594,16 +593,11 @@ internal sealed class StrategyStatusInfoBuilder
                 (fleet.GetOfficers().Count() + fleet.GetSpecialForces().Count()).ToString()
             )
         );
-        info.Rows.Add(
-            new StrategyStatusRow(
-                "Damaged Ships:",
-                fleet.GetChildren<CapitalShip>().Count(ship => ship.IsDamaged()).ToString()
-            )
-        );
+        info.Rows.Add(new StrategyStatusRow("Damaged Ships:", damagedShips.ToString()));
         info.Rows.Add(
             new StrategyStatusRow(
                 "Hyperdrive Rating:",
-                fleet.GetChildren<CapitalShip>().Any(ship => ship.Hyperdrive > 0) ? "Yes" : "No"
+                MovementQueries.CanTravelBetweenPlanets(fleet) ? "Yes" : "No"
             )
         );
         return info;
@@ -664,10 +658,13 @@ internal sealed class StrategyStatusInfoBuilder
             new StrategyStatusRow("Personnel:", capitalShip.GetChildren<Officer>().Count.ToString())
         );
         info.Rows.Add(
-            new StrategyStatusRow("Ship Damaged:", capitalShip.IsDamaged() ? "Yes" : "No")
+            new StrategyStatusRow("Ship Damaged:", capitalShip.NeedsRepair ? "Yes" : "No")
         );
         info.Rows.Add(
-            new StrategyStatusRow("Hyperdrive Rating:", capitalShip.Hyperdrive.ToString())
+            new StrategyStatusRow(
+                "Hyperdrive Rating:",
+                FormatStatusRatio(capitalShip.GetOperationalHyperdrive(), capitalShip.Hyperdrive)
+            )
         );
         info.Rows.Add(
             new StrategyStatusRow(
@@ -679,26 +676,50 @@ internal sealed class StrategyStatusInfoBuilder
         info.Rows.Add(
             new StrategyStatusRow("Damage Control Rating:", capitalShip.DamageControl.ToString())
         );
+        (int recharge, int nominalRecharge, int capacity) =
+            SpaceCombatComponentDamage.GetShieldRatings(capitalShip.Components);
         info.Rows.Add(
             new StrategyStatusRow(
                 "Shield Recharge Rate:",
-                capitalShip.ShieldRechargeRate.ToString()
+                FormatStatusRatio(recharge, nominalRecharge)
             )
         );
-        info.Rows.Add(
-            new StrategyStatusRow(
-                "Maximum Shield Strength:",
-                capitalShip.MaxShieldStrength.ToString()
-            )
-        );
+        info.Rows.Add(new StrategyStatusRow("Maximum Shield Strength:", capacity.ToString()));
+        int nominalTractorPower = capitalShip
+            .Components.Items.OfType<TractorBeam>()
+            .Sum(beam => beam.Power);
         info.Rows.Add(
             new StrategyStatusRow(
                 "Tractor Beam Power:",
-                capitalShip.Components.GetTractorPower().ToString()
+                FormatStatusRatio(
+                    SpaceCombatComponentDamage.GetEffectiveSystemRating(
+                        capitalShip.Components,
+                        TacticalShipSystem.TractorBeam,
+                        nominalTractorPower,
+                        capitalShip.CurrentHullStrength,
+                        capitalShip.MaxHullStrength,
+                        scaleByHull: true
+                    ),
+                    nominalTractorPower
+                )
             )
         );
+        int nominalSublightSpeed = (int)Math.Max(0, capitalShip.MaximumVelocity?.Z ?? 0);
         info.Rows.Add(
-            new StrategyStatusRow("Sub-Light Engine Rating:", capitalShip.SublightSpeed.ToString())
+            new StrategyStatusRow(
+                "Sub-Light Engine Rating:",
+                FormatStatusRatio(
+                    SpaceCombatComponentDamage.GetEffectiveSystemRating(
+                        capitalShip.Components,
+                        TacticalShipSystem.Engines,
+                        nominalSublightSpeed,
+                        capitalShip.CurrentHullStrength,
+                        capitalShip.MaxHullStrength,
+                        scaleByHull: true
+                    ),
+                    nominalSublightSpeed
+                )
+            )
         );
         info.Rows.Add(
             new StrategyStatusRow("Maneuverability:", capitalShip.Maneuverability.ToString())
@@ -707,12 +728,51 @@ internal sealed class StrategyStatusInfoBuilder
             new StrategyStatusRow("Detection Rating:", capitalShip.DetectionRating.ToString())
         );
         info.Rows.Add(
-            new StrategyStatusRow("Weapon Recharge Rate:", capitalShip.WeaponRecharge.ToString())
+            new StrategyStatusRow(
+                "Weapon Recharge Rate:",
+                FormatStatusRatio(
+                    SpaceCombatComponentDamage.GetEffectiveSystemRating(
+                        capitalShip.Components,
+                        TacticalShipSystem.Weapons,
+                        capitalShip.WeaponRecharge,
+                        capitalShip.CurrentHullStrength,
+                        capitalShip.MaxHullStrength,
+                        scaleByHull: false
+                    ),
+                    capitalShip.WeaponRecharge
+                )
+            )
         );
         info.Rows.Add(
-            new StrategyStatusRow("Bombardment Modifier:", capitalShip.Bombardment.ToString())
+            new StrategyStatusRow(
+                "Bombardment Modifier:",
+                ScaleByHull(
+                        capitalShip.Bombardment,
+                        capitalShip.CurrentHullStrength,
+                        capitalShip.MaxHullStrength
+                    )
+                    .ToString()
+            )
         );
         return info;
+    }
+
+    /// <summary>
+    /// Scales a nonnegative rating by the ship's remaining hull strength.
+    /// </summary>
+    /// <param name="rating">The undamaged rating.</param>
+    /// <param name="currentHull">The remaining hull strength.</param>
+    /// <param name="maximumHull">The undamaged hull strength.</param>
+    /// <returns>The rating available at the current hull condition.</returns>
+    private static int ScaleByHull(int rating, int currentHull, int maximumHull)
+    {
+        if (maximumHull <= 0)
+            return Math.Max(0, rating);
+        return (int)(
+            (long)Math.Max(0, rating)
+            * Math.Min(maximumHull, Math.Max(0, currentHull))
+            / maximumHull
+        );
     }
 
     /// <summary>

@@ -2,10 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Rebellion.Game;
+using Rebellion.Game.Combat;
 using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Messages;
 using Rebellion.Game.Results;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.SceneGraph;
 using Rebellion.Util.Logging;
@@ -287,21 +289,26 @@ namespace Rebellion.Gameplay
                 if (damage <= 0)
                     continue;
 
-                bool wasDamaged = ship.IsDamaged();
+                bool hadHullDamage = ship.HasHullDamage;
                 int hullBefore = ship.CurrentHullStrength;
                 ship.CurrentHullStrength = Math.Max(0, hullBefore - damage);
+                ComponentDamageResult[] componentDamage =
+                    ship.CurrentHullStrength > 0
+                        ? ApplyBombardmentComponentDamage(ship, damage)
+                        : null;
                 result.AttackerShipDamage.Add(
                     new ShipDamageResult
                     {
                         Ship = ship,
                         HullBefore = hullBefore,
                         HullAfter = ship.CurrentHullStrength,
+                        ComponentDamage = componentDamage,
                     }
                 );
 
                 if (ship.CurrentHullStrength > 0)
                 {
-                    if (!wasDamaged && ship.IsDamaged())
+                    if (!hadHullDamage && ship.HasHullDamage)
                     {
                         shipyardLocations ??= RecoveryLocationRules.BuildShipyardIndex(_game);
                         ship.ScheduleRepair(
@@ -326,6 +333,55 @@ namespace Rebellion.Gameplay
                 );
                 GameLogger.Log($"Ship destroyed: {ship.GetDisplayName()}");
             }
+        }
+
+        /// <summary>
+        /// Applies the system-damage roll produced by nonlethal planetary defense fire.
+        /// </summary>
+        /// <param name="ship">The surviving ship receiving the damage.</param>
+        /// <param name="hullDamage">The hull damage delivered by the defense weapons.</param>
+        /// <returns>The changed installed-component states, or null when no system changed.</returns>
+        private ComponentDamageResult[] ApplyBombardmentComponentDamage(
+            CapitalShip ship,
+            int hullDamage
+        )
+        {
+            int hullBefore = hullDamage + ship.CurrentHullStrength;
+            int damagePercent = hullBefore > 0 ? (int)((long)100 * hullDamage / hullBefore) : 0;
+            if (_provider.NextInt(0, 50) + damagePercent < 50)
+                return null;
+
+            ship.Components.AssignMissingComponentIDs();
+            ShipComponent[] parts = ship.Components.EnumerateComponents().ToArray();
+            double?[] previousHealth = parts.Select(part => part.CurrentHealth).ToArray();
+            var damage = new SpaceCombatComponentDamage(ship.Components, detached: false);
+            int outcome = _provider.NextInt(0, 50);
+            if (outcome < 16)
+                damage.ApplySystemHit(TacticalShipSystem.Shields);
+            else if (outcome < 31)
+                damage.ApplySystemHit(TacticalShipSystem.Weapons);
+            else if (outcome < 41)
+                damage.ApplySystemHit(TacticalShipSystem.TractorBeam);
+            else if (outcome < 46)
+                damage.ApplySystemHit(TacticalShipSystem.Engines);
+            else
+                damage.DisableNextDrive();
+
+            List<ComponentDamageResult> changes = null;
+            for (int index = 0; index < parts.Length; index++)
+            {
+                ShipComponent part = parts[index];
+                if (part.CurrentHealth == previousHealth[index])
+                    continue;
+                (changes ??= new()).Add(
+                    new ComponentDamageResult
+                    {
+                        ComponentID = part.ComponentID,
+                        CurrentHealth = part.CurrentHealth ?? part.Health,
+                    }
+                );
+            }
+            return changes?.ToArray();
         }
 
         /// <summary>

@@ -179,6 +179,48 @@ namespace Rebellion.Tests.Multiplayer
             Assert.AreEqual(_session.Game.Random.NextDouble(), restored.Game.Random.NextDouble());
         }
 
+        [TestCase("host")]
+        [TestCase("guest")]
+        public async Task ReadState_CodeModsBeforeFirstSave_RestoresCampaignAsync(string account)
+        {
+            var game = new GameRoot
+            {
+                Summary = new GameSummary
+                {
+                    ModIDs = new[] { "xml", "scouts" },
+                    ModVersions = new[] { "1.0.0", "1.0.0" },
+                    ModCodeHashes = new[] { string.Empty, "scout-build" },
+                },
+            };
+            game.Metadata.CampaignID = _record.campaignID;
+            MultiplayerCampaignAdmission.InitializeCampaign(
+                game,
+                _session.Game.Metadata.MultiplayerCampaign,
+                true
+            );
+            MultiplayerSnapshot snapshot = MultiplayerSnapshotCodec.Capture(game);
+            _record.snapshotHash = snapshot.Hash;
+            await _store.WriteAsync(account, _record, snapshot);
+
+            GameRoot restored = _store.ReadState(account);
+
+            CollectionAssert.AreEqual(game.Summary.ModCodeHashes, restored.Summary.ModCodeHashes);
+        }
+
+        [Test]
+        public async Task ReadState_PreviouslyAdmittedCampaignWithChangedCode_RejectsMismatchAsync()
+        {
+            _session.Game.Summary.ModCodeHashes = new[] { "changed-build" };
+            MultiplayerCampaignAdmission.InitializeCampaign(
+                _session.Game,
+                _session.Game.Metadata.MultiplayerCampaign,
+                true
+            );
+            await WriteCheckpointAsync("host");
+
+            Assert.Throws<InvalidDataException>(() => _store.ReadState("host"));
+        }
+
         [Test]
         public async Task WriteAsync_NewStoreInstance_RetainsCampaignAndOriginalRoleAsync()
         {

@@ -28,6 +28,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Screen
         private RecordingTargetingCursor _cursor;
         private RecordingTargetingReceiver _receiver;
         private IReadOnlyList<ISceneNode> _contextItems;
+        private StrategyMissionTarget _mapTarget;
         private bool _resolvePosition;
         private bool _hasDragPreview;
         private bool _selectWindowTarget;
@@ -62,6 +63,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Screen
             _galaxyMapController = new GalaxyMapController(() => null);
             _dragTexture = new Texture2D(1, 1);
             _contextItems = Array.Empty<ISceneNode>();
+            _mapTarget = null;
             _resolvePosition = true;
             _hasDragPreview = false;
             _selectWindowTarget = false;
@@ -463,6 +465,34 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Screen
         }
 
         [Test]
+        public void TryCancel_ReplacedManufacturingDrag_PreservesNewRequest()
+        {
+            _hasDragPreview = true;
+            PointerEventData pointer = CreatePointerEvent(_window.gameObject);
+            var source = new FacilityWindowController.FacilityDestinationTargetingSource(
+                _window,
+                null,
+                "producer",
+                new[] { FacilityWindowTab.Shipyards }
+            );
+            _controller.StartItemDrag(
+                _window,
+                pointer,
+                new TargetingRequest("Drag", source, _receiver)
+            );
+            _sourceX += 4;
+            _controller.OnDrag(pointer);
+            Assert.IsTrue(_dragController.TryGetOverlay(out _, out _));
+            var next = new TargetingRequest("New", _otherWindow, _receiver);
+            _targetingController.Begin(next);
+
+            Assert.IsTrue(_controller.TryCancel());
+
+            Assert.AreSame(next, _targetingController.ActiveRequest);
+            Assert.IsFalse(_dragController.TryGetOverlay(out _, out _));
+        }
+
+        [Test]
         public void OnPointerMove_ActiveTargeting_MovesCursor()
         {
             BeginTargeting();
@@ -473,6 +503,111 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Screen
             Assert.AreEqual(1, _cursor.MoveCount);
             Assert.AreEqual(_sourceX, _cursor.LastX);
             Assert.AreEqual(_sourceY, _cursor.LastY);
+        }
+
+        [TestCase(false, true)]
+        [TestCase(true, true)]
+        [TestCase(true, false)]
+        public void StartItemDrag_CustomRequest_OnlyTargetsAfterThresholdAndCancelsOnMiss(
+            bool drag,
+            bool resolveRelease
+        )
+        {
+            _hasDragPreview = true;
+            PointerEventData pointer = CreatePointerEvent(_window.gameObject);
+            TargetingRequest request = new("Select destination", _window, _receiver);
+
+            _controller.StartItemDrag(_window, pointer, request);
+            _sourceX += 2;
+            _controller.OnDrag(pointer);
+            Assert.IsFalse(_targetingController.IsTargeting);
+            if (drag)
+            {
+                _sourceX += 10;
+                _controller.OnDrag(pointer);
+                Assert.AreSame(request, _targetingController.ActiveRequest);
+                Assert.IsTrue(_dragController.TryGetOverlay(out _, out _));
+            }
+
+            _resolvePosition = resolveRelease;
+            _controller.CompleteItemDrag(pointer);
+            Assert.IsFalse(_dragController.TryGetOverlay(out _, out _));
+            Assert.IsFalse(_targetingController.IsTargeting);
+            Assert.AreEqual(drag ? 1 : 0, _receiver.CancelledCount);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void CompleteItemDrag_CustomRequest_UsesMapOnlyWhenNoWindowHandledDrop(
+            bool windowHandled
+        )
+        {
+            _hasDragPreview = true;
+            PointerEventData pointer = CreatePointerEvent(_window.gameObject);
+            var planet = new Rebellion.Game.Galaxy.Planet { InstanceID = "destination" };
+            var projection = new GalaxyMapPlanet(
+                new Rebellion.Game.Galaxy.PlanetSector(),
+                planet,
+                "FNALL1"
+            );
+            _mapTarget = new StrategyMissionTarget(projection, planet);
+            var windowTarget = new StrategyMissionTarget(projection, new CapitalShip());
+            var nextRequest = new TargetingRequest("Next command", _otherWindow, _receiver);
+
+            _controller.StartItemDrag(
+                _window,
+                pointer,
+                new TargetingRequest("Select destination", _window, _receiver)
+            );
+            _sourceX += 10;
+            _controller.OnDrag(pointer);
+            if (windowHandled)
+            {
+                Assert.IsTrue(_targetingController.TrySelectTarget(windowTarget));
+                _targetingController.Begin(nextRequest);
+            }
+
+            _controller.CompleteItemDrag(pointer);
+
+            Assert.AreSame(windowHandled ? windowTarget : _mapTarget, _receiver.SelectedTarget);
+            Assert.AreSame(windowHandled ? nextRequest : null, _targetingController.ActiveRequest);
+            Assert.AreEqual(0, _receiver.CancelledCount);
+            Assert.IsFalse(_dragController.TryGetOverlay(out _, out _));
+        }
+
+        [TestCase(3, 3, false)]
+        [TestCase(4, 0, true)]
+        [TestCase(0, -4, true)]
+        [TestCase(0, 0, false)]
+        public void OnDrag_ManufacturingCard_ChecksReleaseFromFirstMove(
+            int dx,
+            int dy,
+            bool accepted
+        )
+        {
+            _hasDragPreview = true;
+            PointerEventData pointer = CreatePointerEvent(_window.gameObject);
+            var source = new FacilityWindowController.FacilityDestinationTargetingSource(
+                _window,
+                null,
+                "producer",
+                new[] { FacilityWindowTab.Shipyards }
+            );
+            var request = new TargetingRequest("Destination", source, _receiver);
+            _controller.StartItemDrag(_window, pointer, request);
+            _controller.OnDrag(pointer);
+            Assert.IsFalse(_dragController.TryGetOverlay(out _, out _));
+            _sourceX++;
+            _controller.OnDrag(pointer);
+            Assert.IsTrue(_dragController.TryGetOverlay(out _, out _));
+            int originX = _sourceX;
+            _sourceX += 20;
+            _controller.OnDrag(pointer);
+            _sourceX = originX + dx;
+            _sourceY += dy;
+            Assert.AreEqual(accepted, source.CanDrop());
+            _controller.CompleteItemDrag(pointer);
+            Assert.IsFalse(_dragController.TryGetOverlay(out _, out _));
         }
 
         [Test]
@@ -641,7 +776,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Screen
                 _ => _contextItems,
                 ResolveDragPreview,
                 ResolvePosition,
-                _ => null,
+                _ => _mapTarget,
                 new WindowCommandActions(),
                 5
             );
@@ -828,6 +963,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Screen
                 ITargetingSubmissionReceiver
         {
             public int CancelledCount { get; private set; }
+            public object SelectedTarget { get; private set; }
             public TaskCompletionSource<bool> SubmissionCompletion { get; set; }
 
             /// <summary>
@@ -843,7 +979,10 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Screen
             /// </summary>
             /// <param name="request">The request.</param>
             /// <param name="target">The target.</param>
-            public void OnTargetSelected(TargetingRequest request, object target) { }
+            public void OnTargetSelected(TargetingRequest request, object target)
+            {
+                SelectedTarget = target;
+            }
 
             /// <summary>
             /// Executes on targeting cancelled.

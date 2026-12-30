@@ -44,7 +44,7 @@ namespace Rebellion.Game.Research
         /// <seealso cref="IManufacturable"/>
         public IManufacturable GetReferenceCopy()
         {
-            ISceneNode clonedNode = ((ISceneNode)Manufacturable).CreateCopy();
+            ISceneNode clonedNode = ((ISceneNode)Manufacturable).CreateCopy(includeModData: false);
             clonedNode.InstanceID = null;
             IManufacturable clonedManufacturable = (IManufacturable)clonedNode;
 

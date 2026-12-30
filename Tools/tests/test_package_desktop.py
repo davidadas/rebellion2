@@ -45,6 +45,11 @@ class PackageDesktopTests(unittest.TestCase):
                 self.write(name + suffix).chmod(0o755)
             data = packager.player_data(self.root, name, platform, game_name)
             self.write((data / "Managed/Rebellion.App.dll").relative_to(self.root))
+            options = Path(__file__).parents[2] / "Assets/StreamingAssets/player-options.txt"
+            self.write(
+                (data / "StreamingAssets/player-options.txt").relative_to(self.root),
+                options.read_bytes(),
+            )
             if platform == "StandaloneLinux64":
                 self.write(
                     (
@@ -130,6 +135,13 @@ class PackageDesktopTests(unittest.TestCase):
                                     name + "_Data/MonoBleedingEdge/x86_64/libmonobdwgc-2.0.so",
                                     payload,
                                 )
+                for name in ("rebellion2", "rebellion2-editor"):
+                    data = packager.player_data(self.root, name, platform)
+                    options = data / "StreamingAssets/player-options.txt"
+                    self.assertIn(
+                        b"--disable-videos",
+                        payload[options.relative_to(self.root).as_posix()].splitlines(),
+                    )
                 manifest = json.loads(payload.pop("bundle.json"))
                 self.assertEqual(
                     set(payload), {item["path"] for item in manifest["files"]}
@@ -193,6 +205,17 @@ class PackageDesktopTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Missing player"):
             packager.package(self.root, "StandaloneWindows64", output)
         self.assertEqual(b"existing", output.read_bytes())
+
+    def test_collect_files_checks_video_support_in_each_player(self):
+        editor = self.create_build()
+        options = editor / "StreamingAssets/player-options.txt"
+        options.unlink()
+        with self.assertRaisesRegex(ValueError, "option for rebellion2-editor"):
+            packager.collect_files(self.root, "StandaloneWindows64")
+        options.write_bytes(b"--disable-videos")
+        self.write("rebellion2_Data/StreamingAssets/player-options.txt", b"--other")
+        with self.assertRaisesRegex(ValueError, "option for rebellion2$"):
+            packager.collect_files(self.root, "StandaloneWindows64")
 
     def test_collect_files_rejects_editor_code_in_game(self):
         self.create_build()

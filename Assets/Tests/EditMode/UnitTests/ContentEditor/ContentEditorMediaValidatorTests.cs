@@ -126,12 +126,26 @@ namespace Rebellion.Tests.ContentEditor
         [TestCase(ContentPackEditorMediaType.Video, "video.mp4")]
         [TestCase(ContentPackEditorMediaType.Model, "model.glb")]
         [Timeout(30000)]
-        public async Task ValidateAsync_CorruptEncodedMedia_RejectsThePayloadAsync(
+        public async Task ValidateAsync_CorruptEncodedMedia_RejectsPayloadsWhenDecodingIsEnabledAsync(
             ContentPackEditorMediaType type,
             string fileName
         )
         {
             File.WriteAllText(Path.Combine(root, fileName), "This is not valid encoded media.");
+            if (
+                type == ContentPackEditorMediaType.Video
+                && Array.IndexOf(Environment.GetCommandLineArgs(), "--disable-videos") >= 0
+            )
+            {
+                await ContentEditorMediaValidator.ValidateAsync(
+                    resolver,
+                    "Pack/" + fileName,
+                    type,
+                    CancellationToken.None
+                );
+                return;
+            }
+
             using CancellationTokenSource cancellation = new CancellationTokenSource(
                 TimeSpan.FromSeconds(20)
             );
@@ -157,6 +171,22 @@ namespace Rebellion.Tests.ContentEditor
             Assert.IsInstanceOf<InvalidDataException>(failure);
             StringAssert.Contains("Pack/" + fileName, failure.Message);
             File.Delete(Path.Combine(root, fileName));
+        }
+
+        [Test]
+        public async Task ValidateAsync_MissingVideo_ReportsTheMissingFileEvenWhenPlaybackIsDisabledAsync()
+        {
+            Exception failure = await CaptureFailureAsync(() =>
+                ContentEditorMediaValidator.ValidateAsync(
+                    resolver,
+                    "Pack/missing.mp4",
+                    ContentPackEditorMediaType.Video,
+                    CancellationToken.None
+                )
+            );
+
+            Assert.IsInstanceOf<InvalidDataException>(failure);
+            StringAssert.Contains("Pack/missing.mp4", failure.Message);
         }
 
         [Test]

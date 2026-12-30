@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Rebellion.Game;
+using Rebellion.Modding;
 
 /// <summary>
 /// Owns preparation, commitment, and recovery for one game or content-selection load.
@@ -49,6 +50,11 @@ internal sealed class ContentLoadOperation
 
     /// <summary>
     /// Gets whether this operation replaces application content and therefore requires reconstruction.
+    /// </summary>
+    internal bool RequiresProcessRestart { get; private set; }
+
+    /// <summary>
+    /// Whether the selection replaces application services.
     /// </summary>
     internal bool RequiresContentRestart =>
         _candidate != null || (IsRecovering && _previousMenuPack != null);
@@ -357,6 +363,15 @@ internal sealed class ContentLoadOperation
         {
             if (_state != LoadState.Preparing)
                 return;
+            ContentPack selected = candidate ?? _previousPack;
+            if (CodeMod.Identity(selected.CodeMods) != CodeModRuntime.Identity)
+            {
+                if (!_isContentReload || disabledModIDs == null)
+                    throw new InvalidOperationException(
+                        "Select the required code mods in Options and restart before loading this campaign."
+                    );
+                RequiresProcessRestart = true;
+            }
             _candidate = candidate;
             _disabledModIDs = disabledModIDs;
             _state = LoadState.Loading;

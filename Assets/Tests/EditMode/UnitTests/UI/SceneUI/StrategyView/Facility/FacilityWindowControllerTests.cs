@@ -33,6 +33,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Facility
         private int _dirtyCount;
         private int _dragEndCount;
         private int _dragMoveCount;
+        private TargetingRequest _dragRequest;
         private UIWindow _dragStartWindow;
         private FacilityActions _facilityActions;
         private ManufacturingTrackingActions _trackingActions;
@@ -55,6 +56,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Facility
             _dirtyCount = 0;
             _dragEndCount = 0;
             _dragMoveCount = 0;
+            _dragRequest = null;
             _dragStartWindow = null;
             _selectionModifiers = default;
             _game = CreateGame();
@@ -87,7 +89,11 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Facility
                 _facilityActions,
                 _facilityActions,
                 _trackingActions,
-                (window, _) => _dragStartWindow = window,
+                (window, _, request) =>
+                {
+                    _dragStartWindow = window;
+                    _dragRequest = request;
+                },
                 _ => _dragMoveCount++,
                 _ => _dragEndCount++
             );
@@ -100,6 +106,50 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Facility
         public void TearDown()
         {
             UnityEngine.Object.DestroyImmediate(_rootObject);
+        }
+
+        [Test]
+        public void TryGetConstructionDestinationIDs_ProjectedSystem_KeepsPlanetTarget()
+        {
+            Planet target = new()
+            {
+                InstanceID = "dest",
+                OwnerInstanceID = _playerFactionId,
+                IsColonized = true,
+            };
+            _game.AttachNode(target, _planet.PlanetSector);
+            GameFleet fleet = new() { InstanceID = "source", OwnerInstanceID = _playerFactionId };
+            _game.AttachNode(fleet, _planet.Planet);
+            CapitalShip ship = new()
+            {
+                InstanceID = "ship",
+                OwnerInstanceID = _playerFactionId,
+                ManufacturingStatus = ManufacturingStatus.Building,
+            };
+            _game.AttachNode(ship, fleet);
+            _planet.Planet.AddToManufacturingQueue(ship);
+            Assert.IsTrue(
+                _session
+                    .GetService<ManufacturingCommands>()
+                    .RetargetManufacturingDestination(
+                        _planet.Planet,
+                        ManufacturingType.Ship,
+                        target,
+                        _playerFactionId
+                    ),
+                "retarget"
+            );
+            var view = OpenWindow(out _);
+            Assert.IsTrue(
+                _controller.TryGetConstructionDestinationIDs(
+                    view,
+                    FacilityWindowTab.Shipyards,
+                    out string planet,
+                    out string item
+                )
+            );
+            Assert.AreEqual("dest", planet);
+            Assert.IsNull(item, "planet target became fleet");
         }
 
         [Test]
@@ -210,7 +260,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Facility
                     null,
                     new FacilityActions(),
                     new ManufacturingTrackingActions(),
-                    (_, _) => { },
+                    (_, _, _) => { },
                     _ => { },
                     _ => { }
                 )
@@ -352,6 +402,208 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Facility
 
             Assert.IsNull(_controller.GetStatusTarget(view));
             Assert.IsEmpty(_controller.GetScrapItems(view));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ManufacturingDrag_PlanetDetails_RedirectsOrderAndPreservesProgress(
+            bool onMissionRow
+        )
+        {
+            Planet destination = new()
+            {
+                InstanceID = "destination",
+                DisplayName = "Kessel",
+                OwnerInstanceID = _playerFactionId,
+                IsColonized = true,
+                EnergyCapacity = 10,
+            };
+            _game.AttachNode(destination, _planet.PlanetSector);
+            GalaxyMapPlanet projection = new(_planet.PlanetSector, destination, _playerFactionId);
+            UIWindow otherWindow = _controller.Open(projection, 300, 30, out _);
+            Assert.IsTrue(
+                _windowManager.TryGetWindowView(otherWindow, out FacilityWindowView other)
+            );
+            Building order = new()
+            {
+                InstanceID = "order",
+                OwnerInstanceID = _playerFactionId,
+                BuildingType = BuildingType.Mine,
+                ManufacturingStatus = ManufacturingStatus.Building,
+                ManufacturingProgress = 7,
+                ConstructionCost = 20,
+            };
+            _planet.Planet.EnergyCapacity = 10;
+            _game.AttachNode(order, _planet.Planet);
+            _planet.Planet.ManufacturingQueue[ManufacturingType.Building] =
+                new List<IManufacturable> { order };
+            FacilityWindowView view = OpenWindow(out UIWindow window);
+            ManufacturingLaneCardView card = GetLane(view, window, 2);
+            PointerEventData pointer = new(null) { eligibleForClick = true };
+
+            card.GetComponent<UIPointerGestureRelay>().OnPointerDown(pointer);
+            Assert.AreSame(window, _dragStartWindow);
+            Assert.IsFalse(_targetingController.IsTargeting);
+            Assert.AreEqual(
+                StrategyMenuAction.Destination,
+                ((IStrategyTargetingSource)_dragRequest.Source).Action
+            );
+            Assert.IsTrue(_controller.TryGetDragPreview(window, 10, 20, out DragPreview preview));
+            Assert.IsTrue(preview.HasDrawableImages);
+            Assert.AreEqual(new RectInt(4, 10, 28, 15), preview.Images[0].Bounds);
+            Assert.AreEqual(3, preview.HotspotX);
+            Assert.AreEqual(3, preview.HotspotY);
+            card.OnDrag(pointer);
+            Assert.IsFalse(pointer.eligibleForClick);
+            Assert.AreEqual(1, _dragMoveCount);
+            _targetingController.Begin(_dragRequest);
+            if (onMissionRow)
+            {
+                var mission = new Rebellion.Game.Missions.DiplomacyMission
+                {
+                    InstanceID = "mission",
+                };
+                _game.AttachNode(mission, destination);
+                Assert.IsTrue(
+                    _targetingController.TrySelectTarget(
+                        new StrategyMissionTarget(projection, mission)
+                    )
+                );
+            }
+            else
+                other.OnDrop(pointer);
+            card.OnEndDrag(pointer);
+
+            Assert.AreEqual(1, _dragEndCount);
+            Assert.IsFalse(_targetingController.IsTargeting);
+            Assert.AreSame(destination, order.GetParentOfType<Planet>());
+            Assert.AreEqual(7, order.ManufacturingProgress);
+            Assert.AreSame(
+                order,
+                _planet.Planet.ManufacturingQueue[ManufacturingType.Building].Single()
+            );
+            Assert.AreEqual(1, _facilityActions.RefreshCount);
+        }
+
+        [TestCase(false, false)]
+        [TestCase(true, false)]
+        [TestCase(false, true)]
+        public void ManufacturingDrag_SelectedIdleLanes_RetargetsOnlyCapturedLanes(
+            bool holdControl,
+            bool useMenu
+        )
+        {
+            FacilityWindowView view = OpenWindow(out UIWindow window);
+            ManufacturingLaneCardView first = GetLane(view, window, 0);
+            ManufacturingLaneCardView second =
+                view.GetComponentsInChildren<ManufacturingLaneCardView>(true)
+                    .Single(c => c.Index == 1);
+            PointerEventData pointer = new(null);
+            UIPointerGestureRelay ship = first.GetComponent<UIPointerGestureRelay>();
+            UIPointerGestureRelay troop = second.GetComponent<UIPointerGestureRelay>();
+            ship.OnPointerDown(pointer);
+            ship.OnPointerClick(pointer);
+            _selectionModifiers = new SelectionModifierState(true, false);
+            troop.OnPointerDown(pointer);
+            troop.OnPointerClick(pointer);
+            if (!holdControl)
+                _selectionModifiers = default;
+            _dragRequest = null;
+            if (useMenu)
+                BeginManufacturingDestinationTargeting(view, window, FacilityWindowTab.Shipyards);
+            else
+            {
+                ship.OnPointerDown(pointer);
+                Assert.IsNotNull(_dragRequest);
+                _targetingController.Begin(_dragRequest);
+            }
+            Assert.IsTrue(_controller.TryGetDragPreview(window, 10, 20, out DragPreview preview));
+            Assert.AreEqual(4, preview.Images.Count);
+            Assert.AreSame(preview.Images[0].Texture, preview.Images[2].Texture);
+            Assert.AreSame(preview.Images[1].Texture, preview.Images[3].Texture);
+            Assert.AreEqual(new RectInt(5, 13, 28, 15), preview.Images[2].Bounds);
+            _controller.ClearSelection(view);
+            GameFleet fleet = new() { InstanceID = "fleet", OwnerInstanceID = _playerFactionId };
+            _game.AttachNode(fleet, _planet.Planet);
+            Assert.IsTrue(
+                _targetingController.TrySelectTarget(new StrategyMissionTarget(_planet, fleet))
+            );
+
+            foreach (
+                FacilityWindowTab tab in new[]
+                {
+                    FacilityWindowTab.Shipyards,
+                    FacilityWindowTab.Training,
+                    FacilityWindowTab.Construction,
+                }
+            )
+            {
+                Assert.IsTrue(
+                    _controller.TryGetConstructionDestinationIDs(
+                        view,
+                        tab,
+                        out _,
+                        out string itemId
+                    )
+                );
+                Assert.AreEqual(
+                    tab == FacilityWindowTab.Construction ? null : fleet.InstanceID,
+                    itemId
+                );
+            }
+            Assert.AreEqual(1, _facilityActions.RefreshCount);
+        }
+
+        [Test]
+        public void ManufacturingClick_ControlOnSelectedLane_RemovesOnlyOnRelease()
+        {
+            FacilityWindowView view = OpenWindow(out UIWindow window);
+            UIPointerGestureRelay relay = GetLane(view, window, 0)
+                .GetComponent<UIPointerGestureRelay>();
+            PointerEventData pointer = new(null);
+            relay.OnPointerDown(pointer);
+            relay.OnPointerClick(pointer);
+            _selectionModifiers = new SelectionModifierState(true, false);
+            relay.OnPointerDown(pointer);
+            Assert.IsTrue(_controller.TryGetDragPreview(window, 0, 0, out _));
+            _selectionModifiers = default;
+            relay.OnPointerClick(pointer);
+            Assert.IsFalse(_controller.TryGetDragPreview(window, 0, 0, out _));
+        }
+
+        [Test]
+        public void ManufacturingDrag_ProducerReboundBeforeDrop_CannotRedirectReplacement()
+        {
+            FacilityWindowView view = OpenWindow(out UIWindow window);
+            GetLane(view, window, 0)
+                .GetComponent<UIPointerGestureRelay>()
+                .OnPointerDown(new PointerEventData(null));
+            _targetingController.Begin(_dragRequest);
+            Planet replacement = new()
+            {
+                InstanceID = "replacement",
+                OwnerInstanceID = _playerFactionId,
+            };
+            _game.AttachNode(replacement, _planet.PlanetSector);
+            _controller.ReconcileWindow(
+                view,
+                new GalaxyMapPlanet(_planet.PlanetSector, replacement, _playerFactionId)
+            );
+            _targetingController.TrySelectTarget(new StrategyMissionTarget(_planet, null));
+            Assert.IsNull(replacement.GetManufacturingDestinationID(ManufacturingType.Ship));
+            Assert.AreEqual(0, _facilityActions.RefreshCount);
+        }
+
+        [Test]
+        public void ManufacturingDrag_ForeignProducer_DoesNotStart()
+        {
+            _planet.Planet.OwnerInstanceID = "FNEMP1";
+            FacilityWindowView view = OpenWindow(out UIWindow window);
+            ManufacturingLaneCardView card = GetLane(view, window, 0);
+            card.GetComponent<UIPointerGestureRelay>().OnPointerDown(new PointerEventData(null));
+
+            Assert.IsNull(_dragStartWindow);
+            Assert.IsFalse(_targetingController.IsTargeting);
         }
 
         [Test]
@@ -536,6 +788,109 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Facility
             Assert.AreEqual(ManufacturingType.Troop, _trackingActions.LastType);
         }
 
+        [TestCase(1)]
+        [TestCase(2)]
+        [TestCase(3)]
+        public void ManufacturingDrag_Overlay_PreservesLayersAndReleasesHitArea(int count)
+        {
+            FacilityWindowView view = OpenWindow(out UIWindow window);
+            GetLane(view, window, 0);
+            StrategyOverlayView overlay = _rootObject.GetComponentInChildren<StrategyOverlayView>(
+                true
+            );
+            UIComponentTestHelper.InvokeLifecycle(overlay, "Awake");
+            PointerEventData pointer = new(null);
+            _selectionModifiers = new SelectionModifierState(true, false);
+            foreach (
+                var card in view.GetComponentsInChildren<ManufacturingLaneCardView>(true)
+                    .Take(count)
+            )
+            {
+                var relay = card.GetComponent<UIPointerGestureRelay>();
+                relay.OnPointerDown(pointer);
+                relay.OnPointerClick(pointer);
+            }
+            Assert.IsTrue(_controller.TryGetDragPreview(window, 10, 20, out DragPreview preview));
+            overlay.Render(new StrategyOverlayRenderData(null, preview, 100, 80));
+            var layers = overlay
+                .GetComponentsInChildren<UnityEngine.UI.RawImage>(true)
+                .Where(image =>
+                    image.gameObject.activeSelf
+                    && preview.Images.Any(layer => layer.Texture == image.texture)
+                )
+                .ToArray();
+            Assert.AreEqual(2 * count, layers.Length);
+            for (int index = 0; index < layers.Length; index++)
+            {
+                var image = layers[index];
+                var layer = preview.Images[index];
+                RectInt expected = layer.Bounds;
+                expected.position += new Vector2Int(97, 77);
+                Assert.AreEqual(expected, UILayout.GetSourceRect(image.rectTransform));
+                Assert.AreSame(layer.Texture, image.texture);
+                Assert.IsFalse(image.raycastTarget);
+                Assert.AreEqual(Color.white, image.color);
+            }
+            overlay.Render(null);
+            Assert.IsTrue(layers.All(image => !image.gameObject.activeSelf));
+        }
+
+        [Test]
+        public async Task ManufacturingDrag_ThreeLanes_SubmitsOnceBeforeWindowClosesAsync()
+        {
+            TaskCompletionSource<PlayerRequestOutcome> completion = new();
+            RecordingPlayerRequestDispatcher dispatcher = new(_ => completion.Task);
+            _controller = CreateController(dispatcher);
+            _controller.Initialize(
+                _facilityActions,
+                _facilityActions,
+                _trackingActions,
+                (_, _, request) => _dragRequest = request,
+                _ => { },
+                _ => { }
+            );
+            FacilityWindowView view = OpenWindow(out UIWindow window);
+            ManufacturingLaneCardView first = GetLane(view, window, 0);
+            PointerEventData pointer = new(null);
+            _selectionModifiers = new SelectionModifierState(true, false);
+            foreach (var card in view.GetComponentsInChildren<ManufacturingLaneCardView>(true))
+            {
+                var relay = card.GetComponent<UIPointerGestureRelay>();
+                relay.OnPointerDown(pointer);
+                relay.OnPointerClick(pointer);
+            }
+            _selectionModifiers = default;
+            first.GetComponent<UIPointerGestureRelay>().OnPointerDown(pointer);
+            Assert.IsTrue(_controller.TryGetDragPreview(window, 10, 20, out DragPreview preview));
+            Assert.AreEqual(6, preview.Images.Count);
+            Assert.AreEqual(new RectInt(7, 16, 28, 15), preview.Images[4].Bounds);
+            _targetingController.Begin(_dragRequest);
+            _targetingController.TrySelectTarget(new StrategyMissionTarget(_planet, null));
+            var submitted = (RetargetManufacturingRequest)dispatcher.Requests.Single();
+            Assert.AreEqual(ManufacturingType.Ship, submitted.ManufacturingType);
+            CollectionAssert.AreEqual(
+                new[] { ManufacturingType.Troop, ManufacturingType.Building },
+                submitted.AdditionalTypes
+            );
+            _windowManager.DestroyWindow(window);
+            completion.SetResult(new PlayerRequestOutcome(true));
+            await Task.Yield();
+            Assert.AreEqual(1, dispatcher.Requests.Count);
+            Assert.AreEqual(1, _facilityActions.RefreshCount);
+        }
+
+        [Test]
+        public void IdleConstruction_DropOnFleet_RejectsOnce()
+        {
+            FacilityWindowView view = OpenWindow(out UIWindow window);
+            GameFleet fleet = new() { InstanceID = "fleet", OwnerInstanceID = _playerFactionId };
+            _game.AttachNode(fleet, _planet.Planet);
+            BeginManufacturingDestinationTargeting(view, window, FacilityWindowTab.Construction);
+            _targetingController.TrySelectTarget(new StrategyMissionTarget(_planet, fleet));
+            Assert.AreEqual(1, _facilityActions.RejectionCount);
+            Assert.AreEqual(0, _facilityActions.RefreshCount);
+        }
+
         [Test]
         public void OnTargetSelected_ManufacturingDestinationFleet_StoresExactFleet()
         {
@@ -551,6 +906,8 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Facility
             bool selected = _targetingController.TrySelectTarget(
                 new StrategyMissionTarget(_planet, fleet)
             );
+            _windowManager.DestroyWindow(window);
+            view = OpenWindow(out _);
             bool found = _controller.TryGetConstructionDestinationIDs(
                 view,
                 FacilityWindowTab.Training,
@@ -576,6 +933,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Facility
             CapitalShip ship = new CapitalShip
             {
                 InstanceID = "destination-ship",
+                ManufacturingStatus = ManufacturingStatus.Complete,
                 OwnerInstanceID = _playerFactionId,
             };
             _game.AttachNode(fleet, _planet.Planet);
@@ -731,7 +1089,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Facility
                 _facilityActions,
                 _facilityActions,
                 _trackingActions,
-                (_, _) => { },
+                (_, _, _) => { },
                 _ => { },
                 _ => { }
             );
@@ -921,7 +1279,10 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Facility
                 _windowManager,
                 (x, y) => new Vector2Int(x + 17, y + 19),
                 () => _dirtyCount++,
-                instanceId => _game.GetSceneNodeByInstanceID<ISceneNode>(instanceId),
+                instanceId =>
+                    _game.GetSceneNodeByInstanceID<ISceneNode>(instanceId) is Planet p
+                        ? (ISceneNode)p.CreateCopy()
+                        : _game.GetSceneNodeByInstanceID<ISceneNode>(instanceId),
                 () => _selectionModifiers
             );
         }
@@ -993,6 +1354,29 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Facility
             window = _controller.Open(_planet, 20, 30, out bool _);
             _windowManager.TryGetWindowView(window, out FacilityWindowView view);
             return view;
+        }
+
+        /// <summary>
+        /// Binds and renders a manufacturing overview for pointer gestures.
+        /// </summary>
+        /// <param name="view">The facility view.</param>
+        /// <param name="window">The owning window.</param>
+        /// <param name="index">The lane to return.</param>
+        /// <returns>The authored lane card.</returns>
+        private ManufacturingLaneCardView GetLane(
+            FacilityWindowView view,
+            UIWindow window,
+            int index
+        )
+        {
+            ManufacturingLaneCardView[] cards =
+                view.GetComponentsInChildren<ManufacturingLaneCardView>(true);
+            foreach (ManufacturingLaneCardView card in cards)
+                UIComponentTestHelper.InvokeLifecycle(card, "Awake");
+            UIComponentTestHelper.InvokeLifecycle(view, "Awake");
+            view.InitializeContent(TestContent.Assets);
+            _controller.RenderWindow(view, window);
+            return cards.Single(card => card.Index == index);
         }
 
         /// <summary>
@@ -1081,6 +1465,8 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Facility
             public int DestinationSourceY { get; private set; }
 
             public int RefreshCount { get; private set; }
+
+            public int RejectionCount { get; private set; }
 
             /// <summary>
             /// Checks whether the retire condition is met.
@@ -1181,6 +1567,11 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Facility
             {
                 RefreshCount++;
             }
+
+            /// <summary>
+            /// Records the rejected order for assertions.
+            /// </summary>
+            public void RejectFacilityOrder() => RejectionCount++;
         }
 
         private sealed class ManufacturingTrackingActions : IIdleBarManufacturingTrackingActions

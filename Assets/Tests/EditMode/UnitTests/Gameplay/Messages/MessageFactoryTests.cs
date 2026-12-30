@@ -1174,12 +1174,7 @@ namespace Rebellion.Tests.Gameplay
                             imageKey: "capital_ship_repaired"
                         ),
                     },
-                    new ShipHullDamageResult
-                    {
-                        Ship = ship,
-                        OldHull = 50,
-                        NewHull = 100,
-                    }
+                    new CapitalShipRepairedResult { Ship = ship }
                 ),
                 alliance
             );
@@ -1229,15 +1224,7 @@ namespace Rebellion.Tests.Gameplay
 
             Message message = FirstMessageFor(
                 factory.CreateMessages(
-                    new GameResult[]
-                    {
-                        new ShipHullDamageResult
-                        {
-                            Ship = ship,
-                            OldHull = 50,
-                            NewHull = 100,
-                        },
-                    },
+                    new GameResult[] { new CapitalShipRepairedResult { Ship = ship } },
                     game
                 ),
                 alliance
@@ -1642,6 +1629,74 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(
                 AdvisorNotificationType.Maintenance,
                 DeliveryFor(message).NotificationType
+            );
+        }
+
+        [Test]
+        public void CreateMessages_RelocatingHeadquartersAndNewFacilityLost_ReportsEachLossOnce()
+        {
+            var (game, alliance, empire, destination, _) = BuildTwoFactionMessageScene();
+            Building headquarters = new Building
+            {
+                DisplayName = "Headquarters",
+                OwnerInstanceID = alliance.InstanceID,
+                BuildingType = BuildingType.Headquarters,
+                ManufacturingStatus = ManufacturingStatus.Complete,
+            };
+            Building shipyard = new Building
+            {
+                DisplayName = "Shipyard",
+                OwnerInstanceID = alliance.InstanceID,
+                BuildingType = BuildingType.Shipyard,
+                ManufacturingStatus = ManufacturingStatus.Delivering,
+            };
+            MessageDefinition[] definitions =
+            {
+                Definition(
+                    MessageResultType.FacilityLost,
+                    MessageType.Manufacturing,
+                    "Lost",
+                    "{item}"
+                ),
+                Definition(
+                    MessageResultType.HeadquartersDestroyed,
+                    MessageType.Mission,
+                    "HQ",
+                    "Headquarters destroyed"
+                ),
+            };
+
+            List<MessageDelivery> messages = CreateMessages(
+                game,
+                definitions,
+                new GameObjectDestroyedOnArrivalResult
+                {
+                    DestroyedObject = headquarters,
+                    Context = destination,
+                },
+                new GameObjectDestroyedOnArrivalResult
+                {
+                    DestroyedObject = shipyard,
+                    Context = destination,
+                },
+                new HeadquartersDestroyedResult
+                {
+                    Headquarters = headquarters,
+                    Planet = destination,
+                    Defender = alliance,
+                    Attacker = empire,
+                }
+            );
+
+            CollectionAssert.AreEquivalent(
+                new[] { "Headquarters destroyed", "Shipyard" },
+                messages
+                    .Where(delivery => delivery.Recipient == alliance)
+                    .Select(delivery => delivery.Message.Body)
+            );
+            Assert.AreEqual(
+                "Headquarters destroyed",
+                messages.Single(delivery => delivery.Recipient == empire).Message.Body
             );
         }
 
@@ -3873,8 +3928,9 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsNull(message.OverlayImagePath);
         }
 
-        [Test]
-        public void CreateMessages_OfficerCapture_NotifiesOwnerAndCaptor()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void CreateMessages_OfficerCapture_NotifiesOwnerAndCaptor(bool alreadyReleased)
         {
             (GameRoot game, Faction alliance, Faction empire, Planet origin, _) =
                 BuildTwoFactionMessageScene();
@@ -3883,7 +3939,7 @@ namespace Rebellion.Tests.Gameplay
                 TypeID = "OFAL001",
                 DisplayName = "Target",
                 OwnerInstanceID = alliance.InstanceID,
-                CaptorInstanceID = empire.InstanceID,
+                CaptorInstanceID = alreadyReleased ? null : empire.InstanceID,
                 MessageImagePath = "target-card",
             };
             game.AttachNode(target, origin);
@@ -3911,6 +3967,7 @@ namespace Rebellion.Tests.Gameplay
                 {
                     TargetOfficer = target,
                     IsCaptured = true,
+                    CaptorInstanceID = alreadyReleased ? empire.InstanceID : null,
                     Context = origin,
                 }
             );

@@ -84,7 +84,11 @@ namespace Rebellion.Multiplayer
             if (!Guid.TryParseExact(game.Metadata.CampaignID, "N", out _))
                 throw new InvalidDataException("The saved campaign identity is invalid.");
             if (game.Metadata.MultiplayerCampaign == null)
+            {
                 game.Metadata.MultiplayerCampaign = admitted;
+                // A recovery snapshot can be written before the first manual save or autosave.
+                SaveGameManager.CaptureContentIdentity(game);
+            }
             else
                 ValidateSavedCampaign(game.Metadata.MultiplayerCampaign, admitted);
         }

@@ -71,7 +71,7 @@ internal sealed class FleetWindowSession
 
     public Fleet SelectedFleet => selectedFleet;
 
-    public SelectionClick SelectionClick { get; } = new();
+    public SelectionClick<string> SelectionClick { get; } = new();
 
     public UIWindow Window { get; }
 
