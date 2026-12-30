@@ -1,7 +1,0 @@
-<linker>
-  <assembly fullname="Rebellion.Game">
-    <!-- Event scripts discover published properties by reflection. -->
-    <type fullname="Rebellion.Game.Results.*" preserve="all" />
-    <type fullname="Rebellion.Game.Scripting.GameTrigger" preserve="all" />
-  </assembly>
-</linker>

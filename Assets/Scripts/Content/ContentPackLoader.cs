@@ -1454,15 +1454,10 @@ public static class ContentPackLoader
         };
         if (validateSchema)
         {
+            XmlSchemaSet schemas = new XmlSchemaSet();
             using XmlReader schemaReader = XmlReader.Create(schemaFilePath);
-            if (rootName == "GameEvents")
-                settings.Schemas = GameEventSchema.Load(schemaReader);
-            else
-            {
-                XmlSchemaSet schemas = new XmlSchemaSet();
-                schemas.Add(null, schemaReader);
-                settings.Schemas = schemas;
-            }
+            schemas.Add(null, schemaReader);
+            settings.Schemas = schemas;
         }
 
         GameSerializer serializer = new GameSerializer(typeof(T), settings);

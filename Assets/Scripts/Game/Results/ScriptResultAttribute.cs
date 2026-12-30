@@ -1,4 +1,5 @@
 using System;
+using UnityEngine.Scripting;
 
 namespace Rebellion.Game.Results
 {
@@ -6,7 +7,7 @@ namespace Rebellion.Game.Results
     /// Opts a result into authored events under a permanent XML name.
     /// </summary>
     [AttributeUsage(AttributeTargets.Class, Inherited = false)]
-    internal sealed class ScriptResultAttribute : Attribute
+    internal sealed class ScriptResultAttribute : PreserveAttribute
     {
         internal string Name { get; }
 
@@ -21,7 +22,7 @@ namespace Rebellion.Game.Results
     /// Exposes a result property or a typed projection to the binding and filter catalogs.
     /// </summary>
     [AttributeUsage(AttributeTargets.Property)]
-    internal sealed class ScriptFieldAttribute : Attribute
+    internal sealed class ScriptFieldAttribute : PreserveAttribute
     {
         internal string Argument { get; }
         internal string Filter { get; }

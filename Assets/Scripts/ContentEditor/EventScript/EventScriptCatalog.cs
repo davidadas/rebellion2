@@ -34,9 +34,12 @@ internal sealed class EventScriptCatalog
     /// <returns>The event schema used for editing and validation.</returns>
     internal static XmlSchemaSet LoadSchemas(string contentRoot)
     {
+        XmlSchemaSet schemas = new();
         string path = Path.Combine(contentRoot, "Application", "Schemas", "game-events.xsd");
         using XmlReader reader = XmlReader.Create(path);
-        return GameEventSchema.Load(reader);
+        schemas.Add(null, reader);
+        schemas.Compile();
+        return schemas;
     }
 
     /// <summary>

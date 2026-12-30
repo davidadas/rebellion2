@@ -96,7 +96,6 @@ The game indexes these declarations once. Matching and binding read the
 delivered result directly. Keep campaign-specific rules such as crossing a
 Force rank threshold in gameplay.
 
-The editor and content loader extend the installed schema in memory for newly
-published results, arguments and filters. Update the companion media schema
-when shipping changes so standalone XML editors can validate them too.
-Keep published names stable when renaming C# members.
+The editor and content loader both use the installed `game-events.xsd`.
+Update the companion media schema alongside published results, arguments and
+filters. Keep published names stable when renaming C# members.

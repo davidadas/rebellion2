@@ -28,81 +28,6 @@ namespace Rebellion.Tests.ContentEditor.EventScript
         }
 
         [Test]
-        public void LoadSchemas_MissingMissionDeclaration_PreservesParticipantsAndBindings()
-        {
-            var document = XDocument.Load(
-                Path.Combine(
-                    TestContent.Pack.ContentRootPath,
-                    "Application",
-                    "Schemas",
-                    "game-events.xsd"
-                )
-            );
-            XNamespace xs = XmlSchema.Namespace;
-            document
-                .Descendants(xs + "element")
-                .Where(e => (string)e.Attribute("name") == "MissionStarted")
-                .Remove();
-            document
-                .Descendants(xs + "complexType")
-                .Where(e => (string)e.Attribute("name") == "MissionStartedTriggerType")
-                .Remove();
-            using var reader = document.CreateReader();
-            var editor = new EventScriptCatalog(GameEventSchema.Load(reader));
-            var triggers = editor.Child(editor.EventType, "Triggers");
-            var mission = editor.Child(triggers.Type, "MissionStarted");
-            CollectionAssert.AreEqual(
-                new[] { "Participants", "Bindings" },
-                editor.Fields(mission.Type).Where(f => !f.IsAttribute).Select(f => f.Name)
-            );
-        }
-
-        [Test]
-        public void LoadSchemas_OlderSchema_OffersPublishedResultsAndTypedFilters()
-        {
-            var document = XDocument.Load(
-                Path.Combine(
-                    TestContent.Pack.ContentRootPath,
-                    "Application",
-                    "Schemas",
-                    "game-events.xsd"
-                )
-            );
-            XNamespace xs = XmlSchema.Namespace;
-            document
-                .Descendants(xs + "element")
-                .Where(e => (string)e.Attribute("name") == "ManufacturingIdle")
-                .Remove();
-            document
-                .Descendants(xs + "complexType")
-                .Where(e => (string)e.Attribute("name") == "ManufacturingIdleTriggerType")
-                .Remove();
-            document
-                .Descendants(xs + "simpleType")
-                .Single(e => (string)e.Attribute("name") == "TriggerArgumentType")
-                .Descendants(xs + "enumeration")
-                .Where(e => (string)e.Attribute("value") == "ManufacturingType")
-                .Remove();
-            using var reader = document.CreateReader();
-            var updated = GameEventSchema.Load(reader);
-            var editor = new EventScriptCatalog(updated);
-            var triggers = editor.Child(editor.EventType, "Triggers");
-            var idle = editor.Child(triggers.Type, "ManufacturingIdle");
-            Assert.That(
-                editor.Fields(idle.Type).Select(f => f.Name),
-                Does.Contain("ManufacturingType")
-            );
-            var arguments = (XmlSchemaSimpleType)
-                updated.GlobalTypes[new System.Xml.XmlQualifiedName("TriggerArgumentType")];
-            Assert.That(
-                ((XmlSchemaSimpleTypeRestriction)arguments.Content)
-                    .Facets.OfType<XmlSchemaEnumerationFacet>()
-                    .Select(f => f.Value),
-                Does.Contain("ManufacturingType")
-            );
-        }
-
-        [Test]
         public void Fields_EventSchema_ExposesAllRuntimeBindingsAndAcceptsRankArguments()
         {
             var triggers = catalog.Child(catalog.EventType, "Triggers");
@@ -117,8 +42,26 @@ namespace Rebellion.Tests.ContentEditor.EventScript
                 ResultContract.All.Keys,
                 choices.Select(choice => choice.Name)
             );
+            CollectionAssert.AreEquivalent(
+                ResultContract
+                    .All.Values.SelectMany(contract => contract.Arguments.Keys)
+                    .Distinct(),
+                names
+            );
             foreach (var choice in choices)
-                CollectionAssert.IsSubsetOf(ResultContract.All[choice.Name].Arguments.Keys, names);
+            {
+                var contract = ResultContract.All[choice.Name];
+                var expected = contract
+                    .Filters.Keys.Append("SourceEventInstanceID")
+                    .Append("Bindings");
+                if (contract.SupportsParticipants)
+                    expected = expected.Append("Participants");
+                CollectionAssert.AreEquivalent(
+                    expected,
+                    catalog.Fields(choice.Type).Select(field => field.Name),
+                    choice.Name
+                );
+            }
 
             var draft = MakeDraft(
                 "<Triggers><OfficerRankChanged Rank='Admiral'><Bindings>"
