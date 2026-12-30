@@ -37,8 +37,9 @@ Rebellion 2 is available in early access for Windows, macOS, and Linux.
 
 ### Running on Linux
 
-Download the AppImage, allow it to run as a program in its file properties, then
-double-click it. To launch it from a terminal, run these commands.
+The Linux download is an AppImage: a portable application that runs without a traditional
+installer. After downloading it, open the file's properties, allow it to run as a program, and
+double-click it. You can also launch it from a terminal:
 
 ```bash
 cd ~/Downloads
@@ -46,19 +47,18 @@ chmod +x Rebellion2-*-x86_64.AppImage
 ./Rebellion2-*-x86_64.AppImage
 ```
 
-### Installation and ownership
-
 [View release notes and all downloads](https://github.com/adasgames/rebellion2-installers/releases)
 or browse the public [installer and launcher source code](https://github.com/adasgames/rebellion2-installers).
 
 The installer verifies ownership automatically. You must own either *Star Wars: Rebellion* or
 *Star Wars: Empire at War: Gold Pack* on GOG or Steam.
 
-### Video playback
-
-If a video crashes the game, open the launcher's gear menu, check **Disable video playback**,
-and select **Save**. This skips cinematics and editor previews. If you launch the game
-directly, use `--disable-videos`.
+If a video crashes the game, open the gear menu in the launcher, check **Disable video playback**,
+and select **Save** before launching again. This skips cinematics and editor previews. The
+content pack editor can still check video file locations. To export or publish a package
+that includes video files, re-enable playback and restart the editor. You can still export
+packs that only inherit their videos. When starting the player directly, use `--disable-videos`
+for the same effect.
 
 ## Project status
 
@@ -82,11 +82,13 @@ The first phase of the project (parity with the original game + QoL upgrades) is
 
 ## Documentation
 
+- [Development setup](Docs/Development.md)
 - [Modding and content packs](Docs/Modding/Index.md)
 - [Creating game events](Docs/Modding/Scripting/Events/Index.md)
-- [Writing C# gameplay mods](Docs/Modding/Scripting/Index.md#c-gameplay-mods)
-- [Development setup](Docs/Development.md)
-- [Tactical combat architecture](Docs/TacticalCombatDecisions.md)
+
+Game assets and generated UI artifacts live outside this source repository. Development checkouts
+use the separate `rebellion2-media` repository and the ignored asset directories described in the
+[development guide](Docs/Development.md). CI installs its media checkout automatically.
 
 ## Contributing and reporting bugs
 

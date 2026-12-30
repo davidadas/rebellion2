@@ -30,5 +30,21 @@ The game, local builds, and media-dependent tests require access to `rebellion2-
 
 3. Open `rebellion2` in Unity and choose **Rebellion > Build > Build All UI**.
 
-Repeat steps 2 and 3 after updating the media checkout. Keep development media private.
-Leave copied media, generated prefabs, and generated scenes out of Git.
+Runtime files live in `Content/Application` or `Content/Packs/<pack>` in the media repo.
+Unity-authored assets under `UnityAssets/Art` install into `Assets/Art` with their
+import settings. The UI builder generates menu render targets in
+`Assets/Art/MainMenu/Generated`.
+
+After updating the cockpit art or controls, reinstall the matching media. Under
+**Rebellion > Build**, run **Build Main Menu UI** and **Build Content Pack Editor UI**.
+To check the transition, select each faction in the main menu. The selection chime
+should play immediately. After 0.2 seconds, the cockpit should turn toward the
+selected button. The music should continue through the turn without engine noise,
+then fade as the hyperspace sound begins. The screen should fade to black before
+the faction arrival plays. Press Space during the turn or the jump to skip the
+flight. The opening briefing should still follow the player's settings.
+Repeat from Custom Game. A faction without a medallion in the current menu
+should launch directly.
+
+Keep development media private. Leave copied media, generated prefabs, and generated scenes
+out of Git.

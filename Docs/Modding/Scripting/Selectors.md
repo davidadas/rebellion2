@@ -1,11 +1,12 @@
 # Selectors
 
-Selectors find active objects for bindings, conditionals, and actions. Filtering a collection
-by `InstanceID` still requires an active match. To include inactive officers, set
-`IncludeInactive="true"` on [`SelectOfficers`](#selectofficers).
-
-Direct references on bindings, conditionals, and actions can resolve retained inactive objects.
-Actions such as [`SendUnits`](Actions.md#sendunits) require active units.
+Selectors find typed collections of scene nodes for bindings, conditionals, and actions. They
+return active matching objects by default. Set `IncludeInactive="true"` when a collection scan must
+also include retained objects that have been removed from normal gameplay. Direct instance-ID
+references on bindings, conditionals, and actions resolve retained objects regardless of activity;
+an `InstanceID` filter on a selector still requires `IncludeInactive="true"` to match an inactive
+object. Actions such as `SendUnits` still reject inactive objects when the operation itself requires
+active participation.
 
 ## Planet selectors
 
@@ -13,7 +14,10 @@ Actions such as [`SendUnits`](Actions.md#sendunits) require active units.
 
 Selects active, non-destroyed planets.
 
+**Optional options**
+
 - `InstanceID` **[Optional]:** The `InstanceID` of the planet to select.
+- `IncludeInactive` **[Optional]:** Include inactive retained planets; defaults to `false`.
 - `OwnerFactionInstanceID` **[Optional]:** The `InstanceID` of the faction that must currently own the planet.
 - `IsOwned` **[Optional]:** `true` requires an owner; `false` requires a neutral planet. Omission accepts both.
 - `SectorType` **[Optional]:** Require `Core` or `OuterRim`.
@@ -26,7 +30,10 @@ Selects active, non-destroyed planets.
 
 Selects planet sectors.
 
+**Optional options**
+
 - `InstanceID` **[Optional]:** The `InstanceID` of the planet sector to select.
+- `IncludeInactive` **[Optional]:** Include inactive retained planet sectors; defaults to `false`.
 - `SectorType` **[Optional]:** `Core` or `OuterRim` filter.
 
 ```xml
@@ -38,6 +45,8 @@ Selects planet sectors.
 ### SelectOfficers
 
 Selects officers.
+
+**Optional options**
 
 - `InstanceID` **[Optional]:** The `InstanceID` of the officer to select.
 - `OwnerFactionInstanceID` **[Optional]:** The `InstanceID` of the faction that must own the officer.
@@ -56,7 +65,10 @@ Selects officers.
 
 Selects special-forces units.
 
+**Optional options**
+
 - `InstanceID` **[Optional]:** The `InstanceID` of the special-forces unit to select.
+- `IncludeInactive` **[Optional]:** Include inactive retained special-forces units; defaults to `false`.
 - `PlanetInstanceID` **[Optional]:** The `InstanceID` of the planet where the unit must be located.
 - `PlanetBinding` **[Optional]:** Bound location. Takes precedence over `PlanetInstanceID`.
 - `OwnerFactionInstanceID` **[Optional]:** The `InstanceID` of the faction that must own the unit.
@@ -69,7 +81,10 @@ Selects special-forces units.
 
 Selects missions.
 
+**Optional options**
+
 - `InstanceID` **[Optional]:** The `InstanceID` of the mission to select.
+- `IncludeInactive` **[Optional]:** Include inactive retained missions; defaults to `false`.
 - `PlanetInstanceID` **[Optional]:** The `InstanceID` of the planet where the mission must be located.
 - `PlanetBinding` **[Optional]:** Bound location. Takes precedence over `PlanetInstanceID`.
 - `OwnerFactionInstanceID` **[Optional]:** The `InstanceID` of the faction that must own the mission.
@@ -84,7 +99,10 @@ Selects missions.
 
 Selects fleets.
 
+**Optional options**
+
 - `InstanceID` **[Optional]:** The `InstanceID` of the fleet to select.
+- `IncludeInactive` **[Optional]:** Include inactive retained fleets; defaults to `false`.
 - `PlanetInstanceID` **[Optional]:** The `InstanceID` of the planet where the fleet must be located.
 - `PlanetBinding` **[Optional]:** Bound location. Takes precedence over `PlanetInstanceID`.
 - `OwnerFactionInstanceID` **[Optional]:** The `InstanceID` of the faction that must own the fleet.
@@ -97,7 +115,10 @@ Selects fleets.
 
 Selects capital ships.
 
+**Optional options**
+
 - `InstanceID` **[Optional]:** The `InstanceID` of the capital ship to select.
+- `IncludeInactive` **[Optional]:** Include inactive retained capital ships; defaults to `false`.
 - `PlanetInstanceID` **[Optional]:** The `InstanceID` of the planet where the capital ship must be located.
 - `PlanetBinding` **[Optional]:** Bound location. Takes precedence over `PlanetInstanceID`.
 - `OwnerFactionInstanceID` **[Optional]:** The `InstanceID` of the faction that must own the capital ship.
@@ -106,13 +127,18 @@ Selects capital ships.
 
 ```xml
 <SelectCapitalShips TypeID="ALCS008" ManufacturingStatus="Complete"/>
+
+<SelectCapitalShips InstanceID="RETAINED_SHIP" IncludeInactive="true"/>
 ```
 
 ### SelectStarfighters
 
 Selects starfighters. It supports the same filters as `SelectCapitalShips`.
 
+**Optional options**
+
 - `InstanceID` **[Optional]:** The `InstanceID` of the starfighter to select.
+- `IncludeInactive` **[Optional]:** Include inactive retained starfighters; defaults to `false`.
 - `PlanetInstanceID` **[Optional]:** The `InstanceID` of the planet where the starfighter must be located.
 - `PlanetBinding` **[Optional]:** Bound location. Takes precedence over `PlanetInstanceID`.
 - `OwnerFactionInstanceID` **[Optional]:** The `InstanceID` of the faction that must own the starfighter.
@@ -129,7 +155,10 @@ Selects starfighters. It supports the same filters as `SelectCapitalShips`.
 
 Selects regiments. It supports the same filters as `SelectCapitalShips`.
 
+**Optional options**
+
 - `InstanceID` **[Optional]:** The `InstanceID` of the regiment to select.
+- `IncludeInactive` **[Optional]:** Include inactive retained regiments; defaults to `false`.
 - `PlanetInstanceID` **[Optional]:** The `InstanceID` of the planet where the regiment must be located.
 - `PlanetBinding` **[Optional]:** Bound location. Takes precedence over `PlanetInstanceID`.
 - `OwnerFactionInstanceID` **[Optional]:** The `InstanceID` of the faction that must own the regiment.
@@ -144,7 +173,10 @@ Selects regiments. It supports the same filters as `SelectCapitalShips`.
 
 Selects buildings.
 
+**Optional options**
+
 - `InstanceID` **[Optional]:** The `InstanceID` of the building to select.
+- `IncludeInactive` **[Optional]:** Include inactive retained buildings; defaults to `false`.
 - `PlanetInstanceID` **[Optional]:** The `InstanceID` of the planet where the building must be located.
 - `PlanetBinding` **[Optional]:** Bound location. Takes precedence over `PlanetInstanceID`.
 - `OwnerFactionInstanceID` **[Optional]:** The `InstanceID` of the faction that must own the building.
@@ -163,7 +195,10 @@ Selects buildings.
 
 Selects queued manufacturing items.
 
+**Optional options**
+
 - `PlanetInstanceID` **[Optional]:** The `InstanceID` of the planet whose manufacturing orders are selected.
+- `IncludeInactive` **[Optional]:** Include orders from inactive retained planets; defaults to `false`.
 - `PlanetBinding` **[Optional]:** Bound location. Takes precedence over `PlanetInstanceID`.
 - `OwnerFactionInstanceID` **[Optional]:** The `InstanceID` of the faction that must own the manufacturing planet.
 - `ManufacturingType` **[Optional]:** `Ship`, `Building`, or `Troop` filter.
@@ -178,6 +213,8 @@ Selects queued manufacturing items.
 
 `From` combines the results of every child selector in authored order and removes duplicate scene
 nodes. It is used by selectors that transform another selection.
+
+**Required options**
 
 - Child selectors **[Required]:** Their results form the candidate collection.
 
@@ -194,7 +231,12 @@ nodes. It is used by selectors that transform another selection.
 Selects a random subset of the candidates returned by `From`. Use `Count` or the
 `MinimumCount`/`MaximumCount` pair, never both.
 
+**Required options**
+
 - `From` **[Required]:** Selector collection.
+
+**Optional options**
+
 - `ChancePercent` **[Optional]:** Independent inclusion chance from `0` through `100`; defaults to `100`.
 - `Count` **[Optional]:** Exact result count when at least that many candidates exist; otherwise every
   available candidate is returned.
@@ -215,6 +257,8 @@ Selects a random subset of the candidates returned by `From`. Use `Count` or the
 Returns the first distinct candidate from `From`. When used as a destination, placement or movement
 checks candidates in authored order and uses the first one that accepts the units.
 
+**Required options**
+
 - `From` **[Required]:** Ordered selector collection.
 
 ```xml
@@ -233,6 +277,8 @@ checks candidates in authored order and uses the first one that accepts the unit
 Returns the retained scene node or scene-node collection stored by an explicit event binding,
 including inactive nodes. Its runtime type must be valid for the consumer.
 
+**Required options**
+
 - `Binding` **[Required]:** `$alias` reference.
 
 ```xml
@@ -247,6 +293,8 @@ including inactive nodes. Its runtime type must be valid for the consumer.
 ### SelectNearestParent
 
 Maps each source to its nearest parent of the requested type. It never returns the source itself.
+
+**Required options**
 
 - `Type` **[Required]:** `Galaxy`, `PlanetSector`, `Planet`, `Fleet`, `Mission`, or `CapitalShip` type.
 - `From` **[Required]:** Source selector collection.
@@ -264,6 +312,8 @@ Maps each source to its nearest parent of the requested type. It never returns t
 Returns a retained unit's registered `LastParentInstanceID` when that node still resolves. Both the
 unit and remembered location may be inactive.
 
+**Required options**
+
 - Unit source **[Required]:** Provide exactly one:
   - `UnitInstanceID`: The `InstanceID` of the unit whose previous location is selected.
   - `UnitBinding`: A binding that resolves the unit whose previous location is selected.
@@ -276,8 +326,13 @@ unit and remembered location may be inactive.
 
 Creates detached units from an existing unit definition.
 
+**Required options**
+
 - `TypeID` **[Required]:** The `TypeID` of the unit definition to spawn; manufacturing access does not restrict event spawning or later ownership transfers.
 - `OwnerFactionInstanceID` **[Required]:** The `InstanceID` of the faction that will own the spawned units.
+
+**Optional options**
+
 - `Count` **[Optional]:** Positive quantity; defaults to `1`.
 
 `SpawnUnits` is valid only inside the `Units` collection of `PlaceUnits`; placement attaches the
