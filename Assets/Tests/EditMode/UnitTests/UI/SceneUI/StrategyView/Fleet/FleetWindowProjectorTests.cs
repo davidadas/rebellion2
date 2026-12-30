@@ -137,6 +137,30 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Fleet
         }
 
         [Test]
+        public void Build_FullHullWithDisabledDrive_ShowsDamageUntilDriveRepair()
+        {
+            _capitalShip.CurrentHullStrength = _capitalShip.MaxHullStrength;
+            _capitalShip.Hyperdrive = 80;
+            _capitalShip.Hyperdrives.Single().CurrentHealth = 0;
+            Assert.IsTrue(_session.ToggleFleetExpanded(0));
+
+            FleetWindowRenderData damaged = _projector.Build(_session, _window, true);
+
+            Assert.IsNotNull(damaged.BannerDamagedOverlayTexture);
+            Assert.IsNotNull(damaged.FleetRows[0].DamagedOverlayTexture);
+            Assert.IsNotNull(damaged.FleetRows[1].DamagedOverlayTexture);
+            Assert.IsNotNull(damaged.DetailItems.Single().DamagedOverlayTexture);
+
+            _capitalShip.Hyperdrives.Single().CurrentHealth = null;
+            FleetWindowRenderData repaired = _projector.Build(_session, _window, true);
+
+            Assert.IsNull(repaired.BannerDamagedOverlayTexture);
+            Assert.IsNull(repaired.FleetRows[0].DamagedOverlayTexture);
+            Assert.IsNull(repaired.FleetRows[1].DamagedOverlayTexture);
+            Assert.IsNull(repaired.DetailItems.Single().DamagedOverlayTexture);
+        }
+
+        [Test]
         public void Build_CompositeFleet_ReturnsCompleteCapitalShipPresentation()
         {
             FleetWindowRenderData data = _projector.Build(_session, _window, true);

@@ -189,7 +189,7 @@ namespace Rebellion.Gameplay
                 deliveries
             );
             _economy.AddRepairMessages(
-                batch.OfType<ShipHullDamageResult>(),
+                batch.OfType<CapitalShipRepairedResult>(),
                 batch.OfType<FighterDamageResult>(),
                 game,
                 deliveries

@@ -74,7 +74,7 @@ namespace Rebellion.Gameplay
                     continue;
 
                 int hullBefore = useCurrentHull ? ship.CurrentHullStrength : damage.HullBefore;
-                bool wasDamaged = ShipRecoveryRules.HasRepairableDamage(ship);
+                bool wasDamaged = ship.NeedsRepair;
                 if (damage.HullAfter > 0 && damage.ComponentDamage is { Length: > 0 } changes)
                 {
                     var installed = ship.GetInstalledComponents()
@@ -119,12 +119,19 @@ namespace Rebellion.Gameplay
                     events.Add(CreateCombatDestructionResult(ship, planet, _game.CurrentTick));
                     GameLogger.Log($"Ship destroyed: {ship.GetDisplayName()}");
                 }
-                else if (!wasDamaged && ShipRecoveryRules.HasRepairableDamage(ship))
+                else if (!wasDamaged && ship.NeedsRepair)
                 {
                     shipyardLocations ??= RecoveryLocationRules.BuildShipyardIndex(_game);
                     ship.ScheduleRepair(
                         _game.CurrentTick,
                         ShipRecoveryRules.GetRepairInterval(_game, ship, shipyardLocations)
+                    );
+                }
+                else if (wasDamaged && !ship.NeedsRepair)
+                {
+                    ship.ClearRepairSchedule();
+                    events.Add(
+                        new CapitalShipRepairedResult { Ship = ship, Tick = _game.CurrentTick }
                     );
                 }
             }

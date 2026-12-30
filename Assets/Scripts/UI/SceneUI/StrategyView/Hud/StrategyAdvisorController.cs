@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using Rebellion.Game.Factions;
 using Rebellion.Game.Messages;
 using Rebellion.Game.PlayerRequests;
@@ -11,14 +12,13 @@ using Rebellion.PlayerRequests;
 using UnityEngine;
 
 /// <summary>
-/// Owns advisor notification scheduling, presentation projection, audio, and input routing.
+/// Coordinates advisor notifications, portrait loading, audio, and input routing.
 /// </summary>
 public sealed class StrategyAdvisorController : IContextMenuReceiver
 {
     private readonly Func<Faction> getPlayerFaction;
     private readonly IPlayerRequestDispatcher playerRequests;
-    private readonly Func<string, float> getAudioDuration;
-    private readonly Func<string, Texture2D> getTexture;
+    private readonly StrategyAdvisorProjector projector;
     private readonly Action<string> playSfx;
     private readonly Func<string, AudioPlaybackHandle> playSfxInstance;
     private readonly Func<int, int> selectRandomIndex;
@@ -40,6 +40,7 @@ public sealed class StrategyAdvisorController : IContextMenuReceiver
     private AdvisorNotificationTiming notificationTiming;
     private bool timedRestorationRequired = true;
     private IStrategyHudActions actions;
+    private ContentAssets portraitAssets;
     private StrategyAdvisorTheme theme;
     private StrategyAdvisorView view;
     private bool cancellingPlayback;
@@ -69,12 +70,15 @@ public sealed class StrategyAdvisorController : IContextMenuReceiver
     {
         this.getPlayerFaction =
             getPlayerFaction ?? throw new ArgumentNullException(nameof(getPlayerFaction));
-        this.getTexture = getTexture ?? throw new ArgumentNullException(nameof(getTexture));
+        projector = new StrategyAdvisorProjector(
+            getTexture,
+            getAudioDuration ?? (_ => 0f),
+            path => portraitAssets?.IsTextureUnavailable(path) == true
+        );
         this.playSfx = playSfx ?? throw new ArgumentNullException(nameof(playSfx));
         this.playerRequests =
             playerRequests ?? throw new ArgumentNullException(nameof(playerRequests));
         this.playSfxInstance = playSfxInstance;
-        this.getAudioDuration = getAudioDuration ?? (_ => 0f);
         this.selectRandomIndex = selectRandomIndex ?? (count => UnityEngine.Random.Range(0, count));
     }
 
@@ -127,7 +131,7 @@ public sealed class StrategyAdvisorController : IContextMenuReceiver
         view.PlaybackStarted += HandlePlaybackStarted;
         view.PlaybackCompleted += HandlePlaybackCompleted;
         view.ProtocolContextRequested += HandleProtocolContextRequested;
-        view.Render(CreateViewData(theme));
+        view.Render(projector.Project(theme));
     }
 
     /// <summary>
@@ -143,6 +147,40 @@ public sealed class StrategyAdvisorController : IContextMenuReceiver
     }
 
     /// <summary>
+    /// Binds the faction immediately so notifications can queue while the portraits load.
+    /// </summary>
+    /// <param name="nextTheme">The faction's advisor presentation.</param>
+    /// <param name="cache">The active pack's model cache.</param>
+    /// <param name="assets">The pack's idle artwork and texture availability.</param>
+    /// <param name="cancellationToken">Cancels a departing presentation.</param>
+    /// <returns>The task preparing both roles for playback.</returns>
+    internal Task PrepareAsync(
+        StrategyAdvisorTheme nextTheme,
+        ContentModelCache cache,
+        ContentAssets assets,
+        CancellationToken cancellationToken
+    )
+    {
+        StrategyAdvisorView target = GetRequiredView();
+        Transform parent = target.transform;
+        portraitAssets = assets;
+        Task ready = target.PrepareModelsAsync(
+            droid =>
+                StrategyAdvisorModel.TryLoadAsync(
+                    nextTheme,
+                    droid,
+                    cache,
+                    assets,
+                    parent,
+                    cancellationToken
+                ),
+            cancellationToken
+        );
+        Render(nextTheme);
+        return ready;
+    }
+
+    /// <summary>
     /// Applies a changed advisor theme or refreshes asynchronously loaded idle frames.
     /// </summary>
     /// <param name="nextTheme">The active faction advisor theme.</param>
@@ -152,7 +190,13 @@ public sealed class StrategyAdvisorController : IContextMenuReceiver
         {
             if (theme != null)
             {
-                StrategyAdvisorViewData data = CreateViewData(theme);
+                if (
+                    !string.IsNullOrWhiteSpace(theme.ProtocolModelPath)
+                    && !string.IsNullOrWhiteSpace(theme.DroidModelPath)
+                )
+                    return;
+
+                StrategyAdvisorViewData data = projector.Project(theme);
                 GetRequiredView()
                     .RefreshIdleFrames(data.ProtocolIdleTexture, data.DroidIdleTexture);
             }
@@ -162,7 +206,7 @@ public sealed class StrategyAdvisorController : IContextMenuReceiver
 
         ClearNotificationState();
         theme = nextTheme;
-        GetRequiredView().Render(CreateViewData(theme));
+        GetRequiredView().Render(projector.Project(theme));
     }
 
     /// <summary>
@@ -175,7 +219,7 @@ public sealed class StrategyAdvisorController : IContextMenuReceiver
         if (getPlayerFaction() == null)
             return;
 
-        RectInt? protocolBounds = ToRect(theme?.ProtocolSourceLayout);
+        RectInt? protocolBounds = StrategyAdvisorProjector.ToRect(theme?.ProtocolSourceLayout);
         int sourceX = protocolBounds?.x + protocolBounds?.width / 2 ?? 0;
         int sourceY = protocolBounds?.y + protocolBounds?.height / 2 ?? 0;
         actions.BeginAdvisorConstruction(manufacturingType, sourceX, sourceY);
@@ -327,7 +371,8 @@ public sealed class StrategyAdvisorController : IContextMenuReceiver
                 pending.DispatchAnnouncementsEnabled = announcementsEnabled;
             }
             if (
-                !TryCreatePlaybackBatch(
+                !projector.TryProjectNotification(
+                    theme,
                     pending.Theme,
                     pending.Timed ? pending.DispatchAnnouncementsEnabled : announcementsEnabled,
                     out IReadOnlyList<StrategyAdvisorAnimationViewData> playbackBatch
@@ -375,19 +420,22 @@ public sealed class StrategyAdvisorController : IContextMenuReceiver
     /// <param name="animationTheme">The response animation and audio.</param>
     private void PlayResponse(StrategyAdvisorAnimationTheme animationTheme)
     {
-        List<StrategyAdvisorAnimationViewData> playbacks =
-            new List<StrategyAdvisorAnimationViewData>();
         string audio = animationTheme?.Audio;
         if (animationTheme?.AudioOptions?.Count > 0)
             audio = animationTheme.AudioOptions[
                 selectRandomIndex(animationTheme.AudioOptions.Count)
             ];
 
-        if (!TryAddPlayback(playbacks, animationTheme, false, audio))
-            return;
-
-        StrategyAdvisorAnimationViewData playback = playbacks.FirstOrDefault();
-        if (playback != null)
+        if (
+            projector.TryProjectAnimation(
+                theme,
+                animationTheme,
+                false,
+                out StrategyAdvisorAnimationViewData playback,
+                audio
+            )
+            && playback != null
+        )
             ReplaceAnimation(playback, null, null);
     }
 
@@ -407,9 +455,9 @@ public sealed class StrategyAdvisorController : IContextMenuReceiver
         playbackStarted = null;
         playbackCompleted = null;
         StopActiveAudioPlaybacks();
-        CancelViewPlayback(targetView);
+        CancelViewPlayback(targetView, preservePause: animation?.FrameCount > 0);
 
-        if (animation == null || animation.Frames.Count == 0)
+        if (animation == null || animation.FrameCount == 0)
         {
             completed?.Invoke();
             return;
@@ -479,12 +527,13 @@ public sealed class StrategyAdvisorController : IContextMenuReceiver
     /// Cancels view playback while retaining an interrupted advisor notification for replay.
     /// </summary>
     /// <param name="targetView">The bound advisor view.</param>
-    private void CancelViewPlayback(StrategyAdvisorView targetView)
+    /// <param name="preservePause">Whether a replacement should wait for the current pause to end.</param>
+    private void CancelViewPlayback(StrategyAdvisorView targetView, bool preservePause = false)
     {
         cancellingPlayback = true;
         try
         {
-            targetView.CancelPlayback();
+            targetView.CancelPlayback(preservePause);
         }
         finally
         {
@@ -765,101 +814,6 @@ public sealed class StrategyAdvisorController : IContextMenuReceiver
     public void OnContextMenuCancelled(ContextMenuRequest request) { }
 
     /// <summary>
-    /// Creates immutable advisor idle presentation from a configured theme.
-    /// </summary>
-    /// <param name="advisorTheme">The configured advisor theme.</param>
-    /// <returns>The complete idle presentation snapshot.</returns>
-    private StrategyAdvisorViewData CreateViewData(StrategyAdvisorTheme advisorTheme)
-    {
-        if (advisorTheme == null)
-            return new StrategyAdvisorViewData(false, null, null, null, null, 0f);
-
-        return new StrategyAdvisorViewData(
-            true,
-            ResolveTexture(advisorTheme.GetFramePath(advisorTheme.ProtocolIdleAnimation, 0, false)),
-            ResolveTexture(advisorTheme.GetFramePath(advisorTheme.DroidIdleAnimation, 0, true)),
-            ToRect(advisorTheme.ProtocolSourceLayout),
-            ToRect(advisorTheme.DroidSourceLayout),
-            advisorTheme.FrameIntervalSeconds
-        );
-    }
-
-    /// <summary>
-    /// Tries to project droid and optional protocol animations after every frame is available.
-    /// </summary>
-    /// <param name="notification">The selected advisor notification.</param>
-    /// <param name="announcementsEnabled">Whether gated protocol announcements may play.</param>
-    /// <param name="playbackBatch">Receives the ordered immutable playback batch.</param>
-    /// <returns>True when every required animation frame is available.</returns>
-    private bool TryCreatePlaybackBatch(
-        StrategyAdvisorNotificationTheme notification,
-        bool announcementsEnabled,
-        out IReadOnlyList<StrategyAdvisorAnimationViewData> playbackBatch
-    )
-    {
-        List<StrategyAdvisorAnimationViewData> playbacks =
-            new List<StrategyAdvisorAnimationViewData>();
-        bool droidReady = TryAddPlayback(playbacks, notification.Droid, true);
-        bool protocolReady = true;
-        if (notification.Protocol?.RequiresAnnouncementsEnabled != true || announcementsEnabled)
-            protocolReady = TryAddPlayback(playbacks, notification.Protocol, false);
-
-        playbackBatch = playbacks;
-        return droidReady && protocolReady;
-    }
-
-    /// <summary>
-    /// Tries to project one configured animation after every frame is available.
-    /// </summary>
-    /// <param name="playbacks">The destination playback batch.</param>
-    /// <param name="animation">The configured animation.</param>
-    /// <param name="usesDroid">Whether the droid image presents the animation.</param>
-    /// <param name="audio">The optional audio name selected for this playback.</param>
-    /// <returns>True when the animation is absent, empty, or fully available.</returns>
-    private bool TryAddPlayback(
-        ICollection<StrategyAdvisorAnimationViewData> playbacks,
-        StrategyAdvisorAnimationTheme animation,
-        bool usesDroid,
-        string audio = null
-    )
-    {
-        if (animation == null || animation.FrameCount <= 0)
-            return true;
-
-        Texture2D[] frames = new Texture2D[animation.FrameCount];
-        bool ready = true;
-        for (int frameIndex = 0; frameIndex < animation.FrameCount; frameIndex++)
-        {
-            string framePath = string.IsNullOrWhiteSpace(animation.AnimationPath)
-                ? theme.GetFramePath(animation.Animation, frameIndex, usesDroid)
-                : $"{animation.AnimationPath}/frame-{frameIndex:D3}";
-            frames[frameIndex] = ResolveTexture(framePath);
-            ready &= frames[frameIndex] != null;
-        }
-
-        if (!ready)
-            return false;
-
-        string audioPath =
-            !string.IsNullOrWhiteSpace(animation.AudioPath) ? animation.AudioPath
-            : string.IsNullOrWhiteSpace(audio ?? animation.Audio) ? null
-            : theme.GetAudioPath(audio ?? animation.Audio);
-        float minimumPlaybackSeconds = string.IsNullOrEmpty(audioPath)
-            ? 0f
-            : getAudioDuration(audioPath);
-        playbacks.Add(
-            new StrategyAdvisorAnimationViewData(
-                frames,
-                usesDroid,
-                audioPath,
-                animation.DelayBeforeSeconds,
-                minimumPlaybackSeconds
-            )
-        );
-        return true;
-    }
-
-    /// <summary>
     /// Routes a droid click to the messages index.
     /// </summary>
     private void HandleDroidClicked()
@@ -891,13 +845,20 @@ public sealed class StrategyAdvisorController : IContextMenuReceiver
         Action started = playbackStarted;
         playbackStarted = null;
         started?.Invoke();
-        if (string.IsNullOrEmpty(animation?.AudioPath))
+        if (
+            string.IsNullOrEmpty(animation?.AudioPath)
+            || view == null
+            || !ReferenceEquals(view.PlayingAnimation, animation)
+        )
             return;
 
         activeAudioPlaybacks.RemoveAll(playback => playback?.IsActive != true);
         AudioPlaybackHandle playback = playSfxInstance?.Invoke(animation.AudioPath);
         if (playback != null)
+        {
             activeAudioPlaybacks.Add(playback);
+            view.WaitForVoice(() => playback.IsActive);
+        }
         if (playSfxInstance == null)
             playSfx(animation.AudioPath);
     }
@@ -1075,6 +1036,7 @@ public sealed class StrategyAdvisorController : IContextMenuReceiver
     private void ReleaseView()
     {
         StopActiveAudioPlaybacks();
+        portraitAssets = null;
         notificationPlaybackSubmitted = false;
         if (ReferenceEquals(view, null))
             return;
@@ -1096,16 +1058,6 @@ public sealed class StrategyAdvisorController : IContextMenuReceiver
         for (int i = 0; i < activeAudioPlaybacks.Count; i++)
             activeAudioPlaybacks[i]?.Stop();
         activeAudioPlaybacks.Clear();
-    }
-
-    /// <summary>
-    /// Resolves one non-empty configured texture path.
-    /// </summary>
-    /// <param name="path">The configured resource path.</param>
-    /// <returns>The resolved texture, or null for an empty path.</returns>
-    private Texture2D ResolveTexture(string path)
-    {
-        return string.IsNullOrEmpty(path) ? null : getTexture(path);
     }
 
     /// <summary>
@@ -1198,16 +1150,6 @@ public sealed class StrategyAdvisorController : IContextMenuReceiver
             ?? throw new InvalidOperationException(
                 $"{nameof(StrategyAdvisorController)} must bind a view before rendering."
             );
-    }
-
-    /// <summary>
-    /// Converts optional serialized source-space layout to immutable bounds.
-    /// </summary>
-    /// <param name="layout">The optional serialized layout.</param>
-    /// <returns>The equivalent immutable bounds, or null.</returns>
-    private static RectInt? ToRect(SourceRectLayout layout)
-    {
-        return layout == null ? null : new RectInt(layout.X, layout.Y, layout.Width, layout.Height);
     }
 
     /// <summary>

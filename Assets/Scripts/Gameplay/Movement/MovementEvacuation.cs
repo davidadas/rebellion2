@@ -4,7 +4,6 @@ using System.Linq;
 using Rebellion.Game;
 using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
-using Rebellion.Game.Missions;
 using Rebellion.Game.Results;
 using Rebellion.Game.Units;
 using Rebellion.SceneGraph;
@@ -22,7 +21,6 @@ namespace Rebellion.Gameplay
         private readonly MovementQueries _queries;
         private readonly MovementTransit _transit;
         private readonly PersonnelMovementEncounterResolver _personnelEncounters;
-        private readonly PersonnelCommands _personnelCommands;
         private readonly IRandomNumberProvider _movementRandom;
         private readonly List<GameResult> _pendingResults;
 
@@ -33,7 +31,6 @@ namespace Rebellion.Gameplay
         /// <param name="queries">The movement eligibility and route queries.</param>
         /// <param name="transit">The operations that commit transit and relocation.</param>
         /// <param name="personnelEncounters">Resolves encounters at personnel checkpoints.</param>
-        /// <param name="personnelCommands">Handles capture of stranded personnel.</param>
         /// <param name="movementRandom">The campaign movement random stream.</param>
         /// <param name="pendingResults">The movement results awaiting delivery.</param>
         internal MovementEvacuation(
@@ -41,7 +38,6 @@ namespace Rebellion.Gameplay
             MovementQueries queries,
             MovementTransit transit,
             PersonnelMovementEncounterResolver personnelEncounters,
-            PersonnelCommands personnelCommands,
             IRandomNumberProvider movementRandom,
             List<GameResult> pendingResults
         )
@@ -50,7 +46,6 @@ namespace Rebellion.Gameplay
             _queries = queries;
             _transit = transit;
             _personnelEncounters = personnelEncounters;
-            _personnelCommands = personnelCommands;
             _movementRandom = movementRandom;
             _pendingResults = pendingResults;
         }
@@ -238,69 +233,6 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Evacuates free officers from an occupied planet or resolves capture when they are stranded.
-        /// </summary>
-        /// <param name="officers">The displaced officers stationed together at the origin.</param>
-        /// <param name="origin">The planet under hostile control.</param>
-        /// <param name="occupier">The faction holding the planet.</param>
-        /// <param name="results">The collection receiving movement, injury, and custody results.</param>
-        internal void EvacuateOfficers(
-            IReadOnlyList<Officer> officers,
-            Planet origin,
-            Faction occupier,
-            List<GameResult> results
-        )
-        {
-            foreach (
-                IGrouping<string, Officer> party in officers.GroupBy(officer =>
-                    officer.GetOwnerInstanceID()
-                )
-            )
-            {
-                List<Officer> evacuees = party.ToList();
-                // Officers from the same faction at the same origin have the same available destinations.
-                Officer first = evacuees[0];
-                ContainerNode destination = _queries
-                    .FindSafeRelocationDestinations(first, origin, forceInterplanetaryTravel: true)
-                    .FirstOrDefault(candidate =>
-                        _queries.TryResolveAcceptedDestination(first, candidate, out _, out _)
-                    );
-                if (destination == null)
-                {
-                    foreach (Officer officer in evacuees)
-                        CaptureStrandedOfficer(officer, origin, occupier, results);
-                    continue;
-                }
-
-                _personnelEncounters.ResolveGroup(
-                    evacuees,
-                    origin,
-                    results,
-                    PersonnelMovementEncounterLocation.Surface
-                );
-                evacuees.RemoveAll(officer => officer.IsCaptured || officer.IsKilled);
-                _personnelEncounters.ResolveGroup(evacuees, origin, results);
-                evacuees.RemoveAll(officer => officer.IsCaptured || officer.IsKilled);
-                if (evacuees.Count == 0)
-                    continue;
-
-                int transitTicks = _transit.CalculateGroupTransitTicks(
-                    evacuees,
-                    Enumerable.Repeat(destination, evacuees.Count).ToArray()
-                );
-                string groupID = _game.GenerateRuntimeIdentifier();
-                foreach (Officer officer in evacuees)
-                    _transit.ExecuteReturnMove(
-                        officer,
-                        destination,
-                        results,
-                        groupID,
-                        transitTicks
-                    );
-            }
-        }
-
-        /// <summary>
         /// Resolves the injury risk of a stranded officer before placing the survivor in custody.
         /// </summary>
         /// <param name="officer">The officer with no friendly retreat destination.</param>
@@ -308,16 +240,18 @@ namespace Rebellion.Gameplay
         /// <param name="occupier">The faction taking custody.</param>
         /// <param name="results">The collection receiving injury and custody results.</param>
         /// <param name="applyInjury">Whether the officer faces an injury roll before capture.</param>
+        /// <param name="captureTick">The tick of a previously reported loss of control, if applicable.</param>
         internal void CaptureStrandedOfficer(
             Officer officer,
             Planet planet,
             Faction occupier,
             ICollection<GameResult> results,
-            bool applyInjury = true
+            bool applyInjury = true,
+            int? captureTick = null
         )
         {
             if (applyInjury)
-                ApplyRecoveryInjury(officer, planet, results);
+                _personnelEncounters.ApplyRecoveryInjury(officer, planet, results);
             if (officer.IsKilled)
                 return;
 
@@ -328,7 +262,7 @@ namespace Rebellion.Gameplay
                 planet,
                 _game,
                 _movementRandom,
-                _game.CurrentTick
+                captureTick ?? _game.CurrentTick
             );
             if (capture != null)
                 results.Add(capture);
@@ -493,22 +427,6 @@ namespace Rebellion.Gameplay
                 else if (MovementRules.CanTravelBetweenPlanets(unit))
                     EvacuateToNearestFriendlyPlanet(unit);
             }
-        }
-
-        /// <summary>
-        /// Rolls separately for injury from ship destruction and from capture without an escape route.
-        /// </summary>
-        /// <param name="officer">The officer aboard the lost ship.</param>
-        /// <param name="origin">The system where the ship was lost.</param>
-        /// <param name="results">The collection receiving injuries and deaths.</param>
-        internal void ApplyRecoveryInjury(
-            Officer officer,
-            Planet origin,
-            ICollection<GameResult> results
-        )
-        {
-            if (Mission.ApplyEvasionInjury(officer, null, origin, _game, _movementRandom, results))
-                _personnelCommands.MarkOfficerKilled(officer);
         }
     }
 }

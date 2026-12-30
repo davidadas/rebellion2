@@ -45,6 +45,8 @@ namespace Rebellion.Gameplay
             officer.IsEnabled = false;
             officer.IsKilled = true;
             officer.Movement = null;
+            officer.CanEscape = false;
+            officer.CancelEscapeAttempts();
         }
 
         /// <summary>
@@ -123,7 +125,13 @@ namespace Rebellion.Gameplay
                         )
                         .ToList()
                 )
-                    ApplyRank(incumbent, OfficerRank.None, commandTarget, results);
+                    ApplyRank(
+                        incumbent,
+                        OfficerRank.None,
+                        commandTarget,
+                        results,
+                        _game.CurrentTick
+                    );
             }
 
             if (officer.CurrentRank == rank)
@@ -135,9 +143,36 @@ namespace Rebellion.Gameplay
                 return true;
             }
 
-            ApplyRank(officer, rank, commandTarget, results);
+            ApplyRank(officer, rank, commandTarget, results, _game.CurrentTick);
             ResultsProduced?.Invoke(results);
             return true;
+        }
+
+        /// <summary>
+        /// Removes an ineligible officer from command within the originating operation.
+        /// </summary>
+        /// <param name="officer">The officer leaving command.</param>
+        /// <param name="tick">The tick of the change.</param>
+        /// <param name="results">The operation's result collection.</param>
+        /// <param name="previousCommandTarget">The former post if the officer has already moved.</param>
+        /// <param name="sourceEventInstanceID">The event responsible for the change, if any.</param>
+        internal static void RelieveCommand(
+            Officer officer,
+            int tick,
+            ICollection<GameResult> results,
+            ISceneNode previousCommandTarget = null,
+            string sourceEventInstanceID = null
+        )
+        {
+            if (officer.CurrentRank != OfficerRank.None)
+                ApplyRank(
+                    officer,
+                    OfficerRank.None,
+                    previousCommandTarget ?? GetCommandTarget(officer),
+                    results,
+                    tick,
+                    sourceEventInstanceID
+                );
         }
 
         /// <summary>
@@ -147,11 +182,15 @@ namespace Rebellion.Gameplay
         /// <param name="rank">The new command post.</param>
         /// <param name="commandTarget">The command associated with the change.</param>
         /// <param name="results">The destination result collection.</param>
-        private void ApplyRank(
+        /// <param name="tick">The tick of the command change.</param>
+        /// <param name="sourceEventInstanceID">The originating event, if any.</param>
+        private static void ApplyRank(
             Officer officer,
             OfficerRank rank,
             ISceneNode commandTarget,
-            ICollection<GameResult> results
+            ICollection<GameResult> results,
+            int tick,
+            string sourceEventInstanceID = null
         )
         {
             OfficerRank previousRank = officer.CurrentRank;
@@ -162,7 +201,8 @@ namespace Rebellion.Gameplay
                     Officer = officer,
                     CommandKind = (int)rank,
                     Detail = (int)previousRank,
-                    Tick = _game.CurrentTick,
+                    Tick = tick,
+                    SourceEventInstanceID = sourceEventInstanceID,
                 }
             );
             results.Add(
@@ -171,7 +211,8 @@ namespace Rebellion.Gameplay
                     Officer = officer,
                     CommandTarget = rank == OfficerRank.None ? null : commandTarget,
                     Context = commandTarget,
-                    Tick = _game.CurrentTick,
+                    Tick = tick,
+                    SourceEventInstanceID = sourceEventInstanceID,
                 }
             );
         }

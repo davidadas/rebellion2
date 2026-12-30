@@ -71,7 +71,7 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Repairs hull damage when each damaged capital ship's repair timer expires.
+        /// Repairs hull and component damage when a capital ship's repair timer expires.
         /// Friendly operational shipyards shorten the interval between repair pulses.
         /// Emits a result only when the ship is fully repaired.
         /// </summary>
@@ -112,8 +112,11 @@ namespace Rebellion.Gameplay
                     continue;
 
                 int before = ship.CurrentHullStrength;
-                if (ship.IsDamaged())
+                if (ship.HasHullDamage)
                     ship.RepairHull(ShipRecoveryRules.GetRepairAmount(ship));
+
+                bool hullReachedFullStrength =
+                    before != ship.CurrentHullStrength && !ship.HasHullDamage;
 
                 if (ship.HasDamagedComponents)
                     SpaceCombatComponentDamage.Repair(
@@ -123,12 +126,7 @@ namespace Rebellion.Gameplay
                         ShipRecoveryRules.ComponentRepairFraction
                     );
 
-                if (ShipRecoveryRules.HasRepairableDamage(ship))
-                    ship.ScheduleRepair(game.CurrentTick, interval);
-                else
-                    ship.ClearRepairSchedule();
-
-                if (before != ship.CurrentHullStrength && !ship.IsDamaged())
+                if (hullReachedFullStrength)
                 {
                     results.Add(
                         new ShipHullDamageResult
@@ -140,6 +138,15 @@ namespace Rebellion.Gameplay
                         }
                     );
                 }
+
+                if (ship.NeedsRepair)
+                {
+                    ship.ScheduleRepair(game.CurrentTick, interval);
+                    continue;
+                }
+
+                ship.ClearRepairSchedule();
+                results.Add(new CapitalShipRepairedResult { Ship = ship, Tick = game.CurrentTick });
             }
         }
 
@@ -149,7 +156,7 @@ namespace Rebellion.Gameplay
         /// <param name="ship">The capital ship being assessed.</param>
         /// <returns>Whether the ship is damaged, complete, and stationary.</returns>
         private static bool CanRepairShip(CapitalShip ship) =>
-            ShipRecoveryRules.HasRepairableDamage(ship)
+            ship.NeedsRepair
             && ship.ManufacturingStatus == ManufacturingStatus.Complete
             && ((IMovable)ship).GetTransitMovement() == null;
 

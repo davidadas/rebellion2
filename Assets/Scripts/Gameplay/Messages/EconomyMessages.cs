@@ -271,15 +271,15 @@ namespace Rebellion.Gameplay
         /// <param name="game">The game.</param>
         /// <param name="deliveries">The deliveries.</param>
         internal void AddRepairMessages(
-            IEnumerable<ShipHullDamageResult> shipResults,
+            IEnumerable<CapitalShipRepairedResult> shipResults,
             IEnumerable<FighterDamageResult> fighterResults,
             GameRoot game,
             ICollection<MessageDelivery> deliveries
         )
         {
-            foreach (ShipHullDamageResult result in shipResults)
+            foreach (CapitalShipRepairedResult result in shipResults)
             {
-                if (result?.Ship == null || result.Ship.IsDamaged())
+                if (result?.Ship == null || result.Ship.NeedsRepair)
                     continue;
                 AddRepairDelivery(
                     deliveries,

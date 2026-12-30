@@ -18,6 +18,7 @@ public sealed class ContentEditorPlaySession : IDisposable
     private bool disposed;
     private readonly string contentRoot;
 
+    internal CodeModApproval PendingApproval { get; private set; }
     public string DirectoryPath { get; }
     public string RequestPath => Path.Combine(DirectoryPath, "launch.xml");
     public string ProfilePath => Path.Combine(DirectoryPath, "UserData");
@@ -103,6 +104,10 @@ public sealed class ContentEditorPlaySession : IDisposable
             cancellationToken.ThrowIfCancellationRequested();
             ContentEditorPackValidator.ValidateStartup(pack, summary);
             Directory.CreateDirectory(session.ProfilePath);
+            session.PendingApproval = CodeModStartup.Player.PrepareProfile(
+                pack,
+                session.ProfilePath
+            );
             using FileStream output = new FileStream(
                 session.RequestPath,
                 FileMode.CreateNew,
@@ -133,6 +138,8 @@ public sealed class ContentEditorPlaySession : IDisposable
             throw new InvalidOperationException(
                 "This test session has already been launched or closed."
             );
+        if (PendingApproval != null)
+            throw new InvalidOperationException("Approve the test mod's code before launching.");
         ProcessStartInfo startInfo = CreateStartInfo(dataPath, platform);
         process = new Process { StartInfo = startInfo, EnableRaisingEvents = true };
         process.Exited += HandleGameExited;
@@ -162,6 +169,7 @@ public sealed class ContentEditorPlaySession : IDisposable
             Directory.GetParent(Path.GetFullPath(dataPath))?.FullName
             ?? throw new IOException("The editor's installation directory could not be found.");
         ProcessStartInfo info;
+        string gameData;
         if (platform == RuntimePlatform.OSXPlayer)
         {
             string gameBundle =
@@ -172,6 +180,7 @@ public sealed class ContentEditorPlaySession : IDisposable
                 || !Directory.Exists(gameBundle)
             )
                 throw new IOException("The companion game application could not be found.");
+            gameData = Path.Combine(gameBundle, "Contents", "Resources", "Data");
             info = new ProcessStartInfo("/usr/bin/open") { UseShellExecute = false };
             info.ArgumentList.Add("-n");
             info.ArgumentList.Add("-W");
@@ -189,11 +198,28 @@ public sealed class ContentEditorPlaySession : IDisposable
                 ),
             };
             string executable = FindGameExecutable(playerDirectory, dataPath, extension);
+            gameData = Path.Combine(
+                playerDirectory,
+                Path.GetFileNameWithoutExtension(executable) + "_Data"
+            );
             info = new ProcessStartInfo(executable)
             {
                 UseShellExecute = false,
                 WorkingDirectory = playerDirectory,
             };
+        }
+        if (LaunchArguments.DisableVideos)
+        {
+            string options = Path.Combine(gameData, "StreamingAssets", "player-options.txt");
+            if (
+                !File.Exists(options)
+                || !File.ReadLines(options)
+                    .Any(line => line.Trim() == LaunchArguments.DisableVideosFlag)
+            )
+                throw new IOException(
+                    "The companion game cannot confirm support for disabling videos. Update or repair the game before starting a test game."
+                );
+            info.ArgumentList.Add(LaunchArguments.DisableVideosFlag);
         }
         info.ArgumentList.Add("-contentPath");
         info.ArgumentList.Add(contentRoot);

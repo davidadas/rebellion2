@@ -67,6 +67,21 @@ namespace Rebellion.Tests.ContentEditor
         }
 
         [Test]
+        public void AcknowledgeCodeNotice_OlderProfile_RemembersCodeNoticeIndependently()
+        {
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(path, "{\"AlphaNoticeAcknowledged\":true}");
+            var manager = new ContentEditorSettingsManager(path);
+            Assert.IsFalse(manager.Load().CodeNoticeAcknowledged);
+
+            manager.AcknowledgeCodeNotice();
+
+            ContentEditorSettings settings = new ContentEditorSettingsManager(path).Load();
+            Assert.IsTrue(settings.CodeNoticeAcknowledged);
+            Assert.IsTrue(settings.AlphaNoticeAcknowledged);
+        }
+
+        [Test]
         public void Load_OlderSettingsWithoutEditingMode_DefaultsToFullMode()
         {
             Directory.CreateDirectory(folder);

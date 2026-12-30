@@ -761,7 +761,7 @@ namespace Rebellion.Gameplay
         /// <param name="unit">The unit being manufactured.</param>
         /// <param name="destination">The selected delivery destination.</param>
         /// <param name="resolvedDestination">The accepted delivery destination.</param>
-        private void ApplyManufacturingDestination(
+        internal void ApplyManufacturingDestination(
             IMovable unit,
             ContainerNode destination,
             ContainerNode resolvedDestination
@@ -866,28 +866,11 @@ namespace Rebellion.Gameplay
             ICollection<GameResult> results
         )
         {
-            OfficerRank previousRank = officer.CurrentRank;
-            if (previousRank == OfficerRank.None)
-                return;
-
-            officer.CurrentRank = OfficerRank.None;
-            results.Add(
-                new CommandKindChangedResult
-                {
-                    Officer = officer,
-                    CommandKind = (int)OfficerRank.None,
-                    Detail = (int)previousRank,
-                    Tick = _game.CurrentTick,
-                }
-            );
-            results.Add(
-                new OfficerCommandingResult
-                {
-                    Officer = officer,
-                    CommandTarget = null,
-                    Context = previousCommandTarget,
-                    Tick = _game.CurrentTick,
-                }
+            PersonnelCommands.RelieveCommand(
+                officer,
+                _game.CurrentTick,
+                results,
+                previousCommandTarget
             );
         }
 

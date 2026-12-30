@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Rebellion.Game;
@@ -55,20 +56,125 @@ namespace Rebellion.Gameplay
             Planet origin,
             UnitDestructionReason reason,
             ICollection<GameResult> results
+        ) => _encounters.ResolveOfficerShipLoss(officer, origin, reason, results);
+
+        /// <summary>
+        /// Routes the officers displaced from one surface after control or combat has settled.
+        /// </summary>
+        /// <param name="officers">Free officers stationed together at the origin.</param>
+        /// <param name="origin">The planet that changed control.</param>
+        /// <param name="occupier">The incoming owner, or null for neutral control.</param>
+        /// <param name="results">The collection receiving movement, injury, and custody results.</param>
+        /// <param name="tick">The control change or battle resolution tick for stranded officers.</param>
+        internal void EvacuateOfficers(
+            IReadOnlyList<Officer> officers,
+            Planet origin,
+            Faction occupier,
+            ICollection<GameResult> results,
+            int tick
         )
         {
-            if (officer.IsCaptured)
-                results.Add(
-                    CaptiveStateTransition.Release(
-                        officer,
-                        origin,
-                        _game.CurrentTick,
-                        officer.CaptorInstanceID
-                    )
-                );
+            Lazy<List<Planet>> planets = new(_game.GetSceneNodesByType<Planet>);
+            foreach (
+                IGrouping<string, Officer> group in officers.GroupBy(officer =>
+                    officer.OwnerInstanceID
+                )
+            )
+            {
+                // Free officers on the same surface have identical routes and no berth limit.
+                List<Officer> party = group.ToList();
+                Officer leader = PersonnelMovementEncounterResolver.SelectRecoveryLeader(party);
+                ContainerNode destination = FindRefuge();
+                foreach (Officer officer in party)
+                    _transit.ResignRelocatedOfficer(officer, origin, results);
 
-            if (reason is UnitDestructionReason.Combat or UnitDestructionReason.Sabotage)
-                _evacuation.ApplyRecoveryInjury(officer, origin, results);
+                if (destination != null && occupier != null)
+                    ResolveCheckpoint(PersonnelMovementEncounterLocation.Surface);
+                if (
+                    destination != null
+                    && MovementRules.RequireDestinationPlanet(destination) != origin
+                )
+                    ResolveCheckpoint(PersonnelMovementEncounterLocation.Orbit);
+                if (party.Count == 0)
+                    continue;
+
+                if (destination == null)
+                {
+                    Faction captor = _queries.Destinations.FindStrandedCaptor(
+                        occupier?.InstanceID,
+                        party[0]
+                    );
+                    if (captor == null)
+                        continue;
+
+                    ContainerNode custody = null;
+                    foreach (Officer officer in party)
+                    {
+                        _evacuation.CaptureStrandedOfficer(
+                            officer,
+                            origin,
+                            captor,
+                            results,
+                            captureTick: tick
+                        );
+                        if (!officer.IsCaptured || occupier != null)
+                            continue;
+                        custody ??= FindCustodyDestination(officer, captor, origin, planets.Value);
+                        TransferStrandedPrisoner(officer, origin, custody, results);
+                    }
+                    continue;
+                }
+
+                int transitTicks = _transit.CalculateGroupTransitTicks(
+                    party,
+                    Enumerable.Repeat(destination, party.Count).ToArray()
+                );
+                string groupID = _game.GenerateRuntimeIdentifier();
+                foreach (Officer officer in party)
+                {
+                    _transit.ExecuteReturnMove(
+                        officer,
+                        destination,
+                        results,
+                        groupID,
+                        transitTicks
+                    );
+                    if (officer.Movement != null)
+                        officer.Movement.RecoveryLeaderInstanceID = leader.InstanceID;
+                }
+
+                ContainerNode FindRefuge() =>
+                    MovementDestinations.FindRecoveryShip(origin, group.Key)
+                    ?? _queries.Destinations.FindRemoteOfficerRecovery(
+                        group.Key,
+                        origin,
+                        planets.Value,
+                        party[0]
+                    );
+
+                void ResolveCheckpoint(PersonnelMovementEncounterLocation location)
+                {
+                    _encounters.ResolveRecoveryEncounter(party, leader, origin, location, results);
+                    party.RemoveAll(officer =>
+                        !PersonnelMovementEncounterResolver.CanFaceRecoveryEncounter(officer)
+                        || officer.OwnerInstanceID != group.Key
+                        || officer.GetParent() != origin
+                        || officer.Movement != null
+                    );
+                    if (party.Count == 0)
+                    {
+                        destination = null;
+                        return;
+                    }
+
+                    if (!party.Contains(leader))
+                        leader = PersonnelMovementEncounterResolver.SelectRecoveryLeader(party);
+                    // Duel actions can transfer or destroy the selected refuge.
+                    destination =
+                        _queries.ResolvePersonnelGroupDestination(party, destination)
+                        ?? FindRefuge();
+                }
+            }
         }
 
         /// <summary>
@@ -88,7 +194,10 @@ namespace Rebellion.Gameplay
         )
         {
             string ownerID = officers[0].OwnerInstanceID;
-            Faction captor = _queries.Destinations.FindStrandedCaptor(origin, officers[0]);
+            Faction captor = _queries.Destinations.FindStrandedCaptor(
+                origin.OwnerInstanceID,
+                officers[0]
+            );
             ContainerNode destination = null;
             foreach (Officer officer in officers)
             {
@@ -121,16 +230,7 @@ namespace Rebellion.Gameplay
                 if (!officer.IsCaptured || officer.CaptorInstanceID != captor.InstanceID)
                     continue;
                 destination ??= FindCustodyDestination(officer, captor, origin, planets);
-                if (destination == origin)
-                    continue;
-                if (destination is OffMapLocation)
-                {
-                    _transit.StartOffMapMove(new[] { officer }, origin, destination, null, results);
-                    continue;
-                }
-                _transit.MoveNode(officer, destination, results);
-                if (MovementRules.RequireDestinationPlanet(destination) != origin)
-                    _transit.StartTransit(officer, origin, destination, results);
+                TransferStrandedPrisoner(officer, origin, destination, results);
             }
         }
 
@@ -259,7 +359,10 @@ namespace Rebellion.Gameplay
             ICollection<GameResult> results
         )
         {
-            Faction captor = _queries.Destinations.FindStrandedCaptor(planet, officer);
+            Faction captor = _queries.Destinations.FindStrandedCaptor(
+                planet.OwnerInstanceID,
+                officer
+            );
             if (captor == null)
                 return null;
 
@@ -337,6 +440,32 @@ namespace Rebellion.Gameplay
                     }
                 );
             }
+        }
+
+        /// <summary>
+        /// Places a stranded prisoner in local custody or starts the trip to a remote holding site.
+        /// </summary>
+        /// <param name="officer">The captured officer.</param>
+        /// <param name="origin">The capture system.</param>
+        /// <param name="destination">The receiving location controlled by the captor.</param>
+        /// <param name="results">The collection receiving movement results.</param>
+        private void TransferStrandedPrisoner(
+            Officer officer,
+            Planet origin,
+            ContainerNode destination,
+            ICollection<GameResult> results
+        )
+        {
+            if (destination == origin)
+                return;
+            if (destination is OffMapLocation)
+            {
+                _transit.StartOffMapMove(new[] { officer }, origin, destination, null, results);
+                return;
+            }
+            _transit.MoveNode(officer, destination, results);
+            if (MovementRules.RequireDestinationPlanet(destination) != origin)
+                _transit.StartTransit(officer, origin, destination, results);
         }
 
         /// <summary>

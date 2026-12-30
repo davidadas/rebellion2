@@ -233,7 +233,7 @@ namespace Rebellion.Gameplay
                 .Select(destruction => destruction.DestroyedObject)
                 .OfType<ISceneNode>();
             IEnumerable<ISceneNode> damaged = result
-                .ShipDamage.Where(damage => ShipRecoveryRules.HasRepairableDamage(damage.Ship))
+                .ShipDamage.Where(damage => damage.Ship.NeedsRepair)
                 .Select(damage => (ISceneNode)damage.Ship)
                 .Concat(
                     result

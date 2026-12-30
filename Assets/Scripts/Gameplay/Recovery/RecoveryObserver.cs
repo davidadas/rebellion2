@@ -70,7 +70,7 @@ namespace Rebellion.Gameplay
                 foreach (CapitalShip ship in GetArrivingShips(result?.Unit))
                 {
                     if (
-                        ShipRecoveryRules.HasRepairableDamage(ship)
+                        ship.NeedsRepair
                         && ship.ManufacturingStatus == ManufacturingStatus.Complete
                     )
                         shipArrivals[ship] = result.Tick;

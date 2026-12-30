@@ -226,7 +226,7 @@ namespace Rebellion.Gameplay
             int maxTransitTicks = 0;
             foreach (IMovable liveUnit in liveUnits)
             {
-                if (!CanReceiveMoveOrder(liveUnit, out _))
+                if (!CanReceivePlayerMoveOrder(liveUnit, out _))
                     return false;
 
                 Planet origin = liveUnit.GetParentOfType<Planet>();
@@ -621,12 +621,14 @@ namespace Rebellion.Gameplay
         /// <param name="destination">The shared requested destination.</param>
         /// <param name="resolvedDestinations">The accepted destination for each unit in order.</param>
         /// <param name="rejectionReason">The reason placement was rejected, or null when accepted.</param>
+        /// <param name="deliveryFleet">Optional fleet for capital ships being delivered to a system.</param>
         /// <returns>True when every unit has an accepted destination.</returns>
         internal bool TryResolvePlacementGroupDestinations(
             IReadOnlyList<IMovable> units,
             ContainerNode destination,
             out List<ContainerNode> resolvedDestinations,
-            out string rejectionReason
+            out string rejectionReason,
+            Fleet deliveryFleet = null
         )
         {
             rejectionReason = null;
@@ -643,7 +645,7 @@ namespace Rebellion.Gameplay
                 if (
                     !Destinations.TryResolveAcceptedDestination(
                         unit,
-                        destination,
+                        unit is CapitalShip && deliveryFleet != null ? deliveryFleet : destination,
                         reservedChildren,
                         out ContainerNode resolvedDestination,
                         out rejectionReason
@@ -699,7 +701,7 @@ namespace Rebellion.Gameplay
                         ownerInstanceId,
                         StringComparison.Ordinal
                     )
-                    || !CanReceiveMoveOrder(movable, out rejectionReason)
+                    || !CanReceivePlayerMoveOrder(movable, out rejectionReason)
                 )
                     return false;
 
@@ -967,6 +969,24 @@ namespace Rebellion.Gameplay
             }
 
             return movables.Count > 0;
+        }
+
+        /// <summary>
+        /// Reserves displaced officers for the compulsory departure after the battle.
+        /// Scripted transfers and recovery use the underlying movement checks directly.
+        /// </summary>
+        /// <param name="unit">The live unit selected for a voluntary move.</param>
+        /// <param name="rejectionReason">The reason the order was rejected, if any.</param>
+        /// <returns>Whether the unit can accept the order.</returns>
+        private bool CanReceivePlayerMoveOrder(IMovable unit, out string rejectionReason)
+        {
+            if (unit is Officer { PendingEvacuationPlanetInstanceID: not null })
+            {
+                rejectionReason = $"{unit.GetDisplayName()} is awaiting evacuation.";
+                return false;
+            }
+
+            return CanReceiveMoveOrder(unit, out rejectionReason);
         }
 
         /// <summary>

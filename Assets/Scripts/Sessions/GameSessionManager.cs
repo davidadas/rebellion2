@@ -1,8 +1,11 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
 using Rebellion.Game;
+using Rebellion.Game.Results;
 using Rebellion.Gameplay;
+using Rebellion.Modding;
 using Rebellion.PlayerRequests;
 using Rebellion.Util.Logging;
 using UnityEngine;
@@ -14,6 +17,7 @@ public sealed class GameSessionManager
 {
     private static readonly Task<bool> _noAutosave = Task.FromResult(false);
     private readonly ContentPack _contentPack;
+    private readonly IReadOnlyList<ModContext> _mods;
     private readonly GameContentBinding _contentBinding;
     private readonly SaveGameManager _saveGameManager;
     private readonly Func<UserGameplaySettings> _getGameplaySettings;
@@ -99,16 +103,19 @@ public sealed class GameSessionManager
     /// <param name="analyticsSink">Receives consented campaign analytics.</param>
     /// <param name="getFrameCount">Returns the presented frame number, or null to use Unity's frame count.</param>
     /// <param name="presentSaveIndicator">Presents local-save feedback before capture, or null for immediate headless execution.</param>
+    /// <param name="mods">The gameplay mod contexts populated at application startup.</param>
     internal GameSessionManager(
         ContentPack contentPack,
         SaveGameManager saveGameManager = null,
         Func<UserGameplaySettings> getGameplaySettings = null,
         IAnalyticsEventSink analyticsSink = null,
         Func<int> getFrameCount = null,
-        Func<Task> presentSaveIndicator = null
+        Func<Task> presentSaveIndicator = null,
+        IReadOnlyList<ModContext> mods = null
     )
     {
         _contentPack = contentPack ?? throw new ArgumentNullException(nameof(contentPack));
+        _mods = mods ?? Array.Empty<ModContext>();
         _contentBinding = new GameContentBinding(_contentPack);
         _saveGameManager = saveGameManager ?? SaveGameManager.Instance;
         _getGameplaySettings = getGameplaySettings;
@@ -197,12 +204,14 @@ public sealed class GameSessionManager
         game.Metadata ??= new GameMetadata();
         if (string.IsNullOrEmpty(game.Metadata.CampaignID))
             game.Metadata.CampaignID = Guid.NewGuid().ToString("N");
+        var restored = _mods.Count == 0 ? null : new List<GameResult>();
         GameSession session = new GameSession(
             game,
             _contentPack.GameData,
-            () => _pendingAutosaveSettings == null && _pendingSaveCaptures == 0
+            () => _pendingAutosaveSettings == null && _pendingSaveCaptures == 0,
+            restored
         );
-        return BindSession(session, owner);
+        return BindSession(session, owner, restored);
     }
 
     /// <summary>
@@ -210,8 +219,13 @@ public sealed class GameSessionManager
     /// </summary>
     /// <param name="session">The initialized simulation session.</param>
     /// <param name="owner">The declared coordinated owner, or null for local execution.</param>
+    /// <param name="restored">Results settled before the mod observers could attach.</param>
     /// <returns>The active session.</returns>
-    private GameSession BindSession(GameSession session, IGameSessionOwner owner)
+    private GameSession BindSession(
+        GameSession session,
+        IGameSessionOwner owner,
+        IReadOnlyList<GameResult> restored
+    )
     {
         GameManager clock = new GameManager(() => session.Game, session.Tick);
         _activeGameSession = session;
@@ -237,6 +251,7 @@ public sealed class GameSessionManager
         try
         {
             owner?.BindSessionManager(this);
+            ConnectMods(restored);
         }
         catch
         {
@@ -244,6 +259,25 @@ public sealed class GameSessionManager
             throw;
         }
         return _activeGameSession;
+    }
+
+    /// <summary>
+    /// Connects only playable campaigns, before loaded encounters can publish results.
+    /// </summary>
+    /// <param name="restored">Results settled before the mod observers could attach.</param>
+    private void ConnectMods(IReadOnlyList<GameResult> restored)
+    {
+        foreach (ModContext mod in _mods)
+            mod.Connect(_activeGameSession, HasCoordinatedSession, restored);
+    }
+
+    /// <summary>
+    /// Releases observers and outgoing campaign references before further play.
+    /// </summary>
+    private void DisconnectMods()
+    {
+        foreach (ModContext mod in _mods)
+            mod.Disconnect();
     }
 
     /// <summary>
@@ -323,6 +357,7 @@ public sealed class GameSessionManager
         }
         finally
         {
+            DisconnectMods();
             StopCampaignAnalytics();
             _sessionOwner = null;
             ResetSaveState();
@@ -454,7 +489,9 @@ public sealed class GameSessionManager
             return await execute();
         }
         catch (Exception exception)
-            when (exception is IOException || exception is UnauthorizedAccessException)
+            when (exception is IOException or UnauthorizedAccessException
+                || (operation == SaveGameOperation.Load && exception is InvalidDataException)
+            )
         {
             GameLogger.LogException(exception);
             if (ReferenceEquals(_activeGameSession, requestedSession))
@@ -719,7 +756,18 @@ public sealed class GameSessionManager
         bool pendingMultiplayerStart =
             _campaignAnalyticsTracker?.HasPendingMultiplayerStart == true
             && _activeGameSession.Game.Metadata.CampaignID == game.Metadata?.CampaignID;
-        _activeGameSession.ReplaceGame(game);
+        var restored = _mods.Count == 0 ? null : new List<GameResult>();
+        _activeGameSession.ReplaceGame(game, restored);
+        DisconnectMods();
+        try
+        {
+            ConnectMods(restored);
+        }
+        catch
+        {
+            DisconnectMods();
+            throw;
+        }
         StopCampaignAnalytics();
         _gameManager.Reset();
         _operationsBlocked = false;

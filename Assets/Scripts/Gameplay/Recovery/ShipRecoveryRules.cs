@@ -14,14 +14,6 @@ namespace Rebellion.Gameplay
         internal const double ComponentRepairFraction = 1d / _repairPulseDivisor;
 
         /// <summary>
-        /// Checks whether a capital ship has hull or component damage left to repair.
-        /// </summary>
-        /// <param name="ship">The capital ship being assessed.</param>
-        /// <returns>Whether the ship has damage that can be repaired.</returns>
-        internal static bool HasRepairableDamage(CapitalShip ship) =>
-            ship.IsDamaged() || ship.HasDamagedComponents;
-
-        /// <summary>
         /// Returns the repair interval currently available to a capital ship.
         /// </summary>
         /// <param name="game">The active game state and recovery configuration.</param>
@@ -72,17 +64,18 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Estimates the day when a capital ship's active hull-repair schedule will finish.
+        /// Estimates the final repair day when only predictable hull repairs remain.
         /// </summary>
         /// <param name="ship">The capital ship whose repair schedule is inspected.</param>
         /// <param name="currentTick">The current game day.</param>
-        /// <returns>The estimated completion day, or null when the ship is not actively repairing.</returns>
+        /// <returns>The completion day, or null for inactive schedules or pending component repairs.</returns>
         internal static long? EstimateCompletionTick(CapitalShip ship, int currentTick)
         {
             if (ship == null)
                 throw new ArgumentNullException(nameof(ship));
             if (
-                !ship.IsDamaged()
+                !ship.HasHullDamage
+                || ship.HasDamagedComponents
                 || ship.ManufacturingStatus != ManufacturingStatus.Complete
                 || ((IMovable)ship).GetTransitMovement() != null
                 || ship.NextRepairTick <= 0

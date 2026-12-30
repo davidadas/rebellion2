@@ -22,7 +22,7 @@ namespace Rebellion.Tests.ContentEditor.UI
     public sealed class ContentPackEditorWorkspaceControllerTests : ContentEditorViewTestBase
     {
         [Test]
-        public async Task CropPublishingIconAsync_DismissedPicker_LeavesCropClosed()
+        public async Task CropPublishingIconAsync_DismissedPicker_LeavesCropClosedAsync()
         {
             view.Publishing.Show(project, new ContentEditorPublishingSettings());
             TaskCompletionSource<string> selection = new();
@@ -36,7 +36,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
-        public async Task CropPublishingIconAsync_SelectedImage_SavesOnlyAfterConfirmation()
+        public async Task CropPublishingIconAsync_SelectedImage_SavesOnlyAfterConfirmationAsync()
         {
             string source = Path.Combine(folder, "source.png");
             Texture2D image = new(128, 64);

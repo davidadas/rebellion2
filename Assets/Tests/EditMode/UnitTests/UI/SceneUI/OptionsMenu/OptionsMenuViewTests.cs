@@ -1452,6 +1452,22 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         }
 
         [Test]
+        public void Render_RememberedCodeChoices_OffersResetOnlyWhileApprovalsExist()
+        {
+            int requested = 0;
+            _view.ForgetCodeApprovalsRequested += () => requested++;
+            _view.Render(CreateRenderDataForTab(OptionsMenuTab.Mods, hasCodeApprovals: true));
+            var button = _root
+                .GetComponentsInChildren<Button>(true)
+                .Single(candidate => candidate.name == "ForgetCodeApprovalsButton");
+            Assert.IsTrue(button.gameObject.activeSelf);
+            button.onClick.Invoke();
+            Assert.AreEqual(1, requested);
+            _view.Render(CreateRenderDataForTab(OptionsMenuTab.Mods));
+            Assert.IsFalse(button.gameObject.activeSelf);
+        }
+
+        [Test]
         public void ModsPage_FiveEnabledMods_FitsWithoutScrolling()
         {
             _view.Render(
@@ -2008,6 +2024,7 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         /// <param name="statusMessage">The settings action result.</param>
         /// <param name="statusIsError">Whether the result represents an error.</param>
         /// <param name="inTacticalCombat">Whether a battle owns the Options window.</param>
+        /// <param name="hasCodeApprovals">Whether the player has approvals to clear.</param>
         /// <param name="gameplayStates">Gameplay option values to render.</param>
         /// <returns>The created render data for tab.</returns>
         private static OptionsMenuRenderData CreateRenderDataForTab(
@@ -2022,6 +2039,7 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
             string statusMessage = "",
             bool statusIsError = false,
             bool inTacticalCombat = false,
+            bool hasCodeApprovals = false,
             Dictionary<UserGameplayOption, bool> gameplayStates = null
         )
         {
@@ -2048,7 +2066,8 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
                 showModsTab: showModsTab,
                 statusMessage: statusMessage,
                 statusIsError: statusIsError,
-                inTacticalCombat: inTacticalCombat
+                inTacticalCombat: inTacticalCombat,
+                hasCodeApprovals: hasCodeApprovals
             );
         }
     }

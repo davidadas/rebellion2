@@ -36,6 +36,20 @@ namespace Rebellion.Tests.Gameplay.Scripting
         }
 
         [Test]
+        public void Execute_AddOfficerWithModDataOnTemplate_StartsWithNoRuntimeValues()
+        {
+            GameRoot game = BuildGame(out _, out _);
+            AddOfficerAction arrival = Arrival("pilot", "p1");
+            ModData data = new("patrol");
+            data.Set(arrival.Officer, "origin", "home");
+
+            new GameActionCommands(game, game.Random).Execute(new[] { arrival }, null);
+
+            Officer officer = game.GetSceneNodeByInstanceID<Officer>("pilot");
+            Assert.That(data.TryGet(officer, "origin", out _), Is.False);
+        }
+
+        [Test]
         public void Execute_ImmediateCondition_SeesInitializedOfficer()
         {
             GameRoot game = BuildGame(out _, out _);

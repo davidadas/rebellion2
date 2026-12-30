@@ -90,7 +90,7 @@ namespace Rebellion.Gameplay
                     detector,
                     commander,
                     GetPersonnelDetectionProbability(team, detector, commander),
-                    participants.ToDictionary(
+                    team.ToDictionary(
                         participant => participant,
                         participant => GetPersonnelEvasionProbability(participant, commander)
                     )
@@ -303,7 +303,7 @@ namespace Rebellion.Gameplay
         /// <param name="participant">The participant attempting to evade.</param>
         /// <param name="commander">The eligible officer supporting the detector.</param>
         /// <returns>The evasion percentage.</returns>
-        private double GetPersonnelEvasionProbability(
+        internal double GetPersonnelEvasionProbability(
             IMissionParticipant participant,
             Officer commander
         )

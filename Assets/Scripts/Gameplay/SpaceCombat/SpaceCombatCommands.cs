@@ -393,7 +393,10 @@ namespace Rebellion.Gameplay
             List<GameResult> results = new() { result };
             results.AddRange(
                 result.Events.Where(item =>
-                    item is GameObjectDestroyedResult or BlockadeChangedResult
+                    item
+                        is GameObjectDestroyedResult
+                            or BlockadeChangedResult
+                            or CapitalShipRepairedResult
                 )
             );
             return results;

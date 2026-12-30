@@ -35,6 +35,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         private bool _ready;
         private bool _disposed;
         private bool _completing;
+        private bool _waitingForMovie;
         private bool _stationControlsVisible;
         private bool _applicationMenuOpen;
         private bool _inspectionKeyHeld;
@@ -146,10 +147,14 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                     SetMoviePresentation,
                     ReportMovieError,
                     PostMovieCompletion,
-                    _driver == null ? null : _driver.AcknowledgeMovie
+                    _driver == null ? null : _driver.AcknowledgeMovie,
+                    disableVideos: LaunchArguments.DisableVideos
                 );
-                _ = assets.GetVideoUrl(attackRunTheme.AttackRunSuccessMoviePath);
-                _ = assets.GetVideoUrl(attackRunTheme.AttackRunFailureMoviePath);
+                if (!LaunchArguments.DisableVideos)
+                {
+                    _ = assets.GetVideoUrl(attackRunTheme.AttackRunSuccessMoviePath);
+                    _ = assets.GetVideoUrl(attackRunTheme.AttackRunFailureMoviePath);
+                }
             }
             await Task.WhenAll(
                 _session
@@ -230,6 +235,15 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                 _completing = true;
                 _complete(_session);
                 return;
+            }
+            bool waiting = _driver != null && _cutscenes?.IsWaitingForPeer == true;
+            if (_waitingForMovie != waiting)
+            {
+                _waitingForMovie = waiting;
+                _view.SetStatus(
+                    waiting ? "Waiting for the other player to finish the cutscene?" : string.Empty
+                );
+                RefreshControls();
             }
             if (_session.PendingAttackRunMovie != null)
             {

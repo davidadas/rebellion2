@@ -91,13 +91,15 @@ namespace Rebellion.Gameplay
         /// <param name="officer">The officer described by the message.</param>
         /// <param name="planet">The planet associated with the officer state.</param>
         /// <param name="game">The game state used for voice selection randomness.</param>
+        /// <param name="captor">The captor at the time the reported event occurred.</param>
         /// <returns>The officer status message, or null when no matching definition exists.</returns>
         private MessageDelivery CreateOfficerMessage(
             MessageResultType resultType,
             Faction faction,
             Officer officer,
             Planet planet,
-            GameRoot game
+            GameRoot game,
+            Faction captor = null
         )
         {
             if (officer == null)
@@ -113,10 +115,9 @@ namespace Rebellion.Gameplay
                         { "officer", officer.GetDisplayName() ?? string.Empty },
                         {
                             "captor",
-                            MessageComposer
-                                .GetFaction(game, officer.CaptorInstanceID)
-                                ?.GetDisplayName()
-                                ?? string.Empty
+                            (
+                                captor ?? MessageComposer.GetFaction(game, officer.CaptorInstanceID)
+                            )?.GetDisplayName() ?? string.Empty
                         },
                         { "system", planet?.GetDisplayName() ?? string.Empty },
                     },
@@ -339,6 +340,12 @@ namespace Rebellion.Gameplay
             {
                 Officer officer = GetCaptureStateOfficer(result);
                 Faction ownerFaction = MessageComposer.GetOwnerFaction(game, officer);
+                // Custody can change again before this batch is delivered.
+                Faction captorFaction = MessageComposer.GetFaction(
+                    game,
+                    result.CaptorInstanceID
+                        ?? (result.IsCaptured ? officer?.CaptorInstanceID : null)
+                );
                 Planet planet = GetOfficerPlanet(officer, result.Context);
                 MessageComposer.AddDelivery(
                     deliveries,
@@ -350,14 +357,11 @@ namespace Rebellion.Gameplay
                         ownerFaction,
                         officer,
                         planet,
-                        game
+                        game,
+                        captorFaction
                     )
                 );
 
-                Faction captorFaction = MessageComposer.GetFaction(
-                    game,
-                    result.IsCaptured ? officer?.CaptorInstanceID : result.CaptorInstanceID
-                );
                 if (captorFaction?.InstanceID == ownerFaction?.InstanceID)
                     continue;
 
@@ -371,7 +375,8 @@ namespace Rebellion.Gameplay
                         captorFaction,
                         officer,
                         planet,
-                        game
+                        game,
+                        captorFaction
                     )
                 );
             }
@@ -380,14 +385,19 @@ namespace Rebellion.Gameplay
             {
                 if (
                     result.Severity > 0
-                    && killedOfficerIDs.Contains(result.Officer?.InstanceID ?? string.Empty)
+                    && (
+                        result.PreviousInjuryPoints > 0
+                        || killedOfficerIDs.Contains(result.Officer?.InstanceID ?? string.Empty)
+                    )
                 )
                 {
                     continue;
                 }
 
                 Faction faction = MessageComposer.GetOwnerFaction(game, result.Officer);
-                Planet planet = GetOfficerPlanet(result.Officer);
+                Planet planet =
+                    (result.ReportContext as DuelResult)?.Location
+                    ?? GetOfficerPlanet(result.Officer, result.ParentAtInjury);
                 MessageComposer.AddDelivery(
                     deliveries,
                     faction,

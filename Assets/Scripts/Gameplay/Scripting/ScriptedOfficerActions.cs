@@ -497,6 +497,8 @@ namespace Rebellion.Gameplay.Scripting
                     );
 
                 officer.ApplyInjury(injury, game.Config.Recovery.MaxInjuryPoints);
+                if (officer.InjuryPoints > 0)
+                    PersonnelCommands.RelieveCommand(officer, game.CurrentTick, results);
                 results.Add(
                     new OfficerInjuredResult
                     {
@@ -645,7 +647,7 @@ namespace Rebellion.Gameplay.Scripting
                 return;
             }
 
-            Officer officer = (Officer)template.CreateCopy();
+            Officer officer = (Officer)template.CreateCopy(includeModData: false);
 
             Faction faction = game.GetFactions()
                 .FirstOrDefault(f => f.InstanceID == officer.OwnerInstanceID);

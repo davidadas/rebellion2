@@ -135,6 +135,37 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Construction
         }
 
         [Test]
+        public void RebindPlanet_ChangedLane_FollowsNewTargetWithoutChangingQuantity()
+        {
+            _session.SetBuildCount(3);
+            _session.Planet.Planet.SetManufacturingDestinationID(
+                ManufacturingType.Ship,
+                "replacement"
+            );
+            _session.RebindPlanet(_session.Planet, id => new Planet { InstanceID = id });
+            Assert.AreEqual("replacement", _session.DestinationPlanetId);
+            Assert.IsNull(_session.DestinationItemId);
+            Assert.AreEqual(3, _session.BuildCount);
+        }
+
+        [Test]
+        public void RebindPlanet_FinishedLane_DropsOldDeliveryTargetWithoutChangingQuantity()
+        {
+            _session.SetBuildCount(3);
+            _session.Planet.Planet.SetManufacturingDestinationID(
+                ManufacturingType.Ship,
+                "destination"
+            );
+            _session.RebindPlanet(_session.Planet, id => new Planet { InstanceID = id });
+            Assert.AreEqual("destination", _session.DestinationPlanetId);
+            _session.Planet.Planet.SetManufacturingDestinationID(ManufacturingType.Ship, null);
+            _session.RebindPlanet(_session.Planet, id => new Planet { InstanceID = id });
+            Assert.AreEqual("producer", _session.DestinationPlanetId);
+            Assert.IsNull(_session.DestinationItemId);
+            Assert.AreEqual(3, _session.BuildCount);
+        }
+
+        [Test]
         public void TryUpdateDestination_MatchingSourceAndManufacturingType_UpdatesDestination()
         {
             UIWindow sourceWindow = _sourceWindowObject.GetComponent<UIWindow>();

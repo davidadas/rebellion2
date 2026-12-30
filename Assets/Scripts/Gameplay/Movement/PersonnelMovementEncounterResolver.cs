@@ -74,31 +74,41 @@ namespace Rebellion.Gameplay
             ICollection<GameResult> results
         )
         {
-            List<IMovable> personnel = arrivals
+            // A duel can replace or cancel another traveler's trip during this pass.
+            var personnel = arrivals
                 .Where(movable =>
                     IsFreePersonnel(movable)
                     && movable.GetParent() is not Mission
                     && movable.Movement?.ResolveEncounterOnArrival == true
                     && movable.Movement.IsComplete()
                 )
+                .Select(unit => (Unit: unit, Leg: unit.Movement))
                 .ToList();
             foreach (
-                IGrouping<(string GroupID, Planet Destination), IMovable> group in personnel
-                    .Where(movable => !string.IsNullOrEmpty(movable.Movement?.MovementGroupID))
-                    .GroupBy(movable =>
-                        (movable.Movement.MovementGroupID, movable.GetParentOfType<Planet>())
+                var group in personnel
+                    .Where(member => !string.IsNullOrEmpty(member.Leg.MovementGroupID))
+                    .GroupBy(member =>
+                        (
+                            member.Leg.MovementGroupID,
+                            Destination: member.Unit.GetParentOfType<Planet>()
+                        )
                     )
             )
             {
-                ResolveEncounters(group.ToList(), group.Key.Destination, results);
+                ResolveEncounters(
+                    group
+                        .Where(member => member.Unit.Movement == member.Leg)
+                        .Select(member => member.Unit)
+                        .ToList(),
+                    group.Key.Destination,
+                    results
+                );
             }
 
-            foreach (
-                IMovable movable in personnel.Where(movable =>
-                    string.IsNullOrEmpty(movable.Movement?.MovementGroupID)
-                )
-            )
+            foreach (var (movable, leg) in personnel)
             {
+                if (!string.IsNullOrEmpty(leg.MovementGroupID) || movable.Movement != leg)
+                    continue;
                 ResolveEncounters(new[] { movable }, movable.GetParentOfType<Planet>(), results);
             }
         }
@@ -183,14 +193,24 @@ namespace Rebellion.Gameplay
         /// <param name="encounter">The hostile detector and calculated probabilities.</param>
         /// <param name="planet">The planetary system where the encounter occurs.</param>
         /// <param name="results">The collection receiving encounter results.</param>
+        /// <param name="recoveryLeader">The selected leader of a forced return, if any.</param>
         private void ResolveDetectedPersonnel(
             IMissionParticipant participant,
             PersonnelMovementDetectorOdds encounter,
             Planet planet,
-            ICollection<GameResult> results
+            ICollection<GameResult> results,
+            Officer recoveryLeader = null
         )
         {
-            bool evaded = RollMovementPercent(encounter.GetEvasionProbability(participant));
+            // An earlier failed diversion can wound a decoy before the next check.
+            bool evaded = RollMovementPercent(
+                recoveryLeader != null && participant != recoveryLeader
+                    ? _queries.Encounters.GetPersonnelEvasionProbability(
+                        participant,
+                        encounter.Commander
+                    )
+                    : encounter.GetEvasionProbability(participant)
+            );
             if (participant is SpecialForces specialForces)
             {
                 if (!evaded)
@@ -250,6 +270,11 @@ namespace Rebellion.Gameplay
                     CaptorInstanceID = capturingUnit.GetOwnerInstanceID(),
                     ParentAtCapture = officer.GetParent(),
                     CapturingUnit = capturingUnit,
+                    InterceptingShip =
+                        recoveryLeader == null
+                            ? null
+                            : capturingUnit as CapitalShip
+                                ?? capturingUnit.GetParentOfType<CapitalShip>(),
                     Context = planet,
                     Tick = _game.CurrentTick,
                 }
@@ -393,7 +418,7 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="officers">The remaining free officers.</param>
         /// <returns>The highest-priority officer, breaking ties by leadership and roster order.</returns>
-        private static Officer SelectRecoveryLeader(IEnumerable<Officer> officers) =>
+        internal static Officer SelectRecoveryLeader(IEnumerable<Officer> officers) =>
             officers
                 .OrderByDescending(officer => officer.IsMain)
                 .ThenByDescending(officer => officer.GetEffectiveRating(SkillRating.Leadership))
@@ -410,8 +435,8 @@ namespace Rebellion.Gameplay
         /// <param name="results">The collection receiving duel, injury and capture results.</param>
         /// <param name="alreadyDetected">Whether the first pass exposed the party leader.</param>
         /// <returns>The leader's contact state at the end of the pass.</returns>
-        private RecoveryContact ResolveRecoveryEncounter(
-            IReadOnlyList<Officer> party,
+        internal RecoveryContact ResolveRecoveryEncounter(
+            List<Officer> party,
             Officer leader,
             Planet planet,
             PersonnelMovementEncounterLocation location,
@@ -419,20 +444,8 @@ namespace Rebellion.Gameplay
             bool alreadyDetected = false
         )
         {
-            var opponents = GetRecoveryOpponents(party, planet, location);
-            foreach (var pair in opponents.Where(pair => pair.Participant != leader))
-                ResolveRecoveryDuel(pair.Participant, pair.Defender, results);
-
-            if (!CanFaceRecoveryEncounter(leader))
+            if (ResolveRecoveryDuels(party, leader, planet, location, results))
                 return RecoveryContact.Resolved;
-            Officer opponent = opponents
-                .FirstOrDefault(pair => pair.Participant == leader)
-                .Defender;
-            if (opponent != null)
-            {
-                ResolveRecoveryDuel(leader, opponent, results);
-                return RecoveryContact.Resolved;
-            }
 
             // A duel can remove the officer commanding a detector.
             var encounter = _queries.GetPersonnelEncounterOdds(party, planet, location, leader);
@@ -444,13 +457,7 @@ namespace Rebellion.Gameplay
                 return RecoveryContact.Resolved;
             }
 
-            var decoys = party
-                .Where(officer =>
-                    officer != leader
-                    && CanFaceRecoveryEncounter(officer)
-                    && !opponents.Any(pair => pair.Participant == officer)
-                )
-                .ToList();
+            var decoys = party.Where(officer => officer != leader).ToList();
             List<PersonnelMovementDetectorOdds> detectors = encounter.Detectors.ToList();
             IEnumerable<PersonnelMovementDetectorOdds> attempts = encounter.Detectors;
             if (location == PersonnelMovementEncounterLocation.SurfaceAndOrbit)
@@ -484,7 +491,7 @@ namespace Rebellion.Gameplay
                     continue;
                 }
 
-                ResolveDetectedPersonnel(decoy, detector, planet, results);
+                ResolveDetectedPersonnel(decoy, detector, planet, results, leader);
                 if (!CanFaceRecoveryEncounter(decoy))
                     decoys.Remove(decoy);
             }
@@ -513,7 +520,8 @@ namespace Rebellion.Gameplay
                 leader,
                 detectors[_movementRandom.NextInt(0, detectors.Count)],
                 planet,
-                results
+                results,
+                leader
             );
         }
 
@@ -548,20 +556,153 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
+        /// Releases prisoners before resolving the danger to everyone aboard the lost ship.
+        /// </summary>
+        /// <param name="officer">The officer aboard the lost ship.</param>
+        /// <param name="origin">The system where the ship was lost.</param>
+        /// <param name="reason">The cause of the loss.</param>
+        /// <param name="results">The collection receiving release, injury and death events.</param>
+        internal void ResolveOfficerShipLoss(
+            Officer officer,
+            Planet origin,
+            UnitDestructionReason reason,
+            ICollection<GameResult> results
+        )
+        {
+            if (officer.IsCaptured)
+                results.Add(
+                    CaptiveStateTransition.Release(
+                        officer,
+                        origin,
+                        _game.CurrentTick,
+                        officer.CaptorInstanceID
+                    )
+                );
+
+            if (reason is UnitDestructionReason.Combat or UnitDestructionReason.Sabotage)
+                ApplyRecoveryInjury(officer, origin, results);
+        }
+
+        /// <summary>
+        /// Rolls separately for injury from ship destruction and from capture without an escape route.
+        /// </summary>
+        /// <param name="officer">The officer aboard the lost ship.</param>
+        /// <param name="origin">The system where the ship was lost.</param>
+        /// <param name="results">The collection receiving injuries and deaths.</param>
+        internal void ApplyRecoveryInjury(
+            Officer officer,
+            Planet origin,
+            ICollection<GameResult> results
+        )
+        {
+            if (Mission.ApplyEvasionInjury(officer, null, origin, _game, _movementRandom, results))
+                _personnelCommands.MarkOfficerKilled(officer);
+        }
+
+        /// <summary>
+        /// Resolves matched decoys before the leader and keeps only the officers still traveling
+        /// together. A surviving decoy remains available to divert ordinary detectors.
+        /// </summary>
+        /// <param name="party">The officers remaining at this checkpoint.</param>
+        /// <param name="leader">The officer exposed to ordinary detection.</param>
+        /// <param name="planet">The encounter system.</param>
+        /// <param name="location">The orbital or surface checkpoint.</param>
+        /// <param name="results">The collection receiving duel consequences.</param>
+        /// <returns>True when the leader was matched or left the party.</returns>
+        private bool ResolveRecoveryDuels(
+            List<Officer> party,
+            Officer leader,
+            Planet planet,
+            PersonnelMovementEncounterLocation location,
+            ICollection<GameResult> results
+        )
+        {
+            var opponents = GetRecoveryOpponents(party, planet, location);
+            if (opponents.Count == 0)
+                return false;
+
+            // A completion action can move or transfer any member before the next duel.
+            string owner = leader.OwnerInstanceID;
+            MovementState arrival = leader.Movement;
+            bool StillTravelingTogether(Officer officer) =>
+                CanFaceRecoveryEncounter(officer)
+                && officer.OwnerInstanceID == owner
+                && (
+                    arrival == null
+                        ? officer.GetParent() == planet && officer.Movement == null
+                        : officer.GetParentOfType<Planet>() == planet
+                            && officer.Movement?.IsComplete() == true
+                            && officer.Movement.MovementGroupID == arrival.MovementGroupID
+                );
+
+            List<(OfficerCaptureStateResult Capture, MovementState Arrival)> captures = new();
+            Officer opponent = null;
+            foreach (var pair in opponents)
+            {
+                if (pair.Participant == leader)
+                    opponent = pair.Defender;
+                else if (
+                    StillTravelingTogether(pair.Participant)
+                    && CanFaceRecoveryEncounter(pair.Defender)
+                )
+                    ResolveRecoveryDuel(pair.Participant, pair.Defender, results, captures);
+            }
+            if (
+                opponent != null
+                && StillTravelingTogether(leader)
+                && CanFaceRecoveryEncounter(opponent)
+            )
+                ResolveRecoveryDuel(leader, opponent, results, captures);
+
+            // A later duel can sink the patrol while earlier prisoners are still awaiting custody.
+            var currentCaptures =
+                captures.Count == 0 ? null : CaptiveStateTransition.GetCurrentCaptures(results);
+            foreach (var (capture, leg) in captures)
+            {
+                Officer prisoner = capture.TargetOfficer;
+                if (
+                    prisoner.IsKilled
+                    || prisoner.GetParent() != capture.ParentAtCapture
+                    || prisoner.Movement != null
+                )
+                    continue;
+                if (
+                    prisoner.IsCaptured
+                    && prisoner.CaptorInstanceID == capture.CaptorInstanceID
+                    && capture.InterceptingShip is CapitalShip ship
+                    && currentCaptures.GetValueOrDefault(prisoner.InstanceID) == capture
+                    && results
+                        .OfType<GameObjectDestroyedResult>()
+                        .FirstOrDefault(loss => loss.DestroyedObject == ship)
+                        is { } destroyed
+                )
+                    ResolveOfficerShipLoss(prisoner, planet, destroyed.Reason, results);
+                if (leg != null && CanFaceRecoveryEncounter(prisoner))
+                    prisoner.Movement = leg;
+            }
+
+            party.RemoveAll(officer => !StillTravelingTogether(officer));
+            return opponent != null || !party.Contains(leader);
+        }
+
+        /// <summary>
         /// Resolves a local duel after travel finishes, retaining the completed leg only for a
         /// survivor who still needs the normal arrival and notification steps.
         /// </summary>
         /// <param name="traveler">The recovering officer.</param>
         /// <param name="defender">The matched opponent.</param>
         /// <param name="results">The collection receiving the confrontation results.</param>
+        /// <param name="captures">Interceptions to settle after the final duel.</param>
         private void ResolveRecoveryDuel(
             Officer traveler,
             Officer defender,
-            ICollection<GameResult> results
+            ICollection<GameResult> results,
+            ICollection<(OfficerCaptureStateResult, MovementState)> captures
         )
         {
             MovementState arrival = traveler.Movement;
             ISceneNode destination = traveler.GetParent();
+            CapitalShip ship = defender.GetParentOfType<CapitalShip>();
             traveler.Movement = null;
             try
             {
@@ -572,7 +713,18 @@ namespace Rebellion.Gameplay
                         defender
                     );
                 foreach (GameResult result in duel)
+                {
                     results.Add(result);
+                    if (
+                        result is OfficerCaptureStateResult { IsCaptured: true } taken
+                        && taken.TargetOfficer == traveler
+                        && taken.CapturingUnit == defender
+                    )
+                    {
+                        taken.InterceptingShip = ship;
+                        captures.Add((taken, arrival));
+                    }
+                }
             }
             finally
             {
@@ -585,7 +737,7 @@ namespace Rebellion.Gameplay
             }
         }
 
-        private enum RecoveryContact
+        internal enum RecoveryContact
         {
             None,
             Detected,

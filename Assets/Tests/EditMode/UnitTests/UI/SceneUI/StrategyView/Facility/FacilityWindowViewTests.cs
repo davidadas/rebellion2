@@ -538,6 +538,57 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Facility
         }
 
         [Test]
+        public void ManufacturingDrag_CardHitArea_RoutesDropBeforeDragEnd()
+        {
+            ManufacturingLaneCardRenderData lane = new(
+                _texture,
+                null,
+                0,
+                0,
+                "Shipyard",
+                "Idle",
+                null,
+                null,
+                "Destination: Corellia",
+                "1:1"
+            );
+            _view.Render(
+                CreateRenderData(
+                    FacilityWindowTab.Manufacturing,
+                    new[] { lane },
+                    Array.Empty<FacilityInventoryItemRenderData>()
+                )
+            );
+            _viewObject.SetActive(true);
+            ManufacturingLaneCardView card = FindCard("ShipyardsManufacturingLaneCard");
+            GameObject hit = FindCardObject(card, "HitAreaImage");
+            GameObject background = FindObject("BackgroundImage");
+            Assert.IsTrue(hit.GetComponent<RawImage>().raycastTarget);
+            List<string> events = new();
+            _view.ManufacturingCardPressed += (_, _, _) => events.Add("press");
+            _view.ItemDragged += (_, _) => events.Add("drag");
+            _view.BackgroundClicked += (_, _) => events.Add("drop");
+            _view.ItemDragEnded += (_, _) => events.Add("end");
+            PointerEventData pointer = new(null) { eligibleForClick = true };
+            ExecuteEvents.ExecuteHierarchy(hit, pointer, ExecuteEvents.pointerDownHandler);
+            pointer.pointerDrag = ExecuteEvents.GetEventHandler<IDragHandler>(hit);
+            Assert.AreSame(card.gameObject, pointer.pointerDrag);
+            pointer.useDragThreshold = true;
+            ExecuteEvents.Execute(
+                pointer.pointerDrag,
+                pointer,
+                ExecuteEvents.initializePotentialDrag
+            );
+            Assert.IsFalse(pointer.useDragThreshold);
+            pointer.dragging = true;
+            ExecuteEvents.Execute(pointer.pointerDrag, pointer, ExecuteEvents.dragHandler);
+            ExecuteEvents.ExecuteHierarchy(background, pointer, ExecuteEvents.dropHandler);
+            ExecuteEvents.Execute(pointer.pointerDrag, pointer, ExecuteEvents.endDragHandler);
+            Assert.IsFalse(pointer.eligibleForClick);
+            CollectionAssert.AreEqual(new[] { "press", "drag", "drop", "end" }, events);
+        }
+
+        [Test]
         public void ManufacturingCardGestures_AuthoredCard_RaiseIndexedEvents()
         {
             int pressedIndex = -1;
@@ -611,8 +662,8 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Facility
             );
             int draggedCount = 0;
             int endedCount = 0;
-            _view.InventoryItemDragged += (_, _) => draggedCount++;
-            _view.InventoryItemDragEnded += (_, _) => endedCount++;
+            _view.ItemDragged += (_, _) => draggedCount++;
+            _view.ItemDragEnded += (_, _) => endedCount++;
             FacilityInventoryItemView item = FindInventoryItems().Single();
             UIComponentTestHelper.InvokeLifecycle(item, "Awake");
             PointerEventData eventData = new PointerEventData(null)
@@ -650,7 +701,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Facility
             FacilityInventoryItemView item = FindInventoryItems().Single();
             UIComponentTestHelper.InvokeLifecycle(item, "Awake");
             int endedCount = 0;
-            _view.InventoryItemDragEnded += (_, _) => endedCount++;
+            _view.ItemDragEnded += (_, _) => endedCount++;
             PointerEventData eventData = new PointerEventData(null)
             {
                 button = PointerEventData.InputButton.Left,

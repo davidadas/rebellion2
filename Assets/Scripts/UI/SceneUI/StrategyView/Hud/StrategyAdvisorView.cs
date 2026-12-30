@@ -1,5 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
+using Rebellion.Util.Logging;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
@@ -56,8 +59,14 @@ public sealed class StrategyAdvisorView : MonoBehaviour
     private readonly Queue<StrategyAdvisorAnimationViewData> playbackQueue =
         new Queue<StrategyAdvisorAnimationViewData>();
 
+    private StrategyAdvisorModel protocolModel;
+    private StrategyAdvisorModel droidModel;
+    private StrategyAdvisorModel activeModel;
+    private Func<bool> isVoicePlaying;
     private StrategyAdvisorViewData presentation;
     private StrategyAdvisorAnimationViewData activeAnimation;
+    private StrategyAdvisorPlaybackClock playbackClock;
+    private int modelRevision;
     private int activeFrameIndex;
     private float delayRemainingSeconds;
     private float frameElapsedSeconds;
@@ -66,6 +75,27 @@ public sealed class StrategyAdvisorView : MonoBehaviour
     private bool framesCompleted;
     private bool eventsBound;
     private bool playbackPaused;
+    private bool preparingModels;
+
+    /// <summary>
+    /// Cutscenes pause application audio independently of the briefing's own pause.
+    /// </summary>
+    private bool IsPlaybackPaused => playbackPaused || AudioListener.pause;
+
+    /// <summary>
+    /// The cue that has started and still owns the current playback.
+    /// </summary>
+    internal StrategyAdvisorAnimationViewData PlayingAnimation =>
+        animationStarted ? activeAnimation : null;
+
+    /// <summary>
+    /// Defers completion until the controller reports that the response has finished.
+    /// </summary>
+    /// <param name="isPlaying">Checks whether the current response is still playing.</param>
+    internal void WaitForVoice(Func<bool> isPlaying)
+    {
+        isVoicePlaying = isPlaying;
+    }
 
     /// <summary>
     /// Validates authored references and subscribes advisor inputs when Unity creates the view.
@@ -81,7 +111,10 @@ public sealed class StrategyAdvisorView : MonoBehaviour
     /// </summary>
     private void Update()
     {
-        AdvanceAnimation(Time.unscaledDeltaTime);
+        float delta = Time.unscaledDeltaTime;
+        if (activeAnimation != null && !IsPlaybackPaused)
+            delta = playbackClock.Step(Time.frameCount, Time.realtimeSinceStartupAsDouble, delta);
+        AdvanceAnimation(delta);
     }
 
     /// <summary>
@@ -90,7 +123,71 @@ public sealed class StrategyAdvisorView : MonoBehaviour
     private void OnDestroy()
     {
         UnbindEvents();
+        modelRevision++;
+        ReleaseModels();
         Destroyed?.Invoke(this);
+    }
+
+    /// <summary>
+    /// Loads both configured roles and queues incoming cues until the pair is ready.
+    /// </summary>
+    /// <param name="loadRole">Loads the protocol (false) or alert (true) portrait for this view.</param>
+    /// <param name="cancellationToken">Cancels loading when the strategy view is closed.</param>
+    /// <returns>A task that completes once both roles are ready to play.</returns>
+    internal async Task PrepareModelsAsync(
+        Func<bool, Task<StrategyAdvisorModel>> loadRole,
+        CancellationToken cancellationToken
+    )
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        int revision = ++modelRevision;
+        ClearPlayback();
+        ReleaseModels();
+        preparingModels = true;
+        StrategyAdvisorModel protocol = null;
+        StrategyAdvisorModel droid = null;
+        try
+        {
+            protocol = await loadRole(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (revision != modelRevision || this == null)
+                return;
+
+            droid = await loadRole(true);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (revision != modelRevision || this == null)
+                return;
+
+            protocolModel = protocol;
+            droidModel = droid;
+            protocol = null;
+            droid = null;
+        }
+        finally
+        {
+            protocol?.Dispose();
+            droid?.Dispose();
+            if (revision == modelRevision)
+                preparingModels = false;
+        }
+
+        if (presentation?.Visible == true)
+        {
+            SetIdleFrame(false);
+            SetIdleFrame(true);
+        }
+        StartNextAnimation();
+    }
+
+    /// <summary>
+    /// Returns both portrait targets and their hidden model instances to the renderer.
+    /// </summary>
+    private void ReleaseModels()
+    {
+        protocolModel?.Dispose();
+        droidModel?.Dispose();
+        protocolModel = null;
+        droidModel = null;
     }
 
     /// <summary>
@@ -143,9 +240,9 @@ public sealed class StrategyAdvisorView : MonoBehaviour
 
         bool animatingDroid = activeAnimation?.UsesDroid == true;
         bool animatingProtocol = activeAnimation?.UsesDroid == false;
-        if (!animatingProtocol)
+        if (!animatingProtocol && protocolModel == null)
             SetIdleFrame(false);
-        if (!animatingDroid)
+        if (!animatingDroid && droidModel == null)
             SetIdleFrame(true);
     }
 
@@ -161,7 +258,7 @@ public sealed class StrategyAdvisorView : MonoBehaviour
         for (int i = 0; i < animations.Count; i++)
         {
             StrategyAdvisorAnimationViewData animation = animations[i];
-            if (animation?.Frames.Count > 0)
+            if (animation?.FrameCount > 0)
                 playbackQueue.Enqueue(animation);
         }
 
@@ -171,12 +268,23 @@ public sealed class StrategyAdvisorView : MonoBehaviour
     /// <summary>
     /// Cancels active and queued advisor animation and restores the idle presentation.
     /// </summary>
-    public void CancelPlayback()
+    public void CancelPlayback() => CancelPlayback(false);
+
+    /// <summary>
+    /// Cancels a cue without resuming a paused presentation while the next segment is queued.
+    /// </summary>
+    /// <param name="preservePause">Keep the current portrait and pause state during replacement.</param>
+    internal void CancelPlayback(bool preservePause)
     {
+        bool hold = preservePause && playbackPaused;
         bool hadPlayback = activeAnimation != null || playbackQueue.Count > 0;
         ClearPlayback();
-        SetIdleFrame(false);
-        SetIdleFrame(true);
+        playbackPaused = hold;
+        if (!hold)
+        {
+            SetIdleFrame(false);
+            SetIdleFrame(true);
+        }
         if (hadPlayback)
             PlaybackCompleted?.Invoke();
     }
@@ -194,7 +302,10 @@ public sealed class StrategyAdvisorView : MonoBehaviour
     /// </summary>
     public void ResumePlayback()
     {
+        if (playbackPaused && activeAnimation != null)
+            playbackClock.Start(Time.frameCount, Time.realtimeSinceStartupAsDouble);
         playbackPaused = false;
+        StartNextAnimation();
     }
 
     /// <summary>
@@ -203,13 +314,26 @@ public sealed class StrategyAdvisorView : MonoBehaviour
     /// <param name="elapsedSeconds">The unscaled elapsed duration.</param>
     internal void AdvanceAnimation(float elapsedSeconds)
     {
-        if (
-            playbackPaused
-            || activeAnimation == null
-            || presentation == null
-            || elapsedSeconds <= 0f
-        )
+        if (presentation == null || !float.IsFinite(elapsedSeconds) || elapsedSeconds <= 0f)
             return;
+
+        if (IsPlaybackPaused)
+        {
+            protocolModel?.Settle(0f);
+            droidModel?.Settle(0f);
+            return;
+        }
+
+        if (!animationStarted || activeModel != protocolModel)
+            protocolModel?.Settle(elapsedSeconds);
+        if (!animationStarted || activeModel != droidModel)
+            droidModel?.Settle(elapsedSeconds);
+        if (activeAnimation == null)
+        {
+            if (playbackQueue.Count > 0)
+                StartNextAnimation();
+            return;
+        }
 
         if (!animationStarted)
         {
@@ -218,17 +342,38 @@ public sealed class StrategyAdvisorView : MonoBehaviour
                 return;
 
             elapsedSeconds = Mathf.Max(0f, -delayRemainingSeconds);
+            var starting = activeAnimation;
             BeginAnimation();
+            if (IsPlaybackPaused || !ReferenceEquals(activeAnimation, starting))
+                return;
+            // The voice was requested just now. Time before that request cannot advance it.
+            if (!string.IsNullOrEmpty(starting.AudioPath))
+            {
+                playbackClock.Start(Time.frameCount, Time.realtimeSinceStartupAsDouble);
+                return;
+            }
         }
 
-        if (presentation.FrameIntervalSeconds <= 0f)
-            return;
-
         playbackElapsedSeconds += elapsedSeconds;
+        float interval = presentation.FrameIntervalSeconds;
+        float duration = activeAnimation.FrameCount * interval;
+        if (!float.IsFinite(duration) || interval <= 0f)
+        {
+            TryFinishAnimation();
+            return;
+        }
+        if (activeAnimation.Frames.Count == 0)
+        {
+            float lastPose = (activeAnimation.FrameCount - 1) * interval;
+            activeModel?.Sample(Mathf.Min(playbackElapsedSeconds, lastPose), elapsedSeconds);
+            if (playbackElapsedSeconds >= duration)
+                TryFinishAnimation();
+            return;
+        }
+
         if (framesCompleted)
         {
-            if (playbackElapsedSeconds >= activeAnimation.MinimumPlaybackSeconds)
-                FinishAnimation();
+            TryFinishAnimation();
             return;
         }
 
@@ -241,8 +386,7 @@ public sealed class StrategyAdvisorView : MonoBehaviour
             {
                 framesCompleted = true;
                 activeFrameIndex = activeAnimation.Frames.Count - 1;
-                if (playbackElapsedSeconds >= activeAnimation.MinimumPlaybackSeconds)
-                    FinishAnimation();
+                TryFinishAnimation();
                 return;
             }
 
@@ -283,10 +427,33 @@ public sealed class StrategyAdvisorView : MonoBehaviour
     /// </summary>
     private void StartNextAnimation()
     {
-        if (activeAnimation != null || playbackQueue.Count == 0 || presentation == null)
+        if (
+            IsPlaybackPaused
+            || preparingModels
+            || activeAnimation != null
+            || playbackQueue.Count == 0
+            || presentation == null
+        )
             return;
 
-        activeAnimation = playbackQueue.Dequeue();
+        StrategyAdvisorAnimationViewData next = playbackQueue.Dequeue();
+        if (next.ModelClip != null)
+        {
+            StrategyAdvisorModel role = next.UsesDroid ? droidModel : protocolModel;
+            if (role?.HasClip(next.ModelClip) == true)
+                activeModel = role;
+            else
+            {
+                string missing = next.ModelClip;
+                next = next.ResolveMissingClip();
+                if (next.Frames.Count == 0)
+                    GameLogger.Warning(
+                        $"Advisor clip '{missing}' has no matching artwork. Holding the idle portrait."
+                    );
+            }
+        }
+        activeAnimation = next;
+        playbackClock.Start(Time.frameCount, Time.realtimeSinceStartupAsDouble);
         activeFrameIndex = 0;
         delayRemainingSeconds = activeAnimation.DelayBeforeSeconds;
         frameElapsedSeconds = 0f;
@@ -306,7 +473,17 @@ public sealed class StrategyAdvisorView : MonoBehaviour
         delayRemainingSeconds = 0f;
         if (activeAnimation.UsesDroid)
             SetIdleFrame(false);
-        SetActiveFrame();
+        if (activeModel != null)
+        {
+            activeModel.Begin(activeAnimation.ModelClip);
+            activeModel.Sample(0f, 0f);
+            SetImage(activeAnimation.UsesDroid ? droidImage : protocolImage, activeModel.Portrait);
+        }
+        else if (activeAnimation.Frames.Count == 0)
+            SetIdleFrame(activeAnimation.UsesDroid);
+        else
+            SetActiveFrame();
+
         PlaybackStarted?.Invoke(activeAnimation);
     }
 
@@ -320,23 +497,28 @@ public sealed class StrategyAdvisorView : MonoBehaviour
     }
 
     /// <summary>
-    /// Restores the completed advisor to idle presentation and continues queued playback.
+    /// Advances queued responses on their authored clock and guards the final voice before handoff.
     /// </summary>
-    private void FinishAnimation()
+    private void TryFinishAnimation()
     {
-        bool usedDroid = activeAnimation.UsesDroid;
+        if (playbackElapsedSeconds < activeAnimation.MinimumPlaybackSeconds)
+            return;
+
+        // A queued response leaves the preceding sound playing. Completing the batch can
+        // stop it when the next briefing segment takes over. Uncached voices have no timer.
+        if (
+            isVoicePlaying?.Invoke() == true
+            && (playbackQueue.Count == 0 || activeAnimation.MinimumPlaybackSeconds == 0f)
+        )
+            return;
+
         if (!activeAnimation.HoldFinalFrame)
-            SetIdleFrame(usedDroid);
-        activeAnimation = null;
-        activeFrameIndex = 0;
-        delayRemainingSeconds = 0f;
-        frameElapsedSeconds = 0f;
-        playbackElapsedSeconds = 0f;
-        animationStarted = false;
-        framesCompleted = false;
-        StartNextAnimation();
-        if (activeAnimation == null && playbackQueue.Count == 0)
+            SetIdleFrame(activeAnimation.UsesDroid);
+        ClearActiveAnimation();
+        if (playbackQueue.Count == 0)
             PlaybackCompleted?.Invoke();
+        else
+            StartNextAnimation();
     }
 
     /// <summary>
@@ -348,10 +530,16 @@ public sealed class StrategyAdvisorView : MonoBehaviour
         if (presentation == null)
             return;
 
-        SetImage(
-            droid ? droidImage : protocolImage,
-            droid ? presentation.DroidIdleTexture : presentation.ProtocolIdleTexture
-        );
+        RawImage image = droid ? droidImage : protocolImage;
+        StrategyAdvisorModel model = droid ? droidModel : protocolModel;
+        if (model != null)
+        {
+            model.ShowIdle();
+            SetImage(image, model.Portrait);
+            return;
+        }
+
+        SetImage(image, droid ? presentation.DroidIdleTexture : presentation.ProtocolIdleTexture);
     }
 
     /// <summary>
@@ -360,6 +548,17 @@ public sealed class StrategyAdvisorView : MonoBehaviour
     private void ClearPlayback()
     {
         playbackQueue.Clear();
+        ClearActiveAnimation();
+        playbackPaused = false;
+    }
+
+    /// <summary>
+    /// Releases the current cue without dropping any subsequent cues.
+    /// </summary>
+    private void ClearActiveAnimation()
+    {
+        isVoicePlaying = null;
+        activeModel = null;
         activeAnimation = null;
         activeFrameIndex = 0;
         delayRemainingSeconds = 0f;
@@ -367,7 +566,6 @@ public sealed class StrategyAdvisorView : MonoBehaviour
         playbackElapsedSeconds = 0f;
         animationStarted = false;
         framesCompleted = false;
-        playbackPaused = false;
     }
 
     /// <summary>

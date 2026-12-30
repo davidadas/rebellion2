@@ -6,3 +6,4 @@ using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo("Assembly-CSharp-Editor")]
 [assembly: InternalsVisibleTo("EosTacticalIntegration")]
 [assembly: InternalsVisibleTo("Rebellion.Multiplayer")]
+[assembly: InternalsVisibleTo("Rebellion.ModInspection")]

@@ -16,6 +16,7 @@ using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 using Rebellion.Generation;
+using Rebellion.Modding;
 using Rebellion.Multiplayer;
 using Rebellion.PlayerRequests;
 using Rebellion.Tactical;
@@ -118,6 +119,49 @@ namespace Rebellion.Tests.Managers
             _sessionManager?.EndGame();
             if (Directory.Exists(_fixtureDirectory))
                 Directory.Delete(_fixtureDirectory, true);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void StartLoadedGame_DisplacedFighter_ReportsLossToModOnce(bool replace)
+        {
+            var mod = new ModContext(
+                ContentModDefinition.Create("patrol", "1", "Patrol", _contentPack.Definition)
+            );
+            var observer = new LossObserver();
+            mod.Initialize(observer);
+            _sessionManager = new GameSessionManager(
+                _contentPack,
+                _saveGameManager,
+                mods: new[] { mod }
+            );
+            if (replace)
+                _sessionManager.StartGame(CreateGame());
+            var game = new GameRoot { Summary = _contentPack.CreateDefaultGameSummary() };
+            foreach (var faction in _contentPack.GameData.Factions)
+                game.GetFactions().Add(faction);
+            var sector = new PlanetSector { InstanceID = "sector" };
+            var planet = new Planet { InstanceID = "home" };
+            var fighter = new Starfighter
+            {
+                TypeID = "SFEM01",
+                InstanceID = "fighter",
+                OwnerInstanceID = "FNEMP1",
+                CurrentSquadronSize = 12,
+                ManufacturingStatus = ManufacturingStatus.Complete,
+            };
+            game.AttachNode(sector, game.Galaxy);
+            game.AttachNode(planet, sector);
+            game.AttachNode(fighter, planet);
+            planet.OwnerInstanceID = "FNALL1";
+
+            if (replace)
+                _sessionManager.ReplaceGame(game);
+            else
+                _sessionManager.StartLoadedGame(game);
+
+            Assert.IsNull(game.GetSceneNodeByInstanceID<Starfighter>("fighter"));
+            CollectionAssert.AreEqual(new[] { game }, observer.Losses);
         }
 
         [Test]
@@ -242,6 +286,33 @@ namespace Rebellion.Tests.Managers
             _sessionManager.RecordMultiplayerCampaignStarted();
 
             Assert.IsEmpty(sink.EventNames);
+        }
+
+        [Test]
+        public void StartGame_CoordinatedModLoadFails_ReleasesCampaignBeforeReadiness()
+        {
+            var mod = new ModContext(
+                ContentModDefinition.Create("raid", "1", "Raid", _contentPack.Definition)
+            );
+            mod.Initialize(new FailingMod());
+            _sessionManager = new GameSessionManager(
+                _contentPack,
+                _saveGameManager,
+                mods: new[] { mod }
+            );
+            var owner = new TestSessionOwner();
+            GameRoot game = CreateGame();
+            ConfigureMultiplayerPresentation(game, Guid.NewGuid().ToString("N"));
+
+            LogAssert.Expect(LogType.Error, new Regex(@"\[raid\] OnGameLoaded failed: .*broken"));
+            var error = Assert.Throws<InvalidOperationException>(() =>
+                _sessionManager.StartGame(game, owner)
+            );
+
+            Assert.AreEqual("[raid] OnGameLoaded failed", error.Message);
+            Assert.IsNull(mod.Game);
+            Assert.IsNull(_sessionManager.GetActiveGameSession());
+            Assert.IsFalse(_sessionManager.HasCoordinatedSession);
         }
 
         [Test]
@@ -1761,6 +1832,27 @@ namespace Rebellion.Tests.Managers
         }
 
         [Test]
+        public async Task LoadGameAsync_InvalidGuestCheckpoint_ReportsFailureAndKeepsSessionAsync()
+        {
+            TestPersistenceCoordinator coordinator = new();
+            GameRoot current = CreateGame();
+            _sessionManager.StartGame(current, coordinator);
+            SaveGameOperation? reported = null;
+            _sessionManager.PersistenceFailed += (_, operation, _) => reported = operation;
+            Task<bool> loading = _sessionManager.LoadGameAsync("checkpoint");
+            LogAssert.Expect(LogType.Error, new Regex("different gameplay DLLs"));
+            coordinator.LoadCompletion.SetException(
+                new InvalidDataException(
+                    "The save and its metadata require different gameplay DLLs."
+                )
+            );
+
+            Assert.IsFalse(await loading);
+            Assert.AreEqual(SaveGameOperation.Load, reported);
+            Assert.AreSame(current, _sessionManager.GetActiveGame());
+        }
+
+        [Test]
         public async Task SaveGameAsync_FailureAfterSessionReplacement_DoesNotNotifyReplacementAsync()
         {
             TestPersistenceCoordinator coordinator = new();
@@ -1811,6 +1903,34 @@ namespace Rebellion.Tests.Managers
             completion.SetResult(true);
 
             Assert.IsFalse(await waiting);
+        }
+
+        private sealed class LossObserver : GameMod
+        {
+            public List<GameRoot> Losses { get; } = new();
+
+            /// <summary>
+            /// Records which campaign owns each fighter loss reported to the mod.
+            /// </summary>
+            /// <param name="context">The mod's observer registry.</param>
+            public override void Initialize(ModContext context) =>
+                context.Observe<GameObjectDestroyedResult>(
+                    (game, result) =>
+                    {
+                        if (result.DestroyedObject is Starfighter)
+                            Losses.Add(game);
+                    }
+                );
+        }
+
+        private sealed class FailingMod : GameMod
+        {
+            /// <summary>
+            /// Fails after the session owner binds.
+            /// </summary>
+            /// <param name="game">The campaign being loaded.</param>
+            public override void OnGameLoaded(GameRoot game) =>
+                throw new InvalidOperationException("broken");
         }
 
         private class TestSessionOwner : IGameSessionOwner

@@ -119,6 +119,76 @@ namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
         }
 
         [Test]
+        public void TacticalCombatCutsceneController_DisabledMovies_ResumesLocalBattleWithoutPresentation()
+        {
+            TacticalCombatSession session = CreateSession();
+            using TacticalCombatCutsceneController controller = new(
+                session,
+                null,
+                (_, _) => throw new InvalidOperationException("Unexpected video playback."),
+                _ => Assert.Fail("The battle must keep focus."),
+                _ => Assert.Fail("No player should start."),
+                _ => Assert.Fail("No failure should be posted."),
+                disableVideos: true
+            );
+
+            session.ActiveAttackRun.ApplyState(TacticalCombatAttackRunState.Succeeded);
+
+            Assert.IsFalse(controller.IsPlaying);
+            Assert.IsFalse(controller.IsWaitingForPeer);
+            Assert.IsNull(session.PendingAttackRunMovie);
+            Assert.IsFalse(session.IsPaused);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void TacticalCombatCutsceneController_SharedMovie_WaitsForPeerOnlyAfterLocalCompletion(
+            bool disabled
+        )
+        {
+            TacticalCombatSession session = CreateSession();
+            List<TacticalCombatMovieRequest> acknowledgements = new();
+            Action finish = null;
+            bool presenting = false;
+            using TacticalCombatCutsceneController controller = new(
+                session,
+                disabled ? null : _attackRunTheme,
+                (_, complete) =>
+                {
+                    finish = complete;
+                    return new Playback();
+                },
+                active => presenting = active,
+                _ => Assert.Fail("Playback should not fail."),
+                _ => Assert.Fail("No failure should be posted."),
+                acknowledgements.Add,
+                disableVideos: disabled
+            );
+
+            session.ActiveAttackRun.ApplyState(TacticalCombatAttackRunState.Failed);
+
+            Assert.AreEqual(!disabled, presenting);
+            if (disabled)
+                Assert.IsNull(finish);
+            else
+            {
+                Assert.IsFalse(controller.IsWaitingForPeer);
+                Assert.IsEmpty(acknowledgements);
+                finish();
+                Assert.IsFalse(presenting);
+            }
+
+            TacticalCombatMovieRequest request = session.PendingAttackRunMovie;
+            Assert.IsNotNull(request);
+            CollectionAssert.AreEqual(new[] { request }, acknowledgements);
+            Assert.IsTrue(controller.IsWaitingForPeer);
+            Assert.IsTrue(session.IsPaused);
+            request.Complete();
+            Assert.IsFalse(controller.IsWaitingForPeer);
+            Assert.IsFalse(session.IsPaused);
+        }
+
+        [Test]
         public void TacticalCombatCutsceneController_SynchronousPlaybackCompletion_ReleasesReturnedOwnership()
         {
             TacticalCombatSession session = CreateSession();

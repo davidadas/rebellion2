@@ -9,7 +9,7 @@ using UnityEngine.UI;
 /// <summary>
 /// Renders an authored Missions window and emits semantic Missions-window gestures.
 /// </summary>
-public sealed class MissionsWindowView : MonoBehaviour, IPointerClickHandler
+public sealed class MissionsWindowView : MonoBehaviour, IPointerClickHandler, IDropHandler
 {
     private readonly List<MissionListRowView> missionRowViews = new List<MissionListRowView>();
     private readonly List<MissionParticipantRowView> participantRowViews =
@@ -155,7 +155,7 @@ public sealed class MissionsWindowView : MonoBehaviour, IPointerClickHandler
     internal event Action<MissionsWindowView, int, PointerEventData> ParticipantReleased;
 
     /// <summary>
-    /// Occurs when the surface is clicked.
+    /// Occurs when the planet surface is clicked or receives a drop.
     /// </summary>
     internal event Action<MissionsWindowView, PointerEventData> SurfaceClicked;
 
@@ -189,6 +189,16 @@ public sealed class MissionsWindowView : MonoBehaviour, IPointerClickHandler
     /// </summary>
     /// <param name="eventData">The pointer event.</param>
     public void OnPointerClick(PointerEventData eventData)
+    {
+        if (eventData?.button == PointerEventData.InputButton.Left)
+            SurfaceClicked?.Invoke(this, eventData);
+    }
+
+    /// <summary>
+    /// Offers the displayed system when the pointer misses individual mission rows.
+    /// </summary>
+    /// <param name="eventData">The drop event.</param>
+    public void OnDrop(PointerEventData eventData)
     {
         if (eventData?.button == PointerEventData.InputButton.Left)
             SurfaceClicked?.Invoke(this, eventData);
@@ -327,6 +337,8 @@ public sealed class MissionsWindowView : MonoBehaviour, IPointerClickHandler
     /// </summary>
     private void BindControls()
     {
+        missionListScrollArea.Dropped += OnDrop;
+        participantsScrollArea.Dropped += OnDrop;
         for (int index = 0; index < tabButtons.Length; index++)
         {
             MissionParticipantRole role = MissionsWindowRenderData.OrderedRoles[index];
@@ -341,6 +353,10 @@ public sealed class MissionsWindowView : MonoBehaviour, IPointerClickHandler
     /// </summary>
     private void UnbindControls()
     {
+        if (missionListScrollArea != null)
+            missionListScrollArea.Dropped -= OnDrop;
+        if (participantsScrollArea != null)
+            participantsScrollArea.Dropped -= OnDrop;
         for (int index = 0; index < tabButtons.Length && index < tabListeners.Length; index++)
         {
             if (tabButtons[index] != null && tabListeners[index] != null)

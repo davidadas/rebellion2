@@ -342,21 +342,24 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
     /// <param name="save">Validates and saves the requested selection.</param>
     /// <param name="updated">Refreshes the settings shown after a successful save.</param>
     /// <param name="retry">Repeats the same selection after a required repair.</param>
+    /// <param name="requestApproval">Asks before enabling a mod that includes executable code.</param>
     internal async void SaveSelection(
-        Func<CancellationToken, Task> save,
+        Func<CancellationToken, Task<CodeModApproval>> save,
         Action updated,
-        Action retry
+        Action retry,
+        Action<CodeModApproval, Action> requestApproval
     )
     {
         if (IsBusy || disposed)
             return;
+        CodeModApproval pending = null;
         bool saved = false;
         Exception failure = null;
         await operation.RunAsync(
             async token =>
             {
-                await save(token);
-                saved = true;
+                pending = await save(token);
+                saved = pending == null;
             },
             value => view.SetBusy(value, lockBrowsing: false, showRefresh: false),
             exception => failure = exception,
@@ -367,6 +370,11 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
             return;
         if (failure != null)
             ShowSelectionError(failure, retry);
+        else if (pending != null)
+        {
+            view.SetStatus("Selection unchanged until approved.");
+            requestApproval(pending, retry);
+        }
         else if (saved)
         {
             try

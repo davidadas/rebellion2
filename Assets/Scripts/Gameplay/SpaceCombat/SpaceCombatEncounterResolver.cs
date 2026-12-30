@@ -298,7 +298,7 @@ namespace Rebellion.Gameplay
                 ))
                 .ToList();
             IEnumerable<ISceneNode> damagedUnits = ships
-                .Where(ShipRecoveryRules.HasRepairableDamage)
+                .Where(ship => ship.NeedsRepair)
                 .Cast<ISceneNode>()
                 .Concat(
                     fighters

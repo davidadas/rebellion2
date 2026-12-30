@@ -51,6 +51,81 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsTrue(faction.Messages.Values.All(messages => messages.Count == 0));
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ProcessResults_DuelConsequences_DeliversCaptureAndFinalHealthReports(
+            bool killed
+        )
+        {
+            GameRoot game = TestGame.Create(TestConfig.Create());
+            Faction owner = new() { InstanceID = "owner" };
+            Faction captor = new() { InstanceID = "captor" };
+            game.GetFactions().AddRange(new[] { owner, captor });
+            Officer officer = EntityFactory.CreateOfficer("officer", owner.InstanceID);
+            officer.CaptorInstanceID = captor.InstanceID;
+            officer.IsCaptured = true;
+            officer.IsKilled = killed;
+            MessageObserver observer = CreateObserver(
+                game,
+                new[]
+                {
+                    MessageResultType.OfficerCaptured,
+                    MessageResultType.EnemyOfficerCaptured,
+                    MessageResultType.OfficerInjured,
+                    MessageResultType.OfficerKilled,
+                }.Select(type => new MessageDefinition
+                {
+                    ResultType = type,
+                    MessageType = MessageType.Mission,
+                    Subject = type.ToString(),
+                })
+            );
+            DuelResult duel = new() { EncounteredParticipant = officer };
+            List<GameResult> results = new()
+            {
+                new OfficerCaptureStateResult
+                {
+                    TargetOfficer = officer,
+                    IsCaptured = true,
+                    ReportContext = duel,
+                },
+                new OfficerInjuredResult
+                {
+                    Officer = officer,
+                    Severity = 1,
+                    ReportContext = duel,
+                },
+                new OfficerInjuredResult
+                {
+                    Officer = officer,
+                    Severity = 1,
+                    ReportContext = duel,
+                    SourceEventInstanceID = "story",
+                },
+            };
+            if (killed)
+                results.Add(
+                    new OfficerKilledResult { TargetOfficer = officer, ReportContext = duel }
+                );
+
+            observer.ProcessResults(results);
+
+            CollectionAssert.AreEquivalent(
+                new[]
+                {
+                    MessageResultType.OfficerCaptured,
+                    killed ? MessageResultType.OfficerKilled : MessageResultType.OfficerInjured,
+                },
+                owner
+                    .Messages.Values.SelectMany(messages => messages)
+                    .Select(message => message.ResultType)
+            );
+            Assert.AreEqual(
+                MessageResultType.EnemyOfficerCaptured,
+                captor.Messages.Values.SelectMany(messages => messages).Single().ResultType
+            );
+        }
+
         [Test]
         public void ProcessResults_LaterTemplateFails_DoesNotDeliverEarlierMessage()
         {

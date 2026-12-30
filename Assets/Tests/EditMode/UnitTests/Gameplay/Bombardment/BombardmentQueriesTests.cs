@@ -5,6 +5,7 @@ using Rebellion.Game;
 using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Results;
+using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 
@@ -196,6 +197,30 @@ namespace Rebellion.Tests.Gameplay
             CollectionAssert.AreEqual(new[] { "next-planet" }, fleet.Waypoints);
             Assert.IsFalse(fleet.IsInCombat);
             Assert.AreEqual(1, planet.EnergyCapacity);
+        }
+
+        [Test]
+        public void GetEffectiveShieldStrength_ComponentAndHullDamage_AppliesBothReductions()
+        {
+            CapitalShip ship = new()
+            {
+                MaxHullStrength = 100,
+                CurrentHullStrength = 50,
+                ShieldGenerator = new ShieldGenerator { Capacity = 101, CurrentHealth = 50 },
+            };
+
+            Assert.AreEqual(25, BombardmentQueries.GetEffectiveShieldStrength(ship));
+        }
+
+        [Test]
+        public void GetEffectiveShieldStrength_MissingHullCapacity_PreservesInstalledCapacity()
+        {
+            CapitalShip ship = new()
+            {
+                ShieldGenerator = new ShieldGenerator { Capacity = 101, CurrentHealth = 50 },
+            };
+
+            Assert.AreEqual(101, BombardmentQueries.GetEffectiveShieldStrength(ship));
         }
 
         /// <summary>

@@ -180,6 +180,48 @@ namespace Rebellion.Tests.ContentEditor
         }
 
         [Test]
+        public async Task WriteArchiveAsync_BundledVideo_RequiresPlaybackBeforeReplacingTheArchiveAsync()
+        {
+            using var project = CreateLoadableProject();
+            string media = Directory
+                .CreateDirectory(Path.Combine(project.PackRootPath, "Videos"))
+                .FullName;
+            string archive = Path.Combine(contentRoot, "release.zip");
+            File.WriteAllText(archive, "existing archive");
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "--disable-videos") >= 0)
+            {
+                const string fileName = "clip.MP4";
+                string video = Path.Combine(media, fileName);
+                File.WriteAllText(video, "invalid video");
+                var error = await ExpectFailureAsync<InvalidDataException>(() =>
+                    ContentPackEditorExporter.WriteArchiveAsync(project, archive)
+                );
+                StringAssert.Contains(fileName, error.Message);
+                StringAssert.Contains("Enable video playback", error.Message);
+                Assert.AreEqual("existing archive", File.ReadAllText(archive));
+                File.Move(video, Path.Combine(contentRoot, "Packs", "BasePack", fileName));
+            }
+            else
+            {
+                File.Copy(
+                    Path.Combine(
+                        UnityEngine.Application.dataPath,
+                        "Tests/EditMode/UnitTests/ContentEditor/MediaFixtures/black-frame.webm"
+                    ),
+                    Path.Combine(media, "clip.webm")
+                );
+            }
+
+            await ContentPackEditorExporter.WriteArchiveAsync(project, archive);
+            using var result = ZipFile.OpenRead(archive);
+            Assert.AreEqual(
+                Array.IndexOf(Environment.GetCommandLineArgs(), "--disable-videos") < 0,
+                result.Entries.Any(entry => entry.Name == "clip.webm")
+            );
+            Assert.IsFalse(result.Entries.Any(entry => entry.Name == "clip.MP4"));
+        }
+
+        [Test]
         public async Task WriteArchiveAsync_InvalidRawCost_DoesNotReplaceAnExistingArchiveAsync()
         {
             ContentPackEditorProject project = CreateLoadableProject();

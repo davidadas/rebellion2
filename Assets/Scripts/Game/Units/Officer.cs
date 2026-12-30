@@ -317,6 +317,13 @@ namespace Rebellion.Game.Units
         public string CaptorInstanceID { get; set; }
         public bool CanEscape { get; set; }
         public int NextEscapeAttemptTick { get; set; }
+
+        /// <summary>
+        /// Gets or sets whether a successful escape roll is waiting for the officer to leave custody.
+        /// </summary>
+        [PersistableReadAlias("HasPendingEscapeAttempt")]
+        public bool EscapeRequested { get; set; }
+
         public bool IsKilled { get; set; }
 
         /// <summary>
@@ -450,6 +457,13 @@ namespace Rebellion.Game.Units
 
         // Movement Info.
         public MovementState Movement { get; set; }
+
+        /// <summary>
+        /// Identifies the surface this officer must leave once the local battle has settled.
+        /// </summary>
+        [PersistableAttribute]
+        internal string PendingEvacuationPlanetInstanceID { get; set; }
+
         public bool IsRetired { get; set; }
         public string MissionReturnParentInstanceID { get; set; }
         public string MissionReturnLocationInstanceID { get; set; }
@@ -628,6 +642,7 @@ namespace Rebellion.Game.Units
             copy.CaptorInstanceID = CaptorInstanceID;
             copy.CanEscape = CanEscape;
             copy.NextEscapeAttemptTick = NextEscapeAttemptTick;
+            copy.EscapeRequested = EscapeRequested;
             copy.IsKilled = IsKilled;
             copy._canBetray = _canBetray;
             copy._loyalty = _loyalty;
@@ -661,6 +676,7 @@ namespace Rebellion.Game.Units
             copy.TroopResearchVariance = TroopResearchVariance;
             copy.ShipResearchVariance = ShipResearchVariance;
             copy.Movement = Movement?.CreateCopy();
+            copy.PendingEvacuationPlanetInstanceID = PendingEvacuationPlanetInstanceID;
             copy.IsRetired = IsRetired;
             copy.MissionReturnParentInstanceID = MissionReturnParentInstanceID;
             copy.MissionReturnLocationInstanceID = MissionReturnLocationInstanceID;
@@ -1238,6 +1254,8 @@ namespace Rebellion.Game.Units
             }
 
             bool captureStateChanged = !IsCaptured;
+            if (captureStateChanged)
+                EscapeRequested = false;
             IsCaptured = true;
             CaptorInstanceID = captorInstanceId;
             if (captureStateChanged && !CanEscape)
@@ -1252,7 +1270,7 @@ namespace Rebellion.Game.Units
                 if (canEscape)
                     ScheduleEscapeAttempt(escapeInterval, random, currentTick);
                 else
-                    NextEscapeAttemptTick = 0;
+                    CancelEscapeAttempts();
             }
             return true;
         }
@@ -1277,6 +1295,15 @@ namespace Rebellion.Game.Units
         }
 
         /// <summary>
+        /// Discards both the scheduled roll and any escape waiting for arrival.
+        /// </summary>
+        internal void CancelEscapeAttempts()
+        {
+            NextEscapeAttemptTick = 0;
+            EscapeRequested = false;
+        }
+
+        /// <summary>
         /// Clears custody and disables the escape timer when this officer is released.
         /// </summary>
         internal void ReleaseFromCaptivity()
@@ -1284,7 +1311,7 @@ namespace Rebellion.Game.Units
             IsCaptured = false;
             CaptorInstanceID = null;
             CanEscape = false;
-            NextEscapeAttemptTick = 0;
+            CancelEscapeAttempts();
         }
 
         /// <summary>
@@ -1502,7 +1529,7 @@ namespace Rebellion.Game.Units
         /// <returns>True if the officer can receive a normal movement order.</returns>
         public bool IsMovable()
         {
-            if (GetParent() is OffMapLocation)
+            if (PendingEvacuationPlanetInstanceID != null || GetParent() is OffMapLocation)
                 return false;
             if (GetParent() is Mission mission)
                 return mission.IsComplete() && Movement == null;

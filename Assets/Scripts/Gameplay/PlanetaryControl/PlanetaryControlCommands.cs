@@ -223,7 +223,15 @@ namespace Rebellion.Gameplay
         /// <returns>The ownership changes to publish when the action completes.</returns>
         internal List<GameResult> TransferUnits(Faction newOwner, IReadOnlyList<ISceneNode> units)
         {
-            if (units.Any(unit => !IsTransferableUnit(unit)))
+            if (
+                units.Any(unit =>
+                    unit is Fleet fleet
+                        ? fleet
+                            .GetChildren<CapitalShip>(includeDisabled: true)
+                            .Any(ship => !units.Contains(ship))
+                        : !IsTransferableUnit(unit)
+                )
+            )
                 throw new ArgumentException(
                     "Ownership transfers require a selection of units.",
                     nameof(units)
@@ -235,6 +243,25 @@ namespace Rebellion.Gameplay
                 UnitOwnershipChangedResult result = ChangeUnitOwnership(unit, newOwner);
                 if (result != null)
                     results.Add(result);
+            }
+
+            // A patrol can change sides without the rest of its fleet.
+            foreach (
+                var transfer in units
+                    .OfType<CapitalShip>()
+                    .Where(ship => ship.GetParent() is Fleet fleet && !fleet.CanAcceptChild(ship))
+                    .GroupBy(ship => (Fleet)ship.GetParent())
+            )
+            {
+                List<CapitalShip> ships = transfer.Distinct().ToList();
+                new FleetCommands(_game).CreateFleet(
+                    ships,
+                    newOwner.InstanceID,
+                    results,
+                    transferFrom: transfer.Key
+                );
+                foreach (CapitalShip ship in ships)
+                    TransferEmbarkedTroops(ship, newOwner, results);
             }
 
             return results;
@@ -254,6 +281,46 @@ namespace Rebellion.Gameplay
             || node is Building;
 
         /// <summary>
+        /// Transfers embarked troops the new owner can field. Orders still en route are separate.
+        /// </summary>
+        /// <param name="ship">The ship that changed allegiance.</param>
+        /// <param name="newOwner">The receiving faction.</param>
+        /// <param name="results">Ownership changes and losses aboard the ship.</param>
+        private void TransferEmbarkedTroops(
+            CapitalShip ship,
+            Faction newOwner,
+            ICollection<GameResult> results
+        )
+        {
+            foreach (
+                IManufacturable unit in ship.GetEmbarkedUnits<IManufacturable>(
+                        includeDisabled: true
+                    )
+                    .Where(unit =>
+                        unit is Regiment or SpecialForces
+                        && unit.OwnerInstanceID != newOwner.InstanceID
+                    )
+                    .ToList()
+            )
+            {
+                if (IManufacturable.CanBeManufacturedBy(unit, newOwner.InstanceID))
+                    results.Add(ChangeUnitOwnership(unit, newOwner));
+                else
+                {
+                    _game.DeleteNode(unit);
+                    results.Add(
+                        new GameObjectDestroyedResult
+                        {
+                            DestroyedObject = unit,
+                            Context = ship.GetParentOfType<Planet>(),
+                            Tick = _game.CurrentTick,
+                        }
+                    );
+                }
+            }
+        }
+
+        /// <summary>
         /// Changes one unit's owner and records the ownership transition.
         /// </summary>
         /// <param name="unit">The unit whose ownership changes.</param>
@@ -261,8 +328,8 @@ namespace Rebellion.Gameplay
         /// <returns>The ownership-change result, or null when the owner is unchanged.</returns>
         internal UnitOwnershipChangedResult ChangeUnitOwnership(ISceneNode unit, Faction newOwner)
         {
-            if (!IsTransferableUnit(unit))
-                throw new ArgumentException("Expected an individual unit.", nameof(unit));
+            if (unit is not Fleet && !IsTransferableUnit(unit))
+                throw new ArgumentException("Expected a unit or fleet.", nameof(unit));
 
             Faction previousOwner = _game.GetFactionByOwnerInstanceID(unit.OwnerInstanceID);
             if (previousOwner == newOwner)

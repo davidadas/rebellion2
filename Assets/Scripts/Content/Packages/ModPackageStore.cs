@@ -1052,6 +1052,27 @@ public sealed partial class ModPackageStore
             throw new InvalidDataException(
                 "The archive contains no supported pack.xml or mod.xml content."
             );
+        var assemblyRoots = new HashSet<string>(StringComparer.Ordinal);
+        foreach (
+            string file in Directory.EnumerateFiles(extracted, "*", SearchOption.AllDirectories)
+        )
+        {
+            if (!Path.GetExtension(file).Equals(".dll", StringComparison.OrdinalIgnoreCase))
+                continue;
+            string root = Path.GetDirectoryName(Path.GetDirectoryName(file));
+            if (
+                !roots.Contains(root, StringComparer.Ordinal)
+                || !assemblyRoots.Add(root)
+                || ContentPackageManifest.ReadType(ContentPackageManifest.Find(root))
+                    != ContentPackageType.Mod
+                || ContentFileResolver
+                    .ReadModDefinition(ContentPackageManifest.Find(root))
+                    .ClientOnly
+            )
+                throw new InvalidDataException(
+                    "Only gameplay mods may include one DLL directly inside Assemblies."
+                );
+        }
         string payload = Path.Combine(staging, "payload");
         Directory.CreateDirectory(payload);
         List<InstalledModContent> contents = new();
@@ -1106,6 +1127,25 @@ public sealed partial class ModPackageStore
         );
         return (receipt, payload);
     }
+
+    /// <summary>
+    /// Identifies local sources, scripts and binaries that cannot be installed as content.
+    /// Gameplay DLLs have separate checks for their owning mod and location.
+    /// </summary>
+    /// <param name="path">The file being packaged or installed.</param>
+    /// <returns>Whether the file must stay outside the archive.</returns>
+    public static bool IsUnsupportedBuildFile(string path) =>
+        Path.GetExtension(path).ToLowerInvariant()
+            is ".cs"
+                or ".exe"
+                or ".dylib"
+                or ".so"
+                or ".asmdef"
+                or ".asmref"
+                or ".rsp"
+                or ".sh"
+                or ".bat"
+                or ".ps1";
 
     /// <summary>
     /// Extracts ordinary content files on a worker without retaining the rendering context.
@@ -1192,20 +1232,11 @@ public sealed partial class ModPackageStore
                     || Path.GetFileName(name) == ".DS_Store"
                 )
                     continue;
-                string extension = Path.GetExtension(name).ToLowerInvariant();
                 if (
-                    extension
-                    is ".cs"
-                        or ".dll"
-                        or ".exe"
-                        or ".dylib"
-                        or ".so"
-                        or ".asmdef"
-                        or ".asmref"
-                        or ".rsp"
-                        or ".sh"
-                        or ".bat"
-                        or ".ps1"
+                    (
+                        name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)
+                        && (parts.Length < 2 || parts[^2] != "Assemblies")
+                    ) || IsUnsupportedBuildFile(name)
                 )
                     throw new InvalidDataException(
                         "This content manager does not install executable code: " + name
