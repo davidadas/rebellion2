@@ -479,6 +479,114 @@ namespace Rebellion.Tests.AI.Demands
             );
         }
 
+        [TestCase(false, 19, false)]
+        [TestCase(false, 20, false)]
+        [TestCase(false, 21, true)]
+        [TestCase(true, 19, false)]
+        [TestCase(true, 20, false)]
+        [TestCase(true, 21, true)]
+        public void Generate_LocalAttackWithIncomingInterdictor_ChecksWithdrawalAtArrival(
+            bool travelsWithFleet,
+            int transitTicks,
+            bool canLaunch
+        )
+        {
+            GameRoot game = CreateAttackGame(
+                750,
+                out Faction faction,
+                out Fleet attacker,
+                out Planet target,
+                out CapitalShip interdictor
+            );
+            var deployment = game.Config.AI.FleetDeployment;
+            deployment.MinimumAttackStrength = 1400;
+            deployment.LocalAttackMinimumStrengthPercent = 50;
+            deployment.LocalAttackMaximumIntelAgeTicks = 120;
+            interdictor.HasGravityWell = true;
+            IMovable traveler = travelsWithFleet
+                ? interdictor.GetParentOfType<Fleet>()
+                : interdictor;
+            traveler.Movement = TestMovement.Create(transitTicks: transitTicks);
+            AITestSceneBuilder.RevealPlanet(game, faction, target);
+
+            AITurnContext context = AITestSceneBuilder.CreateContext(game, faction);
+
+            Assert.AreEqual(
+                canLaunch,
+                context.CanLaunchAttack(
+                    attacker,
+                    context.Assessment.GetKnownPlanet(target.InstanceID)
+                )
+            );
+        }
+
+        [TestCase(30, false)]
+        [TestCase(31, true)]
+        public void Generate_SupportBombardmentWithObservedInterdictor_AccountsForIntelAge(
+            int transitTicks,
+            bool expectedOpportunity
+        )
+        {
+            GameRoot game = CreateAttackGame(
+                750,
+                out Faction faction,
+                out Fleet attacker,
+                out Planet target,
+                out CapitalShip interdictor
+            );
+            var deployment = game.Config.AI.FleetDeployment;
+            deployment.LocalAttackMinimumStrengthPercent = 100;
+            deployment.SupportOpportunityMinimumAttackStrengthPercent = 50;
+            deployment.SupportOpportunityMaximumIntelAgeTicks = 60;
+            deployment.SupportOpportunityMaximumTravelTicks = 50;
+            target.SetPopularSupport(faction.InstanceID, 90);
+            target.SetPopularSupport(target.OwnerInstanceID, 10);
+            game.AttachNode(
+                AITestSceneBuilder.CreateRegiment("garrison", target.OwnerInstanceID),
+                target
+            );
+            interdictor.HasGravityWell = true;
+            interdictor.Movement = TestMovement.Create(transitTicks: transitTicks);
+            game.CurrentTick = 10;
+            AITestSceneBuilder.RevealPlanet(game, faction, target);
+            game.CurrentTick = 20;
+
+            AITurnContext context = AITestSceneBuilder.CreateContext(game, faction);
+
+            Assert.AreEqual(
+                expectedOpportunity,
+                context.GetAttackDemand(target, attacker).IsSupportOpportunity
+            );
+        }
+
+        [TestCase(ManufacturingStatus.Building, 100)]
+        [TestCase(ManufacturingStatus.Complete, 0)]
+        public void Generate_InactiveInterdictor_AllowsLocalAttack(
+            ManufacturingStatus status,
+            int hull
+        )
+        {
+            GameRoot game = CreateAttackGame(
+                750,
+                out Faction faction,
+                out Fleet attacker,
+                out Planet target,
+                out CapitalShip interdictor
+            );
+            var deployment = game.Config.AI.FleetDeployment;
+            deployment.MinimumAttackStrength = 1400;
+            deployment.LocalAttackMinimumStrengthPercent = 50;
+            deployment.LocalAttackMaximumIntelAgeTicks = 120;
+            interdictor.HasGravityWell = true;
+            interdictor.ManufacturingStatus = status;
+            interdictor.CurrentHullStrength = hull;
+            AITestSceneBuilder.RevealPlanet(game, faction, target);
+
+            AITurnContext context = AITestSceneBuilder.CreateContext(game, faction);
+
+            Assert.AreEqual(700, context.GetAttackDemand(target, attacker).CombatStrength);
+        }
+
         /// <summary>
         /// Creates two opposing fleets twenty turns apart before any intelligence is recorded.
         /// </summary>

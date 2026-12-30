@@ -28,8 +28,9 @@ namespace Rebellion.AI.Demands
             foreach (AIAttackDemand demand in demands)
             {
                 Planet target = demand.TargetPlanet;
+                bool inbound = context.Assessment.HasInboundOrbitalUnits(target);
                 bool requiresForecast =
-                    context.Assessment.HasInboundOrbitalUnits(target)
+                    inbound
                     || target
                         .GetAllBuildings()
                         .Any(building =>
@@ -47,7 +48,7 @@ namespace Rebellion.AI.Demands
                         continue;
                     context.SetFleetAttackDemand(
                         fleet,
-                        BuildArrivalDemand(context, fleet, demand, (support, local))
+                        BuildArrivalDemand(context, fleet, demand, (support, local, inbound))
                     );
                 }
             }
@@ -59,22 +60,22 @@ namespace Rebellion.AI.Demands
         /// <param name="context">The current faction assessment.</param>
         /// <param name="fleet">The prospective attacking fleet.</param>
         /// <param name="demand">The target's current ground and orbital requirements.</param>
-        /// <param name="target">Opportunity eligibility shared by all attackers.</param>
+        /// <param name="target">Shared opportunities and whether the orbital defense can change.</param>
         /// <returns>The requirements for this fleet's arrival, without changing any orders.</returns>
         private static AIAttackDemand BuildArrivalDemand(
             AITurnContext context,
             Fleet fleet,
             AIAttackDemand demand,
-            (bool Support, bool Local) target
+            (bool Support, bool Local, bool Inbound) target
         )
         {
             Planet origin = context.Assessment.GetFleetPlanet(fleet);
             if (origin == null)
                 return demand;
             int arrivalTicks = context.GetAttackArrivalTicks(fleet, demand.TargetPlanet);
-            var defense = context.Assessment.GetHostileOrbitalCapabilitiesAtArrival(
+            OrbitalDefense defense = context.Assessment.GetOrbitalDefenseAtArrival(
                 demand.TargetPlanet,
-                arrivalTicks
+                target.Inbound ? arrivalTicks : 0
             );
             GameConfig.AIFleetDeploymentConfig config = context.Game.Config.AI.FleetDeployment;
             int orbital = IntegerMath.ScaleByPercent(
@@ -83,12 +84,15 @@ namespace Rebellion.AI.Demands
             );
             bool supportOpportunity =
                 target.Support
+                && !defense.HasGravityWell
                 && arrivalTicks <= Math.Max(0, config.SupportOpportunityMaximumTravelTicks)
                 && (long)context.Assessment.GetPlanetOrbitalIntelAge(demand.TargetPlanet)
                     + arrivalTicks
                     <= Math.Max(0, config.SupportOpportunityMaximumIntelAgeTicks);
             bool localAttack =
-                target.Local && arrivalTicks <= Math.Max(0, config.LocalAttackMaximumTravelTicks);
+                target.Local
+                && !defense.HasGravityWell
+                && arrivalTicks <= Math.Max(0, config.LocalAttackMaximumTravelTicks);
             int localMinimumPercent = 100;
             if (localAttack)
             {
@@ -191,7 +195,7 @@ namespace Rebellion.AI.Demands
         {
             GameConfig config = context.Game.Config;
             AIAssessment assessment = context.Assessment;
-            var defense = assessment.GetHostileOrbitalCapabilitiesAtArrival(planet, 0);
+            OrbitalDefense defense = assessment.GetOrbitalDefenseAtArrival(planet, 0);
             int orbitalStrength = IntegerMath.ScaleByPercent(
                 defense.Combat,
                 config.AI.FleetDeployment.AttackStrengthPercentOfStrongestHostileFleet
@@ -253,7 +257,7 @@ namespace Rebellion.AI.Demands
         /// </summary>
         /// <param name="context">The faction's observed targets and local attack settings.</param>
         /// <param name="planet">The prospective target.</param>
-        /// <returns>True for recently observed non-headquarters targets without known interdiction.</returns>
+        /// <returns>True for recently observed enemy targets other than headquarters.</returns>
         private static bool IsLocalAttackTarget(AITurnContext context, Planet planet)
         {
             GameConfig.AIFleetDeploymentConfig config = context.Game.Config.AI.FleetDeployment;
@@ -266,11 +270,7 @@ namespace Rebellion.AI.Demands
                 && planet?.IsHeadquarters == false
                 && assessment.IsEnemyPlanet(planet)
                 && age < int.MaxValue
-                && age <= GetLocalAttackIntelSaturationAge(config)
-                && !assessment
-                    .GetHostileFleets(planet)
-                    .SelectMany(fleet => fleet.GetOperationalCapitalShips())
-                    .Any(ship => ship.HasGravityWell);
+                && age <= GetLocalAttackIntelSaturationAge(config);
         }
 
         /// <summary>
@@ -299,11 +299,7 @@ namespace Rebellion.AI.Demands
             return config.SupportOpportunityMinimumAttackStrengthPercent < 100
                 && assessment.HasSupportBombardmentOpportunity(planet)
                 && assessment.GetPlanetOrbitalIntelAge(planet)
-                    <= Math.Max(0, config.SupportOpportunityMaximumIntelAgeTicks)
-                && !assessment
-                    .GetHostileFleets(planet)
-                    .SelectMany(fleet => fleet.GetOperationalCapitalShips())
-                    .Any(ship => ship.HasGravityWell);
+                    <= Math.Max(0, config.SupportOpportunityMaximumIntelAgeTicks);
         }
 
         /// <summary>

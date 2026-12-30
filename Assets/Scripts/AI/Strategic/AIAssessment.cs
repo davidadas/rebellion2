@@ -49,7 +49,7 @@ namespace Rebellion.AI
 
         private readonly Dictionary<
             (string Planet, int Ticks),
-            (int Combat, int CapitalFirepower, int FighterFirepower, int Fighters)
+            OrbitalDefense
         > _arrivalOrbitalCapabilities = new();
 
         private readonly Dictionary<
@@ -450,14 +450,31 @@ namespace Rebellion.AI
             int Fighters
         ) GetHostileOrbitalCapabilitiesAtArrival(Planet planet, int arrivalTicks)
         {
+            OrbitalDefense defense = GetOrbitalDefenseAtArrival(planet, arrivalTicks);
+            return (
+                defense.Combat,
+                defense.CapitalFirepower,
+                defense.FighterFirepower,
+                defense.Fighters
+            );
+        }
+
+        /// <summary>
+        /// Projects strength and interdiction from the same observed defenders.
+        /// </summary>
+        /// <param name="planet">The faction-visible target.</param>
+        /// <param name="arrivalTicks">Ticks until the encounter.</param>
+        /// <returns>The strongest hostile capabilities and whether any hostile can block retreat.</returns>
+        internal OrbitalDefense GetOrbitalDefenseAtArrival(Planet planet, int arrivalTicks)
+        {
             planet = GetKnownPlanet(planet?.InstanceID);
             if (planet == null)
                 return default;
             int travelTicks = Math.Max(0, arrivalTicks);
-            var key = (planet.InstanceID, travelTicks);
-            if (_arrivalOrbitalCapabilities.TryGetValue(key, out var cached))
+            (string Planet, int Ticks) key = (planet.InstanceID, travelTicks);
+            if (_arrivalOrbitalCapabilities.TryGetValue(key, out OrbitalDefense cached))
                 return cached;
-            var observedFleets = GetHostileFleets(planet);
+            IReadOnlyList<Fleet> observedFleets = GetHostileFleets(planet);
             if (observedFleets.Count == 0 && planet.DirectOrbitalStarfighters.Count == 0)
             {
                 _arrivalOrbitalCapabilities.Add(key, default);
@@ -509,27 +526,30 @@ namespace Rebellion.AI
                 capitalFirepower = 0,
                 fighterFirepower = 0,
                 fighters = 0;
+            bool hasGravityWell = false;
             foreach ((string ownerId, List<IMovable> units) in forces)
             {
-                var force = SpaceCombatStrengthCalculator.GetOrbitalCapabilitiesAtArrival(
-                    units,
-                    planetaryCommanders,
-                    ownerId,
-                    _game.Config.Combat.SpaceCombat,
-                    ArrivesInTime
-                );
-                combat = Math.Max(combat, (int)Math.Min(int.MaxValue, force.Combat));
-                capitalFirepower = Math.Max(
-                    capitalFirepower,
-                    (int)Math.Min(int.MaxValue, force.CapitalFirepower)
-                );
-                fighterFirepower = Math.Max(
-                    fighterFirepower,
-                    (int)Math.Min(int.MaxValue, force.FighterFirepower)
-                );
+                OrbitalDefense force =
+                    SpaceCombatStrengthCalculator.GetOrbitalCapabilitiesAtArrival(
+                        units,
+                        planetaryCommanders,
+                        ownerId,
+                        _game.Config.Combat.SpaceCombat,
+                        ArrivesInTime
+                    );
+                combat = Math.Max(combat, force.Combat);
+                capitalFirepower = Math.Max(capitalFirepower, force.CapitalFirepower);
+                fighterFirepower = Math.Max(fighterFirepower, force.FighterFirepower);
                 fighters = Math.Max(fighters, force.Fighters);
+                hasGravityWell |= force.HasGravityWell;
             }
-            var result = (combat, capitalFirepower, fighterFirepower, fighters);
+            OrbitalDefense result = new(
+                combat,
+                capitalFirepower,
+                fighterFirepower,
+                fighters,
+                hasGravityWell
+            );
             _arrivalOrbitalCapabilities.Add(key, result);
             return result;
         }

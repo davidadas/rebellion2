@@ -8,6 +8,41 @@ using Rebellion.Game.Units;
 namespace Rebellion.Gameplay
 {
     /// <summary>
+    /// Combines the strength and retreat restrictions projected for an encounter.
+    /// </summary>
+    internal readonly struct OrbitalDefense
+    {
+        internal int Combat { get; }
+        internal int CapitalFirepower { get; }
+        internal int FighterFirepower { get; }
+        internal int Fighters { get; }
+        internal bool HasGravityWell { get; }
+
+        /// <summary>
+        /// Stores the projected capabilities within the range used by strategic orders.
+        /// </summary>
+        /// <param name="combat">Strength against capital ships.</param>
+        /// <param name="capitalFirepower">Firepower against capital ships.</param>
+        /// <param name="fighterFirepower">Firepower against starfighters.</param>
+        /// <param name="fighters">Number of participating squadrons.</param>
+        /// <param name="hasGravityWell">Whether a participating ship can block retreat.</param>
+        internal OrbitalDefense(
+            long combat,
+            long capitalFirepower,
+            long fighterFirepower,
+            int fighters,
+            bool hasGravityWell
+        )
+        {
+            Combat = (int)Math.Min(int.MaxValue, combat);
+            CapitalFirepower = (int)Math.Min(int.MaxValue, capitalFirepower);
+            FighterFirepower = (int)Math.Min(int.MaxValue, fighterFirepower);
+            Fighters = fighters;
+            HasGravityWell = hasGravityWell;
+        }
+    }
+
+    /// <summary>
     /// Calculates strategic force strength using the weapon effectiveness applied by space combat.
     /// </summary>
     internal static class SpaceCombatStrengthCalculator
@@ -97,13 +132,8 @@ namespace Rebellion.Gameplay
         /// <param name="ownerInstanceId">The fleet's controlling faction.</param>
         /// <param name="config">The space combat rules.</param>
         /// <param name="arrivesInTime">Tests each observed journey against the encounter time.</param>
-        /// <returns>The side's combat value, firepower and fighter count.</returns>
-        internal static (
-            long Combat,
-            long CapitalFirepower,
-            long FighterFirepower,
-            int Fighters
-        ) GetOrbitalCapabilitiesAtArrival(
+        /// <returns>The side's combat value, firepower, fighter count and interdiction capability.</returns>
+        internal static OrbitalDefense GetOrbitalCapabilitiesAtArrival(
             IReadOnlyList<IMovable> units,
             IEnumerable<Officer> planetaryOfficers,
             string ownerInstanceId,
@@ -118,14 +148,15 @@ namespace Rebellion.Gameplay
                 && (unit.Movement == null || arrivesInTime(unit.Movement));
 
             bool CanParticipate(CapitalShip ship) =>
-                Ready(ship) && (ship.MaxHullStrength <= 0 || ship.CurrentHullStrength > 0);
+                ship.IsEnabled
+                && ship.OwnerInstanceID == ownerInstanceId
+                && ship.CurrentHullStrength > 0
+                && Ready(ship);
 
             IEnumerable<Officer> officers = units
                 .OfType<Officer>()
                 .Where(officer =>
-                    officer.GetParent() is CapitalShip carrier
-                    && carrier.CurrentHullStrength > 0
-                    && CanParticipate(carrier)
+                    officer.GetParent() is CapitalShip carrier && CanParticipate(carrier)
                 );
             SpaceCombatCommandModifiers command = SpaceCombatCommands.GetFleetCommandModifiers(
                 officers,
@@ -137,10 +168,12 @@ namespace Rebellion.Gameplay
                 capitalFirepower = 0,
                 fighterFirepower = 0;
             int fighters = 0;
+            bool hasGravityWell = false;
             foreach (IMovable unit in units)
             {
                 if (unit is CapitalShip ship && CanParticipate(ship))
                 {
+                    hasGravityWell = hasGravityWell || ship.HasGravityWell;
                     combat += CalculateCapitalShipCombatValue(
                         ship,
                         ship.CurrentHullStrength,
@@ -180,7 +213,13 @@ namespace Rebellion.Gameplay
                     fighters++;
                 }
             }
-            return (combat, capitalFirepower, fighterFirepower, fighters);
+            return new OrbitalDefense(
+                combat,
+                capitalFirepower,
+                fighterFirepower,
+                fighters,
+                hasGravityWell
+            );
         }
 
         /// <summary>
