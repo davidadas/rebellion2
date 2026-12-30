@@ -4238,10 +4238,10 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.DoesNotThrow(() => new MovementTickProcessor(movement).ProcessTick(game));
 
-            Assert.AreSame(origin, first.GetParent());
-            Assert.AreSame(origin, second.GetParent());
-            Assert.IsNotNull(first.Movement);
-            Assert.IsNotNull(second.Movement);
+            Assert.AreSame(destination, first.GetParent());
+            Assert.AreSame(destination, second.GetParent());
+            Assert.IsNull(first.Movement);
+            Assert.IsNull(second.Movement);
         }
 
         [Test]
@@ -5581,12 +5581,15 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreSame(destination, exposed.GetParent());
         }
 
-        [Test]
-        public void ProcessTick_ReturningSpecialForcesDetectedAtArrival_IsDestroyedForDetection()
+        [TestCase(0)]
+        [TestCase(100)]
+        public void ProcessTick_ReturningSpecialForcesAtBlockade_OnlyFailedEvasionDestroysTeam(
+            int evasionProbability
+        )
         {
             (GameRoot game, Planet missionPlanet, Planet returnPlanet, MovementCommands movement) =
                 BuildBlockadeScene(new FixedRNG(0));
-            ConfigurePersonnelTransitEncounter(game, evasionProbability: 0);
+            ConfigurePersonnelTransitEncounter(game, evasionProbability);
             Starfighter detector = AddPersonnelTransitDetector(game, missionPlanet);
             Fleet hostileFleet = detector.GetParentOfType<Fleet>();
             SpecialForces specialForces = new SpecialForces
@@ -5608,10 +5611,19 @@ namespace Rebellion.Tests.Gameplay
             );
             game.MoveNode(hostileFleet, returnPlanet);
             TestMovement.AdvanceTo(specialForces.Movement, specialForces.Movement.TransitTicks - 1);
+            Assert.IsTrue(BlockadeQueries.IsBlockaded(game, returnPlanet));
 
             IReadOnlyList<GameResult> results = new MovementTickProcessor(movement).ProcessTick(
                 game
             );
+
+            if (evasionProbability == 100)
+            {
+                Assert.AreSame(returnPlanet, specialForces.GetParent());
+                Assert.IsNull(specialForces.Movement);
+                Assert.AreSame(specialForces, results.OfType<UnitArrivedResult>().Single().Unit);
+                return;
+            }
 
             Assert.IsNull(game.GetSceneNodeByInstanceID<SpecialForces>(specialForces.InstanceID));
             GameObjectDestroyedResult destroyed = results
@@ -6969,8 +6981,108 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreSame(scene.blockadedDestination, destroyed.Context);
         }
 
+        [TestCase(true, true)]
+        [TestCase(true, false)]
+        [TestCase(false, true)]
+        [TestCase(false, false)]
+        public void ProcessTick_HeadquartersFallbackRelievedOnArrival_DivertsToOrigin(
+            bool originFirst,
+            bool shipJoinsStationaryFleet
+        )
+        {
+            var scene = BuildBlockadeRetargetingScene();
+            Planet origin = scene.origin;
+            Planet destination = scene.blockadedDestination;
+            if (!originFirst)
+            {
+                PlanetSector sector = origin.GetParentOfType<PlanetSector>();
+                scene.game.DetachNode(origin);
+                scene.game.AttachNode(origin, sector);
+            }
+            scene.nearestSafeDestination.EnergyCapacity = 0;
+            scene.fartherSafeDestination.EnergyCapacity = 0;
+            Building headquarters = AddHeadquartersArrivingAtBlockade(
+                scene.game,
+                origin,
+                destination
+            );
+            AddBlockadingFleet(scene.game, origin);
+            CapitalShip ship = AddFriendlyCarrier(scene.game, origin, "relief", 1);
+            IMovable relief = shipJoinsStationaryFleet ? ship : ship.GetParentOfType<Fleet>();
+            relief.Movement = TestMovement.Create(
+                transitTicks: 1,
+                previousLocationInstanceID: scene.nearestSafeDestination.InstanceID,
+                destinationPlanetInstanceID: origin.InstanceID
+            );
+            Assert.IsTrue(BlockadeQueries.IsBlockaded(scene.game, origin));
+
+            new MovementTickProcessor(scene.movement).ProcessTick(scene.game);
+
+            Assert.IsFalse(BlockadeQueries.IsBlockaded(scene.game, origin));
+            Assert.AreSame(origin, headquarters.GetParent());
+            Assert.AreEqual(origin.InstanceID, headquarters.Movement.DestinationPlanetInstanceID);
+        }
+
         [Test]
-        public void ProcessTick_RegimentAndSpecialForcesArriveAtBlockadedPlanet_PreserveJourneyMetadata()
+        public void ProcessTick_OriginBlockadedOnArrival_HeadquartersDivertsToNextSafePlanet()
+        {
+            var scene = BuildBlockadeRetargetingScene();
+            Planet destination = scene.blockadedDestination;
+            Planet origin = scene.nearestSafeDestination;
+            Building headquarters = AddHeadquartersArrivingAtBlockade(
+                scene.game,
+                origin,
+                destination
+            );
+            (Fleet hostile, _) = AddBlockadingFleet(scene.game, origin);
+            hostile.Movement = TestMovement.Create(
+                transitTicks: 1,
+                destinationPlanetInstanceID: origin.InstanceID
+            );
+            Assert.IsFalse(BlockadeQueries.IsBlockaded(scene.game, origin));
+
+            new MovementTickProcessor(scene.movement).ProcessTick(scene.game);
+
+            Assert.IsTrue(BlockadeQueries.IsBlockaded(scene.game, origin));
+            Assert.AreSame(scene.fartherSafeDestination, headquarters.GetParent());
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void ProcessTick_CompletedSpecialForcesAtBlockadedPlanet_FinishTransfer(
+            bool hasFallback
+        )
+        {
+            var scene = BuildBlockadeRetargetingScene();
+            SpecialForces team = new SpecialForces
+            {
+                InstanceID = "team",
+                OwnerInstanceID = "empire",
+                ManufacturingStatus = ManufacturingStatus.Complete,
+            };
+            scene.game.AttachNode(team, scene.origin);
+            AddBlockadingFleet(scene.game, scene.blockadedDestination);
+            Assert.IsTrue(scene.movement.TryRequestMove(team, scene.blockadedDestination));
+            if (!hasFallback)
+            {
+                scene.origin.OwnerInstanceID = "rebels";
+                scene.nearestSafeDestination.OwnerInstanceID = "rebels";
+                scene.fartherSafeDestination.OwnerInstanceID = "rebels";
+            }
+
+            List<GameResult> results = AdvanceToArrivalAndProcessTick(
+                scene.game,
+                scene.movement,
+                team
+            );
+
+            Assert.AreSame(scene.blockadedDestination, team.GetParent());
+            Assert.IsNull(team.Movement);
+            Assert.AreSame(team, results.OfType<UnitArrivedResult>().Single().Unit);
+        }
+
+        [Test]
+        public void ProcessTick_RegimentAndNewSpecialForcesDivertedByBlockade_PreserveJourneyMetadata()
         {
             var scene = BuildBlockadeRetargetingScene();
             Regiment regiment = EntityFactory.CreateRegiment("regiment", "empire");
@@ -6978,14 +7090,15 @@ namespace Rebellion.Tests.Gameplay
             {
                 InstanceID = "special-forces",
                 OwnerInstanceID = "empire",
-                ManufacturingStatus = ManufacturingStatus.Complete,
+                ManufacturingStatus = ManufacturingStatus.Delivering,
+                ProducerPlanetID = scene.origin.InstanceID,
             };
             regiment.ManufacturingStatus = ManufacturingStatus.Complete;
             scene.game.AttachNode(regiment, scene.origin);
-            scene.game.AttachNode(specialForces, scene.origin);
+            scene.game.AttachNode(specialForces, scene.blockadedDestination);
 
             scene.movement.RequestMove(regiment, scene.blockadedDestination);
-            scene.movement.RequestMove(specialForces, scene.blockadedDestination);
+            scene.movement.RequestMove(specialForces, scene.blockadedDestination, scene.origin);
 
             IMovable[] units = { regiment, specialForces };
             foreach (IMovable unit in units)
@@ -9208,6 +9321,32 @@ namespace Rebellion.Tests.Gameplay
                 movement,
                 resultBus
             );
+        }
+
+        /// <summary>
+        /// Stages a mobile headquarters one tick from an enemy blockade.
+        /// </summary>
+        /// <param name="game">The game receiving the headquarters.</param>
+        /// <param name="origin">The previous location of the headquarters.</param>
+        /// <param name="destination">The planet to blockade.</param>
+        /// <returns>The headquarters in transit.</returns>
+        private static Building AddHeadquartersArrivingAtBlockade(
+            GameRoot game,
+            Planet origin,
+            Planet destination
+        )
+        {
+            Building headquarters = EntityFactory.CreateBuilding("hq", "empire");
+            headquarters.BuildingType = BuildingType.Headquarters;
+            headquarters.ManufacturingStatus = ManufacturingStatus.Complete;
+            game.AttachNode(headquarters, destination);
+            headquarters.Movement = TestMovement.Create(
+                transitTicks: 1,
+                previousLocationInstanceID: origin.InstanceID,
+                destinationPlanetInstanceID: destination.InstanceID
+            );
+            AddBlockadingFleet(game, destination);
+            return headquarters;
         }
 
         /// <summary>
