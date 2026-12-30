@@ -47,6 +47,28 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
+        /// Finds an unguarded neutral planet's existing claim for its next control check.
+        /// </summary>
+        /// <param name="planet">The planet to evaluate.</param>
+        /// <returns>The first qualifying faction in campaign order, or null if no claim is due.</returns>
+        internal Faction GetPendingSupportClaim(Planet planet)
+        {
+            if (
+                !planet.IsPopulated()
+                || !string.IsNullOrEmpty(planet.GetOwnerInstanceID())
+                || planet.GetRegimentCount() != 0
+            )
+                return null;
+
+            int threshold = _game.Config.SupportShift.OwnershipTransferThreshold;
+            foreach (Faction faction in _game.GetFactions())
+                if (planet.GetPopularSupport(faction.InstanceID) >= threshold)
+                    return faction;
+
+            return null;
+        }
+
+        /// <summary>
         /// Gets the distinct owners of completed, stationary regiments on a planet.
         /// </summary>
         /// <param name="planet">The planet to inspect.</param>

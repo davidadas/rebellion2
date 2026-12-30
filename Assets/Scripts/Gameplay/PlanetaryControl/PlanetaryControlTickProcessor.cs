@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Rebellion.Game;
+using Rebellion.Game.Galaxy;
 using Rebellion.Game.Results;
 
 namespace Rebellion.Gameplay
@@ -29,10 +30,28 @@ namespace Rebellion.Gameplay
         public IReadOnlyList<GameResult> ProcessTick(GameRoot game)
         {
             List<GameResult> results = new List<GameResult>();
-            _commands.UpdateBlockadeSupport(results);
-            _commands.UpdateUncolonizedPlanets(results);
-            _commands.CheckOwnershipTransfers(results);
+            foreach (IReadOnlyList<GameResult> step in ProcessTickIncrementally(game))
+                results.AddRange(step);
             return results;
+        }
+
+        /// <summary>
+        /// Lets a planet's sector support changes settle before checking the next planet.
+        /// </summary>
+        /// <param name="game">The game state being advanced.</param>
+        /// <returns>Each nonempty support and ownership batch in planet order.</returns>
+        internal IEnumerable<IReadOnlyList<GameResult>> ProcessTickIncrementally(GameRoot game)
+        {
+            List<GameResult> results = new();
+            foreach (Planet planet in game.GetSceneNodesByType<Planet>())
+            {
+                _commands.ProcessPlanet(planet, results);
+                if (results.Count == 0)
+                    continue;
+
+                yield return results;
+                results = new();
+            }
         }
     }
 }
