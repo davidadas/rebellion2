@@ -81,7 +81,7 @@ namespace Rebellion.Game.Scripting
     /// </summary>
     public sealed class ResultContract
     {
-        private const BindingFlags InstanceProperties =
+        private const BindingFlags _instanceProperties =
             BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
 
         public static IReadOnlyDictionary<string, ResultContract> All { get; } =
@@ -89,7 +89,7 @@ namespace Rebellion.Game.Scripting
                 .Assembly.GetTypes()
                 .Where(t =>
                     t.IsSubclassOf(typeof(GameResult))
-                    && t.GetProperties(InstanceProperties | BindingFlags.DeclaredOnly)
+                    && t.GetProperties(_instanceProperties | BindingFlags.DeclaredOnly)
                         .Any(p => p.IsDefined(typeof(ScriptFieldAttribute), false))
                 )
                 .Select(t => new ResultContract(t))
@@ -117,7 +117,7 @@ namespace Rebellion.Game.Scripting
                     $"Published result '{type.Name}' must end in '{suffix}'."
                 );
             Name = type.Name.Substring(0, type.Name.Length - suffix.Length);
-            foreach (var property in type.GetProperties(InstanceProperties))
+            foreach (var property in type.GetProperties(_instanceProperties))
             {
                 var field = property.GetCustomAttribute<ScriptFieldAttribute>();
                 if (field == null)
