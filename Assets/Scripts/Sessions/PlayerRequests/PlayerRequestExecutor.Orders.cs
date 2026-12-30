@@ -34,17 +34,28 @@ namespace Rebellion.PlayerRequests
                     OwnsSelection(actor, items)
                         && _session
                             .GetService<HeadquartersCommands>()
-                            .TryRelocate(headquarters, FindNode<Planet>(request.DestinationID))
+                            .TryRelocateHeadquarters(
+                                headquarters,
+                                FindNode<Planet>(request.DestinationID)
+                            )
                 );
             }
+            ContainerNode destination = FindNode<ContainerNode>(request.DestinationID);
+            if (items.Count == 1 && items[0] is Fleet fleet)
+            {
+                FleetCommands commands = _session.GetService<FleetCommands>();
+                if (destination is Planet planet)
+                    return Complete(commands.TryMoveFleet(fleet, planet, actor.InstanceID));
+                if (destination is Fleet receivingFleet)
+                    return Complete(
+                        commands.TryMergeFleets(fleet, receivingFleet, actor.InstanceID)
+                    );
+            }
+
             return Complete(
                 _session
                     .GetService<MovementCommands>()
-                    .TryRequestMove(
-                        items,
-                        FindNode<ContainerNode>(request.DestinationID),
-                        actor.InstanceID
-                    )
+                    .TryMoveUnits(items, destination, actor.InstanceID)
             );
         }
 
@@ -73,7 +84,7 @@ namespace Rebellion.PlayerRequests
             return Complete(
                 _session
                     .GetService<HeadquartersCommands>()
-                    .TryRelocate(
+                    .TryRelocateHeadquarters(
                         headquarters,
                         FindNode<Planet>(request.DestinationPlanetID),
                         accompanyingUnits
@@ -89,15 +100,20 @@ namespace Rebellion.PlayerRequests
         /// <returns>The completed route outcome.</returns>
         private PlayerRequestOutcome SetFleetRoute(Faction actor, SetFleetRouteRequest request)
         {
+            if (!TryResolveSelection(request.ItemIDs, out List<ISceneNode> items))
+                return Complete(false);
+
+            if (items.Count == 1 && items[0] is Fleet fleet)
+                return Complete(
+                    _session
+                        .GetService<FleetCommands>()
+                        .TrySetWaypoints(fleet, request.WaypointPlanetIDs, actor.InstanceID)
+                );
+
             return Complete(
-                TryResolveSelection(request.ItemIDs, out List<ISceneNode> items)
-                    && _session
-                        .GetService<MovementCommands>()
-                        .TrySetFleetWaypointRoute(
-                            items,
-                            request.WaypointPlanetIDs,
-                            actor.InstanceID
-                        )
+                _session
+                    .GetService<MovementCommands>()
+                    .TrySetFleetWaypoints(items, request.WaypointPlanetIDs, actor.InstanceID)
             );
         }
 
@@ -109,11 +125,18 @@ namespace Rebellion.PlayerRequests
         /// <returns>The completed route-clearing outcome.</returns>
         private PlayerRequestOutcome ClearFleetRoute(Faction actor, ClearFleetRouteRequest request)
         {
+            if (!TryResolveSelection(request.ItemIDs, out List<ISceneNode> items))
+                return Complete(false);
+
+            if (items.Count == 1 && items[0] is Fleet fleet)
+                return Complete(
+                    _session.GetService<FleetCommands>().TryClearWaypoints(fleet, actor.InstanceID)
+                );
+
             return Complete(
-                TryResolveSelection(request.ItemIDs, out List<ISceneNode> items)
-                    && _session
-                        .GetService<MovementCommands>()
-                        .ClearFleetWaypoints(items, actor.InstanceID)
+                _session
+                    .GetService<MovementCommands>()
+                    .TryClearFleetWaypoints(items, actor.InstanceID)
             );
         }
 
@@ -125,9 +148,16 @@ namespace Rebellion.PlayerRequests
         /// <returns>The completed scrap outcome.</returns>
         private PlayerRequestOutcome Scrap(Faction actor, ScrapRequest request)
         {
+            if (!TryResolveSelection(request.ItemIDs, out List<ISceneNode> items))
+                return Complete(false);
+
+            if (items.Count == 1 && items[0] is Fleet fleet)
+                return Complete(
+                    _session.GetService<FleetCommands>().TryScrapFleet(fleet, actor.InstanceID)
+                );
+
             return Complete(
-                TryResolveSelection(request.ItemIDs, out List<ISceneNode> items)
-                    && _session.GetService<MaintenanceCommands>().TryScrap(items, actor.InstanceID)
+                _session.GetService<MaintenanceCommands>().TryScrapUnits(items, actor.InstanceID)
             );
         }
 
@@ -163,7 +193,9 @@ namespace Rebellion.PlayerRequests
         {
             return Complete(
                 TryResolveSelection(request.ItemIDs, out List<ISceneNode> items)
-                    && _session.GetService<PersonnelCommands>().Retire(items, actor.InstanceID)
+                    && _session
+                        .GetService<PersonnelCommands>()
+                        .TryRetirePersonnel(items, actor.InstanceID)
             );
         }
 
@@ -181,7 +213,7 @@ namespace Rebellion.PlayerRequests
                     && missions.All(mission =>
                         mission.HasInitiated && !mission.IsWaitingForParticipants()
                     )
-                    && _session.GetService<MissionCommands>().AbortMissions(request.ItemIDs)
+                    && _session.GetService<MissionCommands>().TryAbortMissions(request.ItemIDs)
             );
         }
 
@@ -219,7 +251,7 @@ namespace Rebellion.PlayerRequests
                 Discipline = request.Discipline,
                 IsRepeating = request.IsRepeating,
             };
-            return Complete(_session.GetService<MissionCommands>().InitiateMission(context));
+            return Complete(_session.GetService<MissionCommands>().TryInitiateMission(context));
         }
 
         /// <summary>
@@ -270,14 +302,15 @@ namespace Rebellion.PlayerRequests
         /// <returns>The created fleet identity or an explicit rejection.</returns>
         private PlayerRequestOutcome CreateFleet(Faction actor, CreateFleetRequest request)
         {
-            List<GameResult> results = new();
-            Fleet fleet = TryResolveSelection(request.ItemIDs, out List<CapitalShip> ships)
-                ? _session.GetService<FleetCommands>().CreateFleet(ships, actor.InstanceID, results)
-                : null;
-            if (fleet == null)
+            if (
+                !TryResolveSelection(request.ItemIDs, out List<CapitalShip> ships)
+                || !_session
+                    .GetService<FleetCommands>()
+                    .TryCreateFleet(ships, actor.InstanceID, out Fleet fleet)
+                || fleet == null
+            )
                 return Reject("The selected ships cannot form a fleet.");
 
-            _session.Pipeline.ProcessImmediate(results);
             return new PlayerRequestOutcome(true, createdEntityID: fleet.InstanceID);
         }
 
@@ -302,7 +335,7 @@ namespace Rebellion.PlayerRequests
                 template != null
                     && _session
                         .GetService<ManufacturingCommands>()
-                        .SetManufacturingOrder(
+                        .TrySetManufacturingOrder(
                             FindNode<Planet>(request.ProducerPlanetID),
                             template,
                             FindNode<ISceneNode>(request.DestinationID),
@@ -334,7 +367,7 @@ namespace Rebellion.PlayerRequests
                 types.All(IsManufacturingType)
                     && _session
                         .GetService<ManufacturingCommands>()
-                        .RetargetManufacturingDestinations(
+                        .TryRetargetManufacturingDestinations(
                             FindNode<Planet>(request.ProducerPlanetID),
                             types,
                             FindNode<ContainerNode>(request.DestinationID),
@@ -359,7 +392,7 @@ namespace Rebellion.PlayerRequests
                 return Reject("The selected fleets cannot execute this bombardment.");
             CombatReport report = _session
                 .GetService<BombardmentCommands>()
-                .TryExecuteWithReport(
+                .BombardPlanetWithReport(
                     fleets,
                     request.ObservedTarget,
                     request.Type,
@@ -385,7 +418,7 @@ namespace Rebellion.PlayerRequests
                 return Reject("The selected fleets cannot execute this assault.");
             CombatReport report = _session
                 .GetService<PlanetaryAssaultCommands>()
-                .TryExecuteWithReport(fleets, request.ObservedTarget, actor.InstanceID);
+                .AssaultPlanetWithReport(fleets, request.ObservedTarget, actor.InstanceID);
             return report == null
                 ? Reject("The assault is unavailable.")
                 : new PlayerRequestOutcome(true, combatReport: report);

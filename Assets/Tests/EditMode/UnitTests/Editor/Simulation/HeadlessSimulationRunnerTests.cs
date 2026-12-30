@@ -99,7 +99,7 @@ namespace Rebellion.Tests.Editor.Simulation
             recordInitialState.Invoke(tracker, new object[] { game, specialForces });
 
             Assert.IsTrue(
-                context.Manufacturing.QueueOrReplaceProduction(
+                context.Manufacturing.TryQueueOrReplaceProduction(
                     planet,
                     shipyard,
                     planet,

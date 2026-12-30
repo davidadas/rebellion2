@@ -1385,7 +1385,7 @@ namespace Rebellion.Tests.Gameplay
             MaintenanceCommands maintenance = new MaintenanceCommands(scene.game, new FixedRNG());
             maintenance.ResultsProduced += results => scene.resultBus.Publish(results);
 
-            Assert.IsTrue(maintenance.TryScrap(new[] { scene.carrier }, "empire"));
+            Assert.IsTrue(maintenance.TryScrapUnits(new[] { scene.carrier }, "empire"));
 
             Assert.AreSame(local, unit.GetParent());
             Assert.AreEqual(remaining, unit.Movement.TicksRemaining());
@@ -2542,7 +2542,7 @@ namespace Rebellion.Tests.Gameplay
             Officer officer = EntityFactory.CreateOfficer("retired", "empire");
             scene.game.AttachNode(officer, scene.carrier);
             PersonnelCommands personnel = new(scene.game, new PersonnelQueries(scene.game));
-            Assert.IsTrue(personnel.Retire(new[] { officer }, "empire"));
+            Assert.IsTrue(personnel.TryRetirePersonnel(new[] { officer }, "empire"));
             AddBlockadingFleet(scene.game, scene.origin);
             scene.game.DeleteNode(scene.carrier);
 
@@ -3154,13 +3154,16 @@ namespace Rebellion.Tests.Gameplay
             rescuer.CanDestroyPlanets = true;
             rescuer.CurrentHullStrength = rescuer.MaxHullStrength = 100;
 
-            BombardmentResult strike = session
-                .GetService<BombardmentCommands>()
-                .TryExecute(
-                    new[] { rescuer.GetParentOfType<Fleet>() },
-                    scene.fallback,
-                    BombardmentType.DestroyPlanet
-                );
+            Assert.IsTrue(
+                session
+                    .GetService<BombardmentCommands>()
+                    .TryBombardPlanet(
+                        new[] { rescuer.GetParentOfType<Fleet>() },
+                        scene.fallback,
+                        BombardmentType.DestroyPlanet,
+                        out BombardmentResult strike
+                    )
+            );
 
             Assert.IsTrue(strike.PlanetDestroyed);
             Assert.IsFalse(officer.IsCaptured);
@@ -3916,7 +3919,7 @@ namespace Rebellion.Tests.Gameplay
             MaintenanceCommands maintenance = new MaintenanceCommands(scene.game, new FixedRNG());
             maintenance.ResultsProduced += results => scene.resultBus.Publish(results);
 
-            Assert.IsTrue(maintenance.TryScrap(new[] { scene.carrier }, "empire"));
+            Assert.IsTrue(maintenance.TryScrapUnits(new[] { scene.carrier }, "empire"));
 
             Assert.AreSame(
                 fighter,
@@ -3958,7 +3961,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsTrue(
                 session
                     .GetService<MaintenanceCommands>()
-                    .TryScrap(new[] { scene.carrier }, "empire")
+                    .TryScrapUnits(new[] { scene.carrier }, "empire")
             );
             Assert.AreSame(scene.origin, regiment.GetParent());
 
@@ -4019,7 +4022,13 @@ namespace Rebellion.Tests.Gameplay
                 ManufacturingFactionInstanceIDs = new List<string> { "empire" },
             };
             Assert.IsTrue(
-                manufacturing.SetManufacturingOrder(scene.fallback, team, scene.fleet, 1, "empire")
+                manufacturing.TrySetManufacturingOrder(
+                    scene.fallback,
+                    team,
+                    scene.fleet,
+                    1,
+                    "empire"
+                )
             );
             var production = new ManufacturingTickProcessor(
                 manufacturing,
@@ -4031,7 +4040,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsTrue(
                 session
                     .GetService<MaintenanceCommands>()
-                    .TryScrap(new[] { scene.carrier }, "empire")
+                    .TryScrapUnits(new[] { scene.carrier }, "empire")
             );
             Assert.IsNull(
                 ManufacturingQueries.GetManufacturingOrder(scene.fallback, ManufacturingType.Troop)
@@ -4041,7 +4050,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(ManufacturingType.Troop, idle.ManufacturingType);
 
             Assert.IsTrue(
-                manufacturing.SetManufacturingOrder(
+                manufacturing.TrySetManufacturingOrder(
                     scene.fallback,
                     team,
                     scene.fallback,
@@ -4133,7 +4142,6 @@ namespace Rebellion.Tests.Gameplay
             var scene = BuildRemovedCarrierScene();
             var manufacturing = new ManufacturingCommands(
                 scene.game,
-                new FleetCommands(scene.game),
                 new ManufacturingQueries(scene.game),
                 scene.movement
             );
@@ -4147,7 +4155,7 @@ namespace Rebellion.Tests.Gameplay
                 var maintenance = new MaintenanceCommands(scene.game, new FixedRNG());
                 maintenance.ResultsProduced += results =>
                     settled.AddRange(scene.resultBus.Publish(results));
-                Assert.IsTrue(maintenance.TryScrap(new[] { scene.carrier }, "empire"));
+                Assert.IsTrue(maintenance.TryScrapUnits(new[] { scene.carrier }, "empire"));
             }
             else
             {
@@ -4199,7 +4207,7 @@ namespace Rebellion.Tests.Gameplay
             maintenance.ResultsProduced += results =>
                 settled.AddRange(scene.resultBus.Publish(results));
 
-            Assert.IsTrue(maintenance.TryScrap(new[] { scene.carrier }, "empire"));
+            Assert.IsTrue(maintenance.TryScrapUnits(new[] { scene.carrier }, "empire"));
             production.ProcessTick(scene.game);
 
             GameObjectDestroyedResult loss = settled
@@ -4243,7 +4251,7 @@ namespace Rebellion.Tests.Gameplay
             var blockade = AddBlockadingFleet(scene.game, scene.fallback);
             MaintenanceCommands maintenance = new MaintenanceCommands(scene.game, new FixedRNG());
             maintenance.ResultsProduced += results => scene.resultBus.Publish(results);
-            Assert.IsTrue(maintenance.TryScrap(new[] { scene.carrier }, "empire"));
+            Assert.IsTrue(maintenance.TryScrapUnits(new[] { scene.carrier }, "empire"));
             production.ProcessTick(scene.game);
 
             Assert.AreSame(destination, fighter.GetParent());
@@ -4339,9 +4347,7 @@ namespace Rebellion.Tests.Gameplay
             fighter.ManufacturingStatus = ManufacturingStatus.Complete;
             fighter.Hyperdrive = 1;
             scene.game.AttachNode(fighter, scene.fallback);
-            Assert.IsTrue(
-                scene.movement.TryRequestMove(new[] { fighter }, scene.carrier, "empire")
-            );
+            Assert.IsTrue(scene.movement.TryMoveUnits(new[] { fighter }, scene.carrier, "empire"));
             MovementState journey = fighter.Movement;
             scene.game.DeleteNode(scene.carrier);
 
@@ -4438,12 +4444,7 @@ namespace Rebellion.Tests.Gameplay
                 },
                 producer
             );
-            return new ManufacturingCommands(
-                game,
-                new FleetCommands(game),
-                new ManufacturingQueries(game),
-                movement
-            );
+            return new ManufacturingCommands(game, new ManufacturingQueries(game), movement);
         }
 
         /// <summary>
@@ -4524,7 +4525,6 @@ namespace Rebellion.Tests.Gameplay
             MovementCommands movement = new MovementCommands(
                 game,
                 new FogOfWarCommands(game),
-                new FleetCommands(game),
                 new FogOfWarQueries(game),
                 new MovementQueries(game),
                 random ?? new MaximumRNG()
@@ -4604,7 +4604,6 @@ namespace Rebellion.Tests.Gameplay
             MovementCommands movement = new MovementCommands(
                 game,
                 new FogOfWarCommands(game),
-                new FleetCommands(game),
                 new FogOfWarQueries(game),
                 new MovementQueries(game),
                 new FixedRNG()

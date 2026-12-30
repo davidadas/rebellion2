@@ -12,12 +12,12 @@ using Rebellion.SceneGraph;
 namespace Rebellion.Tests.Gameplay
 {
     [TestFixture]
-    public class SmugglingCommandsTests
+    public class SmugglingTrackerTests
     {
         private GameRoot _game;
         private Faction _controller;
         private Planet _planet;
-        private SmugglingCommands _system;
+        private SmugglingTracker _system;
 
         /// <summary>
         /// Sets up.
@@ -40,7 +40,7 @@ namespace Rebellion.Tests.Gameplay
                 PopularSupport = new Dictionary<string, int> { { _controller.InstanceID, 100 } },
             };
             _game.AttachNode(_planet, sector);
-            _system = new SmugglingCommands(_game);
+            _system = new SmugglingTracker(_game);
         }
 
         [Test]
@@ -116,7 +116,7 @@ namespace Rebellion.Tests.Gameplay
         public void RefreshPlanet_ExistingSmugglingState_DoesNotRepeatStartNotification()
         {
             SetSupport(15, 85);
-            _system = new SmugglingCommands(_game);
+            _system = new SmugglingTracker(_game);
 
             IReadOnlyList<GameResult> results = RefreshPlanet();
 

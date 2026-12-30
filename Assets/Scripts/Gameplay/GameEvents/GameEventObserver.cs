@@ -9,9 +9,9 @@ namespace Rebellion.Gameplay.GameEvents
     /// <summary>
     /// Routes completed simulation results to authored game-event triggers.
     /// </summary>
-    public sealed class GameEventObserver : IResultObserver, IDisposable
+    internal sealed class GameEventObserver : IResultObserver, IDisposable
     {
-        private readonly GameEventCommands _commands;
+        private readonly GameEventProcessor _events;
         private readonly PlanetaryControlCommands _planetaryControl;
         private readonly ConditionalWeakTable<
             PlanetOwnershipChangedResult,
@@ -22,14 +22,14 @@ namespace Rebellion.Gameplay.GameEvents
         /// <summary>
         /// Creates the game-event result listener.
         /// </summary>
-        /// <param name="commands">The game-event operations for the active game.</param>
+        /// <param name="events">The game-event operations for the active game.</param>
         /// <param name="planetaryControl">The producer of immediate planetary ownership transitions.</param>
         public GameEventObserver(
-            GameEventCommands commands,
+            GameEventProcessor events,
             PlanetaryControlCommands planetaryControl
         )
         {
-            _commands = commands ?? throw new ArgumentNullException(nameof(commands));
+            _events = events ?? throw new ArgumentNullException(nameof(events));
             _planetaryControl =
                 planetaryControl ?? throw new ArgumentNullException(nameof(planetaryControl));
         }
@@ -70,7 +70,7 @@ namespace Rebellion.Gameplay.GameEvents
                     ?? Enumerable.Empty<PlanetOwnershipChangedResult>()
             )
                 ObserveOwnershipChange(change);
-            return _commands.ProcessTriggeredEvents(results);
+            return _events.ProcessTriggeredEvents(results);
         }
 
         /// <summary>
@@ -83,7 +83,7 @@ namespace Rebellion.Gameplay.GameEvents
                 return;
 
             _ownershipChanges.Add(change, new object());
-            _commands.SynchronizeScopedTargets(new[] { change });
+            _events.SynchronizeScopedTargets(new[] { change });
         }
     }
 }

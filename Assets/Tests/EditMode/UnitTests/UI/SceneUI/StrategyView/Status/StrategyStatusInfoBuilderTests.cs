@@ -226,7 +226,9 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Status
             _game.AttachNode(headquarters, origin);
             GameSession session = TestContent.CreateGameSession(_game);
             Assert.IsTrue(
-                session.GetService<HeadquartersCommands>().TryRelocate(headquarters, _planet)
+                session
+                    .GetService<HeadquartersCommands>()
+                    .TryRelocateHeadquarters(headquarters, _planet)
             );
 
             StrategyStatusInfo info = _builder.Build(new StrategyStatusTarget(_mapPlanet, _planet));

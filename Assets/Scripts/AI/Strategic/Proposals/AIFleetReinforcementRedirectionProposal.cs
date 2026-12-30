@@ -81,7 +81,7 @@ namespace Rebellion.AI.Proposals
             if (ships.Count == 0)
                 return;
 
-            context.Movement.TryRequestMove(ships, DestinationPlanet, context.Faction.InstanceID);
+            context.Movement.TryMoveUnits(ships, DestinationPlanet, context.Faction.InstanceID);
         }
 
         /// <summary>

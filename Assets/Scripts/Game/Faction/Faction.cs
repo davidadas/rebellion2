@@ -113,11 +113,11 @@ namespace Rebellion.Game.Factions
         public bool AdvisorMessageNotificationsEnabled { get; set; } = true;
         public Dictionary<MessageType, bool> AdvisorMessageNotifications { get; set; } =
             new Dictionary<MessageType, bool>();
-        public bool TranslateCounterpart { get; set; } = true;
-        public bool AgentAdvice { get; set; } = true;
-        public bool ManageGarrisons { get; set; }
-        public bool ManageProduction { get; set; }
-        public bool ManageNaming { get; set; }
+        public bool TranslateCounterpart { get; internal set; } = true;
+        public bool AgentAdvice { get; internal set; } = true;
+        public bool ManageGarrisons { get; internal set; }
+        public bool ManageProduction { get; internal set; }
+        public bool ManageNaming { get; internal set; }
 
         // Research Status.
         public FactionResearchState ResearchState { get; set; } = new FactionResearchState();

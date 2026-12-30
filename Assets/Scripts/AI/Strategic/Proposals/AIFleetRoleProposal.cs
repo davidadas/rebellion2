@@ -84,7 +84,7 @@ namespace Rebellion.AI.Proposals
                 return;
             }
 
-            FleetCommands fleets = new FleetCommands(context.Game);
+            FleetComposition fleets = new FleetComposition(context.Game);
             foreach (CapitalShip ship in Ships)
             {
                 Fleet colonizationFleet = fleets.CreateFleet(

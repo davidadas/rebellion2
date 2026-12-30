@@ -303,7 +303,7 @@ namespace Rebellion.AI.Proposals
             }
             if (
                 replacedOrder != null
-                && !context.Manufacturing.CancelManufacturing(
+                && !context.Manufacturing.TryCancelManufacturing(
                     replacedOrder,
                     context.Faction.InstanceID
                 )
@@ -323,7 +323,7 @@ namespace Rebellion.AI.Proposals
                     context.Faction
                 );
                 if (
-                    !context.Maintenance.TryScrap(
+                    !context.Maintenance.TryScrapUnits(
                         ResourcesToReclaim.Cast<IManufacturable>().ToArray(),
                         context.Faction.InstanceID
                     )
@@ -344,7 +344,7 @@ namespace Rebellion.AI.Proposals
 
             if (IsCountedManufacturingDemand())
             {
-                bool started = context.Manufacturing.QueueOrReplaceProduction(
+                bool started = context.Manufacturing.QueueProductionWithinBudget(
                     ProducerPlanet,
                     Product.GetReferenceCopy(),
                     Destination,

@@ -603,7 +603,7 @@ namespace Rebellion.AI.Proposals
             )
                 return false;
 
-            return context.Movement.TryRequestMove(
+            return context.Movement.TryMoveUnits(
                 new ISceneNode[] { fleet },
                 destination,
                 context.Faction.InstanceID

@@ -19,7 +19,7 @@ namespace Rebellion.Gameplay
         private readonly GameRoot _game;
         private readonly ManufacturingQueries _queries;
         private readonly MovementCommands _movementSystem;
-        private readonly FleetCommands _fleetSystem;
+        private readonly FleetComposition _fleets;
         private readonly List<GameResult> _pendingResults = new List<GameResult>();
 
         /// <summary>
@@ -31,18 +31,16 @@ namespace Rebellion.Gameplay
         /// Creates a new ManufacturingCommands.
         /// </summary>
         /// <param name="game">The game instance.</param>
-        /// <param name="fleetSystem">Owns fleet creation and empty-fleet cleanup.</param>
         /// <param name="queries">Read-only manufacturing rules for the active game.</param>
         /// <param name="movementSystem">Used to dispatch completed units to their destinations.</param>
         public ManufacturingCommands(
             GameRoot game,
-            FleetCommands fleetSystem,
             ManufacturingQueries queries,
             MovementCommands movementSystem = null
         )
         {
             _game = game ?? throw new ArgumentNullException(nameof(game));
-            _fleetSystem = fleetSystem ?? throw new ArgumentNullException(nameof(fleetSystem));
+            _fleets = new FleetComposition(game);
             _movementSystem = movementSystem;
             _queries = queries ?? throw new ArgumentNullException(nameof(queries));
         }
@@ -67,7 +65,7 @@ namespace Rebellion.Gameplay
         /// <param name="count">The number of copies to queue.</param>
         /// <param name="ownerInstanceId">The faction requesting the order.</param>
         /// <returns>True when the complete order was queued.</returns>
-        public bool QueueOrReplaceProduction(
+        public bool TryQueueOrReplaceProduction(
             Planet producer,
             IManufacturable template,
             ISceneNode destination,
@@ -104,7 +102,7 @@ namespace Rebellion.Gameplay
         /// <param name="addedMaintenance">Receives maintenance committed by queued items.</param>
         /// <param name="releasedMaintenance">Receives maintenance released by removed items.</param>
         /// <returns>True when the complete order was queued.</returns>
-        internal bool QueueOrReplaceProduction(
+        internal bool QueueProductionWithinBudget(
             Planet producer,
             IManufacturable template,
             ISceneNode destination,
@@ -299,7 +297,7 @@ namespace Rebellion.Gameplay
         /// <param name="count">The requested total number of unfinished copies.</param>
         /// <param name="ownerInstanceId">The faction requesting the order.</param>
         /// <returns>True when the manufacturing order was applied.</returns>
-        public bool SetManufacturingOrder(
+        public bool TrySetManufacturingOrder(
             Planet producer,
             IManufacturable template,
             ISceneNode destination,
@@ -419,7 +417,7 @@ namespace Rebellion.Gameplay
 
                 if (!enqueued)
                 {
-                    _fleetSystem.RemoveEmptyFleet(capitalShipDestination);
+                    _fleets.RemoveEmptyFleet(capitalShipDestination);
                     return queued;
                 }
 
@@ -443,7 +441,7 @@ namespace Rebellion.Gameplay
                 items.RemoveAt(items.Count - 1);
                 item.ManufacturingQueueSequence = 0;
                 Fleet destinationFleet = DetachQueuedItem(item);
-                _fleetSystem.RemoveEmptyFleet(destinationFleet);
+                _fleets.RemoveEmptyFleet(destinationFleet);
                 GameLogger.Debug(
                     $"Cancelled manufacturing: {item.GetType().Name} at {planet.GetDisplayName()}"
                 );
@@ -469,7 +467,7 @@ namespace Rebellion.Gameplay
                             StringComparison.Ordinal
                         )
                     )
-                ?? _fleetSystem.CreateAtPlanet(planet, ownerInstanceId);
+                ?? _fleets.CreateAtPlanet(planet, ownerInstanceId);
         }
 
         /// <summary>
@@ -480,14 +478,14 @@ namespace Rebellion.Gameplay
         /// <param name="destination">The new delivery container.</param>
         /// <param name="ownerInstanceId">The faction requesting the change.</param>
         /// <returns>True when the lane is empty or every queued item accepted the new destination.</returns>
-        public bool RetargetManufacturingDestination(
+        public bool TryRetargetManufacturingDestination(
             Planet producer,
             ManufacturingType type,
             ContainerNode destination,
             string ownerInstanceId
         )
         {
-            return RetargetManufacturingDestinations(
+            return TryRetargetManufacturingDestinations(
                 producer,
                 new[] { type },
                 destination,
@@ -503,7 +501,7 @@ namespace Rebellion.Gameplay
         /// <param name="destination">The requested delivery system, fleet, or ship.</param>
         /// <param name="ownerInstanceId">The issuing faction.</param>
         /// <returns>True when all lanes accepted the target.</returns>
-        public bool RetargetManufacturingDestinations(
+        public bool TryRetargetManufacturingDestinations(
             Planet producer,
             IReadOnlyList<ManufacturingType> types,
             ContainerNode destination,
@@ -590,7 +588,7 @@ namespace Rebellion.Gameplay
         /// <param name="type">The manufacturing lane.</param>
         /// <param name="ownerInstanceId">The faction requesting the change.</param>
         /// <returns>True when the reservation was changed.</returns>
-        public bool ToggleManufacturingReservation(
+        public bool TryToggleManufacturingReservation(
             Planet producer,
             ManufacturingType type,
             string ownerInstanceId
@@ -1143,7 +1141,7 @@ namespace Rebellion.Gameplay
         /// <param name="item">The queued item to cancel.</param>
         /// <param name="ownerInstanceId">The faction authorized to cancel the item.</param>
         /// <returns>True when the queued item was removed; otherwise false.</returns>
-        public bool CancelManufacturing(IManufacturable item, string ownerInstanceId)
+        public bool TryCancelManufacturing(IManufacturable item, string ownerInstanceId)
         {
             if (
                 item is not ISceneNode sceneNode
@@ -1186,7 +1184,7 @@ namespace Rebellion.Gameplay
             queue.Remove(queuedItem);
             queuedItem.ManufacturingQueueSequence = 0;
             Fleet destinationFleet = DetachQueuedItem(queuedItem);
-            _fleetSystem.RemoveEmptyFleet(destinationFleet);
+            _fleets.RemoveEmptyFleet(destinationFleet);
             if (queue.Count == 0)
             {
                 queues.Remove(type);
@@ -1213,7 +1211,7 @@ namespace Rebellion.Gameplay
             // A caller can pass the producer's live queue, which shrinks as each item is detached.
             int cancelled = 0;
             foreach (IManufacturable item in items.ToArray())
-                if (CancelManufacturing(item, ownerInstanceId))
+                if (TryCancelManufacturing(item, ownerInstanceId))
                     cancelled++;
 
             return cancelled;
@@ -1282,7 +1280,7 @@ namespace Rebellion.Gameplay
                 return;
 
             foreach (Fleet fleet in fleets)
-                _fleetSystem.RemoveEmptyFleet(fleet);
+                _fleets.RemoveEmptyFleet(fleet);
         }
     }
 }

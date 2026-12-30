@@ -103,7 +103,7 @@ namespace Rebellion.AI.Proposals
                 return;
 
             bool accepted =
-                context.Movement?.TrySetFleetWaypointRoute(
+                context.Movement?.TrySetFleetWaypoints(
                     new ISceneNode[] { Fleet },
                     new[] { EntryPlanet.InstanceID },
                     context.Faction.InstanceID

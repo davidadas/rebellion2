@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
-using System.Xml;
 using Rebellion.Game;
 using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
@@ -22,6 +21,11 @@ namespace Rebellion.PlayerRequests
     {
         private readonly GameSession _session;
         private readonly GameManager _gameManager;
+
+        /// <summary>
+        /// Gets the current session's inbox commands for the authenticated faction.
+        /// </summary>
+        private MessageCommands Messages => _session.GetService<MessageCommands>();
 
         /// <summary>
         /// Binds player request execution to one session and its clock.
@@ -79,17 +83,11 @@ namespace Rebellion.PlayerRequests
             PlayerRequest playerRequest
         )
         {
-            Faction actor = _session
-                .Game.GetFactions()
-                .FirstOrDefault(faction =>
-                    !string.IsNullOrEmpty(authenticatedActorFactionID)
-                    && string.Equals(
-                        faction.InstanceID,
-                        authenticatedActorFactionID,
-                        StringComparison.Ordinal
-                    )
-                );
-            if (actor == null)
+            if (
+                !_session
+                    .GetService<FactionQueries>()
+                    .TryGetFaction(authenticatedActorFactionID, out Faction actor)
+            )
                 return Reject("The issuing faction is unavailable.");
 
             if (
@@ -116,22 +114,32 @@ namespace Rebellion.PlayerRequests
                 SetOfficerRankRequest request => Complete(
                     _session
                         .GetService<PersonnelCommands>()
-                        .TryToggleRank(request.OfficerID, request.Rank, actor.InstanceID)
+                        .TryToggleOfficerRank(request.OfficerID, request.Rank, actor.InstanceID)
                 ),
                 RenameRequest request => Rename(actor, request),
                 ToggleAdvisorOptionRequest request => ToggleAdvisorOption(actor, request),
-                ReadMessagesRequest request => ReadMessages(actor, request),
-                MarkAllMessagesReadRequest => MarkAllMessagesRead(actor),
-                RemoveMessagesRequest request => RemoveMessages(actor, request),
-                AcknowledgeMessagesRequest request => AcknowledgeMessages(actor, request),
-                ToggleMessageNotificationRequest request => ToggleMessageNotification(
-                    actor,
-                    request
+                ReadMessagesRequest request => Complete(
+                    Messages.MarkMessagesRead(actor, request.MessageIDs) > 0
                 ),
-                ConsumeMissionContinuationRequest request => ConsumeMissionContinuation(
-                    actor,
-                    request
+                MarkAllMessagesReadRequest => Complete(Messages.TryMarkAllMessagesRead(actor)),
+                RemoveMessagesRequest request => Complete(
+                    Messages.RemoveMessages(actor, request.MessageIDs) > 0
                 ),
+                AcknowledgeMessagesRequest request => Complete(
+                    Messages.AcknowledgeMessages(actor, request.MessageIDs) > 0
+                ),
+                ToggleMessageNotificationRequest request => Messages.TryToggleMessageNotifications(
+                    actor,
+                    request.MessageType
+                )
+                    ? new PlayerRequestOutcome(true)
+                    : Reject("The message category is unsupported."),
+                ConsumeMissionContinuationRequest request => Messages.TryConsumeMissionContinuation(
+                    actor,
+                    request.MessageID
+                )
+                    ? new PlayerRequestOutcome(true)
+                    : Reject("The report has no pending mission choice."),
                 ResolveCombatRequest request => ResolveCombat(actor, request),
                 BeginTacticalCombatRequest request => BeginTacticalCombat(actor, request),
                 CompleteTacticalCombatRequest request => CompleteTacticalCombat(actor, request),
@@ -151,7 +159,7 @@ namespace Rebellion.PlayerRequests
                     IsManufacturingType(request.ManufacturingType)
                         && _session
                             .GetService<ManufacturingCommands>()
-                            .ToggleManufacturingReservation(
+                            .TryToggleManufacturingReservation(
                                 FindNode<Planet>(request.ProducerPlanetID),
                                 request.ManufacturingType,
                                 actor.InstanceID
@@ -253,40 +261,28 @@ namespace Rebellion.PlayerRequests
         private PlayerRequestOutcome Rename(Faction actor, RenameRequest request)
         {
             ISceneNode node = FindNode<ISceneNode>(request.EntityID);
+            FleetCommands fleets = _session.GetService<FleetCommands>();
+            bool renamed = node switch
+            {
+                Fleet fleet => fleets.TryRenameFleet(fleet, request.Name, actor.InstanceID),
+                CapitalShip ship => fleets.TryRenameCapitalShip(
+                    ship,
+                    request.Name,
+                    actor.InstanceID
+                ),
+                _ => false,
+            };
+            if (renamed)
+                return new PlayerRequestOutcome(true);
+
             if (
-                node is not Fleet and not CapitalShip
-                || !OwnsSelection(actor, new[] { node })
-                || string.IsNullOrEmpty(request.Name)
-                || node is CapitalShip && string.IsNullOrWhiteSpace(request.Name)
+                node is Fleet or CapitalShip
+                && node.GetOwnerInstanceID() == actor.InstanceID
+                && !string.IsNullOrEmpty(request.Name)
+                && !FleetCommands.IsValidXmlText(request.Name)
             )
-                return Reject("The selected entity cannot be renamed.");
-
-            if (!IsValidXmlText(request.Name))
                 return Reject("The name contains unsupported characters.");
-
-            if (node is CapitalShip ship)
-                ship.AssignName(request.Name);
-            else
-                node.DisplayName = request.Name;
-            return new PlayerRequestOutcome(true);
-        }
-
-        /// <summary>
-        /// Checks submitted text before it can enter the XML-persisted game model.
-        /// </summary>
-        /// <param name="text">The non-null text to validate without changing it.</param>
-        /// <returns>Whether XML character data can represent the complete text.</returns>
-        private static bool IsValidXmlText(string text)
-        {
-            try
-            {
-                XmlConvert.VerifyXmlChars(text);
-                return true;
-            }
-            catch (XmlException)
-            {
-                return false;
-            }
+            return Reject("The selected entity cannot be renamed.");
         }
 
         /// <summary>

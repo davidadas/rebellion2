@@ -44,7 +44,7 @@ namespace Rebellion.Tests.Gameplay
                 new ThrowingRNG(),
                 movement
             );
-            MissionObserver observer = new(TestSystems.GetMissionResolver(commands));
+            MissionObserver observer = new(TestSystems.GetMissionParticipants(commands));
 
             List<GameResult> results = observer.HandleResults(
                 new[]
@@ -87,7 +87,7 @@ namespace Rebellion.Tests.Gameplay
                 new ThrowingRNG(),
                 movement
             );
-            MissionObserver observer = new(TestSystems.GetMissionResolver(commands));
+            MissionObserver observer = new(TestSystems.GetMissionParticipants(commands));
 
             observer.HandleResults(
                 new[]
@@ -141,7 +141,7 @@ namespace Rebellion.Tests.Gameplay
                 new StubRNG(),
                 movement
             );
-            MissionObserver observer = new(TestSystems.GetMissionResolver(commands));
+            MissionObserver observer = new(TestSystems.GetMissionParticipants(commands));
 
             observer.HandleResults(
                 new[]
@@ -173,7 +173,7 @@ namespace Rebellion.Tests.Gameplay
                 new ThrowingRNG(),
                 movement
             );
-            MissionObserver observer = new(TestSystems.GetMissionResolver(commands));
+            MissionObserver observer = new(TestSystems.GetMissionParticipants(commands));
 
             List<GameResult> results = observer.HandleResults(
                 new[]
@@ -205,7 +205,7 @@ namespace Rebellion.Tests.Gameplay
                 movement
             );
             MissionObserver observer = new MissionObserver(
-                TestSystems.GetMissionResolver(commands)
+                TestSystems.GetMissionParticipants(commands)
             );
 
             List<GameResult> results = observer.HandleResults(
@@ -343,7 +343,7 @@ namespace Rebellion.Tests.Gameplay
                 movement
             );
             MissionObserver observer = new MissionObserver(
-                TestSystems.GetMissionResolver(commands)
+                TestSystems.GetMissionParticipants(commands)
             );
 
             Assert.IsEmpty(observer.HandleResults(new OfficerCaptureStateResult[] { null }));
@@ -362,7 +362,7 @@ namespace Rebellion.Tests.Gameplay
                 movement
             );
             MissionObserver observer = new MissionObserver(
-                TestSystems.GetMissionResolver(commands)
+                TestSystems.GetMissionParticipants(commands)
             );
 
             observer.HandleResults(
@@ -376,13 +376,13 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void Constructor_NullResolver_ThrowsArgumentNullException()
+        public void Constructor_NullParticipants_ThrowsArgumentNullException()
         {
             ArgumentNullException exception = Assert.Throws<ArgumentNullException>(() =>
                 new MissionObserver(null)
             );
 
-            Assert.AreEqual("resolver", exception.ParamName);
+            Assert.AreEqual("participants", exception.ParamName);
         }
 
         [Test]
@@ -404,7 +404,9 @@ namespace Rebellion.Tests.Gameplay
             );
 
             GameResultBus results = new GameResultBus();
-            MissionObserver observer = new MissionObserver(TestSystems.GetMissionResolver(system));
+            MissionObserver observer = new MissionObserver(
+                TestSystems.GetMissionParticipants(system)
+            );
             observer.Connect(results);
             results.Publish(
                 new OfficerCaptureStateResult
@@ -439,7 +441,9 @@ namespace Rebellion.Tests.Gameplay
             );
 
             GameResultBus results = new GameResultBus();
-            MissionObserver observer = new MissionObserver(TestSystems.GetMissionResolver(system));
+            MissionObserver observer = new MissionObserver(
+                TestSystems.GetMissionParticipants(system)
+            );
             observer.Connect(results);
             results.Publish(
                 new OfficerKilledResult
@@ -482,7 +486,7 @@ namespace Rebellion.Tests.Gameplay
                 movement
             );
             MissionObserver observer = new MissionObserver(
-                TestSystems.GetMissionResolver(commands)
+                TestSystems.GetMissionParticipants(commands)
             );
 
             List<GameResult> results = observer.HandleResults(
@@ -534,7 +538,7 @@ namespace Rebellion.Tests.Gameplay
                 movement
             );
             MissionObserver observer = new MissionObserver(
-                TestSystems.GetMissionResolver(commands)
+                TestSystems.GetMissionParticipants(commands)
             );
 
             List<GameResult> results = observer.HandleResults(
@@ -591,7 +595,7 @@ namespace Rebellion.Tests.Gameplay
                 new ThrowingRNG(),
                 movement
             );
-            MissionObserver observer = new(TestSystems.GetMissionResolver(commands));
+            MissionObserver observer = new(TestSystems.GetMissionParticipants(commands));
 
             observer.HandleResults(
                 new[]
@@ -641,7 +645,7 @@ namespace Rebellion.Tests.Gameplay
                 new ThrowingRNG(),
                 movement
             );
-            MissionObserver observer = new(TestSystems.GetMissionResolver(commands));
+            MissionObserver observer = new(TestSystems.GetMissionParticipants(commands));
 
             observer.HandleResults(
                 new[]
@@ -680,7 +684,7 @@ namespace Rebellion.Tests.Gameplay
             );
             GameResultBus results = new GameResultBus();
             results.Subscribe<OfficerCaptureStateResult>(_ => game.MoveNode(officer, planet));
-            new MissionObserver(TestSystems.GetMissionResolver(commands)).Connect(results);
+            new MissionObserver(TestSystems.GetMissionParticipants(commands)).Connect(results);
 
             results.Publish(
                 new OfficerCaptureStateResult
@@ -713,7 +717,7 @@ namespace Rebellion.Tests.Gameplay
             );
             GameResultBus results = new GameResultBus();
             results.Subscribe<OfficerKilledResult>(_ => game.MoveNode(officer, planet));
-            new MissionObserver(TestSystems.GetMissionResolver(commands)).Connect(results);
+            new MissionObserver(TestSystems.GetMissionParticipants(commands)).Connect(results);
 
             results.Publish(
                 new OfficerKilledResult
@@ -744,7 +748,7 @@ namespace Rebellion.Tests.Gameplay
                 movement
             );
             MissionObserver observer = new MissionObserver(
-                TestSystems.GetMissionResolver(commands)
+                TestSystems.GetMissionParticipants(commands)
             );
 
             List<GameResult> results = observer.HandleResults(
@@ -778,7 +782,7 @@ namespace Rebellion.Tests.Gameplay
             );
             GameResultBus results = new GameResultBus();
             MissionObserver observer = new MissionObserver(
-                TestSystems.GetMissionResolver(commands)
+                TestSystems.GetMissionParticipants(commands)
             );
 
             results.Publish(
@@ -804,7 +808,7 @@ namespace Rebellion.Tests.Gameplay
                 movement
             );
             MissionObserver observer = new MissionObserver(
-                TestSystems.GetMissionResolver(commands)
+                TestSystems.GetMissionParticipants(commands)
             );
             observer.Connect(new GameResultBus());
 
@@ -828,7 +832,7 @@ namespace Rebellion.Tests.Gameplay
             );
             GameResultBus results = new GameResultBus();
             MissionObserver observer = new MissionObserver(
-                TestSystems.GetMissionResolver(commands)
+                TestSystems.GetMissionParticipants(commands)
             );
             observer.Connect(results);
             observer.Dispose();
@@ -861,7 +865,7 @@ namespace Rebellion.Tests.Gameplay
             );
             GameResultBus results = new GameResultBus();
             MissionObserver observer = new MissionObserver(
-                TestSystems.GetMissionResolver(commands)
+                TestSystems.GetMissionParticipants(commands)
             );
             observer.Connect(results);
             observer.Dispose();
@@ -892,7 +896,7 @@ namespace Rebellion.Tests.Gameplay
         )
         {
             MissionCommands commands = TestSystems.CreateMissionCommands(game, random, movement);
-            return new MissionObserver(TestSystems.GetMissionResolver(commands));
+            return new MissionObserver(TestSystems.GetMissionParticipants(commands));
         }
 
         /// <summary>
@@ -963,7 +967,6 @@ namespace Rebellion.Tests.Gameplay
             MovementCommands movement = new MovementCommands(
                 game,
                 new FogOfWarCommands(game),
-                new FleetCommands(game),
                 new FogOfWarQueries(game),
                 new MovementQueries(game)
             );

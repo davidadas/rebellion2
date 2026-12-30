@@ -72,10 +72,11 @@ namespace Rebellion.Tests.Gameplay
             Building template = CreateOrderTestBuildingTemplate("mine");
             ManufacturingCommands manager = new ManufacturingCommands(
                 game,
-                new FleetCommands(game),
                 new ManufacturingQueries(game)
             );
-            Assert.IsTrue(manager.QueueOrReplaceProduction(planet, template, planet, 3, "empire"));
+            Assert.IsTrue(
+                manager.TryQueueOrReplaceProduction(planet, template, planet, 3, "empire")
+            );
 
             ManufacturingOrder order = ManufacturingQueries.GetManufacturingOrder(
                 planet,
@@ -150,10 +151,11 @@ namespace Rebellion.Tests.Gameplay
             Building template = CreateOrderTestBuildingTemplate("mine");
             ManufacturingCommands manager = new ManufacturingCommands(
                 game,
-                new FleetCommands(game),
                 new ManufacturingQueries(game)
             );
-            Assert.IsTrue(manager.QueueOrReplaceProduction(planet, template, planet, 2, "empire"));
+            Assert.IsTrue(
+                manager.TryQueueOrReplaceProduction(planet, template, planet, 2, "empire")
+            );
             planet.GetManufacturingQueue()[ManufacturingType.Building][0].ManufacturingProgress = 4;
 
             int? estimate = ManufacturingQueries.EstimateManufacturingOrderTicks(
@@ -177,11 +179,10 @@ namespace Rebellion.Tests.Gameplay
             replacementTemplate.BuildingType = BuildingType.Refinery;
             ManufacturingCommands manager = new ManufacturingCommands(
                 game,
-                new FleetCommands(game),
                 new ManufacturingQueries(game)
             );
             Assert.IsTrue(
-                manager.QueueOrReplaceProduction(planet, activeTemplate, planet, 1, "empire")
+                manager.TryQueueOrReplaceProduction(planet, activeTemplate, planet, 1, "empire")
             );
 
             bool canSet = new ManufacturingQueries(game).CanSetManufacturingOrder(
@@ -234,11 +235,10 @@ namespace Rebellion.Tests.Gameplay
             );
             ManufacturingCommands manager = new ManufacturingCommands(
                 game,
-                new FleetCommands(game),
                 new ManufacturingQueries(game)
             );
             Assert.IsTrue(
-                manager.QueueOrReplaceProduction(planet, activeTemplate, planet, 1, "empire")
+                manager.TryQueueOrReplaceProduction(planet, activeTemplate, planet, 1, "empire")
             );
 
             bool canSet = new ManufacturingQueries(game).CanSetManufacturingOrder(
@@ -278,11 +278,10 @@ namespace Rebellion.Tests.Gameplay
             );
             ManufacturingCommands manager = new ManufacturingCommands(
                 game,
-                new FleetCommands(game),
                 new ManufacturingQueries(game)
             );
             Assert.IsTrue(
-                manager.QueueOrReplaceProduction(producer, activeTemplate, fleet, 1, "empire")
+                manager.TryQueueOrReplaceProduction(producer, activeTemplate, fleet, 1, "empire")
             );
 
             bool canSet = new ManufacturingQueries(game).CanSetManufacturingOrder(
@@ -322,11 +321,10 @@ namespace Rebellion.Tests.Gameplay
             );
             ManufacturingCommands manager = new ManufacturingCommands(
                 game,
-                new FleetCommands(game),
                 new ManufacturingQueries(game)
             );
             Assert.IsTrue(
-                manager.QueueOrReplaceProduction(producer, activeTemplate, fleet, 1, "empire")
+                manager.TryQueueOrReplaceProduction(producer, activeTemplate, fleet, 1, "empire")
             );
             carrier.Movement = TestMovement.Create(transitTicks: 10);
 
@@ -364,11 +362,10 @@ namespace Rebellion.Tests.Gameplay
             );
             ManufacturingCommands manager = new ManufacturingCommands(
                 game,
-                new FleetCommands(game),
                 new ManufacturingQueries(game)
             );
             Assert.IsTrue(
-                manager.QueueOrReplaceProduction(producer, activeTemplate, fleet, 1, "empire")
+                manager.TryQueueOrReplaceProduction(producer, activeTemplate, fleet, 1, "empire")
             );
             carrier.Movement = TestMovement.Create(transitTicks: 10);
 
@@ -390,11 +387,10 @@ namespace Rebellion.Tests.Gameplay
             Planet producer = CreateOrderTestConstructionPlanet(game, "p1", "empire");
             ManufacturingCommands manager = new ManufacturingCommands(
                 game,
-                new FleetCommands(game),
                 new ManufacturingQueries(game)
             );
             Assert.IsTrue(
-                manager.QueueOrReplaceProduction(
+                manager.TryQueueOrReplaceProduction(
                     producer,
                     CreateOrderTestBuildingTemplate("mine"),
                     producer,

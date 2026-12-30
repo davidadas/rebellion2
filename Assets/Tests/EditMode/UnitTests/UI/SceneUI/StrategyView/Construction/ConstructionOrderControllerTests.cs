@@ -159,13 +159,11 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Construction
             MovementCommands movement = new MovementCommands(
                 game,
                 fogOfWar,
-                new FleetCommands(game),
                 new FogOfWarQueries(game),
                 new MovementQueries(game)
             );
             ManufacturingCommands manufacturing = new ManufacturingCommands(
                 game,
-                new FleetCommands(game),
                 new ManufacturingQueries(game),
                 movement
             );
@@ -217,22 +215,15 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Construction
             );
             owner.RebuildResearchCatalog(applicableTemplates);
             game.GetFactions().Add(owner);
-            FleetCommands fleetSystem = new FleetCommands(game);
             MovementCommands movement = new MovementCommands(
                 game,
                 new FogOfWarCommands(game),
-                fleetSystem,
                 new FogOfWarQueries(game),
                 new MovementQueries(game)
             );
             ConstructionOrderController controller = CreateController(
                 game,
-                new ManufacturingCommands(
-                    game,
-                    fleetSystem,
-                    new ManufacturingQueries(game),
-                    movement
-                )
+                new ManufacturingCommands(game, new ManufacturingQueries(game), movement)
             );
 
             IReadOnlyList<IManufacturable> selection = controller.GetBuildSelection(
@@ -286,22 +277,15 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Construction
                 destination.PositionX = 100;
                 game.AttachNode(destination, sector);
             }
-            FleetCommands fleetSystem = new FleetCommands(game);
             MovementCommands movement = new MovementCommands(
                 game,
                 new FogOfWarCommands(game),
-                fleetSystem,
                 new FogOfWarQueries(game),
                 new MovementQueries(game)
             );
             ConstructionOrderController controller = CreateController(
                 game,
-                new ManufacturingCommands(
-                    game,
-                    fleetSystem,
-                    new ManufacturingQueries(game),
-                    movement
-                )
+                new ManufacturingCommands(game, new ManufacturingQueries(game), movement)
             );
             Building template = new Building
             {

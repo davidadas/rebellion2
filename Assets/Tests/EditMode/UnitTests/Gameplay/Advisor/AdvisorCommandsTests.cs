@@ -16,7 +16,7 @@ using Rebellion.Util.Random;
 namespace Rebellion.Tests.Gameplay
 {
     [TestFixture]
-    public class AdvisorAutomationCommandsTests
+    public class AdvisorCommandsTests
     {
         private const string _factionId = "faction";
         private const string _strongDefenderTypeId = "strong-defender";
@@ -30,7 +30,7 @@ namespace Rebellion.Tests.Gameplay
         private MovementCommands _movement;
         private Planet _producer;
         private Planet _destination;
-        private AdvisorAutomationCommands _automation;
+        private AdvisorCommands _automation;
 
         /// <summary>
         /// Sets up.
@@ -65,17 +65,15 @@ namespace Rebellion.Tests.Gameplay
             _movement = new MovementCommands(
                 _game,
                 new FogOfWarCommands(_game),
-                new FleetCommands(_game),
                 new FogOfWarQueries(_game),
                 new MovementQueries(_game)
             );
             _manufacturing = new ManufacturingCommands(
                 _game,
-                new FleetCommands(_game),
                 new ManufacturingQueries(_game),
                 _movement
             );
-            _automation = new AdvisorAutomationCommands(
+            _automation = new AdvisorCommands(
                 _game,
                 _gameData.Buildings,
                 _gameData.Regiments,
@@ -84,12 +82,63 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ProcessFaction_EnabledAutomation_QueuesWorkImmediately()
+        public void SetManageGarrisons_Enabled_QueuesAvailableRegimentsImmediately()
+        {
+            _automation.SetManageGarrisons(_faction, false);
+            _automation.SetManageProduction(_faction, false);
+            Assert.AreEqual(0, GetQueueCount(_producer, ManufacturingType.Troop));
+
+            _automation.SetManageGarrisons(_faction, true);
+
+            Assert.Greater(GetQueueCount(_producer, ManufacturingType.Troop), 0);
+        }
+
+        [Test]
+        public void SetManageProduction_AlreadyEnabled_DoesNotRunManagementTwice()
+        {
+            AddProductionInfrastructure();
+            _automation.SetManageProduction(_faction, true);
+
+            Assert.AreEqual(0, GetQueueCount(_producer, ManufacturingType.Building));
+            Assert.AreEqual(0, GetQueueCount(_producer, ManufacturingType.Troop));
+        }
+
+        [Test]
+        public void SetManageProduction_Enabled_AlsoRunsEnabledGarrisonOrders()
+        {
+            AddProductionInfrastructure();
+            _automation.SetManageProduction(_faction, false);
+            _automation.SetManageProduction(_faction, true);
+
+            Assert.Greater(GetQueueCount(_producer, ManufacturingType.Building), 0);
+            Assert.Greater(GetQueueCount(_producer, ManufacturingType.Troop), 0);
+        }
+
+        [Test]
+        public void SetAgentAdvice_OtherCampaignWithSameId_LeavesBothFactionsUntouched()
+        {
+            Faction other = new() { InstanceID = _faction.InstanceID };
+            Assert.Throws<ArgumentException>(() => _automation.SetAgentAdvice(other, false));
+            Assert.IsTrue(_faction.AgentAdvice);
+            Assert.IsTrue(other.AgentAdvice);
+        }
+
+        [Test]
+        public void SetTranslateCounterpart_Disabled_DoesNotQueueOrders()
+        {
+            _automation.SetTranslateCounterpart(_faction, false);
+            Assert.IsFalse(_faction.TranslateCounterpart);
+            Assert.IsTrue(_faction.AgentAdvice);
+            Assert.AreEqual(0, GetQueueCount(_producer, ManufacturingType.Troop));
+        }
+
+        [Test]
+        public void ProcessAutomatedOrders_EnabledAutomation_QueuesWorkImmediately()
         {
             AddProductionInfrastructure();
             _game.CurrentTick = 42;
 
-            _automation.ProcessFaction(_faction);
+            _automation.ProcessAutomatedOrders(_faction);
 
             Assert.Greater(GetQueueCount(_producer, ManufacturingType.Troop), 0);
             Assert.IsNotEmpty(_producer.GetManufacturingQueue()[ManufacturingType.Building]);
@@ -97,16 +146,16 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ProcessFaction_FullLanes_DoesNotReplaceExistingOrders()
+        public void ProcessAutomatedOrders_FullLanes_DoesNotReplaceExistingOrders()
         {
             AddProductionInfrastructure();
-            _automation.ProcessFaction(_faction);
+            _automation.ProcessAutomatedOrders(_faction);
             IManufacturable[] orders = _producer
                 .GetManufacturingQueue()
                 .Values.SelectMany(queue => queue)
                 .ToArray();
 
-            _automation.ProcessFaction(_faction);
+            _automation.ProcessAutomatedOrders(_faction);
 
             Assert.IsNotEmpty(orders);
             CollectionAssert.AreEqual(
@@ -116,17 +165,17 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ProcessFaction_NullFaction_ThrowsArgumentNullException()
+        public void ProcessAutomatedOrders_NullFaction_ThrowsArgumentNullException()
         {
             ArgumentNullException exception = Assert.Throws<ArgumentNullException>(() =>
-                _automation.ProcessFaction(null)
+                _automation.ProcessAutomatedOrders(null)
             );
 
             Assert.AreEqual("faction", exception.ParamName);
         }
 
         [Test]
-        public void ProcessFaction_SupportBelowConfiguredThreshold_UsesConfiguredGarrisonTarget()
+        public void ProcessAutomatedOrders_SupportBelowConfiguredThreshold_UsesConfiguredGarrisonTarget()
         {
             _faction.ManageProduction = false;
             _destination.SetPopularSupport(
@@ -135,7 +184,7 @@ namespace Rebellion.Tests.Gameplay
             );
             AddCompletedRegiment(_destination, "DESTINATION_DEFENSE");
 
-            _automation.ProcessFaction(_faction);
+            _automation.ProcessAutomatedOrders(_faction);
 
             Assert.AreEqual(2, _destination.GetAllRegiments().Count);
             Assert.AreEqual(
@@ -150,7 +199,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ProcessFaction_SupportAtConfiguredThreshold_UsesOneRegimentGarrisonTarget()
+        public void ProcessAutomatedOrders_SupportAtConfiguredThreshold_UsesOneRegimentGarrisonTarget()
         {
             _faction.ManageProduction = false;
             _destination.SetPopularSupport(
@@ -159,63 +208,63 @@ namespace Rebellion.Tests.Gameplay
             );
             AddCompletedRegiment(_destination, "DESTINATION_DEFENSE");
 
-            _automation.ProcessFaction(_faction);
+            _automation.ProcessAutomatedOrders(_faction);
 
             Assert.AreEqual(1, _destination.GetAllRegiments().Count);
         }
 
         [Test]
-        public void ProcessFaction_Uprising_DoublesSupportGarrisonTarget()
+        public void ProcessAutomatedOrders_Uprising_DoublesSupportGarrisonTarget()
         {
             _faction.ManageProduction = false;
             _destination.IsInUprising = true;
             AddCompletedRegiment(_destination, "DESTINATION_DEFENSE");
 
-            _automation.ProcessFaction(_faction);
+            _automation.ProcessAutomatedOrders(_faction);
 
             Assert.AreEqual(2, _destination.GetAllRegiments().Count);
         }
 
         [Test]
-        public void ProcessFaction_ConfiguredGarrisonDivisor_UsesConfiguredValue()
+        public void ProcessAutomatedOrders_ConfiguredGarrisonDivisor_UsesConfiguredValue()
         {
             _faction.ManageProduction = false;
             _game.Config.AI.Garrison.GarrisonDivisor = 5;
             _destination.SetPopularSupport(_faction.InstanceID, 40);
             AddCompletedRegiments(_destination, "DESTINATION_DEFENSE", 2);
 
-            _automation.ProcessFaction(_faction);
+            _automation.ProcessAutomatedOrders(_faction);
 
             Assert.AreEqual(3, _destination.GetAllRegiments().Count);
         }
 
         [Test]
-        public void ProcessFaction_ConfiguredUprisingMultiplier_UsesConfiguredValue()
+        public void ProcessAutomatedOrders_ConfiguredUprisingMultiplier_UsesConfiguredValue()
         {
             _faction.ManageProduction = false;
             _game.Config.AI.Garrison.UprisingMultiplier = 3;
             _destination.IsInUprising = true;
             AddCompletedRegiments(_destination, "DESTINATION_DEFENSE", 2);
 
-            _automation.ProcessFaction(_faction);
+            _automation.ProcessAutomatedOrders(_faction);
 
             Assert.AreEqual(3, _destination.GetAllRegiments().Count);
         }
 
         [Test]
-        public void ProcessFaction_ConfiguredMinimumGarrisonTarget_UsesConfiguredValue()
+        public void ProcessAutomatedOrders_ConfiguredMinimumGarrisonTarget_UsesConfiguredValue()
         {
             _faction.ManageProduction = false;
             _game.Config.AI.Garrison.MinimumGarrisonTarget = 2;
             AddCompletedRegiment(_destination, "DESTINATION_DEFENSE");
 
-            _automation.ProcessFaction(_faction);
+            _automation.ProcessAutomatedOrders(_faction);
 
             Assert.AreEqual(2, _destination.GetAllRegiments().Count);
         }
 
         [Test]
-        public void ProcessFaction_ConfiguredResourceFacilitiesPerGarrison_UsesConfiguredValue()
+        public void ProcessAutomatedOrders_ConfiguredResourceFacilitiesPerGarrison_UsesConfiguredValue()
         {
             _faction.ManageProduction = false;
             _game.Config.AI.Garrison.ResourceFacilitiesPerGarrison = 1;
@@ -223,13 +272,13 @@ namespace Rebellion.Tests.Gameplay
             AddResourceFacility(_destination, "DESTINATION_REFINERY", BuildingType.Refinery);
             AddCompletedRegiment(_destination, "DESTINATION_DEFENSE");
 
-            _automation.ProcessFaction(_faction);
+            _automation.ProcessAutomatedOrders(_faction);
 
             Assert.AreEqual(2, _destination.GetAllRegiments().Count);
         }
 
         [Test]
-        public void ProcessFaction_FacilityTargetExceedsSupportTarget_UsesFacilityTarget()
+        public void ProcessAutomatedOrders_FacilityTargetExceedsSupportTarget_UsesFacilityTarget()
         {
             _faction.ManageProduction = false;
             AddResourceFacility(_destination, "DESTINATION_MINE_1", BuildingType.Mine);
@@ -248,13 +297,13 @@ namespace Rebellion.Tests.Gameplay
             );
             AddCompletedRegiments(_destination, "DESTINATION_DEFENSE", 3);
 
-            _automation.ProcessFaction(_faction);
+            _automation.ProcessAutomatedOrders(_faction);
 
             Assert.AreEqual(4, _destination.GetAllRegiments().Count);
         }
 
         [Test]
-        public void ProcessFaction_UnfinishedFacilitiesIncreaseTarget_CountsPendingFacilities()
+        public void ProcessAutomatedOrders_UnfinishedFacilitiesIncreaseTarget_CountsPendingFacilities()
         {
             _faction.ManageProduction = false;
             AddStrategicFacility(
@@ -277,13 +326,13 @@ namespace Rebellion.Tests.Gameplay
             );
             AddCompletedRegiment(_destination, "DESTINATION_DEFENSE");
 
-            _automation.ProcessFaction(_faction);
+            _automation.ProcessAutomatedOrders(_faction);
 
             Assert.AreEqual(2, _destination.GetAllRegiments().Count);
         }
 
         [Test]
-        public void ProcessFaction_OwnedUnpopulatedPlanet_DoesNotQueueRegiments()
+        public void ProcessAutomatedOrders_OwnedUnpopulatedPlanet_DoesNotQueueRegiments()
         {
             _faction.ManageProduction = false;
             _destination.IsColonized = false;
@@ -296,44 +345,44 @@ namespace Rebellion.Tests.Gameplay
                 ManufacturingStatus.Building
             );
 
-            _automation.ProcessFaction(_faction);
+            _automation.ProcessAutomatedOrders(_faction);
 
             Assert.AreEqual(0, GetQueueCount(_producer, ManufacturingType.Troop));
         }
 
         [Test]
-        public void ProcessFaction_PendingRegimentMeetsTarget_DoesNotQueueAnotherRegiment()
+        public void ProcessAutomatedOrders_PendingRegimentMeetsTarget_DoesNotQueueAnotherRegiment()
         {
             _faction.ManageProduction = false;
             AddPendingRegiment(_destination, "PENDING_DEFENSE");
 
-            _automation.ProcessFaction(_faction);
+            _automation.ProcessAutomatedOrders(_faction);
 
             Assert.AreEqual(1, _destination.GetAllRegiments().Count);
             Assert.AreEqual(0, GetQueueCount(_producer, ManufacturingType.Troop));
         }
 
         [Test]
-        public void ProcessFaction_RegimentDispatchedToDestination_DoesNotQueueAnotherRegiment()
+        public void ProcessAutomatedOrders_RegimentDispatchedToDestination_DoesNotQueueAnotherRegiment()
         {
             _faction.ManageProduction = false;
             _destination.PositionX = 100;
-            _automation.ProcessFaction(_faction);
+            _automation.ProcessAutomatedOrders(_faction);
             new ManufacturingTickProcessor(_manufacturing, _movement).ProcessTick(_game);
             Regiment delivering = _destination.GetAllRegiments().Single();
             Assert.AreEqual(ManufacturingStatus.Delivering, delivering.ManufacturingStatus);
             Assert.IsNotNull(delivering.Movement);
 
-            _automation.ProcessFaction(_faction);
+            _automation.ProcessAutomatedOrders(_faction);
 
             Assert.AreEqual(0, GetQueueCount(_producer, ManufacturingType.Troop));
         }
 
         [Test]
-        public void ProcessFaction_QueuedRegimentRetargeted_QueuesReplacement()
+        public void ProcessAutomatedOrders_QueuedRegimentRetargeted_QueuesReplacement()
         {
             _faction.ManageProduction = false;
-            _automation.ProcessFaction(_faction);
+            _automation.ProcessAutomatedOrders(_faction);
             Regiment queued = _destination.GetAllRegiments().Single();
             Assert.IsTrue(_movement.TryRequestMove(queued, _producer));
             Planet secondProducer = CreateProducer(
@@ -342,40 +391,40 @@ namespace Rebellion.Tests.Gameplay
                 100
             );
 
-            _automation.ProcessFaction(_faction);
+            _automation.ProcessAutomatedOrders(_faction);
 
             Assert.AreEqual(1, GetQueueCount(secondProducer, ManufacturingType.Troop));
             Assert.AreNotSame(queued, _destination.GetAllRegiments().Single());
         }
 
         [Test]
-        public void ProcessFaction_BlockadedShortage_DoesNotQueueRegiment()
+        public void ProcessAutomatedOrders_BlockadedShortage_DoesNotQueueRegiment()
         {
             _faction.ManageProduction = false;
             AddBlockadingFleet(_destination);
 
-            _automation.ProcessFaction(_faction);
+            _automation.ProcessAutomatedOrders(_faction);
 
             Assert.IsEmpty(_destination.GetAllRegiments());
             Assert.AreEqual(0, GetQueueCount(_producer, ManufacturingType.Troop));
         }
 
         [Test]
-        public void ProcessFaction_UprisingShortageExists_PrioritizesUprising()
+        public void ProcessAutomatedOrders_UprisingShortageExists_PrioritizesUprising()
         {
             _faction.ManageProduction = false;
             Planet uprising = CreatePlanet("UPRISING", 10, 0);
             uprising.IsInUprising = true;
             _game.AttachNode(uprising, _destination.GetParent());
 
-            _automation.ProcessFaction(_faction);
+            _automation.ProcessAutomatedOrders(_faction);
 
             Assert.AreEqual(1, uprising.GetAllRegiments().Count);
             Assert.IsEmpty(_destination.GetAllRegiments());
         }
 
         [Test]
-        public void ProcessFaction_UprisingSectorsDiffer_PrioritizesGreatestAggregateShortage()
+        public void ProcessAutomatedOrders_UprisingSectorsDiffer_PrioritizesGreatestAggregateShortage()
         {
             _faction.ManageProduction = false;
             SatisfyGarrison(_destination);
@@ -386,7 +435,7 @@ namespace Rebellion.Tests.Gameplay
             Planet third = CreateUprisingPlanet("THIRD", smallerShortageSector, 40);
             AddCompletedRegiments(second, "SECOND_DEFENSE", 1);
 
-            _automation.ProcessFaction(_faction);
+            _automation.ProcessAutomatedOrders(_faction);
 
             Assert.AreEqual(1, first.GetAllRegiments().Count);
             Assert.AreEqual(1, second.GetAllRegiments().Count);
@@ -394,7 +443,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ProcessFaction_UprisingPlanetsDiffer_PrioritizesSmallestIndividualShortage()
+        public void ProcessAutomatedOrders_UprisingPlanetsDiffer_PrioritizesSmallestIndividualShortage()
         {
             _faction.ManageProduction = false;
             SatisfyGarrison(_destination);
@@ -402,14 +451,14 @@ namespace Rebellion.Tests.Gameplay
             Planet smallerShortage = CreateUprisingPlanet("SMALLER_SHORTAGE", sector, 60);
             Planet largerShortage = CreateUprisingPlanet("LARGER_SHORTAGE", sector, 30);
 
-            _automation.ProcessFaction(_faction);
+            _automation.ProcessAutomatedOrders(_faction);
 
             Assert.AreEqual(1, smallerShortage.GetAllRegiments().Count);
             Assert.IsEmpty(largerShortage.GetAllRegiments());
         }
 
         [Test]
-        public void ProcessFaction_NormalSectorsDiffer_PrioritizesSectorWithFewestControlledPlanets()
+        public void ProcessAutomatedOrders_NormalSectorsDiffer_PrioritizesSectorWithFewestControlledPlanets()
         {
             _faction.ManageProduction = false;
             SatisfyGarrison(_destination);
@@ -423,14 +472,14 @@ namespace Rebellion.Tests.Gameplay
             _game.AttachNode(largerSectorSatisfied, largerSector);
             AddCompletedRegiment(largerSectorSatisfied, "LARGER_SECTOR_DEFENSE");
 
-            _automation.ProcessFaction(_faction);
+            _automation.ProcessAutomatedOrders(_faction);
 
             Assert.AreEqual(1, smallerSectorShortage.GetAllRegiments().Count);
             Assert.IsEmpty(largerSectorShortage.GetAllRegiments());
         }
 
         [Test]
-        public void ProcessFaction_NormalPlanetsDiffer_PrioritizesGreatestIndividualShortage()
+        public void ProcessAutomatedOrders_NormalPlanetsDiffer_PrioritizesGreatestIndividualShortage()
         {
             _faction.ManageProduction = false;
             SatisfyGarrison(_destination);
@@ -440,28 +489,28 @@ namespace Rebellion.Tests.Gameplay
             _game.AttachNode(smallerShortage, _destination.GetParent());
             _game.AttachNode(largerShortage, _destination.GetParent());
 
-            _automation.ProcessFaction(_faction);
+            _automation.ProcessAutomatedOrders(_faction);
 
             Assert.IsEmpty(smallerShortage.GetAllRegiments());
             Assert.AreEqual(1, largerShortage.GetAllRegiments().Count);
         }
 
         [Test]
-        public void ProcessFaction_EqualPriorityDestinations_UsesGameRandom()
+        public void ProcessAutomatedOrders_EqualPriorityDestinations_UsesGameRandom()
         {
             _faction.ManageProduction = false;
             _game.Random = new MaximumRNG();
             Planet second = CreatePlanet("SECOND", 10, 0);
             _game.AttachNode(second, _destination.GetParent());
 
-            _automation.ProcessFaction(_faction);
+            _automation.ProcessAutomatedOrders(_faction);
 
             Assert.AreEqual(1, second.GetAllRegiments().Count);
             Assert.IsEmpty(_destination.GetAllRegiments());
         }
 
         [Test]
-        public void ProcessFaction_ConfiguredTieBreakRollRange_UsesConfiguredBounds()
+        public void ProcessAutomatedOrders_ConfiguredTieBreakRollRange_UsesConfiguredBounds()
         {
             _faction.ManageProduction = false;
             RecordingMinimumRNG random = new RecordingMinimumRNG();
@@ -472,7 +521,7 @@ namespace Rebellion.Tests.Gameplay
             Planet second = CreatePlanet("SECOND", 10, 0);
             _game.AttachNode(second, _destination.GetParent());
 
-            _automation.ProcessFaction(_faction);
+            _automation.ProcessAutomatedOrders(_faction);
 
             Assert.AreEqual(1, second.GetAllRegiments().Count);
             Assert.AreEqual(7, random.LastMinimum);
@@ -480,7 +529,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ProcessFaction_ConfiguredTieBreakReplacementThreshold_UsesConfiguredValue()
+        public void ProcessAutomatedOrders_ConfiguredTieBreakReplacementThreshold_UsesConfiguredValue()
         {
             _faction.ManageProduction = false;
             _game.Random = new MaximumRNG();
@@ -488,14 +537,14 @@ namespace Rebellion.Tests.Gameplay
             Planet second = CreatePlanet("SECOND", 10, 0);
             _game.AttachNode(second, _destination.GetParent());
 
-            _automation.ProcessFaction(_faction);
+            _automation.ProcessAutomatedOrders(_faction);
 
             Assert.AreEqual(1, _destination.GetAllRegiments().Count);
             Assert.IsEmpty(second.GetAllRegiments());
         }
 
         [Test]
-        public void ProcessFaction_ProducersInDifferentSectors_UsesClosestEligibleSector()
+        public void ProcessAutomatedOrders_ProducersInDifferentSectors_UsesClosestEligibleSector()
         {
             _faction.ManageProduction = false;
             RemoveProductionFacility(_producer, "TRAINING");
@@ -506,14 +555,14 @@ namespace Rebellion.Tests.Gameplay
             Planet nearbyProducer = CreateProducer("NEARBY_PRODUCER", nearbySector, 100);
             Planet distantProducer = CreateProducer("DISTANT_PRODUCER", distantSector, 100);
 
-            _automation.ProcessFaction(_faction);
+            _automation.ProcessAutomatedOrders(_faction);
 
             Assert.AreEqual(1, GetQueueCount(nearbyProducer, ManufacturingType.Troop));
             Assert.AreEqual(0, GetQueueCount(distantProducer, ManufacturingType.Troop));
         }
 
         [Test]
-        public void ProcessFaction_ProducersShareClosestSector_UsesLowestSupportProducer()
+        public void ProcessAutomatedOrders_ProducersShareClosestSector_UsesLowestSupportProducer()
         {
             _faction.ManageProduction = false;
             RemoveProductionFacility(_producer, "TRAINING");
@@ -521,14 +570,14 @@ namespace Rebellion.Tests.Gameplay
             Planet highSupport = CreateProducer("HIGH_SUPPORT", sector, 100);
             Planet lowSupport = CreateProducer("LOW_SUPPORT", sector, 70);
 
-            _automation.ProcessFaction(_faction);
+            _automation.ProcessAutomatedOrders(_faction);
 
             Assert.AreEqual(0, GetQueueCount(highSupport, ManufacturingType.Troop));
             Assert.AreEqual(1, GetQueueCount(lowSupport, ManufacturingType.Troop));
         }
 
         [Test]
-        public void ProcessFaction_CloserProducersAreIneligible_UsesEligibleProducer()
+        public void ProcessAutomatedOrders_CloserProducersAreIneligible_UsesEligibleProducer()
         {
             _faction.ManageProduction = false;
             RemoveProductionFacility(_producer, "TRAINING");
@@ -545,38 +594,38 @@ namespace Rebellion.Tests.Gameplay
             PlanetSector distantSector = CreateSector("DISTANT", 50, 0);
             Planet eligible = CreateProducer("ELIGIBLE", distantSector, 100);
 
-            _automation.ProcessFaction(_faction);
+            _automation.ProcessAutomatedOrders(_faction);
 
             Assert.AreEqual(1, GetQueueCount(eligible, ManufacturingType.Troop));
         }
 
         [Test]
-        public void ProcessFaction_NormalDestination_SelectsHighestDefenseRegiment()
+        public void ProcessAutomatedOrders_NormalDestination_SelectsHighestDefenseRegiment()
         {
             _faction.ManageProduction = false;
 
-            _automation.ProcessFaction(_faction);
+            _automation.ProcessAutomatedOrders(_faction);
 
             Assert.AreEqual(_strongDefenderTypeId, _destination.GetAllRegiments().Single().TypeID);
         }
 
         [Test]
-        public void ProcessFaction_UprisingDestination_SelectsLowestMaintenanceRegiment()
+        public void ProcessAutomatedOrders_UprisingDestination_SelectsLowestMaintenanceRegiment()
         {
             _faction.ManageProduction = false;
             _destination.IsInUprising = true;
 
-            _automation.ProcessFaction(_faction);
+            _automation.ProcessAutomatedOrders(_faction);
 
             Assert.AreEqual(_cheapDefenderTypeId, _destination.GetAllRegiments().Single().TypeID);
         }
 
         [Test]
-        public void ProcessFaction_OffensiveAndLockedRegiments_IgnoresIneligibleRegiments()
+        public void ProcessAutomatedOrders_OffensiveAndLockedRegiments_IgnoresIneligibleRegiments()
         {
             _faction.ManageProduction = false;
 
-            _automation.ProcessFaction(_faction);
+            _automation.ProcessAutomatedOrders(_faction);
 
             Assert.AreNotEqual(
                 _offensiveRegimentTypeId,
@@ -586,71 +635,71 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ProcessFaction_SelectedRegimentExceedsHeadroom_DoesNotUseCheaperFallback()
+        public void ProcessAutomatedOrders_SelectedRegimentExceedsHeadroom_DoesNotUseCheaperFallback()
         {
             _faction.ManageProduction = false;
             GetRegimentTemplate(_strongDefenderTypeId).MaintenanceCost = 100;
 
-            _automation.ProcessFaction(_faction);
+            _automation.ProcessAutomatedOrders(_faction);
 
             Assert.IsEmpty(_destination.GetAllRegiments());
             Assert.AreEqual(0, GetQueueCount(_producer, ManufacturingType.Troop));
         }
 
         [Test]
-        public void ProcessFaction_NoMaintenanceHeadroom_DoesNotQueueRegiment()
+        public void ProcessAutomatedOrders_NoMaintenanceHeadroom_DoesNotQueueRegiment()
         {
             _faction.ManageProduction = false;
             _faction.Settings.ResourceProcessingPointsPerFacility = 0;
 
-            _automation.ProcessFaction(_faction);
+            _automation.ProcessAutomatedOrders(_faction);
 
             Assert.IsEmpty(_destination.GetAllRegiments());
             Assert.AreEqual(0, GetQueueCount(_producer, ManufacturingType.Troop));
         }
 
         [Test]
-        public void ProcessFaction_ZeroCostRegimentAtZeroHeadroom_QueuesRegiment()
+        public void ProcessAutomatedOrders_ZeroCostRegimentAtZeroHeadroom_QueuesRegiment()
         {
             _faction.ManageProduction = false;
             _faction.Settings.ResourceProcessingPointsPerFacility = 0;
             GetRegimentTemplate(_strongDefenderTypeId).MaintenanceCost = 0;
 
-            _automation.ProcessFaction(_faction);
+            _automation.ProcessAutomatedOrders(_faction);
 
             Assert.AreEqual(_strongDefenderTypeId, _destination.GetAllRegiments().Single().TypeID);
             Assert.AreEqual(1, GetQueueCount(_producer, ManufacturingType.Troop));
         }
 
         [Test]
-        public void ProcessFaction_NoManufacturableDefensiveRegiment_DoesNotQueueRegiment()
+        public void ProcessAutomatedOrders_NoManufacturableDefensiveRegiment_DoesNotQueueRegiment()
         {
             _faction.ManageProduction = false;
             foreach (Regiment regiment in _gameData.Regiments)
                 regiment.ManufacturingFactionInstanceIDs.Clear();
 
-            _automation.ProcessFaction(_faction);
+            _automation.ProcessAutomatedOrders(_faction);
 
             Assert.IsEmpty(_destination.GetAllRegiments());
             Assert.AreEqual(0, GetQueueCount(_producer, ManufacturingType.Troop));
         }
 
         [Test]
-        public void ProcessFaction_MultipleIdleTrainingFacilities_QueuesOneRegiment()
+        public void ProcessAutomatedOrders_MultipleIdleTrainingFacilities_QueuesOneRegiment()
         {
             _faction.ManageProduction = false;
             _destination.SetPopularSupport(_faction.InstanceID, 10);
             AddProductionFacility(_producer, "TRAINING_2", ManufacturingType.Troop);
             AddCompletedRegiment(_producer, "PRODUCER_DEFENSE_EXTRA");
 
-            _automation.ProcessFaction(_faction);
+            _automation.ProcessAutomatedOrders(_faction);
 
             Assert.AreEqual(1, GetQueueCount(_producer, ManufacturingType.Troop));
             Assert.AreEqual(1, _destination.GetAllRegiments().Count);
         }
 
         [Test]
-        public void ProcessFaction_CompletedAutomatedRegiments_RefillsEveryLaneImmediately()
+        public void ProcessAutomatedOrders_CompletedAutomatedRegiments_RefillsEveryLaneImmediately()
         {
             _faction.ManageProduction = false;
             _destination.SetPopularSupport(_faction.InstanceID, 10);
@@ -660,9 +709,9 @@ namespace Rebellion.Tests.Gameplay
                 100
             );
 
-            _automation.ProcessFaction(_faction);
+            _automation.ProcessAutomatedOrders(_faction);
             new ManufacturingTickProcessor(_manufacturing, _movement).ProcessTick(_game);
-            _automation.ProcessFaction(_faction);
+            _automation.ProcessAutomatedOrders(_faction);
 
             Assert.AreEqual(1, GetQueueCount(_producer, ManufacturingType.Troop));
             Assert.AreEqual(1, GetQueueCount(secondProducer, ManufacturingType.Troop));
@@ -678,14 +727,14 @@ namespace Rebellion.Tests.Gameplay
         /// the faction now needs.
         /// </summary>
         [Test]
-        public void ProcessFaction_CompletedAutomatedBuilding_QueuesOppositeResourceFacility()
+        public void ProcessAutomatedOrders_CompletedAutomatedBuilding_QueuesOppositeResourceFacility()
         {
             _faction.ManageGarrisons = false;
             AddProductionInfrastructure();
 
-            _automation.ProcessFaction(_faction);
+            _automation.ProcessAutomatedOrders(_faction);
             new ManufacturingTickProcessor(_manufacturing, _movement).ProcessTick(_game);
-            _automation.ProcessFaction(_faction);
+            _automation.ProcessAutomatedOrders(_faction);
 
             List<IManufacturable> queue = _producer.GetManufacturingQueue()[
                 ManufacturingType.Building
@@ -699,12 +748,12 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ProcessFaction_ReservedTrainingFacility_DoesNotQueueWork()
+        public void ProcessAutomatedOrders_ReservedTrainingFacility_DoesNotQueueWork()
         {
             _faction.ManageProduction = false;
             _producer.SetManufacturingReserved(ManufacturingType.Troop, true);
 
-            _automation.ProcessFaction(_faction);
+            _automation.ProcessAutomatedOrders(_faction);
 
             Assert.IsEmpty(_destination.GetAllRegiments());
         }
@@ -726,12 +775,12 @@ namespace Rebellion.Tests.Gameplay
         /// has multiple construction facilities.
         /// </summary>
         [Test]
-        public void ProcessFaction_MultipleConstructionFacilities_QueuesOneAutomatedBuilding()
+        public void ProcessAutomatedOrders_MultipleConstructionFacilities_QueuesOneAutomatedBuilding()
         {
             _faction.ManageGarrisons = false;
             AddProductionInfrastructure();
 
-            _automation.ProcessFaction(_faction);
+            _automation.ProcessAutomatedOrders(_faction);
 
             Assert.AreEqual(1, GetQueueCount(_producer, ManufacturingType.Building));
         }

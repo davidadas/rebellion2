@@ -77,6 +77,128 @@ namespace Rebellion.Tests.Gameplay
             _session.Dispose();
         }
 
+        [Test]
+        public void TryIncreaseForceRank_PositiveAward_AnnouncesTheUpdatedOfficerOnce()
+        {
+            Officer officer = EntityFactory.CreateOfficer("trainee", _faction.InstanceID);
+            _game.AttachNode(officer, _planet);
+            officer.ForceValue = 10;
+            List<GameResult> results = new();
+            _session.Pipeline.ResultsResolved += results.AddRange;
+            JediCommands commands = _session.GetService<JediCommands>();
+
+            Assert.IsFalse(commands.TryIncreaseForceRank(officer, 0));
+            Assert.IsFalse(commands.TryIncreaseForceRank(officer, int.MaxValue));
+            Assert.IsTrue(commands.TryIncreaseForceRank(officer, 3));
+
+            Assert.AreEqual(13, officer.ForceValue);
+            ForceExperienceResult growth = results.OfType<ForceExperienceResult>().Single();
+            Assert.AreSame(officer, growth.Officer);
+            Assert.AreEqual(3, growth.ExperienceGained);
+        }
+
+        [Test]
+        public void TryCreateFleet_ImmediateAndBatchedFormation_PublishesOnlyTheImmediateResult()
+        {
+            Fleet source = EntityFactory.CreateFleet("source", _faction.InstanceID);
+            CapitalShip ship = new()
+            {
+                InstanceID = "ship",
+                OwnerInstanceID = _faction.InstanceID,
+                ManufacturingStatus = ManufacturingStatus.Complete,
+            };
+            _game.AttachNode(source, _planet);
+            _game.AttachNode(ship, source);
+            FleetCommands commands = _session.GetService<FleetCommands>();
+            List<GameResult> published = new();
+            _session.Pipeline.ResultsResolved += published.AddRange;
+
+            Assert.IsFalse(
+                commands.TryCreateFleet(
+                    new[] { ship, ship },
+                    _faction.InstanceID,
+                    out Fleet rejected
+                )
+            );
+            Assert.IsNull(rejected);
+            Assert.IsEmpty(published);
+            Assert.IsTrue(
+                commands.TryCreateFleet(new[] { ship }, _faction.InstanceID, out Fleet fleet)
+            );
+
+            Assert.AreSame(fleet, published.OfType<FleetFormedResult>().Single().Fleet);
+            Assert.AreSame(fleet, ship.GetParent());
+            List<GameResult> pending = new();
+            Fleet split = new FleetComposition(_game).CreateFleet(
+                new[] { ship },
+                _faction.InstanceID,
+                pending
+            );
+            Assert.AreSame(split, pending.OfType<FleetFormedResult>().Single().Fleet);
+            Assert.AreSame(fleet, published.OfType<FleetFormedResult>().Single().Fleet);
+        }
+
+        [Test]
+        public void TrySendMessage_RegisteredRecipient_AnnouncesMessageOnce()
+        {
+            List<MessageDeliveredResult> delivered = new();
+            _session.Pipeline.MessageDelivered += delivered.Add;
+            MessageCommands commands = _session.GetService<MessageCommands>();
+            MessageDefinition definition = new()
+            {
+                MessageType = MessageType.Advice,
+                Subject = "Advice",
+            };
+            Faction other = new() { InstanceID = _faction.InstanceID };
+
+            Assert.IsFalse(commands.TrySendMessage(other, definition));
+            Assert.IsEmpty(delivered);
+            Assert.IsTrue(commands.TrySendMessage(_faction, definition));
+
+            Assert.AreSame(_faction, delivered.Single().Recipient);
+            Assert.AreSame(
+                delivered.Single().Message,
+                _faction.Messages[MessageType.Advice].Single()
+            );
+        }
+
+        [Test]
+        public void TryKillOfficer_ActiveOfficer_PublishesOneDeathWithOriginalAssignment()
+        {
+            Officer officer = EntityFactory.CreateOfficer("officer", _faction.InstanceID);
+            _game.AttachNode(officer, _planet);
+            List<GameResult> published = new();
+            _session.Pipeline.ResultsResolved += published.AddRange;
+            PersonnelCommands commands = _session.GetService<PersonnelCommands>();
+
+            Assert.IsTrue(commands.TryKillOfficer(officer));
+            Assert.IsFalse(commands.TryKillOfficer(officer));
+
+            OfficerKilledResult death = published.OfType<OfficerKilledResult>().Single();
+            Assert.AreSame(officer, death.TargetOfficer);
+            Assert.AreSame(_planet, death.ParentAtDeath);
+            Assert.IsTrue(officer.IsKilled);
+        }
+
+        [Test]
+        public void TryDeclareVictory_ObjectivesMet_PublishesOnlyTheFirstValidDeclaration()
+        {
+            _game.Summary.VictoryCondition = GameVictoryCondition.Headquarters;
+            _faction.HQInstanceID = _planet.InstanceID;
+            Faction loser = new() { InstanceID = "loser" };
+            _game.GetFactions().Add(loser);
+            VictoryCommands commands = _session.GetService<VictoryCommands>();
+            List<VictoryResult> victories = new();
+            _session.Pipeline.VictoryDeclared += victories.Add;
+
+            Assert.IsFalse(commands.TryDeclareVictory(_faction));
+            Assert.IsFalse(commands.IsDeclared);
+            loser.HasLostHeadquarters = true;
+            Assert.IsTrue(commands.TryDeclareVictory(_faction));
+            Assert.IsFalse(commands.TryDeclareVictory(_faction));
+            Assert.AreSame(_faction, victories.Single().Winner);
+        }
+
         [TestCase(1)]
         [TestCase(0)]
         public void ReplaceGame_SavedFighterAtHostilePlanet_ResolvesItsStationing(int hyperdrive)
@@ -454,7 +576,10 @@ namespace Rebellion.Tests.Gameplay
 
             _session.ReplaceGame(decoded);
             Assert.That(
-                previousCommands.TryScrap(new IManufacturable[] { regiment }, _faction.InstanceID),
+                previousCommands.TryScrapUnits(
+                    new IManufacturable[] { regiment },
+                    _faction.InstanceID
+                ),
                 Is.True
             );
             Assert.That(observed, Is.Zero);
@@ -659,7 +784,7 @@ namespace Rebellion.Tests.Gameplay
             _game.GetFactions().Add(opponent);
             PlanetOwnershipChangedResult change = _session
                 .GetService<PlanetaryControlCommands>()
-                .TransferPlanet(_planet, opponent);
+                .ApplyPlanetTransfer(_planet, opponent);
             Assert.That(_session.CanCaptureSettledState, Is.False);
             Assert.Throws<InvalidOperationException>(() =>
                 MultiplayerSnapshotCodec.Capture(_session)
@@ -795,7 +920,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsTrue(
                 session
                     .GetService<MissionCommands>()
-                    .InitiateMission(CreateFleetMissionContext(game, planet, trainer, target))
+                    .TryInitiateMission(CreateFleetMissionContext(game, planet, trainer, target))
             );
 
             Assert.AreEqual(
@@ -835,7 +960,7 @@ namespace Rebellion.Tests.Gameplay
             MissionCommands missions = _session.GetService<MissionCommands>();
             Assert.IsTrue(trainer.IsDiscoveringForceUser);
             Assert.IsTrue(
-                missions.InitiateMission(
+                missions.TryInitiateMission(
                     new MissionContext
                     {
                         MissionTypeID = DiplomacyMission.MissionTypeID,
@@ -845,14 +970,14 @@ namespace Rebellion.Tests.Gameplay
                 )
             );
             Assert.IsFalse(trainer.IsDiscoveringForceUser);
-            Assert.IsTrue(missions.AbortMission(trainer.GetParent().InstanceID));
+            Assert.IsTrue(missions.TryAbortMission(trainer.GetParent().InstanceID));
             Assert.IsTrue(trainer.IsDiscoveringForceUser);
             Assert.AreEqual(_game.CurrentTick + 1, trainer.NextForceDiscoveryTick);
 
             Assert.IsTrue(
                 _session
                     .GetService<MovementCommands>()
-                    .TryRequestMove(new ISceneNode[] { trainer }, destination, _faction.InstanceID)
+                    .TryMoveUnits(new ISceneNode[] { trainer }, destination, _faction.InstanceID)
             );
             Assert.IsFalse(trainer.IsDiscoveringForceUser);
             int travelTicks = trainer.Movement.TicksRemaining();
@@ -909,7 +1034,7 @@ namespace Rebellion.Tests.Gameplay
             if (neutral)
             {
                 PlanetaryControlCommands control = _session.GetService<PlanetaryControlCommands>();
-                _session.Pipeline.ProcessImmediate(new[] { control.ClearPlanetOwnership(_planet) });
+                _session.Pipeline.ProcessImmediate(new[] { control.ApplyPlanetRelease(_planet) });
             }
             Faction destroyer = selfDestruct ? _faction : attacker;
             HeadquartersLostResult loss = null;
@@ -961,7 +1086,7 @@ namespace Rebellion.Tests.Gameplay
                 HeadquartersLossOutcome.Destroyed,
                 attacker: attacker
             );
-            _session.GameEventCommands.InstallDefinitions(new[] { placement, reaction });
+            _session.GameEventProcessor.InstallDefinitions(new[] { placement, reaction });
             _session.Tick.ProcessTick();
 
             Assert.AreSame(destination, headquarters.GetParent());
@@ -990,7 +1115,9 @@ namespace Rebellion.Tests.Gameplay
             _game.AttachNode(leader, refuge);
             _game.AttachNode(EntityFactory.CreateOfficer("hero", _faction.InstanceID), _planet);
             PlanetaryControlCommands control = _session.GetService<PlanetaryControlCommands>();
-            _session.Pipeline.ProcessImmediate(new[] { control.TransferPlanet(capital, _faction) });
+            _session.Pipeline.ProcessImmediate(
+                new[] { control.ApplyPlanetTransfer(capital, _faction) }
+            );
             GameEvent placement = ScheduleAction(
                 "PLACE_HQ",
                 new PlaceUnitsAction
@@ -999,13 +1126,15 @@ namespace Rebellion.Tests.Gameplay
                     DestinationInstanceID = capital.InstanceID,
                 }
             );
-            _session.GameEventCommands.InstallDefinitions(new[] { placement });
+            _session.GameEventProcessor.InstallDefinitions(new[] { placement });
             _session.Tick.ProcessTick();
             Assert.AreEqual(capital.InstanceID, _faction.HQInstanceID);
             VictoryResult victory = null;
             _session.Pipeline.VictoryDeclared += result => victory = result;
 
-            _session.Pipeline.ProcessImmediate(new[] { control.TransferPlanet(capital, empire) });
+            _session.Pipeline.ProcessImmediate(
+                new[] { control.ApplyPlanetTransfer(capital, empire) }
+            );
 
             Assert.IsTrue(_faction.HasLostHeadquarters);
             Assert.IsTrue(capital.IsHeadquarters);
@@ -1079,9 +1208,16 @@ namespace Rebellion.Tests.Gameplay
             _session.Pipeline.HeadquartersLost += result => loss = result;
             _session.Pipeline.VictoryDeclared += result => victory = result;
 
-            BombardmentResult bombardment = _session
-                .GetService<BombardmentCommands>()
-                .TryExecute(new[] { fleet }, _planet, BombardmentType.Military);
+            Assert.IsTrue(
+                _session
+                    .GetService<BombardmentCommands>()
+                    .TryBombardPlanet(
+                        new[] { fleet },
+                        _planet,
+                        BombardmentType.Military,
+                        out BombardmentResult bombardment
+                    )
+            );
 
             Assert.IsTrue(bombardment.HeadquartersDestroyed);
             Assert.IsInstanceOf<HeadquartersDestroyedResult>(loss);
@@ -1118,15 +1254,22 @@ namespace Rebellion.Tests.Gameplay
                 HeadquartersLossOutcome.Destroyed,
                 attacker: attacker
             );
-            _session.GameEventCommands.InstallDefinitions(new[] { reaction });
+            _session.GameEventProcessor.InstallDefinitions(new[] { reaction });
             List<HeadquartersLostResult> losses = new();
             _session.Pipeline.HeadquartersLost += losses.Add;
             VictoryResult victory = null;
             _session.Pipeline.VictoryDeclared += result => victory = result;
 
-            BombardmentResult bombardment = _session
-                .GetService<BombardmentCommands>()
-                .TryExecute(new[] { fleet }, _planet, type);
+            Assert.IsTrue(
+                _session
+                    .GetService<BombardmentCommands>()
+                    .TryBombardPlanet(
+                        new[] { fleet },
+                        _planet,
+                        type,
+                        out BombardmentResult bombardment
+                    )
+            );
 
             Assert.IsTrue(bombardment.HeadquartersDestroyed);
             CollectionAssert.AreEqual(new[] { headquarters }, bombardment.DestroyedBuildings);
@@ -1170,14 +1313,14 @@ namespace Rebellion.Tests.Gameplay
                 opponent
             );
             captured.InstanceID = "HQ_CAPTURED";
-            _session.GameEventCommands.InstallDefinitions(new[] { neutralized, captured });
+            _session.GameEventProcessor.InstallDefinitions(new[] { neutralized, captured });
             List<HeadquartersLostResult> losses = new();
             VictoryResult victory = null;
             _session.Pipeline.HeadquartersLost += losses.Add;
             _session.Pipeline.VictoryDeclared += result => victory = result;
             PlanetaryControlCommands control = _session.GetService<PlanetaryControlCommands>();
 
-            _session.Pipeline.ProcessImmediate(new[] { control.ClearPlanetOwnership(_planet) });
+            _session.Pipeline.ProcessImmediate(new[] { control.ApplyPlanetRelease(_planet) });
 
             Assert.IsInstanceOf<HeadquartersNeutralizedResult>(losses.Single());
             Assert.AreSame(_faction, losses[0].Defender);
@@ -1187,7 +1330,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(_planet.InstanceID, _faction.HQInstanceID);
             Assert.IsFalse(_faction.HasLostHeadquarters);
 
-            PlanetOwnershipChangedResult change = control.TransferPlanet(
+            PlanetOwnershipChangedResult change = control.ApplyPlanetTransfer(
                 _planet,
                 reclaimed ? _faction : opponent
             );
@@ -1265,7 +1408,7 @@ namespace Rebellion.Tests.Gameplay
                 send.InstanceID,
                 attacker
             );
-            _session.GameEventCommands.InstallDefinitions(new[] { send, reaction });
+            _session.GameEventProcessor.InstallDefinitions(new[] { send, reaction });
             _session.Tick.ProcessTick();
             Assert.AreEqual(send.InstanceID, headquarters.Movement?.SourceEventInstanceID);
 
@@ -1277,7 +1420,7 @@ namespace Rebellion.Tests.Gameplay
             {
                 PlanetOwnershipChangedResult change = _session
                     .GetService<PlanetaryControlCommands>()
-                    .TransferPlanet(destination, attacker);
+                    .ApplyPlanetTransfer(destination, attacker);
                 _session.Pipeline.ProcessImmediate(new[] { change });
             }
 
@@ -1304,7 +1447,7 @@ namespace Rebellion.Tests.Gameplay
                 }
             );
             orders.Actions.Add(Transfer(_planet, attacker));
-            _session.GameEventCommands.InstallDefinitions(new[] { orders });
+            _session.GameEventProcessor.InstallDefinitions(new[] { orders });
             List<VictoryResult> victories = new();
             _session.Pipeline.VictoryDeclared += victories.Add;
 
@@ -1333,7 +1476,9 @@ namespace Rebellion.Tests.Gameplay
             Planet destination = CreatePlanet("destination", _faction.InstanceID, 100);
             destination.SetPopularSupport(_faction.InstanceID, 100);
             _game.AttachNode(destination, _planet.GetParent());
-            Assert.IsTrue(_session.GetService<HeadquartersCommands>().TryRelocate(hq, destination));
+            Assert.IsTrue(
+                _session.GetService<HeadquartersCommands>().TryRelocateHeadquarters(hq, destination)
+            );
             GameEvent capture = ScheduleAction(
                 "CAPTURE",
                 new ChangeOwnerAction
@@ -1352,7 +1497,7 @@ namespace Rebellion.Tests.Gameplay
                 capture.InstanceID,
                 attacker
             );
-            _session.GameEventCommands.InstallDefinitions(new[] { capture, reaction });
+            _session.GameEventProcessor.InstallDefinitions(new[] { capture, reaction });
 
             _session.Tick.ProcessTick();
 
@@ -1403,7 +1548,9 @@ namespace Rebellion.Tests.Gameplay
                 );
             else
                 Assert.IsTrue(
-                    _session.GetService<HeadquartersCommands>().TryRelocate(hq, destination)
+                    _session
+                        .GetService<HeadquartersCommands>()
+                        .TryRelocateHeadquarters(hq, destination)
                 );
 
             GameEvent reaction = HeadquartersLossEvent(
@@ -1413,7 +1560,7 @@ namespace Rebellion.Tests.Gameplay
                 attacker
             );
             events.Add(reaction);
-            _session.GameEventCommands.InstallDefinitions(events);
+            _session.GameEventProcessor.InstallDefinitions(events);
             _session.Tick.ProcessTick();
             Assert.IsNotNull(hq.Movement);
             _planet.EnergyCapacity = 0;
@@ -1453,7 +1600,7 @@ namespace Rebellion.Tests.Gameplay
                 new SetNodeStateAction { InstanceID = hq.InstanceID, State = SceneNodeState.Active }
             );
             resume.Schedule.At.Tick = 3;
-            _session.GameEventCommands.InstallDefinitions(new[] { send, resume });
+            _session.GameEventProcessor.InstallDefinitions(new[] { send, resume });
             _session.Tick.ProcessTick();
             Planet staging = _game.GetSceneNodeByInstanceID<Planet>(attacker.HQInstanceID);
             staging.PositionX = 99;
@@ -1511,7 +1658,7 @@ namespace Rebellion.Tests.Gameplay
                 send.InstanceID,
                 attacker
             );
-            _session.GameEventCommands.InstallDefinitions(new[] { send, reaction });
+            _session.GameEventProcessor.InstallDefinitions(new[] { send, reaction });
             _session.Tick.ProcessTick();
             Assert.Greater(headquarters.Movement.TicksRemaining(), 1);
             Assert.IsFalse(_planet.IsHeadquarters);
@@ -1545,7 +1692,7 @@ namespace Rebellion.Tests.Gameplay
             {
                 PlanetOwnershipChangedResult change = _session
                     .GetService<PlanetaryControlCommands>()
-                    .TransferPlanet(destination, attacker);
+                    .ApplyPlanetTransfer(destination, attacker);
                 _session.Pipeline.ProcessImmediate(new[] { change });
             }
 
@@ -1627,7 +1774,7 @@ namespace Rebellion.Tests.Gameplay
                 InstanceID = "ANY_LOSS",
                 Triggers = { new HeadquartersLostTrigger() },
             };
-            _session.GameEventCommands.InstallDefinitions(new[] { send, reaction, anyLoss });
+            _session.GameEventProcessor.InstallDefinitions(new[] { send, reaction, anyLoss });
             List<HeadquartersLostResult> losses = new();
             _session.Pipeline.HeadquartersLost += losses.Add;
 
@@ -1671,7 +1818,7 @@ namespace Rebellion.Tests.Gameplay
                 capture.InstanceID,
                 attacker
             );
-            _session.GameEventCommands.InstallDefinitions(new[] { capture, cleanup, reaction });
+            _session.GameEventProcessor.InstallDefinitions(new[] { capture, cleanup, reaction });
             List<HeadquartersLostResult> losses = new();
             _session.Pipeline.HeadquartersLost += losses.Add;
 
@@ -1709,7 +1856,7 @@ namespace Rebellion.Tests.Gameplay
                 capture.InstanceID,
                 attacker
             );
-            _session.GameEventCommands.InstallDefinitions(new[] { disable, capture, reaction });
+            _session.GameEventProcessor.InstallDefinitions(new[] { disable, capture, reaction });
             VictoryResult victory = null;
             _session.Pipeline.VictoryDeclared += result => victory = result;
 
@@ -1790,7 +1937,7 @@ namespace Rebellion.Tests.Gameplay
 
             bool scrapped = _session
                 .GetService<MaintenanceCommands>()
-                .TryScrap(new IManufacturable[] { headquarters }, _faction.InstanceID);
+                .TryScrapUnits(new IManufacturable[] { headquarters }, _faction.InstanceID);
 
             Assert.IsTrue(scrapped);
             Assert.IsTrue(_faction.HasLostHeadquarters);
@@ -1928,7 +2075,9 @@ namespace Rebellion.Tests.Gameplay
             _game.AttachNode(destination, _planet.GetParent());
 
             Assert.IsTrue(
-                _session.GetService<HeadquartersCommands>().TryRelocate(headquarters, destination)
+                _session
+                    .GetService<HeadquartersCommands>()
+                    .TryRelocateHeadquarters(headquarters, destination)
             );
         }
 
@@ -2024,7 +2173,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsTrue(
                 _session
                     .GetService<MaintenanceCommands>()
-                    .TryScrap(new[] { regiment }, _faction.InstanceID)
+                    .TryScrapUnits(new[] { regiment }, _faction.InstanceID)
             );
 
             Assert.AreEqual(1, batches);
@@ -2047,7 +2196,7 @@ namespace Rebellion.Tests.Gameplay
 
             bool scrapped = _session
                 .GetService<MaintenanceCommands>()
-                .TryScrap(new IManufacturable[] { carrier }, _faction.InstanceID);
+                .TryScrapUnits(new IManufacturable[] { carrier }, _faction.InstanceID);
 
             Assert.IsTrue(scrapped);
             Assert.AreSame(
@@ -2118,9 +2267,16 @@ namespace Rebellion.Tests.Gameplay
             IReadOnlyList<GameResult> resolvedResults = null;
             session.Pipeline.ResultsResolved += results => resolvedResults = results;
 
-            BombardmentResult result = session
-                .GetService<BombardmentCommands>()
-                .TryExecute(new[] { fleet }, target, BombardmentType.Civilian);
+            Assert.IsTrue(
+                session
+                    .GetService<BombardmentCommands>()
+                    .TryBombardPlanet(
+                        new[] { fleet },
+                        target,
+                        BombardmentType.Civilian,
+                        out BombardmentResult result
+                    )
+            );
 
             Assert.IsNotNull(result);
             CollectionAssert.Contains(result.DestroyedBuildings, mine);
@@ -2147,7 +2303,7 @@ namespace Rebellion.Tests.Gameplay
 
             bool scrapped = _session
                 .GetService<MaintenanceCommands>()
-                .TryScrap(new IManufacturable[] { carrier }, _faction.InstanceID);
+                .TryScrapUnits(new IManufacturable[] { carrier }, _faction.InstanceID);
 
             Assert.IsTrue(scrapped);
             Assert.AreSame(_planet, officer.GetParent());
@@ -2323,9 +2479,9 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void GetService_RegisteredGameEventCommands_ReturnsConnectedInstance()
+        public void GetService_RegisteredGameEventProcessor_ReturnsConnectedInstance()
         {
-            Assert.AreSame(_session.GameEventCommands, _session.GetService<GameEventCommands>());
+            Assert.AreSame(_session.GameEventProcessor, _session.GetService<GameEventProcessor>());
         }
 
         [Test]
@@ -2375,7 +2531,9 @@ namespace Rebellion.Tests.Gameplay
             _session.Pipeline.ResultsResolved += _ => batches++;
             _session.ReplaceGame(TestGame.Create(_game.Config));
 
-            Assert.IsTrue(previousMaintenance.TryScrap(new[] { regiment }, _faction.InstanceID));
+            Assert.IsTrue(
+                previousMaintenance.TryScrapUnits(new[] { regiment }, _faction.InstanceID)
+            );
 
             Assert.AreEqual(0, batches);
         }
@@ -2415,7 +2573,7 @@ namespace Rebellion.Tests.Gameplay
             _session.Pipeline.ResultsResolved += _ => batches++;
             _session.Dispose();
 
-            Assert.IsTrue(maintenance.TryScrap(new[] { regiment }, _faction.InstanceID));
+            Assert.IsTrue(maintenance.TryScrapUnits(new[] { regiment }, _faction.InstanceID));
 
             Assert.AreEqual(0, batches);
         }
@@ -2881,7 +3039,7 @@ namespace Rebellion.Tests.Gameplay
             GameSession manager = new GameSession(game, TestGameData.Create(config));
             FogOfWarCommands fogCommands = manager.GetService<FogOfWarCommands>();
             FogOfWarQueries fogQueries = manager.GetService<FogOfWarQueries>();
-            fogCommands.ObservePlanet(alliance, battlePlanet);
+            fogCommands.TryRecordPlanetSnapshot(alliance, battlePlanet);
             PlanetSnapshot arrivalSnapshot = alliance.Fog.Snapshots[sector.InstanceID].Planets[
                 battlePlanet.InstanceID
             ];
@@ -2918,10 +3076,10 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void AdvisorAutomationCommands_ManageNaming_AssignsNameImmediately()
+        public void SetManageNaming_Enabled_AssignsNameImmediately()
         {
             GameRoot game = new GameRoot();
-            Faction faction = new Faction { InstanceID = "FACTION", ManageNaming = true };
+            Faction faction = new Faction { InstanceID = "FACTION" };
             faction.ShipNamePools.Add(
                 new FactionNamePool
                 {
@@ -2943,8 +3101,7 @@ namespace Rebellion.Tests.Gameplay
             };
             faction.AddOwnedUnit(ship);
 
-            manager.GetService<AdvisorAutomationCommands>().ProcessFaction(faction);
-            manager.GetService<ShipNamingAutomation>().AssignShipNames(faction);
+            manager.GetService<AdvisorCommands>().SetManageNaming(faction, true);
 
             Assert.AreEqual("Named Ship", ship.DisplayName);
             Assert.IsTrue(ship.HasAssignedName);
@@ -3329,7 +3486,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsTrue(
                 session
                     .GetService<MissionCommands>()
-                    .InitiateMission(CreateFleetMissionContext(game, planet, officer, target))
+                    .TryInitiateMission(CreateFleetMissionContext(game, planet, officer, target))
             );
 
             Assert.IsTrue(officer.IsCaptured);
@@ -3375,7 +3532,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsTrue(
                 session
                     .GetService<MissionCommands>()
-                    .InitiateMission(CreateFleetMissionContext(game, planet, officer, target))
+                    .TryInitiateMission(CreateFleetMissionContext(game, planet, officer, target))
             );
             Mission mission = game.GetSceneNodesByType<Mission>().Single();
             officer.Movement = null;
@@ -3386,7 +3543,9 @@ namespace Rebellion.Tests.Gameplay
             List<GameResult> resolved = new List<GameResult>();
             session.Pipeline.ResultsResolved += resolved.AddRange;
 
-            Assert.IsTrue(session.GetService<MissionCommands>().AbortMission(mission.InstanceID));
+            Assert.IsTrue(
+                session.GetService<MissionCommands>().TryAbortMission(mission.InstanceID)
+            );
 
             Assert.IsTrue(officer.IsCaptured);
             Assert.AreEqual("rebels", officer.CaptorInstanceID);
@@ -3453,13 +3612,13 @@ namespace Rebellion.Tests.Gameplay
             _session.Pipeline.VictoryDeclared += victories.Add;
 
             PlanetOwnershipChangedResult first = mobileLostFirst
-                ? control.TransferPlanet(_planet, empire)
-                : control.TransferPlanet(capital, _faction);
+                ? control.ApplyPlanetTransfer(_planet, empire)
+                : control.ApplyPlanetTransfer(capital, _faction);
             if (!sameBatch)
                 _session.Pipeline.ProcessImmediate(new[] { first });
             PlanetOwnershipChangedResult second = mobileLostFirst
-                ? control.TransferPlanet(capital, _faction)
-                : control.TransferPlanet(_planet, empire);
+                ? control.ApplyPlanetTransfer(capital, _faction)
+                : control.ApplyPlanetTransfer(_planet, empire);
             _session.Pipeline.ProcessImmediate(
                 sameBatch ? new[] { first, second } : new[] { second }
             );
@@ -3552,9 +3711,11 @@ namespace Rebellion.Tests.Gameplay
             IReadOnlyList<PlanetaryAssaultResult> observedResults = null;
             manager.Pipeline.PlanetaryAssaultsResolved += results => observedResults = results;
 
-            PlanetaryAssaultResult result = manager
-                .GetService<PlanetaryAssaultCommands>()
-                .TryExecute(new[] { fleet }, planet);
+            Assert.IsTrue(
+                manager
+                    .GetService<PlanetaryAssaultCommands>()
+                    .TryAssaultPlanet(new[] { fleet }, planet, out PlanetaryAssaultResult result)
+            );
 
             Assert.IsNotNull(result);
             Assert.That(observedResults, Has.Count.EqualTo(1));
@@ -3573,7 +3734,11 @@ namespace Rebellion.Tests.Gameplay
             manager.Pipeline.HeadquartersLost += _ => calls.Add("headquarters");
             manager.Pipeline.VictoryDeclared += _ => calls.Add("victory");
 
-            manager.GetService<PlanetaryAssaultCommands>().TryExecute(new[] { fleet }, target);
+            Assert.IsTrue(
+                manager
+                    .GetService<PlanetaryAssaultCommands>()
+                    .TryAssaultPlanet(new[] { fleet }, target, out _)
+            );
 
             CollectionAssert.AreEqual(
                 new[]
@@ -3598,7 +3763,9 @@ namespace Rebellion.Tests.Gameplay
             manager.Pipeline.ResultsResolved += _ => throw failure;
 
             InvalidOperationException actual = Assert.Throws<InvalidOperationException>(() =>
-                manager.GetService<PlanetaryAssaultCommands>().TryExecute(new[] { fleet }, target)
+                manager
+                    .GetService<PlanetaryAssaultCommands>()
+                    .TryAssaultPlanet(new[] { fleet }, target, out _)
             );
 
             Assert.AreSame(failure, actual);
@@ -3621,7 +3788,9 @@ namespace Rebellion.Tests.Gameplay
             manager.Pipeline.VictoryDeclared += _ => calls.Add("victory");
 
             InvalidOperationException actual = Assert.Throws<InvalidOperationException>(() =>
-                manager.GetService<PlanetaryAssaultCommands>().TryExecute(new[] { fleet }, target)
+                manager
+                    .GetService<PlanetaryAssaultCommands>()
+                    .TryAssaultPlanet(new[] { fleet }, target, out _)
             );
 
             Assert.AreSame(failure, actual);
@@ -3636,7 +3805,9 @@ namespace Rebellion.Tests.Gameplay
                 throw new InvalidOperationException("presentation failed");
 
             Assert.Throws<InvalidOperationException>(() =>
-                manager.GetService<PlanetaryAssaultCommands>().TryExecute(new[] { fleet }, target)
+                manager
+                    .GetService<PlanetaryAssaultCommands>()
+                    .TryAssaultPlanet(new[] { fleet }, target, out _)
             );
 
             Assert.AreEqual(
@@ -3783,7 +3954,7 @@ namespace Rebellion.Tests.Gameplay
 
             Officer han = EntityFactory.CreateOfficer("HAN", alliance.InstanceID);
             FogOfWarCommands fog = new FogOfWarCommands(game);
-            fog.ObservePlanet(alliance, planet);
+            fog.TryRecordPlanetSnapshot(alliance, planet);
             Assert.IsTrue(
                 alliance
                     .Fog.Snapshots["SECTOR1"]
@@ -4144,7 +4315,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsTrue(
                 manager
                     .GetService<MovementCommands>()
-                    .TrySetFleetWaypointRoute(
+                    .TrySetFleetWaypoints(
                         new ISceneNode[] { fleet },
                         new[] { waypoint.InstanceID, destination.InstanceID },
                         alliance.InstanceID
@@ -4202,7 +4373,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsTrue(
                 session
                     .GetService<MovementCommands>()
-                    .TrySetFleetWaypointRoute(
+                    .TrySetFleetWaypoints(
                         new ISceneNode[] { fleet },
                         new[] { waypoint.InstanceID, destination.InstanceID },
                         captor.InstanceID
@@ -4359,7 +4530,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsTrue(
                 manager
                     .GetService<MovementCommands>()
-                    .TrySetFleetWaypointRoute(
+                    .TrySetFleetWaypoints(
                         new ISceneNode[] { routeFleet },
                         new[] { waypoint.InstanceID, destination.InstanceID },
                         alliance.InstanceID
@@ -4493,7 +4664,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsTrue(
                 manager
                     .GetService<MissionCommands>()
-                    .InitiateMission(
+                    .TryInitiateMission(
                         new MissionContext
                         {
                             MissionTypeID = DiplomacyMission.MissionTypeID,
@@ -4507,7 +4678,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsTrue(
                 manager
                     .GetService<MovementCommands>()
-                    .TryRequestMove(new ISceneNode[] { departingRegiment }, ship, owner.InstanceID)
+                    .TryMoveUnits(new ISceneNode[] { departingRegiment }, ship, owner.InstanceID)
             );
 
             Assert.AreEqual(0, game.CurrentTick);
@@ -4523,7 +4694,9 @@ namespace Rebellion.Tests.Gameplay
 
             diplomat.Movement = null;
             IReadOnlyList<GameResult> missionResults = new MissionTickProcessor(
-                manager.GetService<MissionResolver>()
+                manager.GetService<MissionCommands>(),
+                manager.GetService<MissionParticipants>(),
+                manager.GetService<MissionEncounterResolver>()
             ).ProcessTick(game);
 
             Assert.AreEqual(
@@ -4592,7 +4765,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsTrue(
                 manager
                     .GetService<MovementCommands>()
-                    .TryRequestMove(new ISceneNode[] { departingRegiment }, ship, owner.InstanceID)
+                    .TryMoveUnits(new ISceneNode[] { departingRegiment }, ship, owner.InstanceID)
             );
 
             Assert.AreEqual(0, game.CurrentTick);
@@ -4641,7 +4814,7 @@ namespace Rebellion.Tests.Gameplay
 
             bool scrapped = manager
                 .GetService<MaintenanceCommands>()
-                .TryScrap(new IManufacturable[] { regiment }, owner.InstanceID);
+                .TryScrapUnits(new IManufacturable[] { regiment }, owner.InstanceID);
 
             Assert.IsTrue(scrapped);
             Assert.IsNull(planet.GetOwnerInstanceID());
@@ -4715,7 +4888,9 @@ namespace Rebellion.Tests.Gameplay
             _game.GetFactions().Add(opponent);
 
             Task<PlanetOwnershipChangedResult> command = _session.ExecuteCommandAsync(() =>
-                _session.GetService<PlanetaryControlCommands>().TransferPlanet(_planet, opponent)
+                _session
+                    .GetService<PlanetaryControlCommands>()
+                    .ApplyPlanetTransfer(_planet, opponent)
             );
 
             Assert.That(command.IsFaulted, Is.True);
@@ -4999,7 +5174,14 @@ namespace Rebellion.Tests.Gameplay
             fleet.GetChildren<CapitalShip>().Single().CanDestroyPlanets = true;
             return _session
                 .GetService<BombardmentCommands>()
-                .TryExecute(new[] { fleet }, planet, BombardmentType.DestroyPlanet);
+                .TryBombardPlanet(
+                    new[] { fleet },
+                    planet,
+                    BombardmentType.DestroyPlanet,
+                    out BombardmentResult resolved
+                )
+                ? resolved
+                : null;
         }
 
         /// <summary>

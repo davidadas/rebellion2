@@ -100,7 +100,7 @@ namespace Rebellion.Gameplay
         /// <param name="waypointPlanetIds">The ordered destination planet identifiers.</param>
         /// <param name="ownerInstanceId">The faction authorized to command the fleets.</param>
         /// <returns>True when the complete route is valid.</returns>
-        public bool CanSetFleetWaypointRoute(
+        public bool CanSetFleetWaypoints(
             IReadOnlyList<ISceneNode> items,
             IReadOnlyList<string> waypointPlanetIds,
             string ownerInstanceId
@@ -203,7 +203,7 @@ namespace Rebellion.Gameplay
         /// <param name="destination">The requested destination.</param>
         /// <param name="transitTicks">The estimated movement duration when the estimate succeeds.</param>
         /// <returns>True if every unit can be evaluated for the destination; otherwise false.</returns>
-        internal bool TryGetTransitTicks(
+        public bool TryGetTransitTicks(
             IReadOnlyList<IMovable> units,
             ContainerNode destination,
             out int transitTicks
@@ -339,7 +339,7 @@ namespace Rebellion.Gameplay
         /// <param name="destination">The proposed retarget destination.</param>
         /// <param name="transitTicks">The estimated transit duration after retargeting.</param>
         /// <returns>True when the live route can be estimated.</returns>
-        internal bool TryEstimateRetargetedTransitTicks(
+        public bool TryEstimateRetargetedTransitTicks(
             IMovable unit,
             Planet destination,
             out int transitTicks
@@ -356,7 +356,7 @@ namespace Rebellion.Gameplay
         /// <param name="destination">The proposed retarget destination.</param>
         /// <param name="transitTicks">The shared estimated duration after retargeting.</param>
         /// <returns>True when every live route can be estimated.</returns>
-        internal bool TryEstimateRetargetedTransitTicks(
+        public bool TryEstimateRetargetedTransitTicks(
             IReadOnlyList<IMovable> units,
             Planet destination,
             out int transitTicks

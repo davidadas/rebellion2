@@ -22,7 +22,7 @@ namespace Rebellion.Tests.Gameplay
     public class MovementQueriesTests
     {
         [Test]
-        public void CanSetFleetWaypointRoute_CapitalShipInTransit_DoesNotLogWarnings()
+        public void CanSetFleetWaypoints_CapitalShipInTransit_DoesNotLogWarnings()
         {
             (GameRoot game, Planet origin, Planet destination, _, MovementQueries movement) =
                 BuildScene();
@@ -34,7 +34,7 @@ namespace Rebellion.Tests.Gameplay
 
             List<string> warnings = CaptureWarnings(() =>
                 Assert.IsFalse(
-                    movement.CanSetFleetWaypointRoute(
+                    movement.CanSetFleetWaypoints(
                         new ISceneNode[] { ship },
                         new[] { destination.InstanceID },
                         "empire"
@@ -1210,7 +1210,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void CanSetFleetWaypointRoute_ValidRoute_DoesNotMutateFleet()
+        public void CanSetFleetWaypoints_ValidRoute_DoesNotMutateFleet()
         {
             (
                 _,
@@ -1221,7 +1221,7 @@ namespace Rebellion.Tests.Gameplay
                 MovementQueries movement
             ) = BuildWaypointScene();
 
-            bool canSetRoute = movement.CanSetFleetWaypointRoute(
+            bool canSetRoute = movement.CanSetFleetWaypoints(
                 new ISceneNode[] { fleet },
                 new[] { firstDestination.InstanceID, secondDestination.InstanceID },
                 "empire"
@@ -1234,7 +1234,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void CanSetFleetWaypointRoute_CapitalShip_DoesNotChangeFleetMembership()
+        public void CanSetFleetWaypoints_CapitalShip_DoesNotChangeFleetMembership()
         {
             (
                 _,
@@ -1246,7 +1246,7 @@ namespace Rebellion.Tests.Gameplay
             ) = BuildWaypointScene();
             CapitalShip ship = fleet.GetChildren<CapitalShip>().Single();
 
-            bool canSetRoute = movement.CanSetFleetWaypointRoute(
+            bool canSetRoute = movement.CanSetFleetWaypoints(
                 new ISceneNode[] { ship },
                 new[] { firstDestination.InstanceID, secondDestination.InstanceID },
                 "empire"

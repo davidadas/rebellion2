@@ -475,7 +475,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Construction
             Assert.IsTrue(
                 _session
                     .GetService<ManufacturingCommands>()
-                    .SetManufacturingOrder(
+                    .TrySetManufacturingOrder(
                         _planet.Planet,
                         templates[0],
                         _planet.Planet,

@@ -10,14 +10,14 @@ namespace Rebellion.Gameplay
     /// </summary>
     public sealed class AdvisorAutomationObserver : IResultObserver, IDisposable
     {
-        private readonly AdvisorAutomationCommands _commands;
+        private readonly AdvisorCommands _commands;
         private IDisposable _subscription;
 
         /// <summary>
         /// Creates an observer for ownership-driven advisor automation.
         /// </summary>
         /// <param name="commands">The delegated advisor operations.</param>
-        public AdvisorAutomationObserver(AdvisorAutomationCommands commands)
+        public AdvisorAutomationObserver(AdvisorCommands commands)
         {
             _commands = commands ?? throw new ArgumentNullException(nameof(commands));
         }
@@ -65,7 +65,7 @@ namespace Rebellion.Gameplay
                     continue;
                 }
 
-                _commands.ProcessFaction(newOwner);
+                _commands.ProcessAutomatedOrders(newOwner);
             }
         }
     }

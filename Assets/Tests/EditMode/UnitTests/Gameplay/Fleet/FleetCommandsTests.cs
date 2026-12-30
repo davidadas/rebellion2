@@ -15,12 +15,12 @@ namespace Rebellion.Tests.Gameplay
     {
         private const string _ownerId = "owner";
 
-        private FleetCommands _fleetSystem;
+        private FleetCommands _commands;
         private GameRoot _game;
         private Planet _planet;
 
         /// <summary>
-        /// Sets up.
+        /// Creates fleet orders with the same movement and maintenance services used by a campaign.
         /// </summary>
         [SetUp]
         public void SetUp()
@@ -36,26 +36,134 @@ namespace Rebellion.Tests.Gameplay
                 IsColonized = true,
             };
             _game.AttachNode(_planet, sector);
-            _fleetSystem = new FleetCommands(_game);
+            MovementCommands movement = new(
+                _game,
+                new FogOfWarCommands(_game),
+                new FogOfWarQueries(_game),
+                new MovementQueries(_game)
+            );
+            _commands = new FleetCommands(
+                _game,
+                movement,
+                new MaintenanceCommands(_game, _game.Random)
+            );
+        }
+
+        [Test]
+        public void TryRenameFleet_Snapshot_UpdatesOnlyRegisteredFleet()
+        {
+            Fleet fleet = CreateFleet("source", out _);
+            Fleet snapshot = new Fleet(_ownerId, "snapshot") { InstanceID = fleet.InstanceID };
+            string previous = snapshot.DisplayName;
+
+            Assert.IsTrue(_commands.TryRenameFleet(snapshot, "Patrol", _ownerId));
+            Assert.AreEqual("Patrol", fleet.DisplayName);
+            Assert.AreEqual(previous, snapshot.DisplayName);
+        }
+
+        [TestCase("other-owner", "Patrol")]
+        [TestCase(_ownerId, "Bad\u0001name")]
+        [TestCase(_ownerId, "")]
+        public void TryRenameFleet_InvalidOrder_PreservesName(string owner, string name)
+        {
+            Fleet fleet = CreateFleet("source", out _);
+            string previous = fleet.DisplayName;
+
+            Assert.IsFalse(_commands.TryRenameFleet(fleet, name, owner));
+            Assert.AreEqual(previous, fleet.DisplayName);
+        }
+
+        [Test]
+        public void TryRenameCapitalShip_Whitespace_PreservesAutomaticNamingEligibility()
+        {
+            CreateFleet("source", out CapitalShip ship);
+            Assert.IsFalse(_commands.TryRenameCapitalShip(ship, "  ", _ownerId));
+            Assert.IsFalse(ship.HasAssignedName);
+        }
+
+        [Test]
+        public void TryMoveFleet_UnownedFleet_LeavesShipsAndRouteUntouched()
+        {
+            Fleet fleet = CreateFleet("source", out CapitalShip ship);
+            Planet destination = new() { InstanceID = "other", OwnerInstanceID = _ownerId };
+            _game.AttachNode(destination, _planet.GetParent());
+            fleet.Waypoints.Add("existing");
+
+            Assert.IsFalse(_commands.TryMoveFleet(fleet, destination, "other-owner"));
+
+            Assert.AreSame(_planet, fleet.GetParent());
+            Assert.AreSame(fleet, ship.GetParent());
+            CollectionAssert.AreEqual(new[] { "existing" }, fleet.Waypoints);
+        }
+
+        [Test]
+        public void TryMergeFleets_SameFleet_RefusesSelfTransfer()
+        {
+            Fleet fleet = CreateFleet("source", out CapitalShip ship);
+
+            Assert.IsFalse(_commands.TryMergeFleets(fleet, fleet, _ownerId));
+
+            Assert.AreSame(fleet, ship.GetParent());
+            Assert.AreSame(_planet, fleet.GetParent());
+        }
+
+        [Test]
+        public void TryScrapFleet_UnownedFleet_PreservesFleetAndShips()
+        {
+            Fleet fleet = CreateFleet("source", out CapitalShip ship);
+
+            Assert.IsFalse(_commands.TryScrapFleet(fleet, "other-owner"));
+
+            Assert.AreSame(fleet, ship.GetParent());
+            Assert.AreSame(_planet, fleet.GetParent());
+        }
+
+        [Test]
+        public void TrySetWaypoints_UnownedFleet_PreservesExistingRoute()
+        {
+            Fleet fleet = CreateFleet("source", out _);
+            Planet destination = new() { InstanceID = "other", OwnerInstanceID = _ownerId };
+            _game.AttachNode(destination, _planet.GetParent());
+            fleet.Waypoints.Add("existing");
+
+            Assert.IsFalse(
+                _commands.TrySetWaypoints(fleet, new[] { destination.InstanceID }, "other-owner")
+            );
+
+            CollectionAssert.AreEqual(new[] { "existing" }, fleet.Waypoints);
+            Assert.IsNull(fleet.Movement);
+        }
+
+        [Test]
+        public void TryClearWaypoints_UnownedFleet_PreservesExistingRoute()
+        {
+            Fleet fleet = CreateFleet("source", out _);
+            fleet.Waypoints.Add("existing");
+
+            Assert.IsFalse(_commands.TryClearWaypoints(fleet, "other-owner"));
+
+            CollectionAssert.AreEqual(new[] { "existing" }, fleet.Waypoints);
         }
 
         [Test]
         public void Constructor_WithNullGame_ThrowsArgumentNullException()
         {
             ArgumentNullException exception = Assert.Throws<ArgumentNullException>(() =>
-                new FleetCommands(null)
+                new FleetCommands(null, null, null)
             );
 
             Assert.AreEqual("game", exception.ParamName);
         }
 
         [Test]
-        public void CreateFleet_DeterministicRuntimeIdentity_AssignsBeforeShipParentLink()
+        public void TryCreateFleet_DeterministicRuntimeIdentity_AssignsBeforeShipParentLink()
         {
             _game.UseDeterministicRuntimeIdentifiers = true;
             CreateFleet("source", out CapitalShip ship);
 
-            Fleet createdFleet = _fleetSystem.CreateFleet(new[] { ship }, _ownerId);
+            Assert.IsTrue(
+                _commands.TryCreateFleet(new[] { ship }, _ownerId, out Fleet createdFleet)
+            );
 
             Assert.IsNotNull(createdFleet);
             Assert.IsTrue(Guid.TryParseExact(createdFleet.InstanceID, "N", out _));
@@ -64,42 +172,20 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void CreateAtPlanet_SnapshotDestination_CreatesFleetOnLivePlanet()
-        {
-            Fleet fleet = _fleetSystem.CreateAtPlanet(
-                new Planet { InstanceID = _planet.InstanceID },
-                _ownerId
-            );
-
-            Assert.IsNotNull(fleet);
-            Assert.AreSame(_planet, fleet.GetParent());
-            Assert.AreEqual(_ownerId, fleet.GetOwnerInstanceID());
-        }
-
-        [Test]
-        public void CreateAtPlanet_InvalidOwner_DoesNotCreateFleet()
-        {
-            Fleet fleet = _fleetSystem.CreateAtPlanet(_planet, string.Empty);
-
-            Assert.IsNull(fleet);
-            Assert.IsEmpty(_planet.GetChildren<Fleet>());
-        }
-
-        [Test]
-        public void CreateFleet_RegisteredShip_PreservesFactionOwnership()
+        public void TryCreateFleet_RegisteredShip_PreservesFactionOwnership()
         {
             CreateFleet("source", out CapitalShip ship);
             Faction faction = _game.GetFactionByOwnerInstanceID(_ownerId);
             Assert.Contains(ship, faction.GetOwnedUnitsByType<CapitalShip>());
 
-            _fleetSystem.CreateFleet(new[] { ship }, _ownerId);
+            Assert.IsTrue(_commands.TryCreateFleet(new[] { ship }, _ownerId, out _));
 
             Assert.Contains(ship, faction.GetOwnedUnitsByType<CapitalShip>());
         }
 
         [TestCase(ManufacturingStatus.Complete)]
         [TestCase(ManufacturingStatus.Building)]
-        public void CreateFleet_CommittedShip_PreservesProjectedMaintenance(
+        public void TryCreateFleet_CommittedShip_PreservesProjectedMaintenance(
             ManufacturingStatus status
         )
         {
@@ -110,21 +196,24 @@ namespace Rebellion.Tests.Gameplay
             int before = faction.GetTotalProjectedMaintenanceCost();
             Assert.Greater(before, 0);
 
-            _fleetSystem.CreateFleet(new[] { ship }, _ownerId);
+            Assert.IsTrue(_commands.TryCreateFleet(new[] { ship }, _ownerId, out _));
 
             Assert.AreEqual(before, faction.GetTotalProjectedMaintenanceCost());
         }
 
         [Test]
-        public void CreateFleet_PartialSourceSelection_PreservesSourceFleet()
+        public void TryCreateFleet_PartialSourceSelection_PreservesSourceFleet()
         {
             Fleet sourceFleet = CreateFleet("source", out CapitalShip selectedShip);
             CapitalShip remainingShip = CreateShip("remaining");
             _game.AttachNode(remainingShip, sourceFleet);
 
-            Fleet createdFleet = _fleetSystem.CreateFleet(
-                new List<CapitalShip> { selectedShip },
-                _ownerId
+            Assert.IsTrue(
+                _commands.TryCreateFleet(
+                    new List<CapitalShip> { selectedShip },
+                    _ownerId,
+                    out Fleet createdFleet
+                )
             );
 
             Assert.IsNotNull(createdFleet);
@@ -137,35 +226,17 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void RemoveEmptyFleet_PopulatedFleet_PreservesFleet()
-        {
-            Fleet fleet = CreateFleet("fleet", out _);
-
-            bool removed = _fleetSystem.RemoveEmptyFleet(fleet);
-
-            Assert.IsFalse(removed);
-            Assert.AreSame(_planet, fleet.GetParent());
-        }
-
-        [Test]
-        public void RemoveEmptyFleet_EmptyFleet_RemovesFleet()
-        {
-            Fleet fleet = new Fleet(_ownerId, "fleet") { InstanceID = "fleet" };
-            _game.AttachNode(fleet, _planet);
-
-            bool removed = _fleetSystem.RemoveEmptyFleet(fleet);
-
-            Assert.IsTrue(removed);
-            Assert.IsNull(fleet.GetParent());
-            Assert.IsNull(_game.GetSceneNodeByInstanceID<Fleet>(fleet.InstanceID));
-        }
-
-        [Test]
-        public void CreateFleet_CompleteSourceSelection_RemovesSourceFleet()
+        public void TryCreateFleet_CompleteSourceSelection_RemovesSourceFleet()
         {
             Fleet sourceFleet = CreateFleet("source", out CapitalShip ship);
 
-            Fleet createdFleet = _fleetSystem.CreateFleet(new List<CapitalShip> { ship }, _ownerId);
+            Assert.IsTrue(
+                _commands.TryCreateFleet(
+                    new List<CapitalShip> { ship },
+                    _ownerId,
+                    out Fleet createdFleet
+                )
+            );
 
             Assert.IsNotNull(createdFleet);
             Assert.AreSame(createdFleet, ship.GetParent());
@@ -177,14 +248,20 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void CreateFleet_OwnedShip_PreservesOwnershipAndMaintenance()
+        public void TryCreateFleet_OwnedShip_PreservesOwnershipAndMaintenance()
         {
             CreateFleet("source", out CapitalShip ship);
             ship.MaintenanceCost = 17;
             Faction faction = _game.GetFactionByOwnerInstanceID(_ownerId);
             Assert.AreEqual(17, faction.GetTotalMaintenanceCost());
 
-            Fleet createdFleet = _fleetSystem.CreateFleet(new List<CapitalShip> { ship }, _ownerId);
+            Assert.IsTrue(
+                _commands.TryCreateFleet(
+                    new List<CapitalShip> { ship },
+                    _ownerId,
+                    out Fleet createdFleet
+                )
+            );
 
             Assert.IsNotNull(createdFleet);
             CollectionAssert.Contains(faction.GetOwnedUnitsByType<CapitalShip>(), ship);
@@ -192,14 +269,17 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void CreateFleet_SnapshotSelection_UsesLiveShip()
+        public void TryCreateFleet_SnapshotSelection_UsesLiveShip()
         {
             Fleet sourceFleet = CreateFleet("source", out CapitalShip ship);
             CapitalShip snapshot = new CapitalShip { InstanceID = ship.InstanceID };
 
-            Fleet createdFleet = _fleetSystem.CreateFleet(
-                new List<CapitalShip> { snapshot },
-                _ownerId
+            Assert.IsTrue(
+                _commands.TryCreateFleet(
+                    new List<CapitalShip> { snapshot },
+                    _ownerId,
+                    out Fleet createdFleet
+                )
             );
 
             Assert.IsNotNull(createdFleet);
@@ -209,11 +289,17 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void CreateFleet_UnauthorizedOwner_PreservesSourceGraph()
+        public void TryCreateFleet_UnauthorizedOwner_PreservesSourceGraph()
         {
             Fleet sourceFleet = CreateFleet("source", out CapitalShip ship);
 
-            Fleet createdFleet = _fleetSystem.CreateFleet(new List<CapitalShip> { ship }, "other");
+            Assert.IsFalse(
+                _commands.TryCreateFleet(
+                    new List<CapitalShip> { ship },
+                    "other",
+                    out Fleet createdFleet
+                )
+            );
 
             Assert.IsNull(createdFleet);
             Assert.AreSame(sourceFleet, ship.GetParent());
@@ -221,12 +307,18 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void CreateFleet_CompletedShipInTransit_PreservesSourceGraph()
+        public void TryCreateFleet_CompletedShipInTransit_PreservesSourceGraph()
         {
             Fleet sourceFleet = CreateFleet("source", out CapitalShip ship);
             sourceFleet.Movement = TestMovement.Create();
 
-            Fleet createdFleet = _fleetSystem.CreateFleet(new List<CapitalShip> { ship }, _ownerId);
+            Assert.IsFalse(
+                _commands.TryCreateFleet(
+                    new List<CapitalShip> { ship },
+                    _ownerId,
+                    out Fleet createdFleet
+                )
+            );
 
             Assert.IsNull(createdFleet);
             Assert.AreSame(sourceFleet, ship.GetParent());
@@ -234,13 +326,19 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void CreateFleet_ShipUnderConstruction_ChangesDeliveryFleet()
+        public void TryCreateFleet_ShipUnderConstruction_ChangesDeliveryFleet()
         {
             Fleet sourceFleet = CreateFleet("source", out CapitalShip ship);
             sourceFleet.Movement = TestMovement.Create();
             ship.ManufacturingStatus = ManufacturingStatus.Building;
 
-            Fleet createdFleet = _fleetSystem.CreateFleet(new List<CapitalShip> { ship }, _ownerId);
+            Assert.IsTrue(
+                _commands.TryCreateFleet(
+                    new List<CapitalShip> { ship },
+                    _ownerId,
+                    out Fleet createdFleet
+                )
+            );
 
             Assert.IsNotNull(createdFleet);
             Assert.AreSame(createdFleet, ship.GetParent());

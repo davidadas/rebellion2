@@ -24,28 +24,28 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void CanExecute_NullFleetAlongsideReadyFleet_ReturnsFalse()
+        public void CanAssaultPlanet_NullFleetAlongsideReadyFleet_ReturnsFalse()
         {
             GameRoot game = CreateGame();
             (Planet planet, _) = CreatePlanet(game, "p1", "alliance");
             Fleet fleet = AddAssaultFleet(game, planet, "empire", regimentCount: 1);
 
             Assert.IsFalse(
-                new PlanetaryAssaultQueries(game).CanExecute(new[] { null, fleet }, planet)
+                new PlanetaryAssaultQueries(game).CanAssaultPlanet(new[] { null, fleet }, planet)
             );
         }
 
         [Test]
-        public void CanExecute_NullFleetList_ReturnsFalse()
+        public void CanAssaultPlanet_NullFleetList_ReturnsFalse()
         {
             GameRoot game = CreateGame();
             (Planet planet, _) = CreatePlanet(game, "p1", "alliance");
 
-            Assert.IsFalse(new PlanetaryAssaultQueries(game).CanExecute(null, planet));
+            Assert.IsFalse(new PlanetaryAssaultQueries(game).CanAssaultPlanet(null, planet));
         }
 
         [Test]
-        public void CanExecute_TwoReadyAndSixMovingRegiments_UsesReadyRegiments()
+        public void CanAssaultPlanet_TwoReadyAndSixMovingRegiments_UsesReadyRegiments()
         {
             GameRoot game = CreateGame();
             (Planet planet, _) = CreatePlanet(game, "p1", "alliance", energy: 10);
@@ -59,11 +59,11 @@ namespace Rebellion.Tests.Gameplay
                 regiment.Movement = TestMovement.Create();
             PlanetaryAssaultQueries system = new PlanetaryAssaultQueries(game);
 
-            Assert.IsTrue(system.CanExecute(new List<Fleet> { fleet }, planet));
+            Assert.IsTrue(system.CanAssaultPlanet(new List<Fleet> { fleet }, planet));
         }
 
         [Test]
-        public void CanExecute_ShieldedTargetOrNoReadyRegiments_ReturnsFalse()
+        public void CanAssaultPlanet_ShieldedTargetOrNoReadyRegiments_ReturnsFalse()
         {
             GameRoot game = CreateGame();
             (Planet planet, _) = CreatePlanet(game, "p1", "alliance", energy: 10);
@@ -72,25 +72,25 @@ namespace Rebellion.Tests.Gameplay
             Fleet fleet = AddAssaultFleet(game, planet, "empire", regimentCount: 1);
             PlanetaryAssaultQueries system = new PlanetaryAssaultQueries(game);
 
-            bool shielded = system.CanExecute(new List<Fleet> { fleet }, planet);
+            bool shielded = system.CanAssaultPlanet(new List<Fleet> { fleet }, planet);
             foreach (Building building in planet.GetAllBuildings())
                 building.ManufacturingStatus = ManufacturingStatus.Building;
             fleet.GetChildren<CapitalShip>()[0].GetChildren<Regiment>()[0].Movement =
                 TestMovement.Create();
-            bool noReadyRegiments = system.CanExecute(new List<Fleet> { fleet }, planet);
+            bool noReadyRegiments = system.CanAssaultPlanet(new List<Fleet> { fleet }, planet);
 
             Assert.IsFalse(shielded);
             Assert.IsFalse(noReadyRegiments);
         }
 
         [Test]
-        public void CanExecute_NeutralPlanetWithReadyRegiment_ReturnsTrue()
+        public void CanAssaultPlanet_NeutralPlanetWithReadyRegiment_ReturnsTrue()
         {
             GameRoot game = CreateGame();
             (Planet planet, _) = CreatePlanet(game, "p1", owner: null, energy: 10);
             Fleet fleet = AddAssaultFleet(game, planet, "empire", regimentCount: 1);
 
-            bool canExecute = new PlanetaryAssaultQueries(game).CanExecute(
+            bool canExecute = new PlanetaryAssaultQueries(game).CanAssaultPlanet(
                 new List<Fleet> { fleet },
                 planet
             );
@@ -99,7 +99,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void CanExecute_OperationalDefendingFleet_ReturnsFalse()
+        public void CanAssaultPlanet_OperationalDefendingFleet_ReturnsFalse()
         {
             GameRoot game = CreateGame();
             (Planet planet, _) = CreatePlanet(game, "p1", "alliance");
@@ -107,13 +107,13 @@ namespace Rebellion.Tests.Gameplay
             AddAssaultFleet(game, planet, "alliance", regimentCount: 0);
 
             Assert.IsFalse(
-                new PlanetaryAssaultQueries(game).CanExecute(new[] { attacker }, planet)
+                new PlanetaryAssaultQueries(game).CanAssaultPlanet(new[] { attacker }, planet)
             );
         }
 
         [TestCase(true)]
         [TestCase(false)]
-        public void CanExecute_UnreadyDefendingFleet_ReturnsTrue(bool defenderMoving)
+        public void CanAssaultPlanet_UnreadyDefendingFleet_ReturnsTrue(bool defenderMoving)
         {
             GameRoot game = CreateGame();
             (Planet planet, _) = CreatePlanet(game, "p1", "alliance");
@@ -125,12 +125,14 @@ namespace Rebellion.Tests.Gameplay
                 defender.GetChildren<CapitalShip>()[0].ManufacturingStatus =
                     ManufacturingStatus.Building;
 
-            Assert.IsTrue(new PlanetaryAssaultQueries(game).CanExecute(new[] { attacker }, planet));
+            Assert.IsTrue(
+                new PlanetaryAssaultQueries(game).CanAssaultPlanet(new[] { attacker }, planet)
+            );
         }
 
         [TestCase(false)]
         [TestCase(true)]
-        public void CanExecute_DestroyedOrFriendlyTarget_ReturnsFalse(bool destroyed)
+        public void CanAssaultPlanet_DestroyedOrFriendlyTarget_ReturnsFalse(bool destroyed)
         {
             GameRoot game = CreateGame();
             (Planet planet, _) = CreatePlanet(game, "p1", destroyed ? "alliance" : "empire");
@@ -138,24 +140,26 @@ namespace Rebellion.Tests.Gameplay
             planet.IsDestroyed = destroyed;
 
             Assert.IsFalse(
-                new PlanetaryAssaultQueries(game).CanExecute(new[] { attacker }, planet)
+                new PlanetaryAssaultQueries(game).CanAssaultPlanet(new[] { attacker }, planet)
             );
         }
 
         [Test]
-        public void CanExecute_UncolonizedOwnedTarget_ReturnsTrue()
+        public void CanAssaultPlanet_UncolonizedOwnedTarget_ReturnsTrue()
         {
             GameRoot game = CreateGame();
             (Planet planet, _) = CreatePlanet(game, "p1", "alliance");
             planet.IsColonized = false;
             Fleet attacker = AddAssaultFleet(game, planet, "empire", regimentCount: 1);
 
-            Assert.IsTrue(new PlanetaryAssaultQueries(game).CanExecute(new[] { attacker }, planet));
+            Assert.IsTrue(
+                new PlanetaryAssaultQueries(game).CanAssaultPlanet(new[] { attacker }, planet)
+            );
         }
 
         [TestCase(false, false)]
         [TestCase(true, true)]
-        public void CanExecute_NeutralTarget_RequiresPopulation(bool populated, bool expected)
+        public void CanAssaultPlanet_NeutralTarget_RequiresPopulation(bool populated, bool expected)
         {
             GameRoot game = CreateGame();
             (Planet planet, _) = CreatePlanet(game, "p1", owner: null);
@@ -164,12 +168,12 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.AreEqual(
                 expected,
-                new PlanetaryAssaultQueries(game).CanExecute(new[] { attacker }, planet)
+                new PlanetaryAssaultQueries(game).CanAssaultPlanet(new[] { attacker }, planet)
             );
         }
 
         [Test]
-        public void CanExecute_DefenderStartsAndCancelsMovement_UsesCurrentBlockadeState()
+        public void CanAssaultPlanet_DefenderStartsAndCancelsMovement_UsesCurrentBlockadeState()
         {
             GameRoot game = CreateGame();
             (Planet planet, _) = CreatePlanet(game, "p1", "alliance");
@@ -177,11 +181,11 @@ namespace Rebellion.Tests.Gameplay
             Fleet defender = AddAssaultFleet(game, planet, "alliance", regimentCount: 0);
             PlanetaryAssaultQueries queries = new PlanetaryAssaultQueries(game);
 
-            Assert.IsFalse(queries.CanExecute(new[] { attacker }, planet));
+            Assert.IsFalse(queries.CanAssaultPlanet(new[] { attacker }, planet));
             defender.Movement = TestMovement.Create();
-            Assert.IsTrue(queries.CanExecute(new[] { attacker }, planet));
+            Assert.IsTrue(queries.CanAssaultPlanet(new[] { attacker }, planet));
             defender.Movement = null;
-            Assert.IsFalse(queries.CanExecute(new[] { attacker }, planet));
+            Assert.IsFalse(queries.CanAssaultPlanet(new[] { attacker }, planet));
         }
 
         /// <summary>

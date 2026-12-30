@@ -30,7 +30,7 @@ namespace Rebellion.Gameplay
         /// <param name="personnel">The personnel or their snapshots.</param>
         /// <param name="ownerInstanceId">The faction authorized to retire the personnel.</param>
         /// <returns>True when every selected person may be retired.</returns>
-        public bool CanRetire(IReadOnlyList<ISceneNode> personnel, string ownerInstanceId)
+        public bool CanRetirePersonnel(IReadOnlyList<ISceneNode> personnel, string ownerInstanceId)
         {
             return TryResolveRetirementSelection(personnel, ownerInstanceId, out _);
         }
@@ -41,7 +41,7 @@ namespace Rebellion.Gameplay
         /// <param name="officer">The officer to inspect.</param>
         /// <param name="rank">The requested command post, or None to resign.</param>
         /// <returns>True when the officer may receive the requested rank.</returns>
-        public static bool CanChangeCommand(Officer officer, OfficerRank rank)
+        public static bool CanChangeOfficerRank(Officer officer, OfficerRank rank)
         {
             ISceneNode commandTarget = GetCommandTarget(officer);
             if (

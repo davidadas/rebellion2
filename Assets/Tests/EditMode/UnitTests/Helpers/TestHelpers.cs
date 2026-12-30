@@ -193,7 +193,7 @@ public sealed class MaximumRNG : IRandomNumberProvider
 
 /// <summary>
 /// Returns a fixed sequence of doubles, then falls back to 0.5.
-/// Replaces MockRNG in SpaceCombatCommandsTests and UprisingResolverTests.
+/// Replaces MockRNG in SpaceCombatCommandsTests and UprisingLifecycleTests.
 /// </summary>
 public class QueueRNG : IRandomNumberProvider
 {
@@ -779,22 +779,26 @@ public static class TestSystems
 {
     private static readonly ConditionalWeakTable<
         MissionCommands,
-        MissionResolver
-    > _missionResolvers = new ConditionalWeakTable<MissionCommands, MissionResolver>();
+        MissionTickProcessor
+    > _missionTicks = new();
+    private static readonly ConditionalWeakTable<
+        MissionCommands,
+        MissionParticipants
+    > _missionParticipants = new ConditionalWeakTable<MissionCommands, MissionParticipants>();
     private static readonly ConditionalWeakTable<
         MissionCommands,
         PersonnelCommands
     > _personnelCommands = new ConditionalWeakTable<MissionCommands, PersonnelCommands>();
 
     /// <summary>
-    /// Creates an uprising resolver with the same movement service used by its captive commands.
+    /// Creates the uprising lifecycle with the same movement service used by its captive commands.
     /// </summary>
     /// <param name="game">The game state shared by the services.</param>
     /// <param name="provider">The test random number provider.</param>
     /// <param name="control">The planetary control commands.</param>
     /// <param name="movement">The existing movement service, when the test uses one.</param>
     /// <returns>The connected uprising resolver.</returns>
-    public static UprisingResolver CreateUprisingResolver(
+    internal static UprisingLifecycle CreateUprisingLifecycle(
         GameRoot game,
         IRandomNumberProvider provider,
         PlanetaryControlCommands control,
@@ -804,16 +808,27 @@ public static class TestSystems
         movement ??= new MovementCommands(
             game,
             new FogOfWarCommands(game),
-            new FleetCommands(game),
             new FogOfWarQueries(game),
             new MovementQueries(game)
         );
-        return new UprisingResolver(
+        GarrisonRules rules = new(game);
+        UprisingResolver resolver = new(game, provider);
+        return new UprisingLifecycle(
             game,
             provider,
             control,
-            new JediCommands(game, provider),
-            new CaptiveCommands(game, provider, movement)
+            rules,
+            new GarrisonWarnings(game, rules),
+            new UprisingTimers(game, provider, rules),
+            resolver,
+            new UprisingIncidents(
+                game,
+                provider,
+                resolver,
+                new JediCommands(game, provider),
+                new CaptiveCommands(game, provider, movement),
+                control
+            )
         );
     }
 
@@ -825,7 +840,7 @@ public static class TestSystems
     /// <param name="movement">The movement system used by mission and control behavior.</param>
     /// <param name="data">The test catalog for scripted units and messages.</param>
     /// <returns>A mission system with all required dependencies.</returns>
-    public static MissionCommands CreateMissionCommands(
+    internal static MissionCommands CreateMissionCommands(
         GameRoot game,
         IRandomNumberProvider provider,
         MovementCommands movement,
@@ -837,7 +852,7 @@ public static class TestSystems
             new PlanetaryControlQueries(game),
             new FogOfWarQueries(game)
         );
-        UprisingResolver uprising = CreateUprisingResolver(game, provider, control, movement);
+        UprisingLifecycle uprising = CreateUprisingLifecycle(game, provider, control, movement);
         return CreateMissionCommands(game, provider, movement, uprising, data);
     }
 
@@ -849,12 +864,12 @@ public static class TestSystems
     /// <param name="movement">The movement system used by mission behavior.</param>
     /// <param name="uprising">The uprising resolver shared with mission resolution.</param>
     /// <param name="data">The test catalog for scripted units and messages.</param>
-    /// <returns>A mission system paired with its lifecycle resolver.</returns>
-    public static MissionCommands CreateMissionCommands(
+    /// <returns>A mission system paired with its participant service.</returns>
+    internal static MissionCommands CreateMissionCommands(
         GameRoot game,
         IRandomNumberProvider provider,
         MovementCommands movement,
-        UprisingResolver uprising,
+        UprisingLifecycle uprising,
         GameDataCatalog data = null
     )
     {
@@ -864,23 +879,36 @@ public static class TestSystems
             game,
             new PersonnelQueries(game)
         );
-        GameEventCommands events = null;
+        GameEventProcessor events = null;
         DuelCommands duels = new(
             game,
             provider,
             encounter => events.ProcessTriggeredEvents(new[] { encounter })
         );
-        MissionResolver resolver = new MissionResolver(
+        MissionCasualties casualties = new(game, provider, personnelCommands);
+        MissionTravel travel = new(game, movement, casualties);
+        MissionEncounterResolver encounters = new(
             game,
             provider,
-            movement,
-            uprising,
             queries,
-            duels,
             new MissionBetrayalResolver(game, provider),
-            personnelCommands
+            duels,
+            new JediCommands(game, provider),
+            travel,
+            casualties
         );
-        events = new GameEventCommands(
+        MissionCommands commands = new(
+            game,
+            provider,
+            queries,
+            personnelCommands,
+            uprising,
+            encounters,
+            travel,
+            casualties
+        );
+        MissionParticipants participants = new(game, movement, commands, travel);
+        events = new GameEventProcessor(
             game,
             provider,
             new GameActionCommands(
@@ -901,25 +929,39 @@ public static class TestSystems
                 ),
                 duels,
                 new MessageCommands(game, new MessageFactory(data.MessageDefinitions)),
-                resolver,
+                participants,
                 new BlockadeTransitionResolver(game)
             )
         );
-        MissionCommands commands = new MissionCommands(game, queries, resolver, personnelCommands);
-        _missionResolvers.Add(commands, resolver);
+        _missionParticipants.Add(commands, participants);
+        _missionTicks.Add(commands, new MissionTickProcessor(commands, participants, encounters));
         _personnelCommands.Add(commands, personnelCommands);
         return commands;
     }
 
     /// <summary>
-    /// Gets the lifecycle resolver paired with test mission commands.
+    /// Gets the tick processor sharing these mission commands and their campaign services.
     /// </summary>
     /// <param name="commands">The mission commands created by this helper.</param>
-    /// <returns>The paired lifecycle resolver.</returns>
-    internal static MissionResolver GetMissionResolver(MissionCommands commands)
+    /// <returns>The paired tick processor.</returns>
+    internal static MissionTickProcessor GetMissionTicks(MissionCommands commands)
     {
-        return _missionResolvers.TryGetValue(commands, out MissionResolver resolver)
-            ? resolver
+        return _missionTicks.TryGetValue(commands, out MissionTickProcessor ticks)
+            ? ticks
+            : throw new InvalidOperationException(
+                "Mission commands were not created by TestSystems."
+            );
+    }
+
+    /// <summary>
+    /// Gets the participant service paired with test mission commands.
+    /// </summary>
+    /// <param name="commands">The mission commands created by this helper.</param>
+    /// <returns>The paired participant service.</returns>
+    internal static MissionParticipants GetMissionParticipants(MissionCommands commands)
+    {
+        return _missionParticipants.TryGetValue(commands, out MissionParticipants participants)
+            ? participants
             : throw new InvalidOperationException(
                 "Mission commands were not created by TestSystems."
             );
@@ -953,9 +995,7 @@ public static class MissionTickTestExtensions
     /// <returns>The mission results produced during the tick.</returns>
     public static List<GameResult> ProcessMissionTick(this MissionCommands commands, GameRoot game)
     {
-        return new MissionTickProcessor(TestSystems.GetMissionResolver(commands))
-            .ProcessTick(game)
-            .ToList();
+        return TestSystems.GetMissionTicks(commands).ProcessTick(game).ToList();
     }
 }
 

@@ -273,7 +273,7 @@ namespace Rebellion.Tests.Gameplay
                 results => startCount += results.Count
             );
             Assert.IsTrue(
-                commands.InitiateMission(
+                commands.TryInitiateMission(
                     new MissionContext
                     {
                         Game = _game,
@@ -522,7 +522,7 @@ namespace Rebellion.Tests.Gameplay
             Officer officer = EntityFactory.CreateOfficer("COMMANDING_OFFICER", "FNALL1");
             officer.CurrentRank = OfficerRank.Commander;
             _game.AttachNode(officer, origin);
-            _session.GameEventCommands.InstallDefinitions(
+            _session.GameEventProcessor.InstallDefinitions(
                 new[]
                 {
                     new GameEvent
@@ -1332,7 +1332,7 @@ namespace Rebellion.Tests.Gameplay
             Fleet fleet = AttachOperationalFleet(origin, allianceId, "TRANSIENT_FLEET");
             MovementCommands movement = _session.GetService<MovementCommands>();
             Assert.IsTrue(
-                movement.TrySetFleetWaypointRoute(
+                movement.TrySetFleetWaypoints(
                     new ISceneNode[] { fleet },
                     new[] { blockadedPlanet.InstanceID, nextPlanet.InstanceID },
                     allianceId

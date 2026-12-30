@@ -51,7 +51,7 @@ namespace Rebellion.AI.Proposals
                 return;
 
             CapitalShip[] stations = Fleet.GetChildren<CapitalShip>().Where(IsStationary).ToArray();
-            Fleet separated = new FleetCommands(context.Game).CreateFleet(
+            Fleet separated = new FleetComposition(context.Game).CreateFleet(
                 stations,
                 context.Faction.InstanceID
             );

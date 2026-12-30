@@ -97,7 +97,6 @@ namespace Rebellion.Tests.Gameplay
             return new MovementCommands(
                 game,
                 new FogOfWarCommands(game),
-                new FleetCommands(game),
                 new FogOfWarQueries(game),
                 new MovementQueries(game)
             );
@@ -117,7 +116,6 @@ namespace Rebellion.Tests.Gameplay
             MovementCommands movement = new MovementCommands(
                 game,
                 fogOfWar,
-                new FleetCommands(game),
                 new FogOfWarQueries(game),
                 new MovementQueries(game)
             );

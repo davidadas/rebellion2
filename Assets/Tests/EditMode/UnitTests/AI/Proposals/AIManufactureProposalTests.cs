@@ -1301,7 +1301,7 @@ namespace Rebellion.Tests.AI.Proposals
             AITurnContext context = AITestSceneBuilder.CreateContext(game, faction);
             if (initiallyEmpty)
                 Assert.IsTrue(
-                    context.Manufacturing.CancelManufacturing(original, faction.InstanceID)
+                    context.Manufacturing.TryCancelManufacturing(original, faction.InstanceID)
                 );
             Building requested = AITestSceneBuilder.CreateBuildingTemplate(
                 "training",
@@ -1328,7 +1328,7 @@ namespace Rebellion.Tests.AI.Proposals
             Assert.IsTrue(proposal.CanSelect(context));
             if (!initiallyEmpty)
                 Assert.IsTrue(
-                    context.Manufacturing.CancelManufacturing(original, faction.InstanceID)
+                    context.Manufacturing.TryCancelManufacturing(original, faction.InstanceID)
                 );
             Building unexpected = matchingType
                 ? (Building)original.CreateCopy()
@@ -1385,7 +1385,7 @@ namespace Rebellion.Tests.AI.Proposals
         {
             var (game, faction, producer, destination, shield) = CreateDefenseConstructionScene();
             AITurnContext context = AITestSceneBuilder.CreateContext(game, faction);
-            Assert.IsTrue(context.Manufacturing.CancelManufacturing(shield, faction.InstanceID));
+            Assert.IsTrue(context.Manufacturing.TryCancelManufacturing(shield, faction.InstanceID));
             destination.EnergyCapacity = 3;
             AIManufactureProposal proposal = new AIManufactureProposal(
                 new AIProductionDemand(

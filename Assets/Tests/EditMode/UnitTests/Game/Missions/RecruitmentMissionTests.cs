@@ -107,7 +107,6 @@ namespace Rebellion.Tests.Game.Missions
             MovementCommands movement = new MovementCommands(
                 game,
                 fog,
-                new FleetCommands(game),
                 new FogOfWarQueries(game),
                 new MovementQueries(game)
             );

@@ -318,19 +318,16 @@ public static partial class HeadlessSimulationRunner
     )
     {
         Faction faction = game.GetFactionByOwnerInstanceID(summary.FactionId);
-        FleetCommands fleetSystem = new FleetCommands(game);
         FogOfWarQueries fogOfWarQueries = new FogOfWarQueries(game);
         FogOfWarCommands fogOfWar = new FogOfWarCommands(game);
         MovementCommands movement = new MovementCommands(
             game,
             fogOfWar,
-            fleetSystem,
             fogOfWarQueries,
             new MovementQueries(game)
         );
         ManufacturingCommands manufacturing = new ManufacturingCommands(
             game,
-            fleetSystem,
             new ManufacturingQueries(game)
         );
         GalaxyMap factionView = fogOfWarQueries.BuildFactionView(faction);

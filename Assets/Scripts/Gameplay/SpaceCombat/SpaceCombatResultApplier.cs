@@ -234,7 +234,7 @@ namespace Rebellion.Gameplay
                     .ToList();
                 if (escapingShips.Count != fleet.GetChildren<CapitalShip>().Count)
                     fleet =
-                        new FleetCommands(_game).CreateFleet(
+                        new FleetComposition(_game).CreateFleet(
                             escapingShips,
                             fleet.GetOwnerInstanceID()
                         )

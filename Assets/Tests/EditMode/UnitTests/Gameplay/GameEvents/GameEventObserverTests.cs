@@ -17,7 +17,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
     public sealed class GameEventObserverTests
     {
         [Test]
-        public void Constructor_NullCommands_ThrowsArgumentNullException()
+        public void Constructor_NullEvents_ThrowsArgumentNullException()
         {
             Assert.Throws<ArgumentNullException>(() => new GameEventObserver(null, null));
         }
@@ -27,7 +27,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
         {
             GameRoot game = TestGame.Create(TestConfig.Create());
             var random = new FixedRNG();
-            GameEventCommands commands = new GameEventCommands(
+            GameEventProcessor commands = new GameEventProcessor(
                 game,
                 random,
                 new GameActionCommands(game, random)
@@ -43,7 +43,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             var eventRandom = new FixedRNG();
             GameEventObserver observer = CreateObserver(
                 game,
-                new GameEventCommands(game, eventRandom, new GameActionCommands(game, eventRandom))
+                new GameEventProcessor(game, eventRandom, new GameActionCommands(game, eventRandom))
             );
 
             Assert.Throws<ArgumentNullException>(() => observer.Connect(null));
@@ -56,7 +56,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             var eventRandom = new FixedRNG();
             GameEventObserver observer = CreateObserver(
                 game,
-                new GameEventCommands(game, eventRandom, new GameActionCommands(game, eventRandom))
+                new GameEventProcessor(game, eventRandom, new GameActionCommands(game, eventRandom))
             );
             observer.Connect(new GameResultBus());
 
@@ -72,7 +72,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             var eventRandom = new FixedRNG();
             GameEventObserver observer = CreateObserver(
                 game,
-                new GameEventCommands(game, eventRandom, new GameActionCommands(game, eventRandom))
+                new GameEventProcessor(game, eventRandom, new GameActionCommands(game, eventRandom))
             );
             GameResultBus results = new();
             observer.Connect(results);
@@ -102,7 +102,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             GameEvent gameEvent = CreateScopedEvent();
             game.GetEventPool().Add(gameEvent);
             var eventRandom = new FixedRNG();
-            GameEventCommands commands = new(
+            GameEventProcessor commands = new(
                 game,
                 eventRandom,
                 new GameActionCommands(game, eventRandom)
@@ -158,7 +158,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             GameEvent gameEvent = CreateScopedEvent();
             game.GetEventPool().Add(gameEvent);
             var eventRandom = new FixedRNG();
-            GameEventCommands commands = new(
+            GameEventProcessor commands = new(
                 game,
                 eventRandom,
                 new GameActionCommands(game, eventRandom)
@@ -213,7 +213,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             };
             game.GetEventPool().Add(gameEvent);
             SequenceRNG eventRandom = new SequenceRNG(intValues: new[] { 40, 70, 90 });
-            GameEventCommands commands = new(
+            GameEventProcessor commands = new(
                 game,
                 eventRandom,
                 new GameActionCommands(game, eventRandom)
@@ -285,7 +285,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             var eventRandom = new FixedRNG();
             GameEventObserver observer = CreateObserver(
                 game,
-                new GameEventCommands(game, eventRandom, new GameActionCommands(game, eventRandom))
+                new GameEventProcessor(game, eventRandom, new GameActionCommands(game, eventRandom))
             );
             GameResultBus results = new();
             observer.Connect(results);
@@ -323,7 +323,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             );
             game.GetEventPool().Add(gameEvent);
             var random = new FixedRNG();
-            GameEventCommands commands = new(game, random, new GameActionCommands(game, random));
+            GameEventProcessor commands = new(game, random, new GameActionCommands(game, random));
             GameEventObserver observer = CreateObserver(game, commands);
             commands.ProcessScheduledEvents(game.GetEventPool());
             GameEventState completed = game
@@ -379,7 +379,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 random,
                 planetaryControlCommands: ownership
             );
-            GameEventCommands commands = new GameEventCommands(game, random, actions);
+            GameEventProcessor commands = new GameEventProcessor(game, random, actions);
             using GameEventObserver observer = new GameEventObserver(commands, ownership);
             GameResultBus results = new GameResultBus();
             observer.Connect(results);
@@ -438,7 +438,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             game.AttachNode(planet, sector);
             PlanetaryControlCommands ownership = CreateOwnershipCommands(game);
             var random = new FixedRNG();
-            GameEventCommands commands = new GameEventCommands(
+            GameEventProcessor commands = new GameEventProcessor(
                 game,
                 random,
                 new GameActionCommands(game, random)
@@ -450,7 +450,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             game.GetEventPool().Add(scoped);
             game.CurrentTick = 100;
 
-            PlanetOwnershipChangedResult change = ownership.TransferPlanet(planet, faction);
+            PlanetOwnershipChangedResult change = ownership.ApplyPlanetTransfer(planet, faction);
             GameEventState state = game.EventRuntime.GetState(scoped.InstanceID).ScopedStates[
                 planet.InstanceID
             ];
@@ -482,7 +482,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             game.AttachNode(planet, sector);
             PlanetaryControlCommands ownership = CreateOwnershipCommands(game);
             var random = new FixedRNG();
-            GameEventCommands commands = new GameEventCommands(
+            GameEventProcessor commands = new GameEventProcessor(
                 game,
                 random,
                 new GameActionCommands(game, random)
@@ -495,9 +495,9 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             game.CurrentTick = 100;
             commands.ProcessScheduledEvents(game.GetEventPool());
             game.CurrentTick = 110;
-            PlanetOwnershipChangedResult departure = ownership.ClearPlanetOwnership(planet);
+            PlanetOwnershipChangedResult departure = ownership.ApplyPlanetRelease(planet);
             game.CurrentTick = 120;
-            PlanetOwnershipChangedResult arrival = ownership.TransferPlanet(planet, faction);
+            PlanetOwnershipChangedResult arrival = ownership.ApplyPlanetTransfer(planet, faction);
             GameEventState state = game.EventRuntime.GetState(scoped.InstanceID).ScopedStates[
                 planet.InstanceID
             ];
@@ -525,7 +525,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             game.AttachNode(planet, sector);
             PlanetaryControlCommands ownership = CreateOwnershipCommands(game);
             var random = new FixedRNG();
-            GameEventCommands commands = new GameEventCommands(
+            GameEventProcessor commands = new GameEventProcessor(
                 game,
                 random,
                 new GameActionCommands(game, random)
@@ -536,7 +536,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             game.GetEventPool().Add(scoped);
             observer.Dispose();
 
-            ownership.TransferPlanet(planet, faction);
+            ownership.ApplyPlanetTransfer(planet, faction);
 
             Assert.IsEmpty(game.EventRuntime.GetState(scoped.InstanceID).ScopedStates);
         }
@@ -549,7 +549,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
         /// <returns>The event observer.</returns>
         private static GameEventObserver CreateObserver(
             GameRoot game,
-            GameEventCommands commands
+            GameEventProcessor commands
         ) => new GameEventObserver(commands, CreateOwnershipCommands(game));
 
         /// <summary>

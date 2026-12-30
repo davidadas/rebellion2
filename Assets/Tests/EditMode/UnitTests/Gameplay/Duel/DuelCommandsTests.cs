@@ -17,8 +17,9 @@ namespace Rebellion.Tests.Gameplay
     [TestFixture]
     public sealed class DuelCommandsTests
     {
-        [Test]
-        public void Resolve_AuthoredCompletionEffect_AppliesOnceBeforeReturning()
+        [TestCase(true)]
+        [TestCase(false)]
+        public void Resolve_AuthoredCompletionEffect_AppliesOnceBeforeReturning(bool immediate)
         {
             GameRoot game = TestGame.Create(TestConfig.Create());
             game.GetFactions().Add(new Faction { InstanceID = "rebels" });
@@ -47,7 +48,7 @@ namespace Rebellion.Tests.Gameplay
                     }
                 );
             FixedRandomProvider random = new FixedRandomProvider(new[] { 0.99 });
-            GameEventCommands events = new GameEventCommands(
+            GameEventProcessor events = new GameEventProcessor(
                 game,
                 random,
                 new GameActionCommands(game, random)
@@ -58,7 +59,20 @@ namespace Rebellion.Tests.Gameplay
                 encounter => events.ProcessTriggeredEvents(new[] { encounter })
             );
 
-            List<GameResult> results = commands.Resolve(first, second);
+            List<GameResult> results = new();
+            commands.ResultsProduced += results.AddRange;
+            if (immediate)
+            {
+                Assert.IsFalse(commands.TryResolveDuel(first, first));
+                Assert.IsEmpty(results);
+                Assert.IsTrue(commands.TryResolveDuel(first, second));
+            }
+            else
+            {
+                List<GameResult> batch = commands.Resolve(first, second);
+                Assert.IsEmpty(results);
+                results.AddRange(batch);
+            }
 
             Assert.AreEqual(13, first.ForceValue);
             Assert.AreEqual(1, game.EventRuntime.GetState("completion").ActivationCount);

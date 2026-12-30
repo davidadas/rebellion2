@@ -31,7 +31,7 @@ namespace Rebellion.Gameplay
         /// <param name="targetPlanet">Planet being targeted.</param>
         /// <param name="type">Bombardment mode being requested.</param>
         /// <returns>True when every fleet is stationary, colocated, and owned by one faction.</returns>
-        public bool CanExecute(
+        public bool CanBombardPlanet(
             IReadOnlyList<Fleet> fleets,
             Planet targetPlanet,
             BombardmentType type
@@ -345,7 +345,7 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="planet">Planet to inspect.</param>
         /// <returns>True when an active planetary defense facility remains.</returns>
-        internal static bool HasActiveDefenseFacilities(Planet planet)
+        public static bool HasActiveDefenseFacilities(Planet planet)
         {
             return planet
                     ?.GetAllBuildings()

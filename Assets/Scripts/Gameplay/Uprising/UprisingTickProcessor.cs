@@ -11,15 +11,15 @@ namespace Rebellion.Gameplay
     /// </summary>
     internal sealed class UprisingTickProcessor : ITickProcessor
     {
-        private readonly UprisingResolver _resolver;
+        private readonly UprisingLifecycle _lifecycle;
 
         /// <summary>
         /// Creates uprising tick processing.
         /// </summary>
-        /// <param name="resolver">The uprising lifecycle resolver and garrison state.</param>
-        public UprisingTickProcessor(UprisingResolver resolver)
+        /// <param name="lifecycle">The uprising lifecycle and garrison state.</param>
+        public UprisingTickProcessor(UprisingLifecycle lifecycle)
         {
-            _resolver = resolver ?? throw new ArgumentNullException(nameof(resolver));
+            _lifecycle = lifecycle ?? throw new ArgumentNullException(nameof(lifecycle));
         }
 
         /// <summary>
@@ -31,7 +31,7 @@ namespace Rebellion.Gameplay
         {
             List<GameResult> results = new List<GameResult>();
             foreach (Planet planet in game.GetSceneNodesByType<Planet>())
-                _resolver.ProcessPlanet(planet, results);
+                _lifecycle.ProcessPlanet(planet, results);
 
             return results;
         }

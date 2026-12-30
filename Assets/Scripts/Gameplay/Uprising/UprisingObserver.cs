@@ -9,18 +9,18 @@ namespace Rebellion.Gameplay
     /// <summary>
     /// Routes garrison changes to uprising reconciliation in incoming planet order.
     /// </summary>
-    public sealed class UprisingObserver : IResultObserver, IDisposable
+    internal sealed class UprisingObserver : IResultObserver, IDisposable
     {
-        private readonly UprisingResolver _resolver;
+        private readonly UprisingLifecycle _lifecycle;
         private IDisposable _subscription;
 
         /// <summary>
         /// Creates the uprising garrison listener.
         /// </summary>
-        /// <param name="resolver">The uprising lifecycle resolver for this game.</param>
-        public UprisingObserver(UprisingResolver resolver)
+        /// <param name="lifecycle">The uprising lifecycle for this game.</param>
+        public UprisingObserver(UprisingLifecycle lifecycle)
         {
-            _resolver = resolver ?? throw new ArgumentNullException(nameof(resolver));
+            _lifecycle = lifecycle ?? throw new ArgumentNullException(nameof(lifecycle));
         }
 
         /// <summary>
@@ -57,7 +57,7 @@ namespace Rebellion.Gameplay
                 .Where(planet => planet != null)
                 .Distinct();
             foreach (Planet planet in affectedPlanets)
-                uprisingResults.AddRange(_resolver.ReconcileGarrison(planet));
+                uprisingResults.AddRange(_lifecycle.ReconcileGarrison(planet));
 
             return uprisingResults;
         }

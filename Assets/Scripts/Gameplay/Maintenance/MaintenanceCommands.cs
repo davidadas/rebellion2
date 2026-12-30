@@ -17,12 +17,12 @@ namespace Rebellion.Gameplay
     /// When a faction's committed maintenance cost exceeds its resource-facility capacity,
     /// each timer pulse selects a unit for scrapping once it is present at its destination.
     /// </summary>
-    public class MaintenanceCommands
+    public class MaintenanceCommands : IImmediateResultSource
     {
         private readonly GameRoot _game;
         private readonly IRandomNumberProvider _provider;
         private readonly BlockadeTransitionResolver _blockadeTransitionResolver;
-        private readonly FleetCommands _fleetSystem;
+        private readonly FleetComposition _fleets;
 
         /// <summary>
         /// Raised after an immediate scrap command produces results.
@@ -35,19 +35,17 @@ namespace Rebellion.Gameplay
         /// <param name="game">The game instance.</param>
         /// <param name="provider">Random number provider for scrap target selection.</param>
         /// <param name="blockadeTransitionResolver">Resolves blockade changes after fleet scrapping.</param>
-        /// <param name="fleetSystem">Owns fleet cleanup after ship scrapping.</param>
         public MaintenanceCommands(
             GameRoot game,
             IRandomNumberProvider provider,
-            BlockadeTransitionResolver blockadeTransitionResolver = null,
-            FleetCommands fleetSystem = null
+            BlockadeTransitionResolver blockadeTransitionResolver = null
         )
         {
             _game = game ?? throw new ArgumentNullException(nameof(game));
             _provider = provider;
             _blockadeTransitionResolver =
                 blockadeTransitionResolver ?? new BlockadeTransitionResolver(game);
-            _fleetSystem = fleetSystem ?? new FleetCommands(game);
+            _fleets = new FleetComposition(game);
         }
 
         /// <summary>
@@ -56,7 +54,7 @@ namespace Rebellion.Gameplay
         /// <param name="items">The units or fleets selected for scrapping.</param>
         /// <param name="ownerInstanceId">The faction authorized to scrap the selection.</param>
         /// <returns>True when every selected item was scrapped.</returns>
-        public bool TryScrap(IReadOnlyList<ISceneNode> items, string ownerInstanceId)
+        public bool TryScrapUnits(IReadOnlyList<ISceneNode> items, string ownerInstanceId)
         {
             if (items == null || items.Count == 0 || string.IsNullOrEmpty(ownerInstanceId))
                 return false;
@@ -108,7 +106,7 @@ namespace Rebellion.Gameplay
                     liveItems.Add(liveItem);
             }
 
-            _fleetSystem.RerouteIncomingShips(liveFleets);
+            _fleets.RerouteIncomingShips(liveFleets);
             List<GameResult> results = new List<GameResult>();
             foreach (IManufacturable item in liveItems)
             {
@@ -124,7 +122,7 @@ namespace Rebellion.Gameplay
             }
 
             foreach (Fleet fleet in liveFleets)
-                _fleetSystem.RemoveEmptyFleet(fleet);
+                _fleets.RemoveEmptyFleet(fleet);
 
             ResultsProduced?.Invoke(results);
             return true;
@@ -361,7 +359,7 @@ namespace Rebellion.Gameplay
             Fleet parentFleet = item is CapitalShip ? node?.GetParent() as Fleet : null;
             RefundScrapMaterials(item);
             _game.DeleteNode(node);
-            _fleetSystem.RemoveEmptyFleet(parentFleet);
+            _fleets.RemoveEmptyFleet(parentFleet);
             if (wasBlockaded.HasValue)
             {
                 BlockadeChangedResult blockade = _blockadeTransitionResolver.Resolve(

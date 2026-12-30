@@ -122,7 +122,7 @@ namespace Rebellion.AI.Proposals
                     );
                     if (
                         resources.Count == 0
-                        || !context.Maintenance.TryScrap(
+                        || !context.Maintenance.TryScrapUnits(
                             new IManufacturable[] { resources[0] },
                             context.Faction.InstanceID
                         )
@@ -144,7 +144,7 @@ namespace Rebellion.AI.Proposals
                 .Cast<IManufacturable>()
                 .ToList();
             if (completed.Count > 0)
-                context.Maintenance.TryScrap(completed, context.Faction.InstanceID);
+                context.Maintenance.TryScrapUnits(completed, context.Faction.InstanceID);
 
             context.Manufacturing.CancelManufacturingOrders(
                 _surplus

@@ -275,7 +275,7 @@ public sealed class StrategyWindowCommandController
         if (
             services
                 .GetService<MovementQueries>()
-                ?.CanSetFleetWaypointRoute(source.Items, proposedWaypoints, GetPlayerFactionID())
+                ?.CanSetFleetWaypoints(source.Items, proposedWaypoints, GetPlayerFactionID())
             != true
         )
             return false;
@@ -501,8 +501,9 @@ public sealed class StrategyWindowCommandController
     /// <returns>True when every selected person may be retired.</returns>
     public bool CanRetire(IReadOnlyList<ISceneNode> items)
     {
-        return services.GetService<PersonnelQueries>()?.CanRetire(items, GetPlayerFactionID())
-            == true;
+        return services
+                .GetService<PersonnelQueries>()
+                ?.CanRetirePersonnel(items, GetPlayerFactionID()) == true;
     }
 
     /// <summary>

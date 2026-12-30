@@ -208,7 +208,7 @@ namespace Rebellion.AI
         /// <param name="faction">The faction to process.</param>
         /// <param name="factionView">The faction-visible galaxy state for this turn.</param>
         /// <returns>Game results emitted by this AI turn.</returns>
-        internal List<GameResult> ProcessFaction(Faction faction, GalaxyMap factionView)
+        internal List<GameResult> ProcessFactionTurn(Faction faction, GalaxyMap factionView)
         {
             List<GameResult> results = new List<GameResult>();
             foreach (object _ in ProcessFactionIncrementally(faction, factionView, results)) { }

@@ -436,7 +436,7 @@ namespace Rebellion.Gameplay
         /// <param name="fleets">The fleets attempting to retreat.</param>
         /// <param name="opponents">The opposing fleets.</param>
         /// <returns>True when an active opposing ship blocks withdrawal.</returns>
-        internal static bool IsRetreatBlockedByGravityWell(
+        public static bool IsRetreatBlockedByGravityWell(
             IReadOnlyList<Fleet> fleets,
             IReadOnlyList<Fleet> opponents
         )
@@ -453,7 +453,7 @@ namespace Rebellion.Gameplay
         /// <param name="planet">The planet where withdrawal would begin.</param>
         /// <param name="opponents">The opposing fleets.</param>
         /// <returns>True when an active opposing ship blocks withdrawal.</returns>
-        internal static bool IsRetreatBlockedByGravityWell(
+        public static bool IsRetreatBlockedByGravityWell(
             Planet planet,
             IReadOnlyList<Fleet> opponents
         )
@@ -546,7 +546,7 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="fleet">Fleet to inspect.</param>
         /// <returns>True when at least one active space unit remains.</returns>
-        internal static bool HasActiveSpaceUnits(Fleet fleet)
+        public static bool HasActiveSpaceUnits(Fleet fleet)
         {
             if (fleet == null)
                 return false;
@@ -639,7 +639,7 @@ namespace Rebellion.Gameplay
         /// True when one of the planet destroyer's owner's generators on the planet lists its
         /// type.
         /// </returns>
-        internal static bool IsPlanetDestroyerShielded(CapitalShip planetDestroyer, Planet planet)
+        public static bool IsPlanetDestroyerShielded(CapitalShip planetDestroyer, Planet planet)
         {
             if (
                 planetDestroyer?.CanDestroyPlanets != true

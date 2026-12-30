@@ -45,7 +45,7 @@ namespace Rebellion.Tests.Gameplay
 
             _planet = CreateOwnedPlanet("PLANET1");
             _game.AttachNode(_planet, _planetSector);
-            SmugglingCommands smuggling = new SmugglingCommands(_game);
+            SmugglingTracker smuggling = new SmugglingTracker(_game);
             _system = new ResourceProductionTickProcessor(smuggling);
         }
 
@@ -76,7 +76,7 @@ namespace Rebellion.Tests.Gameplay
             );
             loaded.SetConfig(_game.Config);
             using GameSession session = new GameSession(loaded, TestGameData.Create(loaded.Config));
-            SmugglingCommands smuggling = new SmugglingCommands(loaded);
+            SmugglingTracker smuggling = new SmugglingTracker(loaded);
             ResourceProductionTickProcessor resumed = new ResourceProductionTickProcessor(
                 smuggling
             );
@@ -112,7 +112,7 @@ namespace Rebellion.Tests.Gameplay
             );
             loaded.SetConfig(_game.Config);
             using GameSession session = new GameSession(loaded, TestGameData.Create(loaded.Config));
-            SmugglingCommands smuggling = new SmugglingCommands(loaded);
+            SmugglingTracker smuggling = new SmugglingTracker(loaded);
             ResourceProductionTickProcessor resumed = new ResourceProductionTickProcessor(
                 smuggling
             );
@@ -298,7 +298,7 @@ namespace Rebellion.Tests.Gameplay
                 { "FACTION1", 15 },
                 { "FACTION2", 85 },
             };
-            SmugglingCommands smuggling = new SmugglingCommands(_game);
+            SmugglingTracker smuggling = new SmugglingTracker(_game);
             _system = new ResourceProductionTickProcessor(smuggling);
             Building mine = AddCompleteBuilding(_planet, BuildingType.Mine, processRate: 1);
             mine.ProductionInputReserved = true;
@@ -387,7 +387,7 @@ namespace Rebellion.Tests.Gameplay
             );
             restored.SetConfig(TestConfig.Create());
             restored.RebuildSceneState();
-            SmugglingCommands restoredSmuggling = new SmugglingCommands(restored);
+            SmugglingTracker restoredSmuggling = new SmugglingTracker(restored);
             ResourceProductionTickProcessor restoredSystem = new ResourceProductionTickProcessor(
                 restoredSmuggling
             );

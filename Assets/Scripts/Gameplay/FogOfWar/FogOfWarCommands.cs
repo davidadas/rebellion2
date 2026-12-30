@@ -42,7 +42,11 @@ namespace Rebellion.Gameplay
         /// <param name="planet">The planet being observed.</param>
         /// <param name="observedAtTick">The tick represented by the observation, or the current tick.</param>
         /// <returns>True when the observation was recorded.</returns>
-        public bool ObservePlanet(Faction faction, Planet planet, int? observedAtTick = null)
+        public bool TryRecordPlanetSnapshot(
+            Faction faction,
+            Planet planet,
+            int? observedAtTick = null
+        )
         {
             Faction liveFaction = FindFaction(faction?.InstanceID);
             Planet livePlanet = string.IsNullOrEmpty(planet?.InstanceID)
@@ -62,8 +66,22 @@ namespace Rebellion.Gameplay
         /// <param name="faction">The registered faction receiving the observations.</param>
         /// <param name="planets">The planets selected by the caller's existing visibility rules.</param>
         /// <param name="observedAtTick">The observation tick, or the current game tick.</param>
+        /// <returns>True when at least one planet was recorded. Unavailable planets are skipped.</returns>
+        public bool TryRecordPlanetSnapshots(
+            Faction faction,
+            IEnumerable<Planet> planets,
+            int? observedAtTick = null
+        ) => RecordVisiblePlanets(faction, planets, observedAtTick);
+
+        /// <summary>
+        /// Records registered planets in source order while sharing one transient observation index.
+        /// </summary>
+        /// <param name="faction">The registered faction receiving the observations.</param>
+        /// <param name="planets">The planets selected by the caller's existing visibility rules.</param>
+        /// <param name="observedAtTick">The observation tick, or the current game tick.</param>
         /// <param name="activeChildren">The optional occupancy lookup for a synchronous visibility refresh.</param>
-        internal void ObservePlanets(
+        /// <returns>True when at least one planet was recorded.</returns>
+        internal bool RecordVisiblePlanets(
             Faction faction,
             IEnumerable<Planet> planets,
             int? observedAtTick = null,
@@ -71,9 +89,9 @@ namespace Rebellion.Gameplay
         )
         {
             if (planets == null)
-                return;
+                return false;
 
-            _recorder.RecordPlanetSnapshots(
+            return _recorder.RecordPlanetSnapshots(
                 ResolvePlanetObservations(faction, planets, observedAtTick),
                 activeChildren
             );
@@ -121,7 +139,7 @@ namespace Rebellion.Gameplay
         /// <param name="planet">The planet whose control changed.</param>
         /// <param name="observedAtTick">The tick represented by the observation, or the current tick.</param>
         /// <returns>True when the observation was recorded.</returns>
-        internal bool ObservePlanetLoss(Faction faction, Planet planet, int? observedAtTick = null)
+        internal bool RecordPlanetLoss(Faction faction, Planet planet, int? observedAtTick = null)
         {
             Faction liveFaction = FindFaction(faction?.InstanceID);
             Planet livePlanet = string.IsNullOrEmpty(planet?.InstanceID)
@@ -141,13 +159,26 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
+        /// Records one selected observation without revealing unrelated units on its planet.
+        /// </summary>
+        /// <param name="faction">The faction receiving the observation.</param>
+        /// <param name="entity">The selected entity, including any observed manifest.</param>
+        /// <param name="observedAtTick">The tick represented by the observation, or the current tick.</param>
+        /// <returns>True when the selected observation was recorded.</returns>
+        public bool TryRecordEntitySnapshot(
+            Faction faction,
+            ISceneNode entity,
+            int? observedAtTick = null
+        ) => TryRecordEntitySnapshots(faction, new[] { entity }, observedAtTick);
+
+        /// <summary>
         /// Records selected registered entities for a registered faction.
         /// </summary>
         /// <param name="faction">The faction receiving the observations.</param>
         /// <param name="entities">The entities being observed.</param>
         /// <param name="observedAtTick">The tick represented by the observations, or the current tick.</param>
-        /// <returns>True when the faction and at least one entity were valid.</returns>
-        public bool ObserveEntities(
+        /// <returns>True when at least one entity was recorded. Unavailable observations are skipped.</returns>
+        public bool TryRecordEntitySnapshots(
             Faction faction,
             IEnumerable<ISceneNode> entities,
             int? observedAtTick = null
@@ -160,13 +191,12 @@ namespace Rebellion.Gameplay
             if (liveFaction == null || observations.Count == 0)
                 return false;
 
-            _recorder.RecordSelectedObservations(
+            return _recorder.RecordSelectedObservations(
                 _game,
                 liveFaction,
                 observations,
                 observedAtTick ?? _game.CurrentTick
             );
-            return true;
         }
 
         /// <summary>
@@ -178,7 +208,7 @@ namespace Rebellion.Gameplay
         /// <param name="includeDescendants">Whether descendants of matching planet children are included.</param>
         /// <param name="observedAtTick">The tick represented by the intelligence, or the current tick.</param>
         /// <returns>True when the faction, planet, and category were valid.</returns>
-        public bool ObservePlanetIntelligence(
+        public bool TryRecordPlanetIntelligence(
             Faction faction,
             Planet planet,
             PlanetIntelligenceCategory category,
@@ -216,8 +246,8 @@ namespace Rebellion.Gameplay
         /// <param name="planet">The planet whose ownership is observed.</param>
         /// <param name="observers">The factions receiving a current ownership observation.</param>
         /// <param name="observedAtTick">The tick represented by the observation, or the current tick.</param>
-        /// <returns>True when the planet belongs to a registered sector.</returns>
-        public bool ObservePlanetOwnership(
+        /// <returns>True when ownership was recorded for at least one faction.</returns>
+        public bool TryRecordPlanetOwnership(
             Planet planet,
             IEnumerable<Faction> observers,
             int? observedAtTick = null
@@ -235,11 +265,13 @@ namespace Rebellion.Gameplay
                     .Where(faction => faction != null)
                     .Select(faction => faction.InstanceID)
             );
+            bool recorded = false;
             foreach (Faction faction in _game.GetFactions())
             {
                 if (!observerIds.Contains(faction.InstanceID))
                     continue;
 
+                recorded = true;
                 _recorder.RecordPlanetOwnershipSnapshot(
                     faction,
                     livePlanet,
@@ -248,7 +280,7 @@ namespace Rebellion.Gameplay
                 );
             }
 
-            return true;
+            return recorded;
         }
 
         /// <summary>
@@ -257,7 +289,7 @@ namespace Rebellion.Gameplay
         /// <param name="faction">The faction whose observations are updated.</param>
         /// <param name="entityId">The registered entity identifier to forget.</param>
         /// <returns>True when the request identified a registered faction and entity.</returns>
-        public bool ForgetEntity(Faction faction, string entityId)
+        public bool TryForgetEntityIntel(Faction faction, string entityId)
         {
             Faction liveFaction = FindFaction(faction?.InstanceID);
             if (liveFaction == null || string.IsNullOrEmpty(entityId))
@@ -274,7 +306,7 @@ namespace Rebellion.Gameplay
         /// <param name="entityId">The registered entity identifier.</param>
         /// <param name="location">The registered planet where the entity is absent.</param>
         /// <returns>True when the faction and planet are registered and the entity identifier is valid.</returns>
-        public bool ForgetEntityAt(Faction faction, string entityId, Planet location)
+        public bool TryForgetEntityIntelAtPlanet(Faction faction, string entityId, Planet location)
         {
             Faction liveFaction = FindFaction(faction?.InstanceID);
             Planet livePlanet = string.IsNullOrEmpty(location?.InstanceID)

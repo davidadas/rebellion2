@@ -15,7 +15,7 @@ namespace Rebellion.Gameplay.Scripting
     /// <summary>
     /// Executes authored game actions and their deferred command requests.
     /// </summary>
-    public sealed class GameActionCommands : IGameActionExecutor
+    public sealed class GameActionCommands : IGameActionExecutor, IImmediateResultSource
     {
         private readonly GameRoot _game;
         private readonly IRandomNumberProvider _provider;
@@ -24,6 +24,11 @@ namespace Rebellion.Gameplay.Scripting
         private readonly ScriptedDuelActions _duelActions;
         private readonly ScriptedCaptureActions _captureActions;
         private readonly ScriptedUnitActions _unitActions;
+
+        /// <summary>
+        /// Raised once for each completed immediate operation that produced results.
+        /// </summary>
+        public event Action<IReadOnlyList<GameResult>> ResultsProduced;
 
         /// <summary>
         /// Creates a new GameActionCommands.
@@ -52,7 +57,7 @@ namespace Rebellion.Gameplay.Scripting
                 planetaryControlCommands,
                 duelCommands,
                 messageCommands,
-                missionResolver: null,
+                missionParticipants: null,
                 blockadeTransitionResolver: null
             ) { }
 
@@ -66,7 +71,7 @@ namespace Rebellion.Gameplay.Scripting
         /// <param name="planetaryControlCommands">The ownership operations.</param>
         /// <param name="duelCommands">The officer encounter operations.</param>
         /// <param name="messageCommands">The authored message delivery operations.</param>
-        /// <param name="missionResolver">The mission lifecycle resolver.</param>
+        /// <param name="missionParticipants">Reconciles participants when a scripted action changes their state.</param>
         /// <param name="blockadeTransitionResolver">Resolves blockade changes after game actions.</param>
         internal GameActionCommands(
             GameRoot game,
@@ -76,7 +81,7 @@ namespace Rebellion.Gameplay.Scripting
             PlanetaryControlCommands planetaryControlCommands,
             DuelCommands duelCommands,
             MessageCommands messageCommands,
-            MissionResolver missionResolver,
+            MissionParticipants missionParticipants,
             BlockadeTransitionResolver blockadeTransitionResolver
         )
         {
@@ -90,14 +95,34 @@ namespace Rebellion.Gameplay.Scripting
             blockadeTransitionResolver ??= new BlockadeTransitionResolver(game);
             _messageCommands = messageCommands;
             _duelActions = new ScriptedDuelActions(duelCommands);
-            _captureActions = new ScriptedCaptureActions(missionResolver, movementCommands);
+            _captureActions = new ScriptedCaptureActions(missionParticipants, movementCommands);
             _unitActions = new ScriptedUnitActions(
                 unitFactory,
                 movementCommands,
                 planetaryControlCommands,
-                missionResolver,
+                missionParticipants,
                 blockadeTransitionResolver
             );
+        }
+
+        /// <summary>
+        /// Runs an authored action sequence and publishes its completed effects together.
+        /// </summary>
+        /// <param name="actions">The ordered actions to run.</param>
+        /// <param name="evaluation">The bindings and source for the sequence.</param>
+        /// <returns>False if the sequence requested a retry before committing.</returns>
+        public bool TryExecuteActions(
+            IEnumerable<GameAction> actions,
+            GameEvaluationContext evaluation
+        )
+        {
+            if (actions == null)
+                return false;
+            GameActionContext context = Prepare(actions, evaluation);
+            List<GameResult> results = Complete(context);
+            if (results.Count > 0)
+                ResultsProduced?.Invoke(results);
+            return !context.RetryRequested;
         }
 
         /// <summary>
@@ -106,7 +131,7 @@ namespace Rebellion.Gameplay.Scripting
         /// <param name="actions">The authored action batch.</param>
         /// <param name="evaluation">Bindings, trigger data, and source attribution for this execution.</param>
         /// <returns>Direct results followed by results from deferred command requests.</returns>
-        public List<GameResult> Execute(
+        internal List<GameResult> Execute(
             IEnumerable<GameAction> actions,
             GameEvaluationContext evaluation
         )
@@ -165,7 +190,7 @@ namespace Rebellion.Gameplay.Scripting
         /// </summary>
         /// <param name="action">The authored gameplay action.</param>
         /// <param name="context">The current script activation.</param>
-        public void Execute(GameAction action, GameActionContext context)
+        void IGameActionExecutor.Execute(GameAction action, GameActionContext context)
         {
             // Results and deferred commands can be discarded. Direct changes must either
             // register an undo step or prevent the activation from being replayed.

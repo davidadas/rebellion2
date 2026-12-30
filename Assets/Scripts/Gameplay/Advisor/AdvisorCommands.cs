@@ -9,9 +9,9 @@ using Rebellion.Game.Units;
 namespace Rebellion.Gameplay
 {
     /// <summary>
-    /// Performs the optional strategic chores delegated to the protocol advisor.
+    /// Controls advisor settings and processes delegated garrison and resource orders.
     /// </summary>
-    public sealed class AdvisorAutomationCommands
+    public sealed class AdvisorCommands
     {
         private const int _automatedOrderQuantity = 1;
 
@@ -19,21 +19,40 @@ namespace Rebellion.Gameplay
         private readonly IReadOnlyList<Building> _buildings;
         private readonly IReadOnlyList<Regiment> _regiments;
         private readonly ManufacturingCommands _manufacturing;
+        private readonly ShipNamingAutomation _naming;
 
         /// <summary>
-        /// Creates the delegated advisor automation commands.
+        /// Creates the advisor commands for one campaign.
         /// </summary>
         /// <param name="game">The active game.</param>
         /// <param name="buildings">Building templates available to the selected content pack.</param>
         /// <param name="regiments">Regiment templates available to the selected content pack.</param>
         /// <param name="manufacturing">The manufacturing commands used to place orders.</param>
-        public AdvisorAutomationCommands(
+        public AdvisorCommands(
             GameRoot game,
             IReadOnlyList<Building> buildings,
             IReadOnlyList<Regiment> regiments,
             ManufacturingCommands manufacturing
         )
+            : this(game, buildings, regiments, manufacturing, new ShipNamingAutomation(game)) { }
+
+        /// <summary>
+        /// Creates the advisor commands for one campaign.
+        /// </summary>
+        /// <param name="game">The active game.</param>
+        /// <param name="buildings">Building templates available to the selected content pack.</param>
+        /// <param name="regiments">Regiment templates available to the selected content pack.</param>
+        /// <param name="manufacturing">The manufacturing commands used to place orders.</param>
+        /// <param name="naming">The campaign's ship naming service.</param>
+        internal AdvisorCommands(
+            GameRoot game,
+            IReadOnlyList<Building> buildings,
+            IReadOnlyList<Regiment> regiments,
+            ManufacturingCommands manufacturing,
+            ShipNamingAutomation naming
+        )
         {
+            _naming = naming ?? throw new ArgumentNullException(nameof(naming));
             _game = game ?? throw new ArgumentNullException(nameof(game));
             _buildings = buildings ?? throw new ArgumentNullException(nameof(buildings));
             _regiments = regiments ?? throw new ArgumentNullException(nameof(regiments));
@@ -42,10 +61,80 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
+        /// Enables or disables automatic regiment orders for garrisons.
+        /// </summary>
+        /// <param name="faction">The faction in this campaign whose setting should change.</param>
+        /// <param name="enabled">The desired setting.</param>
+        public void SetManageGarrisons(Faction faction, bool enabled)
+        {
+            EnsureCampaignFaction(faction);
+            if (faction.ManageGarrisons == enabled)
+                return;
+
+            faction.ManageGarrisons = enabled;
+            if (enabled)
+                ProcessEnabledManagement(faction);
+        }
+
+        /// <summary>
+        /// Enables or disables automatic mine and refinery orders.
+        /// </summary>
+        /// <param name="faction">The faction in this campaign whose setting should change.</param>
+        /// <param name="enabled">The desired setting.</param>
+        public void SetManageProduction(Faction faction, bool enabled)
+        {
+            EnsureCampaignFaction(faction);
+            if (faction.ManageProduction == enabled)
+                return;
+
+            faction.ManageProduction = enabled;
+            if (enabled)
+                ProcessEnabledManagement(faction);
+        }
+
+        /// <summary>
+        /// Enables or disables automatic naming of completed capital ships.
+        /// </summary>
+        /// <param name="faction">The faction in this campaign whose setting should change.</param>
+        /// <param name="enabled">The desired setting.</param>
+        public void SetManageNaming(Faction faction, bool enabled)
+        {
+            EnsureCampaignFaction(faction);
+            if (faction.ManageNaming == enabled)
+                return;
+
+            faction.ManageNaming = enabled;
+            if (enabled)
+                ProcessEnabledManagement(faction);
+        }
+
+        /// <summary>
+        /// Enables or disables counterpart announcements.
+        /// </summary>
+        /// <param name="faction">The faction in this campaign whose setting should change.</param>
+        /// <param name="enabled">The desired setting.</param>
+        public void SetTranslateCounterpart(Faction faction, bool enabled)
+        {
+            EnsureCampaignFaction(faction);
+            faction.TranslateCounterpart = enabled;
+        }
+
+        /// <summary>
+        /// Enables or disables the agent advice preference.
+        /// </summary>
+        /// <param name="faction">The faction in this campaign whose setting should change.</param>
+        /// <param name="enabled">The desired setting.</param>
+        public void SetAgentAdvice(Faction faction, bool enabled)
+        {
+            EnsureCampaignFaction(faction);
+            faction.AgentAdvice = enabled;
+        }
+
+        /// <summary>
         /// Immediately fills idle capacity for one faction's delegated work.
         /// </summary>
         /// <param name="faction">The faction whose current automation choices should run.</param>
-        public void ProcessFaction(Faction faction)
+        public void ProcessAutomatedOrders(Faction faction)
         {
             if (faction == null)
                 throw new ArgumentNullException(nameof(faction));
@@ -59,6 +148,31 @@ namespace Rebellion.Gameplay
 
             if (faction.ManageProduction)
                 FillProductionManufacturingCapacity(faction, controlledPlanets);
+        }
+
+        /// <summary>
+        /// Runs all enabled management options immediately after one is switched on.
+        /// </summary>
+        /// <param name="faction">The faction that just enabled management.</param>
+        private void ProcessEnabledManagement(Faction faction)
+        {
+            ProcessAutomatedOrders(faction);
+            _naming.AssignShipNames(faction);
+        }
+
+        /// <summary>
+        /// Prevents settings from being applied to a snapshot or a different campaign.
+        /// </summary>
+        /// <param name="faction">The faction supplied by the caller.</param>
+        private void EnsureCampaignFaction(Faction faction)
+        {
+            if (faction == null)
+                throw new ArgumentNullException(nameof(faction));
+            if (!_game.GetFactions().Contains(faction))
+                throw new ArgumentException(
+                    "The faction does not belong to this campaign.",
+                    nameof(faction)
+                );
         }
 
         /// <summary>
@@ -98,7 +212,7 @@ namespace Rebellion.Gameplay
             )
                 return false;
 
-            return _manufacturing.QueueOrReplaceProduction(
+            return _manufacturing.TryQueueOrReplaceProduction(
                 producer,
                 template,
                 destination,
@@ -429,7 +543,7 @@ namespace Rebellion.Gameplay
 
             Building template = GetAvailableBuilding(faction, nextType);
             return template != null
-                && _manufacturing.QueueOrReplaceProduction(
+                && _manufacturing.TryQueueOrReplaceProduction(
                     producer,
                     template,
                     destination,

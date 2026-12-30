@@ -173,7 +173,7 @@ namespace Rebellion.AI.Proposals
             List<Fleet> attackingFleets = new List<Fleet> { Fleet };
             bool canBombard =
                 context.Bombardment != null
-                && context.BombardmentQueries?.CanExecute(
+                && context.BombardmentQueries?.CanBombardPlanet(
                     attackingFleets,
                     liveTarget,
                     BombardmentType.Military
@@ -220,7 +220,12 @@ namespace Rebellion.AI.Proposals
                 return;
             }
 
-            context.Bombardment.TryExecute(attackingFleets, liveTarget, BombardmentType.Military);
+            context.Bombardment.TryBombardPlanet(
+                attackingFleets,
+                liveTarget,
+                BombardmentType.Military,
+                out _
+            );
 
             if (!TryCompleteAttackOrder(context, liveTarget))
             {
@@ -330,8 +335,10 @@ namespace Rebellion.AI.Proposals
                     >= context.GetAttackRegimentRequirements(liveTarget, Fleet).Strength
                 && context.Assessment.GetPlanetaryAssaultSuccessPercent(Fleet, liveTarget)
                     >= context.Game.Config.AI.FleetDeployment.MinimumPlanetaryAssaultSuccessPercent
-                && context.PlanetaryAssaultQueries.CanExecute(new List<Fleet> { Fleet }, liveTarget)
-                    == true;
+                && context.PlanetaryAssaultQueries.CanAssaultPlanet(
+                    new List<Fleet> { Fleet },
+                    liveTarget
+                ) == true;
         }
 
         /// <summary>

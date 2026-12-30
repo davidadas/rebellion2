@@ -214,10 +214,10 @@ namespace Rebellion.Gameplay
             _blockadeTransitionResolver = new BlockadeTransitionResolver(_game);
             _messages = new MessageTickProcessor();
             _advisorAutomation = new AdvisorAutomationTickProcessor(
-                services.GetService<AdvisorAutomationCommands>()
+                services.GetService<AdvisorCommands>()
             );
-            SmugglingCommands smugglingCommands = services.GetService<SmugglingCommands>();
-            _resourceProduction = new ResourceProductionTickProcessor(smugglingCommands);
+            SmugglingTracker smugglingTracker = services.GetService<SmugglingTracker>();
+            _resourceProduction = new ResourceProductionTickProcessor(smugglingTracker);
             _manufacturingCommands = services.GetService<ManufacturingCommands>();
             _manufacturing = new ManufacturingTickProcessor(
                 _manufacturingCommands,
@@ -228,15 +228,19 @@ namespace Rebellion.Gameplay
             _captive = new CaptiveTickProcessor(services.GetService<CaptiveCommands>());
             _movement = new MovementTickProcessor(_movementCommands);
             _spaceCombat = new SpaceCombatTickProcessor(_spaceCombatCommands);
-            _missions = new MissionTickProcessor(services.GetService<MissionResolver>());
-            _gameEvents = new GameEventTickProcessor(services.GetService<GameEventCommands>());
+            _missions = new MissionTickProcessor(
+                services.GetService<MissionCommands>(),
+                services.GetService<MissionParticipants>(),
+                services.GetService<MissionEncounterResolver>()
+            );
+            _gameEvents = new GameEventTickProcessor(services.GetService<GameEventProcessor>());
             _naming = new NamingTickProcessor(services.GetService<ShipNamingAutomation>());
             _aiDirector = services.GetService<AIDirector>();
             _planetaryControl = new PlanetaryControlTickProcessor(
                 services.GetService<PlanetaryControlCommands>()
             );
             _planetaryControlObserver = services.GetService<PlanetaryControlObserver>();
-            _uprising = new UprisingTickProcessor(services.GetService<UprisingResolver>());
+            _uprising = new UprisingTickProcessor(services.GetService<UprisingLifecycle>());
             _jedi = new JediTickProcessor(services.GetService<JediCommands>());
         }
 

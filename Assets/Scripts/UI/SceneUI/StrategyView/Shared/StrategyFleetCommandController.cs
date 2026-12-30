@@ -81,12 +81,14 @@ public sealed class StrategyFleetCommandController
             return false;
 
         if (action.TryGetBombardmentType(out BombardmentType type))
-            return services.GetService<BombardmentQueries>()?.CanExecute(fleets, targetPlanet, type)
-                == true;
+            return services
+                    .GetService<BombardmentQueries>()
+                    ?.CanBombardPlanet(fleets, targetPlanet, type) == true;
 
         return action == StrategyMenuAction.PlanetaryAssault
-            && services.GetService<PlanetaryAssaultQueries>()?.CanExecute(fleets, targetPlanet)
-                == true;
+            && services
+                .GetService<PlanetaryAssaultQueries>()
+                ?.CanAssaultPlanet(fleets, targetPlanet) == true;
     }
 
     /// <summary>

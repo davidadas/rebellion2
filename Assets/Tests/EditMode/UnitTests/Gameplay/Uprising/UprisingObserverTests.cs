@@ -121,7 +121,6 @@ namespace Rebellion.Tests.Gameplay
             MovementCommands movementSystem = new MovementCommands(
                 game,
                 new FogOfWarCommands(game),
-                new FleetCommands(game),
                 new FogOfWarQueries(game),
                 new MovementQueries(game)
             );
@@ -130,7 +129,7 @@ namespace Rebellion.Tests.Gameplay
                 new PlanetaryControlQueries(game),
                 new FogOfWarQueries(game)
             );
-            UprisingResolver uprisingSystem = TestSystems.CreateUprisingResolver(
+            UprisingLifecycle uprisingSystem = TestSystems.CreateUprisingLifecycle(
                 game,
                 rng ?? new StubRNG(),
                 planetaryControl,

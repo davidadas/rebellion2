@@ -113,18 +113,18 @@ namespace Rebellion.AI.Proposals
             if (!CanExecute(context))
                 return;
 
-            if (!context.HeadquartersQueries.CanRelocate(Headquarters, Destination))
+            if (!context.HeadquartersQueries.CanRelocateHeadquarters(Headquarters, Destination))
             {
                 if (!TryRemoveBuilding(context))
                     return;
             }
 
-            if (!context.HeadquartersQueries.CanRelocate(Headquarters, Destination))
+            if (!context.HeadquartersQueries.CanRelocateHeadquarters(Headquarters, Destination))
                 return;
 
             if (
                 EspionageMission != null
-                && !context.Missions.AbortMission(EspionageMission.InstanceID)
+                && !context.Missions.TryAbortMission(EspionageMission.InstanceID)
             )
                 return;
 
@@ -138,7 +138,13 @@ namespace Rebellion.AI.Proposals
             )
                 accompanyingUnits.Add(EspionageAgent);
 
-            if (!context.Headquarters.TryRelocate(Headquarters, Destination, accompanyingUnits))
+            if (
+                !context.Headquarters.TryRelocateHeadquarters(
+                    Headquarters,
+                    Destination,
+                    accompanyingUnits
+                )
+            )
                 return;
 
             foreach (Fleet fleet in DefensiveFleets)
@@ -161,14 +167,14 @@ namespace Rebellion.AI.Proposals
         {
             if (BuildingToRemove.ManufacturingStatus == ManufacturingStatus.Building)
             {
-                return context.Manufacturing.CancelManufacturing(
+                return context.Manufacturing.TryCancelManufacturing(
                     BuildingToRemove,
                     context.Faction.InstanceID
                 );
             }
 
             return BuildingToRemove.ManufacturingStatus == ManufacturingStatus.Complete
-                && context.Maintenance.TryScrap(
+                && context.Maintenance.TryScrapUnits(
                     new List<IManufacturable> { BuildingToRemove },
                     context.Faction.InstanceID
                 );
@@ -213,7 +219,7 @@ namespace Rebellion.AI.Proposals
             )
                 return false;
 
-            if (context.HeadquartersQueries.CanRelocate(Headquarters, Destination))
+            if (context.HeadquartersQueries.CanRelocateHeadquarters(Headquarters, Destination))
                 return true;
 
             return BuildingToRemove != null

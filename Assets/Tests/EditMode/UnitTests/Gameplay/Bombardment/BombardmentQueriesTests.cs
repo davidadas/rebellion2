@@ -44,13 +44,13 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void CanExecute_NeutralPlanetWithActiveCapitalShip_ReturnsTrue()
+        public void CanBombardPlanet_NeutralPlanetWithActiveCapitalShip_ReturnsTrue()
         {
             GameRoot game = CreateGame();
             (Planet planet, _) = CreatePlanet(game, "p1", owner: null, energy: 10);
             Fleet fleet = AddBombardmentFleet(game, planet, "alliance", bombardment: 1);
 
-            bool canExecute = new BombardmentQueries(game).CanExecute(
+            bool canExecute = new BombardmentQueries(game).CanBombardPlanet(
                 new List<Fleet> { fleet },
                 planet,
                 BombardmentType.General
@@ -60,7 +60,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void CanExecute_DamagedLowBombardmentShip_ReturnsTrue()
+        public void CanBombardPlanet_DamagedLowBombardmentShip_ReturnsTrue()
         {
             GameRoot game = CreateGame();
             (Planet planet, _) = CreatePlanet(game, "p1", "empire", energy: 10);
@@ -72,7 +72,7 @@ namespace Rebellion.Tests.Gameplay
                 currentHull: 53
             );
 
-            bool canExecute = new BombardmentQueries(game).CanExecute(
+            bool canExecute = new BombardmentQueries(game).CanBombardPlanet(
                 new List<Fleet> { fleet },
                 planet,
                 BombardmentType.General
@@ -84,7 +84,7 @@ namespace Rebellion.Tests.Gameplay
         [TestCase(BombardmentType.Military)]
         [TestCase(BombardmentType.Civilian)]
         [TestCase(BombardmentType.General)]
-        public void CanExecute_OrdinaryBombardmentWithoutEffectiveStrength_ReturnsFalse(
+        public void CanBombardPlanet_OrdinaryBombardmentWithoutEffectiveStrength_ReturnsFalse(
             BombardmentType type
         )
         {
@@ -92,7 +92,7 @@ namespace Rebellion.Tests.Gameplay
             (Planet planet, _) = CreatePlanet(game, "p1", "empire", energy: 10);
             Fleet fleet = AddBombardmentFleet(game, planet, "alliance", bombardment: 0);
 
-            bool canExecute = new BombardmentQueries(game).CanExecute(
+            bool canExecute = new BombardmentQueries(game).CanBombardPlanet(
                 new List<Fleet> { fleet },
                 planet,
                 type
@@ -102,7 +102,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void CanExecute_EmbarkedFighterSuppliesBombardmentStrength_ReturnsTrue()
+        public void CanBombardPlanet_EmbarkedFighterSuppliesBombardmentStrength_ReturnsTrue()
         {
             GameRoot game = CreateGame();
             (Planet planet, _) = CreatePlanet(game, "p1", "empire", energy: 10);
@@ -122,7 +122,7 @@ namespace Rebellion.Tests.Gameplay
                 ship
             );
 
-            bool canExecute = new BombardmentQueries(game).CanExecute(
+            bool canExecute = new BombardmentQueries(game).CanBombardPlanet(
                 new List<Fleet> { fleet },
                 planet,
                 BombardmentType.General
@@ -132,13 +132,13 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void CanExecute_NullFleetAlongsideReadyFleet_ReturnsFalse()
+        public void CanBombardPlanet_NullFleetAlongsideReadyFleet_ReturnsFalse()
         {
             GameRoot game = CreateGame();
             (Planet planet, _) = CreatePlanet(game, "target", "empire", energy: 1);
             Fleet fleet = AddBombardmentFleet(game, planet, "alliance", bombardment: 1);
 
-            bool accepted = new BombardmentQueries(game).CanExecute(
+            bool accepted = new BombardmentQueries(game).CanBombardPlanet(
                 new List<Fleet> { null, fleet },
                 planet,
                 BombardmentType.General
@@ -148,12 +148,12 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void CanExecute_NullFleetList_ReturnsFalse()
+        public void CanBombardPlanet_NullFleetList_ReturnsFalse()
         {
             GameRoot game = CreateGame();
             (Planet planet, _) = CreatePlanet(game, "target", "empire", energy: 1);
 
-            bool accepted = new BombardmentQueries(game).CanExecute(
+            bool accepted = new BombardmentQueries(game).CanBombardPlanet(
                 null,
                 planet,
                 BombardmentType.General
@@ -163,13 +163,13 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void CanExecute_NoPlanetDestroyingShip_ReturnsFalse()
+        public void CanBombardPlanet_NoPlanetDestroyingShip_ReturnsFalse()
         {
             GameRoot game = CreateGame();
             (Planet planet, _) = CreatePlanet(game, "target", "empire", energy: 1);
             Fleet fleet = AddBombardmentFleet(game, planet, "alliance", bombardment: 1);
 
-            bool accepted = new BombardmentQueries(game).CanExecute(
+            bool accepted = new BombardmentQueries(game).CanBombardPlanet(
                 new[] { fleet },
                 planet,
                 BombardmentType.DestroyPlanet
@@ -179,7 +179,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void CanExecute_ReadyFleet_DoesNotChangeFleetState()
+        public void CanBombardPlanet_ReadyFleet_DoesNotChangeFleetState()
         {
             GameRoot game = CreateGame();
             (Planet planet, _) = CreatePlanet(game, "target", "empire", energy: 1);
@@ -187,7 +187,7 @@ namespace Rebellion.Tests.Gameplay
             fleet.Waypoints.Add("next-planet");
 
             Assert.IsTrue(
-                new BombardmentQueries(game).CanExecute(
+                new BombardmentQueries(game).CanBombardPlanet(
                     new[] { fleet },
                     planet,
                     BombardmentType.General

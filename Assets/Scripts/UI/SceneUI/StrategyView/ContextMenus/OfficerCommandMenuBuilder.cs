@@ -22,7 +22,7 @@ internal static class OfficerCommandMenuBuilder
         bool commandMenuEnabled =
             playerControlsOfficer
             && hasCommandChoice
-            && PersonnelQueries.CanChangeCommand(officer, OfficerRank.None);
+            && PersonnelQueries.CanChangeOfficerRank(officer, OfficerRank.None);
 
         return new StrategyMenuCommand(
             StrategyMenuAction.Command,
@@ -82,7 +82,7 @@ internal static class OfficerCommandMenuBuilder
         return new StrategyMenuCommand(
             action,
             text,
-            canChangeCommand && PersonnelQueries.CanChangeCommand(officer, rank),
+            canChangeCommand && PersonnelQueries.CanChangeOfficerRank(officer, rank),
             officer.CurrentRank == rank
                 ? StrategyContextMenuIconKeys.CheckMark
                 : StrategyContextMenuIconKeys.None

@@ -9,6 +9,7 @@ using Rebellion.Game.Missions;
 using Rebellion.Game.Results;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay.GameEvents;
+using Rebellion.Gameplay.Scripting;
 using Rebellion.SceneGraph;
 using Rebellion.Sessions;
 using Rebellion.Util.DependencyInjection;
@@ -74,7 +75,7 @@ namespace Rebellion.Gameplay
 
         internal MessageObserver MessageObserver { get; private set; }
 
-        internal GameEventCommands GameEventCommands { get; private set; }
+        internal GameEventProcessor GameEventProcessor { get; private set; }
 
         internal GameResultBus Results { get; private set; }
 
@@ -329,8 +330,8 @@ namespace Rebellion.Gameplay
             GetService<MovementQueries>()
                 .SetCompletedBuildingMovementPolicy(GetService<HeadquartersQueries>().CanMove);
             Tick.ConnectRuntime(_serviceScope);
-            GameEventCommands = GetService<GameEventCommands>();
-            GameEventCommands.ValidateEvents(Game.GetEventPool());
+            GameEventProcessor = GetService<GameEventProcessor>();
+            GameEventProcessor.ValidateEvents(Game.GetEventPool());
 
             Results = resultBus;
             ConnectResults();
@@ -359,30 +360,35 @@ namespace Rebellion.Gameplay
                 planetaryControlSystem.OwnershipChanged -= fogOfWarObserver.ObserveOwnershipChange
             );
 
-            MovementCommands movementSystem = GetService<MovementCommands>();
-            movementSystem.ResultsProduced += ProcessImmediateResults;
-            _disconnect.Add(() => movementSystem.ResultsProduced -= ProcessImmediateResults);
-            MissionCommands missionSystem = GetService<MissionCommands>();
-            missionSystem.ResultsProduced += ProcessImmediateResults;
-            _disconnect.Add(() => missionSystem.ResultsProduced -= ProcessImmediateResults);
-            MaintenanceCommands maintenanceSystem = GetService<MaintenanceCommands>();
-            maintenanceSystem.ResultsProduced += ProcessImmediateResults;
-            _disconnect.Add(() => maintenanceSystem.ResultsProduced -= ProcessImmediateResults);
-            PersonnelCommands officerCommandSystem = GetService<PersonnelCommands>();
-            officerCommandSystem.ResultsProduced += ProcessImmediateResults;
-            _disconnect.Add(() => officerCommandSystem.ResultsProduced -= ProcessImmediateResults);
-            CaptiveCommands captiveSystem = GetService<CaptiveCommands>();
-            captiveSystem.ResultsProduced += ProcessImmediateResults;
-            _disconnect.Add(() => captiveSystem.ResultsProduced -= ProcessImmediateResults);
-            BombardmentCommands bombardmentSystem = GetService<BombardmentCommands>();
-            bombardmentSystem.ResultsProduced += ProcessImmediateResults;
-            _disconnect.Add(() => bombardmentSystem.ResultsProduced -= ProcessImmediateResults);
-            PlanetaryAssaultCommands planetaryAssaultSystem =
-                GetService<PlanetaryAssaultCommands>();
-            planetaryAssaultSystem.ResultsProduced += ProcessImmediateResults;
-            _disconnect.Add(() =>
-                planetaryAssaultSystem.ResultsProduced -= ProcessImmediateResults
-            );
+            ConnectImmediateResults(GetService<MovementCommands>());
+            ConnectImmediateResults(GetService<MissionCommands>());
+            ConnectImmediateResults(GetService<MaintenanceCommands>());
+            ConnectImmediateResults(GetService<PersonnelCommands>());
+            ConnectImmediateResults(GetService<CaptiveCommands>());
+            ConnectImmediateResults(GetService<BombardmentCommands>());
+            ConnectImmediateResults(GetService<PlanetaryAssaultCommands>());
+            ConnectImmediateResults(planetaryControlSystem);
+            ConnectImmediateResults(GetService<VictoryCommands>());
+            ConnectImmediateResults(GetService<JediCommands>());
+            ConnectImmediateResults(GetService<DuelCommands>());
+            ConnectImmediateResults(GetService<MessageCommands>());
+            ConnectImmediateResults(GetService<GameActionCommands>());
+            ConnectImmediateResults(GetService<FleetCommands>(), Pipeline.ProcessImmediate);
+        }
+
+        /// <summary>
+        /// Connects a command's completed batches for the lifetime of this session.
+        /// </summary>
+        /// <param name="source">The campaign command service.</param>
+        /// <param name="process">Optional handler for operations that do not refresh visibility.</param>
+        private void ConnectImmediateResults(
+            IImmediateResultSource source,
+            Action<IReadOnlyList<GameResult>> process = null
+        )
+        {
+            process ??= ProcessImmediateResults;
+            source.ResultsProduced += process;
+            _disconnect.Add(() => source.ResultsProduced -= process);
         }
 
         /// <summary>
@@ -400,7 +406,7 @@ namespace Rebellion.Gameplay
         /// </summary>
         private void RebuildDerivedState()
         {
-            GameEventCommands.InstallDefinitions(
+            GameEventProcessor.InstallDefinitions(
                 _gameData.CreateGameEvents(
                     Game.Summary?.CustomSettings?.GenerationConfig ?? _gameData.GenerationConfig
                 )

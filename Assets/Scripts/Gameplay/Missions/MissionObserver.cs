@@ -12,16 +12,16 @@ namespace Rebellion.Gameplay
     /// </summary>
     internal sealed class MissionObserver : IResultObserver, IDisposable
     {
-        private readonly MissionResolver _resolver;
+        private readonly MissionParticipants _participants;
         private IDisposable[] _subscriptions;
 
         /// <summary>
         /// Creates the mission participant-state listener.
         /// </summary>
-        /// <param name="resolver">The lifecycle resolver that interrupts selected missions.</param>
-        public MissionObserver(MissionResolver resolver)
+        /// <param name="participants">Reconciles participant changes.</param>
+        public MissionObserver(MissionParticipants participants)
         {
-            _resolver = resolver ?? throw new ArgumentNullException(nameof(resolver));
+            _participants = participants ?? throw new ArgumentNullException(nameof(participants));
         }
 
         /// <summary>
@@ -72,7 +72,7 @@ namespace Rebellion.Gameplay
             foreach (
                 IGrouping<Mission, OfficerCaptureStateResult> affectedMission in affectedMissions
             )
-                _resolver.RemoveUnavailableParticipants(
+                _participants.RemoveUnavailableParticipants(
                     affectedMission.Key,
                     affectedMission.Select(result => result.TargetOfficer).Distinct().ToList(),
                     missionResults
@@ -97,7 +97,7 @@ namespace Rebellion.Gameplay
 
             foreach (IGrouping<Mission, OfficerKilledResult> affectedMission in affectedMissions)
             {
-                _resolver.RemoveUnavailableParticipants(
+                _participants.RemoveUnavailableParticipants(
                     affectedMission.Key,
                     affectedMission.Select(result => result.TargetOfficer).Distinct().ToList(),
                     missionResults
@@ -123,7 +123,7 @@ namespace Rebellion.Gameplay
                 .Where(group => group.Key.GetParent() != null);
 
             foreach (IGrouping<Mission, OfficerInjuredResult> affectedMission in affectedMissions)
-                _resolver.WithdrawInjuredParticipants(
+                _participants.WithdrawInjuredParticipants(
                     affectedMission.Key,
                     affectedMission.Select(result => result.Officer).Distinct().ToList(),
                     missionResults
@@ -154,7 +154,7 @@ namespace Rebellion.Gameplay
 
             foreach (IGrouping<Mission, SpecialForces> affectedMission in affectedMissions)
             {
-                _resolver.ReconcileDestroyedSpecialForces(
+                _participants.ReconcileDestroyedSpecialForces(
                     affectedMission.Key,
                     affectedMission.Distinct().ToList(),
                     missionResults

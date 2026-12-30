@@ -512,7 +512,9 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.PlanetSector
             _game.AttachNode(headquarters, origin);
             using GameSession session = TestGameData.CreateSession(_game);
             Assert.IsTrue(
-                session.GetService<HeadquartersCommands>().TryRelocate(headquarters, destination)
+                session
+                    .GetService<HeadquartersCommands>()
+                    .TryRelocateHeadquarters(headquarters, destination)
             );
             GalaxyMapSector sector = CreateSector(
                 new GalaxyMapPlanet(_planetSector, origin, string.Empty),

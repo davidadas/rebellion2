@@ -18,7 +18,7 @@ namespace Rebellion.Gameplay
     /// <summary>
     /// Resolves orbital bombardment against planets.
     /// </summary>
-    public class BombardmentCommands
+    public class BombardmentCommands : IImmediateResultSource
     {
         private readonly GameRoot _game;
         private readonly BombardmentQueries _queries;
@@ -62,13 +62,16 @@ namespace Rebellion.Gameplay
         /// <param name="attackingFleets">The attacking fleets.</param>
         /// <param name="targetPlanet">The bombardment target planet.</param>
         /// <param name="type">The bombardment target profile.</param>
-        /// <returns>The bombardment result, or null when bombardment cannot execute.</returns>
-        public BombardmentResult TryExecute(
+        /// <param name="result">The completed combat result, or null when the order was rejected.</param>
+        /// <returns>True when combat was resolved, regardless of the attacker's success.</returns>
+        public bool TryBombardPlanet(
             IReadOnlyList<Fleet> attackingFleets,
             Planet targetPlanet,
-            BombardmentType type
+            BombardmentType type,
+            out BombardmentResult result
         )
         {
+            result = null;
             List<Fleet> requestedFleets =
                 attackingFleets?.Where(fleet => fleet != null).ToList() ?? new List<Fleet>();
             if (
@@ -80,11 +83,11 @@ namespace Rebellion.Gameplay
                     out Planet liveTarget
                 )
             )
-                return null;
+                return false;
 
             targetPlanet = liveTarget;
             bool wasBlockaded = BlockadeQueries.IsBlockaded(_game, targetPlanet);
-            BombardmentResult result = new BombardmentResult
+            result = new BombardmentResult
             {
                 Planet = targetPlanet,
                 Type = type,
@@ -163,7 +166,7 @@ namespace Rebellion.Gameplay
             results.AddRange(result.Events);
 
             ResultsProduced?.Invoke(results);
-            return result;
+            return true;
         }
 
         /// <summary>
@@ -174,7 +177,7 @@ namespace Rebellion.Gameplay
         /// <param name="type">The bombardment target profile.</param>
         /// <param name="perspectiveOwnerInstanceId">The faction receiving the report.</param>
         /// <returns>The faction-visible report, or null when bombardment cannot execute.</returns>
-        internal CombatReport TryExecuteWithReport(
+        internal CombatReport BombardPlanetWithReport(
             IReadOnlyList<Fleet> attackingFleets,
             Planet targetPlanet,
             BombardmentType type,
@@ -184,7 +187,10 @@ namespace Rebellion.Gameplay
             HashSet<string> visibleUnitIds = CombatReport.CaptureVisibleUnitInstanceIDs(
                 (attackingFleets ?? Array.Empty<Fleet>()).Cast<ISceneNode>().Append(targetPlanet)
             );
-            BombardmentResult result = TryExecute(attackingFleets, targetPlanet, type);
+            if (
+                !TryBombardPlanet(attackingFleets, targetPlanet, type, out BombardmentResult result)
+            )
+                return null;
             return result?.AttackerOwnerInstanceID == perspectiveOwnerInstanceId
                 ? CombatReport.CaptureVisible(result, perspectiveOwnerInstanceId, visibleUnitIds)
                 : null;

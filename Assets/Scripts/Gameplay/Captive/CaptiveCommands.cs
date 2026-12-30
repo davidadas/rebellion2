@@ -16,7 +16,7 @@ namespace Rebellion.Gameplay
     /// Escape probability is based on the officer's skills and the forces guarding
     /// the officer's immediate location.
     /// </summary>
-    public class CaptiveCommands
+    public class CaptiveCommands : IImmediateResultSource
     {
         private readonly GameRoot _game;
         private readonly IRandomNumberProvider _provider;

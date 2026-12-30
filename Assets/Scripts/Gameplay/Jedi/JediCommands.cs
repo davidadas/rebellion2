@@ -14,7 +14,7 @@ namespace Rebellion.Gameplay
     /// <summary>
     /// Applies Force discovery, growth, and force-user scanning operations.
     /// </summary>
-    public class JediCommands
+    public class JediCommands : IImmediateResultSource
     {
         private static readonly IComparer<(int Tick, long Order, Officer Scanner)> _scanComparer =
             Comparer<(int Tick, long Order, Officer Scanner)>.Create(
@@ -31,6 +31,11 @@ namespace Rebellion.Gameplay
         private long _forceDiscoveryOrder;
 
         /// <summary>
+        /// Raised once for each completed immediate operation that produced results.
+        /// </summary>
+        public event Action<IReadOnlyList<GameResult>> ResultsProduced;
+
+        /// <summary>
         /// Restores discovery schedules for the active game.
         /// </summary>
         /// <param name="game">The game instance.</param>
@@ -40,6 +45,47 @@ namespace Rebellion.Gameplay
             _game = game ?? throw new ArgumentNullException(nameof(game));
             _provider = provider ?? throw new ArgumentNullException(nameof(provider));
             ReconcileDiscoveryState();
+        }
+
+        /// <summary>
+        /// Awards Force experience to an active officer using the same increase as a scripted award.
+        /// </summary>
+        /// <param name="officer">The officer receiving experience.</param>
+        /// <param name="amount">The positive amount to add to the stored Force value.</param>
+        /// <returns>True when the officer received the increase.</returns>
+        public bool TryIncreaseForceRank(Officer officer, int amount)
+        {
+            Officer live = _game.GetSceneNodeByInstanceID<Officer>(officer?.InstanceID);
+            if (live == null || amount <= 0 || live.ForceValue > int.MaxValue - amount)
+                return false;
+            ForceExperienceResult growth = ApplyForceExperience(live, amount, _game.CurrentTick);
+            ResultsProduced?.Invoke(new[] { growth });
+            return true;
+        }
+
+        /// <summary>
+        /// Adds a resolved Force award and records both effective ranks for observers.
+        /// </summary>
+        /// <param name="officer">The selected officer.</param>
+        /// <param name="amount">The resolved change in stored Force value.</param>
+        /// <param name="tick">The tick when the award is applied.</param>
+        /// <returns>The recorded change in Force experience.</returns>
+        internal static ForceExperienceResult ApplyForceExperience(
+            Officer officer,
+            int amount,
+            int tick
+        )
+        {
+            int previous = officer.ForceRank;
+            officer.ForceValue = checked(officer.ForceValue + amount);
+            return new ForceExperienceResult
+            {
+                Officer = officer,
+                ExperienceGained = amount,
+                PreviousForceRank = previous,
+                CurrentForceRank = officer.ForceRank,
+                Tick = tick,
+            };
         }
 
         /// <summary>

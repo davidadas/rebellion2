@@ -16,20 +16,20 @@ namespace Rebellion.Gameplay.Scripting
     /// </summary>
     internal sealed class ScriptedCaptureActions
     {
-        private readonly MissionResolver _missionResolver;
+        private readonly MissionParticipants _missionParticipants;
         private readonly MovementCommands _movementCommands;
 
         /// <summary>
         /// Binds the campaign services used by these actions.
         /// </summary>
-        /// <param name="missionResolver">Reconciles mission participants after state changes.</param>
+        /// <param name="missionParticipants">Reconciles mission participants after state changes.</param>
         /// <param name="movementCommands">Returns released prisoners to friendly territory.</param>
         internal ScriptedCaptureActions(
-            MissionResolver missionResolver,
+            MissionParticipants missionParticipants,
             MovementCommands movementCommands
         )
         {
-            _missionResolver = missionResolver;
+            _missionParticipants = missionParticipants;
             _movementCommands = movementCommands;
         }
 
@@ -256,13 +256,13 @@ namespace Rebellion.Gameplay.Scripting
             GameActionContext context
         )
         {
-            if (_missionResolver == null)
+            if (_missionParticipants == null)
                 return;
 
             try
             {
                 context.Results.AddRange(
-                    _missionResolver
+                    _missionParticipants
                         .ReconcileMissionsForCapturedOfficers(officers)
                         .Where(result => result != null)
                 );

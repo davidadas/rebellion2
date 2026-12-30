@@ -304,7 +304,7 @@ namespace Rebellion.Gameplay
                 )
                     return;
 
-                change = _commands.ClearPlanetOwnership(planet);
+                change = _commands.ApplyPlanetRelease(planet);
             }
 
             if (change == null)
@@ -441,7 +441,7 @@ namespace Rebellion.Gameplay
 
                 int previousSupport = planet.GetPopularSupport(faction.InstanceID);
                 Faction previousOwner = _queries.GetPlanetOwner(planet);
-                PlanetSupportChangedResult supportChange = _commands.ChangePopularSupport(
+                PlanetSupportChangedResult supportChange = _commands.ApplyPopularSupportChange(
                     planet,
                     faction,
                     shift
@@ -481,7 +481,7 @@ namespace Rebellion.Gameplay
                 return results;
 
             int oldSupport = request.Planet.GetPopularSupport(request.Faction.InstanceID);
-            PlanetSupportChangedResult supportChange = _commands.ChangePopularSupport(
+            PlanetSupportChangedResult supportChange = _commands.ApplyPopularSupportChange(
                 request.Planet,
                 request.Faction,
                 request.Shift
@@ -603,7 +603,7 @@ namespace Rebellion.Gameplay
                 }
 
                 Faction previousController = _queries.GetPlanetOwner(planet);
-                PlanetSupportChangedResult supportChange = _commands.ChangePopularSupport(
+                PlanetSupportChangedResult supportChange = _commands.ApplyPopularSupportChange(
                     planet,
                     beneficiary,
                     shift

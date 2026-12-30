@@ -14,7 +14,7 @@ namespace Rebellion.Gameplay.GameEvents
     /// <summary>
     /// Validates authored events and applies scheduled or result-triggered activations.
     /// </summary>
-    public class GameEventCommands
+    internal sealed class GameEventProcessor
     {
         private readonly GameRoot _game;
         private readonly IRandomNumberProvider _provider;
@@ -26,7 +26,7 @@ namespace Rebellion.Gameplay.GameEvents
         /// <param name="game">The active game.</param>
         /// <param name="provider">The random provider used for event schedules and bindings.</param>
         /// <param name="actions">The executor for authored game actions.</param>
-        public GameEventCommands(
+        public GameEventProcessor(
             GameRoot game,
             IRandomNumberProvider provider,
             GameActionCommands actions

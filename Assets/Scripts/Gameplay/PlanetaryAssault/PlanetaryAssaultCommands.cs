@@ -15,7 +15,7 @@ namespace Rebellion.Gameplay
     /// <summary>
     /// Coordinates planetary-assault commands and applies their resolved outcomes.
     /// </summary>
-    public class PlanetaryAssaultCommands
+    public class PlanetaryAssaultCommands : IImmediateResultSource
     {
         private readonly GameRoot _game;
         private readonly PlanetaryControlCommands _ownership;
@@ -52,12 +52,15 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="attackingFleets">The attacking fleets.</param>
         /// <param name="targetPlanet">The assault target planet.</param>
-        /// <returns>The assault result, or null when the assault cannot execute.</returns>
-        public PlanetaryAssaultResult TryExecute(
+        /// <param name="result">The completed combat result, or null when the order was rejected.</param>
+        /// <returns>True when combat was resolved, regardless of the attacker's success.</returns>
+        public bool TryAssaultPlanet(
             IReadOnlyList<Fleet> attackingFleets,
-            Planet targetPlanet
+            Planet targetPlanet,
+            out PlanetaryAssaultResult result
         )
         {
+            result = null;
             List<Fleet> requestedFleets =
                 attackingFleets?.Where(fleet => fleet != null).ToList() ?? new List<Fleet>();
             if (
@@ -68,20 +71,16 @@ namespace Rebellion.Gameplay
                     out Planet liveTarget
                 )
             )
-                return null;
+                return false;
 
-            PlanetaryAssaultResult result = ExecuteLanding(
-                fleets,
-                liveTarget,
-                CaptureForces(fleets, liveTarget)
-            );
+            result = ExecuteLanding(fleets, liveTarget, CaptureForces(fleets, liveTarget));
             List<GameResult> results = new List<GameResult> { result };
             results.AddRange(result.Events);
             if (result.OwnershipChange != null)
                 results.Add(result.OwnershipChange);
 
             ResultsProduced?.Invoke(results);
-            return result;
+            return true;
         }
 
         /// <summary>
@@ -91,7 +90,7 @@ namespace Rebellion.Gameplay
         /// <param name="targetPlanet">The visible target planet snapshot.</param>
         /// <param name="perspectiveOwnerInstanceId">The faction receiving the report.</param>
         /// <returns>The faction-visible report, or null when the assault cannot execute.</returns>
-        internal CombatReport TryExecuteWithReport(
+        internal CombatReport AssaultPlanetWithReport(
             IReadOnlyList<Fleet> attackingFleets,
             Planet targetPlanet,
             string perspectiveOwnerInstanceId
@@ -100,7 +99,8 @@ namespace Rebellion.Gameplay
             HashSet<string> visibleUnitIds = CombatReport.CaptureVisibleUnitInstanceIDs(
                 (attackingFleets ?? Array.Empty<Fleet>()).Cast<ISceneNode>().Append(targetPlanet)
             );
-            PlanetaryAssaultResult result = TryExecute(attackingFleets, targetPlanet);
+            if (!TryAssaultPlanet(attackingFleets, targetPlanet, out PlanetaryAssaultResult result))
+                return null;
             return result?.AttackerOwnerInstanceID == perspectiveOwnerInstanceId
                 ? CombatReport.CaptureVisible(result, perspectiveOwnerInstanceId, visibleUnitIds)
                 : null;
@@ -234,7 +234,7 @@ namespace Rebellion.Gameplay
             if (!result.Success)
                 return;
 
-            result.OwnershipChange = _ownership.TransferPlanet(
+            result.OwnershipChange = _ownership.ApplyPlanetTransfer(
                 planet,
                 attacker,
                 PlanetOwnershipChangeReason.Assault

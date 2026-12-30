@@ -25,10 +25,10 @@ using UnityEngine.TestTools;
 namespace Rebellion.Tests.Gameplay.GameEvents
 {
     [TestFixture]
-    public class GameEventCommandsTests
+    public class GameEventProcessorTests
     {
         private GameRoot _game;
-        private GameEventCommands _system;
+        private GameEventProcessor _system;
 
         /// <summary>
         /// Sets up.
@@ -38,7 +38,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
         {
             _game = TestGame.Create(TestConfig.Create());
             var eventRandom = new FixedRandomProvider(new[] { 0.5 });
-            _system = new GameEventCommands(
+            _system = new GameEventProcessor(
                 _game,
                 eventRandom,
                 new GameActionCommands(_game, eventRandom)
@@ -53,7 +53,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
         {
             GameRoot game = BuildGame(out Planet planet, out _);
             game.AttachNode(EntityFactory.CreateOfficer("pilot", "empire"), planet);
-            GameEventCommands commands = new(
+            GameEventProcessor commands = new(
                 game,
                 game.Random,
                 new GameActionCommands(game, game.Random)
@@ -371,7 +371,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             FixedRandomProvider random = new FixedRandomProvider(new[] { 0.5 });
             MovementCommands movement = CreateMovementCommands(_game);
             MovementTickProcessor movementTick = new(movement);
-            _system = new GameEventCommands(
+            _system = new GameEventProcessor(
                 _game,
                 random,
                 new GameActionCommands(
@@ -482,7 +482,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             game.GetEventPool().Add(rescue);
             game.CurrentTick = 1;
 
-            new GameEventCommands(game, game.Random, actions).ProcessScheduledEvents(
+            new GameEventProcessor(game, game.Random, actions).ProcessScheduledEvents(
                 game.GetEventPool()
             );
 
@@ -506,7 +506,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 game.Random,
                 movementCommands: CreateMovementCommands(game)
             );
-            GameEventCommands commands = new(game, game.Random, actions);
+            GameEventProcessor commands = new(game, game.Random, actions);
             GameEvent gameEvent = CreateTickEvent("return", 0, repeatable: false);
             SendUnitsAction transfer = new()
             {
@@ -572,7 +572,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 game.Random,
                 movementCommands: CreateMovementCommands(game)
             );
-            GameEventCommands commands = new(game, game.Random, actions);
+            GameEventProcessor commands = new(game, game.Random, actions);
             GameEvent gameEvent = CreateTickEvent("transfers", 0, repeatable: false);
             gameEvent.Actions.AddRange(
                 new GameAction[]
@@ -662,7 +662,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             );
             game.GetEventPool().Add(transfer);
             game.CurrentTick = 1;
-            new GameEventCommands(game, game.Random, actions).ProcessScheduledEvents(
+            new GameEventProcessor(game, game.Random, actions).ProcessScheduledEvents(
                 game.GetEventPool()
             );
             Assert.That(captive.Movement?.MovementGroupID, Is.Not.Null);
@@ -769,7 +769,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             using GameSession session = TestContent.CreateGameSession(_game);
 
             List<GameResult> results = session
-                .GetService<GameEventCommands>()
+                .GetService<GameEventProcessor>()
                 .ProcessScheduledEvents(_game.GetEventPool());
 
             Assert.AreSame(ship, vader.GetParent());
@@ -861,7 +861,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             if (knowsHeritage)
                 _game.EventRuntime.GetState("LUKE_ENCOUNTERS_VADER").ActivationCount = 1;
             using GameSession session = TestContent.CreateGameSession(_game);
-            GameEventCommands commands = session.GetService<GameEventCommands>();
+            GameEventProcessor commands = session.GetService<GameEventProcessor>();
 
             List<GameResult> results = commands.ProcessScheduledEvents(_game.GetEventPool());
             session.Pipeline.ProcessResults(results);
@@ -1216,7 +1216,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             };
             _game.GetEventPool().Add(gameEvent);
             var eventRandom = new QueueRNG(roll);
-            GameEventCommands executor = new GameEventCommands(
+            GameEventProcessor executor = new GameEventProcessor(
                 _game,
                 eventRandom,
                 new GameActionCommands(_game, eventRandom)
@@ -1249,7 +1249,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             _game.GetEventPool().Add(gameEvent);
             _game.EventRuntime.GetState(gameEvent.InstanceID).IsInitialized = true;
             var eventRandom = new QueueRNG(roll);
-            GameEventCommands executor = new GameEventCommands(
+            GameEventProcessor executor = new GameEventProcessor(
                 _game,
                 eventRandom,
                 new GameActionCommands(_game, eventRandom)
@@ -1276,7 +1276,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
         {
             (GameEvent gameEvent, Planet planet, Faction faction) = CreateMessageEvent();
             gameEvent.Category = category;
-            GameEventCommands system = new GameEventCommands(
+            GameEventProcessor system = new GameEventProcessor(
                 _game,
                 _game.Random,
                 new GameActionCommands(
@@ -1319,7 +1319,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                     Subject = "{unknown}",
                 }
             );
-            GameEventCommands system = new GameEventCommands(
+            GameEventProcessor system = new GameEventProcessor(
                 _game,
                 _game.Random,
                 new GameActionCommands(
@@ -1346,7 +1346,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
         public void ProcessScheduledEvents_MissingDuelCommands_DeliversFollowingMessage()
         {
             (GameRoot game, GameEvent gameEvent, Officer _, Officer _) = CreateDeferredDuelEvent();
-            GameEventCommands executor = new GameEventCommands(
+            GameEventProcessor executor = new GameEventProcessor(
                 game,
                 game.Random,
                 new GameActionCommands(
@@ -1376,8 +1376,8 @@ namespace Rebellion.Tests.Gameplay.GameEvents
         {
             (GameRoot game, GameEvent gameEvent, Officer encountered, Officer opposing) =
                 CreateDeferredDuelEvent();
-            GameEventCommands executor = null;
-            executor = new GameEventCommands(
+            GameEventProcessor executor = null;
+            executor = new GameEventProcessor(
                 game,
                 game.Random,
                 new GameActionCommands(
@@ -1434,8 +1434,8 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                     },
                 },
             };
-            GameEventCommands executor = null;
-            executor = new GameEventCommands(
+            GameEventProcessor executor = null;
+            executor = new GameEventProcessor(
                 game,
                 game.Random,
                 new GameActionCommands(
@@ -1489,7 +1489,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 new PlanetaryControlQueries(game),
                 new FogOfWarQueries(game)
             );
-            GameEventCommands executor = new GameEventCommands(
+            GameEventProcessor executor = new GameEventProcessor(
                 game,
                 game.Random,
                 new GameActionCommands(game, game.Random, planetaryControlCommands: control)
@@ -1519,7 +1519,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                     Amount = 1,
                 }
             );
-            GameEventCommands executor = new GameEventCommands(
+            GameEventProcessor executor = new GameEventProcessor(
                 _game,
                 _game.Random,
                 new GameActionCommands(
@@ -1577,7 +1577,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 },
             };
             MovementCommands movement = CreateMovementCommands(game);
-            GameEventCommands executor = new GameEventCommands(
+            GameEventProcessor executor = new GameEventProcessor(
                 game,
                 game.Random,
                 new GameActionCommands(game, game.Random, movementCommands: movement)
@@ -2781,7 +2781,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             Planet planet = new Planet { InstanceID = "planet" };
             _game.AttachNode(planet, sector);
             var random = new FixedRNG();
-            GameEventCommands commands = new GameEventCommands(
+            GameEventProcessor commands = new GameEventProcessor(
                 _game,
                 random,
                 new GameActionCommands(
@@ -2892,7 +2892,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
         {
             SequenceRNG random = new SequenceRNG(intValues: new[] { 30, 0, outcomeIndex, 30 });
             (
-                GameEventCommands commands,
+                GameEventProcessor commands,
                 GameEvent gameEvent,
                 Planet planet,
                 Faction _,
@@ -2962,7 +2962,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
         {
             SequenceRNG random = new SequenceRNG(intValues: new[] { 30, 0, outcomeIndex, 30 });
             (
-                GameEventCommands commands,
+                GameEventProcessor commands,
                 GameEvent gameEvent,
                 Planet planet,
                 Faction _,
@@ -3028,7 +3028,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
         {
             SequenceRNG random = new SequenceRNG(intValues: new[] { 30, 0, 0, 30 });
             (
-                GameEventCommands commands,
+                GameEventProcessor commands,
                 GameEvent gameEvent,
                 Planet planet,
                 Faction _,
@@ -3067,7 +3067,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
         {
             SequenceRNG random = new SequenceRNG(intValues: new[] { 30, 0, 0, 30, 0, 0, 30 });
             (
-                GameEventCommands commands,
+                GameEventProcessor commands,
                 GameEvent gameEvent,
                 Planet planet,
                 Faction _,
@@ -3516,7 +3516,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                   </SendMessage></Actions>
                 </GameEvent>"
             );
-            session.GameEventCommands.InstallDefinitions(new[] { report });
+            session.GameEventProcessor.InstallDefinitions(new[] { report });
             HeadquartersCapturedResult capture = new()
             {
                 Planet = capital,
@@ -3525,7 +3525,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             };
 
             MessageDeliveredResult delivery = session
-                .GameEventCommands.ProcessTriggeredEvents(new[] { capture })
+                .GameEventProcessor.ProcessTriggeredEvents(new[] { capture })
                 .OfType<MessageDeliveredResult>()
                 .Single();
 
@@ -3566,7 +3566,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                     },
                 },
             };
-            session.GameEventCommands.InstallDefinitions(new[] { report });
+            session.GameEventProcessor.InstallDefinitions(new[] { report });
             HeadquartersNeutralizedResult loss = new()
             {
                 Planet = capital,
@@ -3574,7 +3574,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             };
 
             MessageDeliveredResult delivery = session
-                .GameEventCommands.ProcessTriggeredEvents(new[] { loss })
+                .GameEventProcessor.ProcessTriggeredEvents(new[] { loss })
                 .OfType<MessageDeliveredResult>()
                 .Single();
 
@@ -3653,7 +3653,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                     TestContent.Data.GameEvents.Single(gameEvent => gameEvent.InstanceID == eventID)
                 );
             FixedRNG random = new FixedRNG(0.0);
-            GameEventCommands commands = new GameEventCommands(
+            GameEventProcessor commands = new GameEventProcessor(
                 _game,
                 random,
                 new GameActionCommands(
@@ -3709,7 +3709,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 .GetEventPool()
                 .Add(TestContent.Data.GameEvents.Single(item => item.InstanceID == eventID));
             _game.EventRuntime.GetState(eventID).ActivationCount = 1;
-            GameEventCommands commands = new(
+            GameEventProcessor commands = new(
                 _game,
                 _game.Random,
                 new GameActionCommands(
@@ -3783,7 +3783,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             _game.EventRuntime.GetState("LUKE_LEAVES_DAGOBAH").ActivationCount = completedTraining
                 ? 1
                 : 0;
-            GameEventCommands commands = new(
+            GameEventProcessor commands = new(
                 _game,
                 _game.Random,
                 new GameActionCommands(
@@ -3843,7 +3843,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                     )
                 );
             FixedRNG random = new FixedRNG(0.0);
-            GameEventCommands commands = new GameEventCommands(
+            GameEventProcessor commands = new GameEventProcessor(
                 _game,
                 random,
                 new GameActionCommands(
@@ -3905,7 +3905,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                     )
                 );
             FixedRNG random = new FixedRNG(0);
-            GameEventCommands commands = new GameEventCommands(
+            GameEventProcessor commands = new GameEventProcessor(
                 _game,
                 random,
                 new GameActionCommands(
@@ -4017,7 +4017,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                         item.InstanceID == "LUKE_ENCOUNTERS_VADER"
                     )
                 );
-            GameEventCommands commands = new(
+            GameEventProcessor commands = new(
                 _game,
                 _game.Random,
                 new GameActionCommands(
@@ -4086,7 +4086,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                         item.InstanceID == "FORCE_ENCOUNTER_REPORT"
                     )
                 );
-            GameEventCommands commands = new(
+            GameEventProcessor commands = new(
                 _game,
                 _game.Random,
                 new GameActionCommands(
@@ -4156,7 +4156,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                     )
                 );
             FixedRNG random = new FixedRNG(0.0);
-            GameEventCommands commands = new GameEventCommands(
+            GameEventProcessor commands = new GameEventProcessor(
                 _game,
                 random,
                 new GameActionCommands(
@@ -4260,7 +4260,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                         gameEvent.InstanceID == effectID
                     )
                 );
-            GameEventCommands commands = new GameEventCommands(
+            GameEventProcessor commands = new GameEventProcessor(
                 _game,
                 _game.Random,
                 new GameActionCommands(
@@ -5228,7 +5228,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             };
             game.GetEventPool().Add(gameEvent);
 
-            new GameEventCommands(
+            new GameEventProcessor(
                 game,
                 random,
                 new GameActionCommands(game, random)
@@ -5259,7 +5259,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             };
             game.GetEventPool().Add(invalid);
             game.GetEventPool().Add(following);
-            GameEventCommands executor = new GameEventCommands(
+            GameEventProcessor executor = new GameEventProcessor(
                 game,
                 game.Random,
                 new GameActionCommands(game, game.Random)
@@ -5322,7 +5322,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                     )
                 );
             FixedRNG random = new(randomValue);
-            _system = new GameEventCommands(
+            _system = new GameEventProcessor(
                 _game,
                 random,
                 new GameActionCommands(
@@ -5502,8 +5502,8 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 new PlanetaryControlQueries(game),
                 new FogOfWarQueries(game)
             );
-            GameEventCommands executor = null;
-            executor = new GameEventCommands(
+            GameEventProcessor executor = null;
+            executor = new GameEventProcessor(
                 game,
                 random,
                 new GameActionCommands(
@@ -5544,7 +5544,6 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             return new MovementCommands(
                 game,
                 new FogOfWarCommands(game),
-                new FleetCommands(game),
                 new FogOfWarQueries(game),
                 new MovementQueries(game)
             );
@@ -5621,7 +5620,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
         /// <param name="random">The deterministic random source.</param>
         /// <returns>The commands, event, planet, owner, and recipient for the scenario.</returns>
         private (
-            GameEventCommands Commands,
+            GameEventProcessor Commands,
             GameEvent Event,
             Planet Planet,
             Faction Owner,
@@ -5664,7 +5663,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             );
             _game.GetEventPool().Add(gameEvent);
             _game.Random = random;
-            GameEventCommands commands = new GameEventCommands(
+            GameEventProcessor commands = new GameEventProcessor(
                 _game,
                 random,
                 new GameActionCommands(

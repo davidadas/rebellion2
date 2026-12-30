@@ -277,7 +277,7 @@ namespace Rebellion.Tests.Gameplay
                 new FogOfWarQueries(game)
             );
 
-            List<GameResult> results = bus.Publish(control.ClearPlanetOwnership(headquarters));
+            List<GameResult> results = bus.Publish(control.ApplyPlanetRelease(headquarters));
 
             VictoryResult victory = results.OfType<VictoryResult>().Single();
             Assert.AreSame(empire, victory.Winner);
@@ -309,9 +309,7 @@ namespace Rebellion.Tests.Gameplay
                 new PlanetaryControlQueries(game),
                 new FogOfWarQueries(game)
             );
-            List<GameResult> neutralization = bus.Publish(
-                control.ClearPlanetOwnership(headquarters)
-            );
+            List<GameResult> neutralization = bus.Publish(control.ApplyPlanetRelease(headquarters));
             Assert.IsEmpty(neutralization.OfType<VictoryResult>());
             luke.IsCaptured = true;
             luke.CaptorInstanceID = empire.InstanceID;

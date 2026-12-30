@@ -15,20 +15,20 @@ namespace Rebellion.Tests.Gameplay
     public class HeadquartersCommandsTests
     {
         [Test]
-        public void TryRelocate_MobileHeadquarters_DepartsAndClearsPlanetMarker()
+        public void TryRelocateHeadquarters_MobileHeadquarters_DepartsAndClearsPlanetMarker()
         {
             (GameRoot game, Faction faction, Planet origin, Planet destination, Building hq) =
                 CreateGame(isMobile: true);
             HeadquartersCommands system = CreateCommands(game);
 
-            Assert.IsTrue(system.TryRelocate(hq, destination));
+            Assert.IsTrue(system.TryRelocateHeadquarters(hq, destination));
             Assert.IsNotNull(hq.Movement);
             Assert.IsFalse(origin.IsHeadquarters);
             Assert.IsNull(faction.HQInstanceID);
         }
 
         [Test]
-        public void TryRelocate_HeadquartersSnapshot_MovesLiveUnitAndClearsLiveMarker()
+        public void TryRelocateHeadquarters_HeadquartersSnapshot_MovesLiveUnitAndClearsLiveMarker()
         {
             (GameRoot game, Faction faction, Planet origin, Planet destination, Building hq) =
                 CreateGame(isMobile: true);
@@ -37,7 +37,7 @@ namespace Rebellion.Tests.Gameplay
             Planet destinationSnapshot = (Planet)destination.CreateCopy();
 
             bool relocated = CreateCommands(game)
-                .TryRelocate(headquartersSnapshot, destinationSnapshot);
+                .TryRelocateHeadquarters(headquartersSnapshot, destinationSnapshot);
 
             Assert.IsTrue(relocated);
             Assert.IsNotNull(hq.Movement);
@@ -49,18 +49,18 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TryRelocate_FixedHeadquarters_IsRejected()
+        public void TryRelocateHeadquarters_FixedHeadquarters_IsRejected()
         {
             (GameRoot game, Faction faction, Planet origin, Planet destination, Building hq) =
                 CreateGame(isMobile: false);
 
-            Assert.IsFalse(CreateCommands(game).TryRelocate(hq, destination));
+            Assert.IsFalse(CreateCommands(game).TryRelocateHeadquarters(hq, destination));
             Assert.AreSame(origin, hq.GetParent());
             Assert.AreEqual(origin.InstanceID, faction.HQInstanceID);
         }
 
         [Test]
-        public void TryRelocate_WithAccompanyingUnits_MovesCompleteGroupTogether()
+        public void TryRelocateHeadquarters_WithAccompanyingUnits_MovesCompleteGroupTogether()
         {
             (GameRoot game, Faction faction, Planet origin, Planet destination, Building hq) =
                 CreateGame(isMobile: true);
@@ -85,7 +85,7 @@ namespace Rebellion.Tests.Gameplay
             game.AttachNode(agent, origin);
 
             bool relocated = CreateCommands(game)
-                .TryRelocate(hq, destination, new List<ISceneNode> { fleet, agent });
+                .TryRelocateHeadquarters(hq, destination, new List<ISceneNode> { fleet, agent });
 
             Assert.IsTrue(relocated);
             Assert.AreSame(destination, hq.GetParent());
@@ -96,7 +96,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TryRelocate_AccompanyingUnitIsAtAnotherPlanet_LeavesCompleteGroupInPlace()
+        public void TryRelocateHeadquarters_AccompanyingUnitIsAtAnotherPlanet_LeavesCompleteGroupInPlace()
         {
             (GameRoot game, Faction faction, Planet origin, Planet destination, Building hq) =
                 CreateGame(isMobile: true);
@@ -109,7 +109,7 @@ namespace Rebellion.Tests.Gameplay
             game.AttachNode(remoteAgent, destination);
 
             bool relocated = CreateCommands(game)
-                .TryRelocate(hq, destination, new List<ISceneNode> { remoteAgent });
+                .TryRelocateHeadquarters(hq, destination, new List<ISceneNode> { remoteAgent });
 
             Assert.IsFalse(relocated);
             Assert.AreSame(origin, hq.GetParent());
@@ -121,7 +121,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TryRelocate_DestinationBecomesNeutral_PreservesOwnershipAndArrivalMarker()
+        public void TryRelocateHeadquarters_DestinationBecomesNeutral_PreservesOwnershipAndArrivalMarker()
         {
             (GameRoot game, Faction faction, _, Planet destination, Building headquarters) =
                 CreateGame(isMobile: true);
@@ -130,12 +130,12 @@ namespace Rebellion.Tests.Gameplay
             using HeadquartersObserver observer = new HeadquartersObserver(game);
             observer.Connect(results);
 
-            Assert.IsTrue(commands.TryRelocate(headquarters, destination));
+            Assert.IsTrue(commands.TryRelocateHeadquarters(headquarters, destination));
             new PlanetaryControlCommands(
                 game,
                 new PlanetaryControlQueries(game),
                 new FogOfWarQueries(game)
-            ).ClearPlanetOwnership(destination);
+            ).ApplyPlanetRelease(destination);
             TestMovement.AdvanceTo(headquarters.Movement, headquarters.Movement.TransitTicks - 1);
 
             IReadOnlyList<GameResult> arrival = new MovementTickProcessor(movement).ProcessTick(
@@ -174,7 +174,6 @@ namespace Rebellion.Tests.Gameplay
             MovementCommands movement = new MovementCommands(
                 game,
                 new FogOfWarCommands(game),
-                new FleetCommands(game),
                 new FogOfWarQueries(game),
                 movementQueries
             );

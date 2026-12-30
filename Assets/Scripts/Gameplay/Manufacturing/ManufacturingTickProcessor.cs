@@ -221,7 +221,7 @@ namespace Rebellion.Gameplay
                 if (!HasInvalidPlanetDestination(item))
                     continue;
 
-                _commands.CancelManufacturing(item, producer.GetOwnerInstanceID());
+                _commands.TryCancelManufacturing(item, producer.GetOwnerInstanceID());
             }
         }
 

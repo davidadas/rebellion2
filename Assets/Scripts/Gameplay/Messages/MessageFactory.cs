@@ -223,7 +223,7 @@ namespace Rebellion.Gameplay
         /// <param name="notification">The authored advisor presentation.</param>
         /// <param name="sourceEventInstanceID">The event that authored the message.</param>
         /// <returns>The prepared delivery, or null when no recipient or definition is supplied.</returns>
-        public MessageDelivery CreateAuthoredMessage(
+        internal MessageDelivery CreateAuthoredMessage(
             MessageDefinition definition,
             Faction recipient,
             ISceneNode subject = null,

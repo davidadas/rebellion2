@@ -337,7 +337,9 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.GalaxyMap
             _game.AttachNode(headquarters, origin);
             using GameSession session = TestGameData.CreateSession(_game);
             Assert.IsTrue(
-                session.GetService<HeadquartersCommands>().TryRelocate(headquarters, destination)
+                session
+                    .GetService<HeadquartersCommands>()
+                    .TryRelocateHeadquarters(headquarters, destination)
             );
 
             GalaxyMapRenderData data = _projector.Project(

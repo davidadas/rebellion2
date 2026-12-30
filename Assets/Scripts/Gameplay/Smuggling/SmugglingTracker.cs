@@ -13,7 +13,7 @@ namespace Rebellion.Gameplay
     /// <summary>
     /// Maintains sector smuggling and redirects stolen resource output to its beneficiary.
     /// </summary>
-    public sealed class SmugglingCommands
+    internal sealed class SmugglingTracker
     {
         private const int _percentScale = 100;
 
@@ -44,7 +44,7 @@ namespace Rebellion.Gameplay
         /// Creates a smuggling sector for the supplied game.
         /// </summary>
         /// <param name="game">The current game state.</param>
-        public SmugglingCommands(GameRoot game)
+        public SmugglingTracker(GameRoot game)
         {
             _game = game ?? throw new ArgumentNullException(nameof(game));
             EnsureConfigIsValid(_game.Config?.Smuggling);

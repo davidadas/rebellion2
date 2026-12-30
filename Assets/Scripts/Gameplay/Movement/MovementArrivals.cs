@@ -713,7 +713,7 @@ namespace Rebellion.Gameplay
 
             PlanetSector sector = destinationPlanet.GetParentOfType<PlanetSector>();
             if (sector != null)
-                _fogOfWar.ObservePlanet(faction, destinationPlanet);
+                _fogOfWar.TryRecordPlanetSnapshot(faction, destinationPlanet);
         }
 
         /// <summary>

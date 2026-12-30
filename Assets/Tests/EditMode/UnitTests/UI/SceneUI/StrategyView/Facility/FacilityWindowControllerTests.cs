@@ -131,7 +131,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Facility
             Assert.IsTrue(
                 _session
                     .GetService<ManufacturingCommands>()
-                    .RetargetManufacturingDestination(
+                    .TryRetargetManufacturingDestination(
                         _planet.Planet,
                         ManufacturingType.Ship,
                         target,
@@ -1013,7 +1013,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Facility
             _game.AttachNode(secondCarrier, fleet);
             ManufacturingCommands commands = _session.GetService<ManufacturingCommands>();
             Assert.IsTrue(
-                commands.SetManufacturingOrder(producer, template, fleet, 1, _playerFactionId)
+                commands.TrySetManufacturingOrder(producer, template, fleet, 1, _playerFactionId)
             );
 
             CapitalShip carrier = (CapitalShip)
@@ -1029,14 +1029,14 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Facility
                 Assert.IsTrue(
                     _session
                         .GetService<MovementCommands>()
-                        .TryRequestMove(new ISceneNode[] { carrier }, split, _playerFactionId)
+                        .TryMoveUnits(new ISceneNode[] { carrier }, split, _playerFactionId)
                 );
                 Assert.AreSame(split, carrier.GetParent());
             }
             if (retargetToShip)
             {
                 Assert.IsTrue(
-                    commands.RetargetManufacturingDestination(
+                    commands.TryRetargetManufacturingDestination(
                         producer,
                         type,
                         secondCarrier,
@@ -1061,7 +1061,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Facility
                 : fleet.InstanceID;
             Assert.AreEqual(expected, itemId);
             int quantity = splitCarrier ? 2 : 4;
-            bool expanded = commands.SetManufacturingOrder(
+            bool expanded = commands.TrySetManufacturingOrder(
                 producer,
                 template,
                 _game.GetSceneNodeByInstanceID<ISceneNode>(itemId),

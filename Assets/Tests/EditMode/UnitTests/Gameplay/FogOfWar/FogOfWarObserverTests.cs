@@ -138,11 +138,7 @@ namespace Rebellion.Tests.Gameplay
         {
             using ManufacturingObserver manufacturing = new(
                 _game,
-                new ManufacturingCommands(
-                    _game,
-                    new FleetCommands(_game),
-                    new ManufacturingQueries(_game)
-                )
+                new ManufacturingCommands(_game, new ManufacturingQueries(_game))
             );
             manufacturing.Connect(_results);
             _observer.Connect(_results);
@@ -158,7 +154,7 @@ namespace Rebellion.Tests.Gameplay
             new FogOfWarRecorder().RecordEspionageSnapshot(_empire, _coruscant, _coreSector, 10);
             _game.CurrentTick = 20;
 
-            _results.Publish(control.TransferPlanet(_coruscant, _alliance));
+            _results.Publish(control.ApplyPlanetTransfer(_coruscant, _alliance));
 
             PlanetSnapshot snapshot = _empire.Fog.Snapshots[_coreSector.InstanceID].Planets[
                 _coruscant.InstanceID
@@ -186,7 +182,7 @@ namespace Rebellion.Tests.Gameplay
             _game.AttachNode(CreateBuilding("FACILITY", _empire), _coruscant);
             _game.AttachNode(CreateOfficer("HIDDEN", _empire), _coruscant);
 
-            _results.Publish(control.TransferPlanet(_coruscant, _alliance));
+            _results.Publish(control.ApplyPlanetTransfer(_coruscant, _alliance));
 
             Assert.IsTrue(_coruscant.WasVisitedBy(bystander.InstanceID));
             PlanetSnapshot snapshot = bystander.Fog.Snapshots[_coreSector.InstanceID].Planets[

@@ -14,7 +14,7 @@ using Rebellion.Util.Random;
 namespace Rebellion.Tests.Gameplay
 {
     [TestFixture]
-    public class UprisingResolverTests
+    public class UprisingLifecycleTests
     {
         [Test]
         public void ProcessTick_Incident_RevealsOneCategoryToTheOpposingFaction()
@@ -64,16 +64,7 @@ namespace Rebellion.Tests.Gameplay
         {
             (GameRoot game, Planet planet, _) = BuildScene(ownerSupport: 10, troopCount: 6);
             game.DetachNode(planet.GetChildren<Regiment>()[0]);
-            PlanetaryControlCommands control = new(
-                game,
-                new PlanetaryControlQueries(game),
-                new FogOfWarQueries(game)
-            );
-            UprisingResolver restored = TestSystems.CreateUprisingResolver(
-                game,
-                new ThrowingRNG(),
-                control
-            );
+            GarrisonWarnings restored = new(game, new GarrisonRules(game));
             List<GameResult> results = new();
 
             restored.RecordGarrisonWarning(planet, results);
@@ -90,7 +81,7 @@ namespace Rebellion.Tests.Gameplay
         [Test]
         public void ProcessTick_DestroyedPlanetWithSavedUprising_EndsUprisingWithoutResolvingIncidents()
         {
-            (GameRoot game, Planet planet, UprisingResolver system) = BuildScene(
+            (GameRoot game, Planet planet, UprisingLifecycle system) = BuildScene(
                 ownerSupport: 0,
                 troopCount: 0,
                 rng: new ThrowingRNG()
@@ -110,7 +101,7 @@ namespace Rebellion.Tests.Gameplay
         [Test]
         public void ProcessTick_UnscheduledActiveUprising_PreservesTimerInitializationOrder()
         {
-            (GameRoot game, Planet planet, UprisingResolver system) = BuildScene(
+            (GameRoot game, Planet planet, UprisingLifecycle system) = BuildScene(
                 ownerSupport: 50,
                 troopCount: 2,
                 rng: new QueueRNG(0.2, 0.4, 0.6)
@@ -149,7 +140,7 @@ namespace Rebellion.Tests.Gameplay
         [Test]
         public void ProcessTick_ClearTimerWinsTie_EndsUprisingWithoutFurtherRolls()
         {
-            (GameRoot game, Planet planet, UprisingResolver system) = BuildScene(
+            (GameRoot game, Planet planet, UprisingLifecycle system) = BuildScene(
                 ownerSupport: 50,
                 troopCount: 2,
                 rng: new ThrowingRNG()
@@ -174,7 +165,7 @@ namespace Rebellion.Tests.Gameplay
         public void ProcessTick_OverdueSupportTimer_ProcessesEveryDuePulse()
         {
             CountingRNG rng = new CountingRNG();
-            (GameRoot game, Planet planet, UprisingResolver system) = BuildScene(
+            (GameRoot game, Planet planet, UprisingLifecycle system) = BuildScene(
                 ownerSupport: 50,
                 troopCount: 2,
                 rng: rng
@@ -202,7 +193,7 @@ namespace Rebellion.Tests.Gameplay
         public void ProcessTick_SufficientGarrison_NoUprising()
         {
             // Garrison requirement is 5 at support 10. Five troops meets it exactly.
-            (GameRoot game, Planet planet, UprisingResolver system) = BuildScene(
+            (GameRoot game, Planet planet, UprisingLifecycle system) = BuildScene(
                 ownerSupport: 10,
                 troopCount: 5
             );
@@ -216,7 +207,7 @@ namespace Rebellion.Tests.Gameplay
         public void ProcessTick_NoGarrison_UprisingStarts()
         {
             // Garrison requirement is 5 at support 10. Zero troops means a deficit, so uprising starts.
-            (GameRoot game, Planet planet, UprisingResolver system) = BuildScene(
+            (GameRoot game, Planet planet, UprisingLifecycle system) = BuildScene(
                 ownerSupport: 10,
                 troopCount: 0
             );
@@ -227,7 +218,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(
                 "empire",
                 planet.OwnerInstanceID,
-                "UprisingResolver must not change ownership"
+                "UprisingLifecycle must not change ownership"
             );
             Assert.IsTrue(results.OfType<PlanetUprisingStartedResult>().Any());
         }
@@ -236,7 +227,7 @@ namespace Rebellion.Tests.Gameplay
         public void ProcessTick_ExactGarrison_NoUprising()
         {
             // Garrison requirement is 5 at support 10. Five troops exactly meets it, no uprising.
-            (GameRoot game, Planet planet, UprisingResolver system) = BuildScene(
+            (GameRoot game, Planet planet, UprisingLifecycle system) = BuildScene(
                 ownerSupport: 10,
                 troopCount: 5
             );
@@ -252,16 +243,14 @@ namespace Rebellion.Tests.Gameplay
         [Test]
         public void RecordGarrisonWarning_GarrisonFallsToRequirement_ReportsNearUprisingOnce()
         {
-            (GameRoot game, Planet planet, UprisingResolver system) = BuildScene(
-                ownerSupport: 10,
-                troopCount: 6
-            );
+            (GameRoot game, Planet planet, _) = BuildScene(ownerSupport: 10, troopCount: 6);
+            GarrisonWarnings warnings = new(game, new GarrisonRules(game));
             game.DetachNode(planet.GetChildren<Regiment>()[0]);
 
             List<GameResult> firstResults = new();
-            system.RecordGarrisonWarning(planet, firstResults);
+            warnings.RecordGarrisonWarning(planet, firstResults);
             List<GameResult> secondResults = new();
-            system.RecordGarrisonWarning(planet, secondResults);
+            warnings.RecordGarrisonWarning(planet, secondResults);
 
             Assert.AreEqual(1, firstResults.OfType<PlanetNearUprisingResult>().Count());
             Assert.IsEmpty(secondResults.OfType<PlanetNearUprisingResult>());
@@ -271,7 +260,7 @@ namespace Rebellion.Tests.Gameplay
         [Test]
         public void ProcessTick_ActiveUprisingWithFacility_DestroysFacility()
         {
-            (GameRoot game, Planet planet, UprisingResolver system) = BuildScene(
+            (GameRoot game, Planet planet, UprisingLifecycle system) = BuildScene(
                 ownerSupport: 10,
                 troopCount: 1
             );
@@ -300,7 +289,7 @@ namespace Rebellion.Tests.Gameplay
         [Test]
         public void ProcessTick_ActiveUprisingLastBuildingDestroyed_DoesNotChangeControl()
         {
-            (GameRoot game, Planet planet, UprisingResolver system) = BuildScene(
+            (GameRoot game, Planet planet, UprisingLifecycle system) = BuildScene(
                 ownerSupport: 10,
                 troopCount: 1
             );
@@ -451,7 +440,7 @@ namespace Rebellion.Tests.Gameplay
             bool isActive
         )
         {
-            (GameRoot game, Planet planet, UprisingResolver system) = BuildScene(
+            (GameRoot game, Planet planet, UprisingLifecycle system) = BuildScene(
                 ownerSupport: 10,
                 troopCount: 1,
                 rng: new SequenceRNG(intValues: new[] { 3, 2 })
@@ -537,7 +526,7 @@ namespace Rebellion.Tests.Gameplay
         [Test]
         public void ProcessTick_Incident_ExcludesIncompleteFacility()
         {
-            (GameRoot game, Planet planet, UprisingResolver system) = BuildScene(
+            (GameRoot game, Planet planet, UprisingLifecycle system) = BuildScene(
                 ownerSupport: 10,
                 troopCount: 1
             );
@@ -555,7 +544,7 @@ namespace Rebellion.Tests.Gameplay
         [Test]
         public void ProcessTick_Incident_ExcludesEnrouteRegiment()
         {
-            (GameRoot game, Planet planet, UprisingResolver system) = BuildScene(
+            (GameRoot game, Planet planet, UprisingLifecycle system) = BuildScene(
                 ownerSupport: 10,
                 troopCount: 2,
                 rng: new SequenceRNG(intValues: new[] { 3, 3, 2 })
@@ -579,7 +568,7 @@ namespace Rebellion.Tests.Gameplay
         [Test]
         public void ProcessTick_IncidentDestroysLastGarrison_ReportsGarrisonRemoval()
         {
-            (GameRoot game, Planet planet, UprisingResolver system) = BuildScene(
+            (GameRoot game, Planet planet, UprisingLifecycle system) = BuildScene(
                 ownerSupport: 10,
                 opposingSupport: 50,
                 troopCount: 1,
@@ -600,7 +589,7 @@ namespace Rebellion.Tests.Gameplay
         [Test]
         public void ProcessTick_Incident_InjuresOnlyUsableOfficer()
         {
-            (GameRoot game, Planet planet, UprisingResolver system) = BuildScene(
+            (GameRoot game, Planet planet, UprisingLifecycle system) = BuildScene(
                 ownerSupport: 10,
                 troopCount: 1,
                 rng: new SequenceRNG(intValues: new[] { 2, 1, 0 })
@@ -636,7 +625,7 @@ namespace Rebellion.Tests.Gameplay
         public void ProcessTick_HighSupport_NoUprising()
         {
             // At support 80, garrison requirement is 0. No uprising regardless of troops.
-            (GameRoot game, Planet planet, UprisingResolver system) = BuildScene(
+            (GameRoot game, Planet planet, UprisingLifecycle system) = BuildScene(
                 ownerSupport: 80,
                 opposingSupport: 20,
                 troopCount: 0,
@@ -651,7 +640,7 @@ namespace Rebellion.Tests.Gameplay
         [Test]
         public void ProcessTick_ActiveUprising_ZeroTroops_PlanetGoesNeutral()
         {
-            (GameRoot game, Planet planet, UprisingResolver system) = BuildScene(
+            (GameRoot game, Planet planet, UprisingLifecycle system) = BuildScene(
                 ownerSupport: 10,
                 troopCount: 0
             );
@@ -672,7 +661,7 @@ namespace Rebellion.Tests.Gameplay
         [Test]
         public void ProcessTick_ActiveUprisingZeroTroopsWithOpposingSupport_TransfersControl()
         {
-            (GameRoot game, Planet planet, UprisingResolver system) = BuildScene(
+            (GameRoot game, Planet planet, UprisingLifecycle system) = BuildScene(
                 ownerSupport: 0,
                 opposingSupport: 100,
                 troopCount: 0
@@ -693,7 +682,7 @@ namespace Rebellion.Tests.Gameplay
         [Test]
         public void ProcessTick_SufficientUprisingGarrison_ClearsOnlyWhenTimerExpires()
         {
-            (GameRoot game, Planet planet, UprisingResolver system) = BuildScene(
+            (GameRoot game, Planet planet, UprisingLifecycle system) = BuildScene(
                 ownerSupport: 50,
                 opposingSupport: 50,
                 troopCount: 2
@@ -714,7 +703,7 @@ namespace Rebellion.Tests.Gameplay
         [Test]
         public void ProcessTick_Incident_IgnoresHostileFleetPresence()
         {
-            (GameRoot game, Planet planet, UprisingResolver system) = BuildScene(
+            (GameRoot game, Planet planet, UprisingLifecycle system) = BuildScene(
                 ownerSupport: 10,
                 troopCount: 2
             );
@@ -734,7 +723,7 @@ namespace Rebellion.Tests.Gameplay
         [Test]
         public void ProcessTick_Incident_AppliesInciteAndSubdueLeadershipAdjustments()
         {
-            (GameRoot game, Planet planet, UprisingResolver system) = BuildScene(
+            (GameRoot game, Planet planet, UprisingLifecycle system) = BuildScene(
                 ownerSupport: 10,
                 troopCount: 2
             );
@@ -905,7 +894,7 @@ namespace Rebellion.Tests.Gameplay
         [Test]
         public void ProcessTick_Incident_ExcludesMissionParticipantsInTransit()
         {
-            (GameRoot game, Planet planet, UprisingResolver system) = BuildScene(
+            (GameRoot game, Planet planet, UprisingLifecycle system) = BuildScene(
                 ownerSupport: 10,
                 troopCount: 2
             );
@@ -948,7 +937,6 @@ namespace Rebellion.Tests.Gameplay
             MovementCommands movementSystem = new MovementCommands(
                 game,
                 new FogOfWarCommands(game),
-                new FleetCommands(game),
                 new FogOfWarQueries(game),
                 new MovementQueries(game)
             );
@@ -957,7 +945,7 @@ namespace Rebellion.Tests.Gameplay
                 new PlanetaryControlQueries(game),
                 new FogOfWarQueries(game)
             );
-            UprisingResolver uprisingSystem = TestSystems.CreateUprisingResolver(
+            UprisingLifecycle uprisingSystem = TestSystems.CreateUprisingLifecycle(
                 game,
                 new StubRNG(),
                 planetaryControl,
@@ -1027,7 +1015,6 @@ namespace Rebellion.Tests.Gameplay
             MovementCommands movementSystem = new MovementCommands(
                 game,
                 new FogOfWarCommands(game),
-                new FleetCommands(game),
                 new FogOfWarQueries(game),
                 new MovementQueries(game)
             );
@@ -1036,7 +1023,7 @@ namespace Rebellion.Tests.Gameplay
                 new PlanetaryControlQueries(game),
                 new FogOfWarQueries(game)
             );
-            UprisingResolver uprisingSystem = TestSystems.CreateUprisingResolver(
+            UprisingLifecycle uprisingSystem = TestSystems.CreateUprisingLifecycle(
                 game,
                 new StubRNG(),
                 planetaryControl,
@@ -1085,7 +1072,6 @@ namespace Rebellion.Tests.Gameplay
             MovementCommands movementSystem = new MovementCommands(
                 game,
                 new FogOfWarCommands(game),
-                new FleetCommands(game),
                 new FogOfWarQueries(game),
                 new MovementQueries(game)
             );
@@ -1094,7 +1080,7 @@ namespace Rebellion.Tests.Gameplay
                 new PlanetaryControlQueries(game),
                 new FogOfWarQueries(game)
             );
-            UprisingResolver uprisingSystem = TestSystems.CreateUprisingResolver(
+            UprisingLifecycle uprisingSystem = TestSystems.CreateUprisingLifecycle(
                 game,
                 new StubRNG(),
                 planetaryControl,
@@ -1111,11 +1097,12 @@ namespace Rebellion.Tests.Gameplay
         [Test]
         public void RecordGarrisonWarning_CapturedPlanetAtRequirement_ReportsNearUprising()
         {
-            (GameRoot game, Planet planet, UprisingResolver system) = BuildScene(
+            (GameRoot game, Planet planet, _) = BuildScene(
                 ownerSupport: 10,
                 opposingSupport: 50,
                 troopCount: 4
             );
+            GarrisonWarnings warnings = new(game, new GarrisonRules(game));
             foreach (Regiment regiment in planet.GetChildren<Regiment>().ToList())
                 game.DetachNode(regiment);
             game.ChangeOwnership(planet, "rebels");
@@ -1124,7 +1111,7 @@ namespace Rebellion.Tests.Gameplay
             game.AttachNode(occupyingRegiment, planet);
 
             List<GameResult> results = new();
-            system.RecordGarrisonWarning(planet, results);
+            warnings.RecordGarrisonWarning(planet, results);
 
             Assert.AreEqual(1, results.OfType<PlanetNearUprisingResult>().Count());
             Assert.IsEmpty(results.OfType<PlanetUprisingStartedResult>());
@@ -1134,7 +1121,7 @@ namespace Rebellion.Tests.Gameplay
         [Test]
         public void ReconcileGarrison_DeficitReturnsBeforeClearPulse_CancelsClearTimer()
         {
-            (GameRoot game, Planet planet, UprisingResolver system) = BuildScene(
+            (GameRoot game, Planet planet, UprisingLifecycle system) = BuildScene(
                 ownerSupport: 50,
                 opposingSupport: 50,
                 troopCount: 2
@@ -1160,7 +1147,7 @@ namespace Rebellion.Tests.Gameplay
         public void TryExecuteMission_OfficersOutOfScoreOrder_AttemptsLowestScoreFirst()
         {
             CountingRNG rng = new CountingRNG();
-            (GameRoot game, Planet planet, UprisingResolver system) = BuildScene(rng: rng);
+            (GameRoot game, Planet planet, UprisingLifecycle system) = BuildScene(rng: rng);
             Officer highProbabilityOfficer = EntityFactory.CreateOfficer("high", "rebels");
             highProbabilityOfficer.SetBaseRating(SkillRating.Leadership, 100);
             Officer lowProbabilityOfficer = EntityFactory.CreateOfficer("low", "rebels");
@@ -1190,7 +1177,7 @@ namespace Rebellion.Tests.Gameplay
         public void TryExecuteMission_FirstOfficerSucceeds_DoesNotAttemptRemainingOfficers()
         {
             CountingRNG rng = new CountingRNG();
-            (GameRoot game, Planet planet, UprisingResolver system) = BuildScene(rng: rng);
+            (GameRoot game, Planet planet, UprisingLifecycle system) = BuildScene(rng: rng);
             Officer firstOfficer = EntityFactory.CreateOfficer("first", "rebels");
             firstOfficer.SetBaseRating(SkillRating.Leadership, 100);
             Officer secondOfficer = EntityFactory.CreateOfficer("second", "rebels");
@@ -1218,7 +1205,7 @@ namespace Rebellion.Tests.Gameplay
         public void TryExecuteMission_FirstSpecialForcesSucceeds_DoesNotAttemptRemainingSpecialForces()
         {
             CountingRNG rng = new CountingRNG();
-            (GameRoot game, Planet planet, UprisingResolver system) = BuildScene(rng: rng);
+            (GameRoot game, Planet planet, UprisingLifecycle system) = BuildScene(rng: rng);
             SpecialForces firstSpecialForces = new SpecialForces
             {
                 InstanceID = "first",
@@ -1261,7 +1248,7 @@ namespace Rebellion.Tests.Gameplay
         private (
             GameRoot game,
             Planet planet,
-            UprisingResolver system,
+            UprisingLifecycle system,
             Officer officer
         ) BuildOfficerIncident(int combat, IRandomNumberProvider rng)
         {
@@ -1294,7 +1281,7 @@ namespace Rebellion.Tests.Gameplay
         /// <param name="isCoreSector">Whether is core sector.</param>
         /// <param name="rng">The rng.</param>
         /// <returns>The constructed scene.</returns>
-        private (GameRoot game, Planet planet, UprisingResolver system) BuildScene(
+        private (GameRoot game, Planet planet, UprisingLifecycle system) BuildScene(
             int ownerSupport = 10,
             int opposingSupport = 50,
             int troopCount = 0,
@@ -1345,7 +1332,6 @@ namespace Rebellion.Tests.Gameplay
             MovementCommands movementSystem = new MovementCommands(
                 game,
                 new FogOfWarCommands(game),
-                new FleetCommands(game),
                 new FogOfWarQueries(game),
                 new MovementQueries(game)
             );
@@ -1354,7 +1340,7 @@ namespace Rebellion.Tests.Gameplay
                 new PlanetaryControlQueries(game),
                 new FogOfWarQueries(game)
             );
-            UprisingResolver uprisingSystem = TestSystems.CreateUprisingResolver(
+            UprisingLifecycle uprisingSystem = TestSystems.CreateUprisingLifecycle(
                 game,
                 rng ?? new StubRNG(),
                 planetaryControl,

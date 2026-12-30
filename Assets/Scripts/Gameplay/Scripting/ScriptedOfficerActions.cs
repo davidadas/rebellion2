@@ -371,16 +371,8 @@ namespace Rebellion.Gameplay.Scripting
                     );
                 if (increase == 0)
                     continue;
-                officer.ForceValue = checked(stored + increase);
                 context.Record(
-                    new ForceExperienceResult
-                    {
-                        Officer = officer,
-                        ExperienceGained = increase,
-                        PreviousForceRank = effective,
-                        CurrentForceRank = officer.ForceRank,
-                        Tick = game.CurrentTick,
-                    }
+                    JediCommands.ApplyForceExperience(officer, increase, game.CurrentTick)
                 );
             }
             return;

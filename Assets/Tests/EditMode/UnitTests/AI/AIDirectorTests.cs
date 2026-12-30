@@ -195,7 +195,7 @@ namespace Rebellion.Tests.AI
         [TestCase(true, false)]
         [TestCase(false, true)]
         [TestCase(true, true)]
-        public void ProcessFaction_CatalogHoldBehavior_ControlsAssignmentAfterReload(
+        public void ProcessFactionTurn_CatalogHoldBehavior_ControlsAssignmentAfterReload(
             bool hold,
             bool reload
         )
@@ -247,7 +247,7 @@ namespace Rebellion.Tests.AI
             }
             using GameSession session = new(game, data);
 
-            session.GetService<AIDirector>().ProcessFaction(owner, game.Galaxy);
+            session.GetService<AIDirector>().ProcessFactionTurn(owner, game.Galaxy);
 
             Assert.IsTrue(officer.IsOnMission());
             if (hold)

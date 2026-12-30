@@ -12,7 +12,7 @@ namespace Rebellion.Gameplay
     /// <summary>
     /// Changes personnel lifecycle, command, and loyalty state.
     /// </summary>
-    public sealed class PersonnelCommands
+    public sealed class PersonnelCommands : IImmediateResultSource
     {
         private readonly PersonnelQueries _queries;
         private readonly GameRoot _game;
@@ -31,6 +31,31 @@ namespace Rebellion.Gameplay
         {
             _game = game ?? throw new ArgumentNullException(nameof(game));
             _queries = queries ?? throw new ArgumentNullException(nameof(queries));
+        }
+
+        /// <summary>
+        /// Kills an active officer and reports the death at the officer's current assignment.
+        /// </summary>
+        /// <param name="officer">The officer or an identifying snapshot.</param>
+        /// <returns>True when the registered officer was killed.</returns>
+        public bool TryKillOfficer(Officer officer)
+        {
+            if (string.IsNullOrEmpty(officer?.InstanceID))
+                return false;
+            Officer live = _game.GetSceneNodeByInstanceID<Officer>(officer.InstanceID);
+            if (live?.IsKilled != false || live.IsRetired)
+                return false;
+
+            OfficerKilledResult death = new()
+            {
+                TargetOfficer = live,
+                ParentAtDeath = live.GetParent(),
+                Context = live.GetParentOfType<Planet>(),
+                Tick = _game.CurrentTick,
+            };
+            MarkOfficerKilled(live);
+            ResultsProduced?.Invoke(new[] { death });
+            return true;
         }
 
         /// <summary>
@@ -55,7 +80,7 @@ namespace Rebellion.Gameplay
         /// <param name="personnel">The personnel or their snapshots.</param>
         /// <param name="ownerInstanceId">The faction authorized to retire the personnel.</param>
         /// <returns>True when every selected person was retired.</returns>
-        public bool Retire(IReadOnlyList<ISceneNode> personnel, string ownerInstanceId)
+        public bool TryRetirePersonnel(IReadOnlyList<ISceneNode> personnel, string ownerInstanceId)
         {
             if (
                 !_queries.TryResolveRetirementSelection(
@@ -86,7 +111,7 @@ namespace Rebellion.Gameplay
         /// <param name="rank">The requested command post, or None to resign.</param>
         /// <param name="requestingFactionInstanceId">The faction issuing the order.</param>
         /// <returns>True when an appointment changed.</returns>
-        public bool TryToggleRank(
+        public bool TryToggleOfficerRank(
             string officerInstanceId,
             OfficerRank rank,
             string requestingFactionInstanceId
@@ -101,7 +126,7 @@ namespace Rebellion.Gameplay
                     requestingFactionInstanceId,
                     StringComparison.Ordinal
                 )
-                || !PersonnelQueries.CanChangeCommand(officer, rank)
+                || !PersonnelQueries.CanChangeOfficerRank(officer, rank)
             )
                 return false;
 

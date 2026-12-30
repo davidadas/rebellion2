@@ -241,7 +241,7 @@ namespace Rebellion.Tests.Gameplay
             game.MoveNode(captive, previousPlanet);
             FogOfWarCommands fogOfWar = new FogOfWarCommands(game);
             game.CurrentTick = 1;
-            fogOfWar.ObservePlanet(captor, previousPlanet);
+            fogOfWar.TryRecordPlanetSnapshot(captor, previousPlanet);
             captive.IsCaptured = true;
             captive.CaptorInstanceID = captor.InstanceID;
             CaptiveObserver observer = new CaptiveObserver(
@@ -813,7 +813,6 @@ namespace Rebellion.Tests.Gameplay
             MovementCommands movement = new MovementCommands(
                 game,
                 new FogOfWarCommands(game),
-                new FleetCommands(game),
                 new FogOfWarQueries(game),
                 new MovementQueries(game)
             );

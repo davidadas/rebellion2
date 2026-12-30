@@ -28,7 +28,7 @@ namespace Rebellion.Gameplay
         /// <param name="fleets">The fleets attempting the assault.</param>
         /// <param name="planet">The planet being assaulted.</param>
         /// <returns>True when the fleets contain ready troops and shields do not block them.</returns>
-        public bool CanExecute(IReadOnlyList<Fleet> fleets, Planet planet)
+        public bool CanAssaultPlanet(IReadOnlyList<Fleet> fleets, Planet planet)
         {
             return TryResolveCommand(fleets, planet, out _, out _);
         }

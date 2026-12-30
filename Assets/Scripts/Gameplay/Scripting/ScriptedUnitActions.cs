@@ -20,7 +20,7 @@ namespace Rebellion.Gameplay.Scripting
         private readonly UnitFactory _unitFactory;
         private readonly MovementCommands _movementCommands;
         private readonly PlanetaryControlCommands _planetaryControlCommands;
-        private readonly MissionResolver _missionResolver;
+        private readonly MissionParticipants _missionParticipants;
         private readonly BlockadeTransitionResolver _blockadeTransitionResolver;
 
         /// <summary>
@@ -29,20 +29,20 @@ namespace Rebellion.Gameplay.Scripting
         /// <param name="unitFactory">Creates units for placement.</param>
         /// <param name="movementCommands">Executes movement requests.</param>
         /// <param name="planetaryControlCommands">Applies changes of control.</param>
-        /// <param name="missionResolver">Reconciles mission participants after state changes.</param>
+        /// <param name="missionParticipants">Reconciles mission participants after state changes.</param>
         /// <param name="blockadeTransitionResolver">Reports blockade changes after unit removal.</param>
         internal ScriptedUnitActions(
             UnitFactory unitFactory,
             MovementCommands movementCommands,
             PlanetaryControlCommands planetaryControlCommands,
-            MissionResolver missionResolver,
+            MissionParticipants missionParticipants,
             BlockadeTransitionResolver blockadeTransitionResolver
         )
         {
             _unitFactory = unitFactory;
             _movementCommands = movementCommands;
             _planetaryControlCommands = planetaryControlCommands;
-            _missionResolver = missionResolver;
+            _missionParticipants = missionParticipants;
             _blockadeTransitionResolver = blockadeTransitionResolver;
         }
 
@@ -97,7 +97,7 @@ namespace Rebellion.Gameplay.Scripting
                     GameSelectorResolver.Select(selector, game, context.Random, context.Evaluation)
                 )
                 .ToHashSet();
-            new FleetCommands(game).RerouteIncomingShips(
+            new FleetComposition(game).RerouteIncomingShips(
                 selected.OfType<Fleet>().Where(fleet => !HasSelectedAncestor(fleet, selected)),
                 selected
             );
@@ -460,7 +460,7 @@ namespace Rebellion.Gameplay.Scripting
                 .Where(participant => participant.GetParent() is Mission)
                 .GroupBy(participant => (Mission)participant.GetParent())
                 .ToList();
-            if (departedMissions.Count != 0 && _missionResolver == null)
+            if (departedMissions.Count != 0 && _missionParticipants == null)
                 throw new InvalidOperationException(
                     "Mission lifecycle commands are not configured."
                 );
@@ -484,7 +484,11 @@ namespace Rebellion.Gameplay.Scripting
 
             context.CommitEffects();
             foreach (var mission in departedMissions)
-                _missionResolver.ReconcileMissionDeparture(mission.Key, mission.ToList(), results);
+                _missionParticipants.ReconcileMissionDeparture(
+                    mission.Key,
+                    mission.ToList(),
+                    results
+                );
             context.Record(results);
         }
 
@@ -519,7 +523,7 @@ namespace Rebellion.Gameplay.Scripting
 
             bool enabled = action.State == SceneNodeState.Active;
             nodes.RemoveAll(node => node.IsEnabled == enabled);
-            if (!enabled && _missionResolver != null)
+            if (!enabled && _missionParticipants != null)
             {
                 List<IMissionParticipant> assigned = nodes
                     .OfType<IMissionParticipant>()
@@ -528,7 +532,7 @@ namespace Rebellion.Gameplay.Scripting
                     )
                     .ToList();
                 if (assigned.Count != 0)
-                    context.Record(_missionResolver.DeactivateAssignedParticipants(assigned));
+                    context.Record(_missionParticipants.DeactivateAssignedParticipants(assigned));
             }
 
             foreach (ISceneNode node in nodes)

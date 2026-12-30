@@ -247,12 +247,14 @@ namespace Rebellion.Tests.Game
                 second,
                 TestGameData.Create(second.Config)
             );
-            Fleet firstFleet = firstSession
-                .GetService<FleetCommands>()
-                .CreateAtPlanet(first.GetSceneNodeByInstanceID<Planet>("planet"), "owner");
-            Fleet secondFleet = secondSession
-                .GetService<FleetCommands>()
-                .CreateAtPlanet(second.GetSceneNodeByInstanceID<Planet>("planet"), "owner");
+            Fleet firstFleet = new FleetComposition(first).CreateAtPlanet(
+                first.GetSceneNodeByInstanceID<Planet>("planet"),
+                "owner"
+            );
+            Fleet secondFleet = new FleetComposition(second).CreateAtPlanet(
+                second.GetSceneNodeByInstanceID<Planet>("planet"),
+                "owner"
+            );
             Message definition = new StatusMessage(MessageType.Advice, "Advice", "Body");
             secondSession
                 .GetService<MessageCommands>()

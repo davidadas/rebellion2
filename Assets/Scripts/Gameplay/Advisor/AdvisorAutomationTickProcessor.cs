@@ -11,13 +11,13 @@ namespace Rebellion.Gameplay
     /// </summary>
     internal sealed class AdvisorAutomationTickProcessor : ITickProcessor
     {
-        private readonly AdvisorAutomationCommands _commands;
+        private readonly AdvisorCommands _commands;
 
         /// <summary>
         /// Creates advisor automation tick processing.
         /// </summary>
         /// <param name="commands">The delegated advisor operations.</param>
-        public AdvisorAutomationTickProcessor(AdvisorAutomationCommands commands)
+        public AdvisorAutomationTickProcessor(AdvisorCommands commands)
         {
             _commands = commands ?? throw new ArgumentNullException(nameof(commands));
         }
@@ -31,7 +31,7 @@ namespace Rebellion.Gameplay
         {
             foreach (Faction faction in game.GetFactions())
             {
-                _commands.ProcessFaction(faction);
+                _commands.ProcessAutomatedOrders(faction);
             }
 
             return Array.Empty<GameResult>();

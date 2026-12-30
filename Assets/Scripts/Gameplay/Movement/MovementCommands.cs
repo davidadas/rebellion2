@@ -16,10 +16,10 @@ namespace Rebellion.Gameplay
     /// <summary>
     /// Executes movement orders, custody transfers, arrivals, and evacuation while owning queued movement results.
     /// </summary>
-    public class MovementCommands
+    public class MovementCommands : IImmediateResultSource
     {
         private readonly GameRoot _game;
-        private readonly FleetCommands _fleetSystem;
+        private readonly FleetComposition _fleets;
         private readonly MovementQueries _queries;
         private readonly IRandomNumberProvider _movementRandom;
         private readonly MovementArrivals _arrivals;
@@ -52,7 +52,6 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="game">The game instance.</param>
         /// <param name="fogOfWar">The commands for capturing snapshots on arrival.</param>
-        /// <param name="fleetSystem">Owns fleet formation and empty-fleet cleanup.</param>
         /// <param name="fogOfWarQueries">The visibility rules for arrival observations.</param>
         /// <param name="queries">The shared movement eligibility and destination rules.</param>
         /// <param name="random">The random source used for movement consequences.</param>
@@ -64,7 +63,6 @@ namespace Rebellion.Gameplay
         public MovementCommands(
             GameRoot game,
             FogOfWarCommands fogOfWar,
-            FleetCommands fleetSystem,
             FogOfWarQueries fogOfWarQueries,
             MovementQueries queries,
             IRandomNumberProvider random = null,
@@ -78,7 +76,7 @@ namespace Rebellion.Gameplay
             _game = game ?? throw new ArgumentNullException(nameof(game));
             if (fogOfWar == null)
                 throw new ArgumentNullException(nameof(fogOfWar));
-            _fleetSystem = fleetSystem ?? throw new ArgumentNullException(nameof(fleetSystem));
+            _fleets = new FleetComposition(game);
             if (fogOfWarQueries == null)
                 throw new ArgumentNullException(nameof(fogOfWarQueries));
             _queries = queries ?? throw new ArgumentNullException(nameof(queries));
@@ -374,7 +372,7 @@ namespace Rebellion.Gameplay
                 _pendingResults.Add(new UnitPlacedResult { Unit = unit, Tick = _game.CurrentTick });
             }
 
-            _fleetSystem.CreateFleet(leavingBehind, ownerInstanceId, _pendingResults);
+            _fleets.CreateFleet(leavingBehind, ownerInstanceId, _pendingResults);
         }
 
         /// <summary>
@@ -873,7 +871,7 @@ namespace Rebellion.Gameplay
         /// <param name="destination">The requested destination or its snapshot.</param>
         /// <param name="ownerInstanceId">The faction authorized to move the selection.</param>
         /// <returns>True when the complete movement order was accepted.</returns>
-        public bool TryRequestMove(
+        public bool TryMoveUnits(
             IReadOnlyList<ISceneNode> items,
             ContainerNode destination,
             string ownerInstanceId
@@ -961,10 +959,7 @@ namespace Rebellion.Gameplay
 
             if (previewFleet != null)
             {
-                Fleet deliveryFleet = _fleetSystem.CreateAtPlanet(
-                    (Planet)destination,
-                    ownerInstanceId
-                );
+                Fleet deliveryFleet = _fleets.CreateAtPlanet((Planet)destination, ownerInstanceId);
                 if (deliveryFleet == null)
                     return false;
                 for (int index = 0; index < resolved.Count; index++)
@@ -986,7 +981,7 @@ namespace Rebellion.Gameplay
 
             foreach (Fleet source in sourceFleets)
                 if (!source.GetChildren<CapitalShip>(includeDisabled: true).Any())
-                    _fleetSystem.RemoveEmptyFleet(source);
+                    _fleets.RemoveEmptyFleet(source);
             return true;
         }
 
@@ -1035,7 +1030,7 @@ namespace Rebellion.Gameplay
                     return false;
                 }
 
-                createdDestinationFleet = _fleetSystem.CreateAtPlanet(planet, ownerInstanceId);
+                createdDestinationFleet = _fleets.CreateAtPlanet(planet, ownerInstanceId);
                 if (createdDestinationFleet == null)
                     return false;
 
@@ -1052,7 +1047,7 @@ namespace Rebellion.Gameplay
                 )
             )
             {
-                _fleetSystem.RemoveEmptyFleet(createdDestinationFleet);
+                _fleets.RemoveEmptyFleet(createdDestinationFleet);
                 return false;
             }
 
@@ -1065,10 +1060,10 @@ namespace Rebellion.Gameplay
             if (accepted)
             {
                 foreach (Fleet sourceFleet in sourceFleets.Distinct())
-                    _fleetSystem.RemoveEmptyFleet(sourceFleet);
+                    _fleets.RemoveEmptyFleet(sourceFleet);
             }
 
-            _fleetSystem.RemoveEmptyFleet(createdDestinationFleet);
+            _fleets.RemoveEmptyFleet(createdDestinationFleet);
             return accepted;
         }
 
@@ -1079,7 +1074,7 @@ namespace Rebellion.Gameplay
         /// <param name="waypointPlanetIds">The ordered destination planet identifiers.</param>
         /// <param name="ownerInstanceId">The faction authorized to command the fleets.</param>
         /// <returns>True when the route was committed to every selected fleet.</returns>
-        public bool TrySetFleetWaypointRoute(
+        public bool TrySetFleetWaypoints(
             IReadOnlyList<ISceneNode> items,
             IReadOnlyList<string> waypointPlanetIds,
             string ownerInstanceId
@@ -1170,7 +1165,7 @@ namespace Rebellion.Gameplay
         /// <param name="items">The selected fleets or their visible snapshots.</param>
         /// <param name="ownerInstanceId">The faction authorized to command the fleets.</param>
         /// <returns>True when at least one waypoint was removed.</returns>
-        public bool ClearFleetWaypoints(IReadOnlyList<ISceneNode> items, string ownerInstanceId)
+        public bool TryClearFleetWaypoints(IReadOnlyList<ISceneNode> items, string ownerInstanceId)
         {
             if (
                 !_queries.TryResolveControlledFleets(items, ownerInstanceId, out List<Fleet> fleets)

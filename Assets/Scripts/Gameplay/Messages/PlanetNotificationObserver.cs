@@ -12,21 +12,25 @@ namespace Rebellion.Gameplay
     /// Evaluates notifications only for planets affected by completed simulation changes.
     /// Histories are initialized from the loaded world and are never part of a save or checkpoint.
     /// </summary>
-    public sealed class PlanetNotificationObserver : IResultObserver, IDisposable
+    internal sealed class PlanetNotificationObserver : IResultObserver, IDisposable
     {
-        private readonly SmugglingCommands _smuggling;
-        private readonly UprisingResolver _uprising;
+        private readonly SmugglingTracker _smuggling;
+        private readonly GarrisonWarnings _garrisonWarnings;
         private IDisposable _subscription;
 
         /// <summary>
         /// Connects notification selection to the existing smuggling and garrison rules.
         /// </summary>
         /// <param name="smuggling">The smuggling rules and observed relationship baseline.</param>
-        /// <param name="uprising">The garrison rules and observed warning baseline.</param>
-        public PlanetNotificationObserver(SmugglingCommands smuggling, UprisingResolver uprising)
+        /// <param name="garrisonWarnings">The garrison rules and observed warning baseline.</param>
+        public PlanetNotificationObserver(
+            SmugglingTracker smuggling,
+            GarrisonWarnings garrisonWarnings
+        )
         {
             _smuggling = smuggling ?? throw new ArgumentNullException(nameof(smuggling));
-            _uprising = uprising ?? throw new ArgumentNullException(nameof(uprising));
+            _garrisonWarnings =
+                garrisonWarnings ?? throw new ArgumentNullException(nameof(garrisonWarnings));
         }
 
         /// <summary>
@@ -57,7 +61,7 @@ namespace Rebellion.Gameplay
         /// Sector changes include the other planets affected by suppression ships.
         /// </summary>
         /// <param name="results">The settled result batch.</param>
-        /// <returns>New smuggling and near-uprising notification facts.</returns>
+        /// <returns>New smuggling and near-garrisonWarnings notification facts.</returns>
         public List<GameResult> HandleResults(IReadOnlyList<GameResult> results)
         {
             if (results == null || results.Count == 0)
@@ -163,7 +167,7 @@ namespace Rebellion.Gameplay
             )
             {
                 _smuggling.RefreshPlanet(planet, notifications);
-                _uprising.RecordGarrisonWarning(planet, notifications);
+                _garrisonWarnings.RecordGarrisonWarning(planet, notifications);
             }
             return notifications;
         }

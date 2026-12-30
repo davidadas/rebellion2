@@ -98,16 +98,10 @@ namespace Rebellion.Tests.Gameplay
             _movement = new MovementCommands(
                 _game,
                 new FogOfWarCommands(_game),
-                new FleetCommands(_game),
                 new FogOfWarQueries(_game),
                 new MovementQueries(_game)
             );
-            _manager = new ManufacturingCommands(
-                _game,
-                new FleetCommands(_game),
-                new ManufacturingQueries(_game),
-                _movement
-            );
+            _manager = new ManufacturingCommands(_game, new ManufacturingQueries(_game), _movement);
             _observer = new ManufacturingObserver(_game, _manager);
         }
 
@@ -457,7 +451,7 @@ namespace Rebellion.Tests.Gameplay
             remoteMine.OwnerInstanceID = _empire.InstanceID;
             Assert.IsTrue(_manager.Enqueue(_coruscant, remoteMine, formerDestination));
             Assert.IsTrue(
-                _manager.RetargetManufacturingDestination(
+                _manager.TryRetargetManufacturingDestination(
                     _coruscant,
                     ManufacturingType.Building,
                     currentDestination,
@@ -595,7 +589,10 @@ namespace Rebellion.Tests.Gameplay
                 new FogOfWarQueries(_game)
             );
 
-            PlanetOwnershipChangedResult result = control.TransferPlanet(destination, alliance);
+            PlanetOwnershipChangedResult result = control.ApplyPlanetTransfer(
+                destination,
+                alliance
+            );
             _observer.HandleResults(new[] { result });
 
             Assert.IsFalse(_coruscant.GetManufacturingQueue().ContainsKey(ManufacturingType.Troop));

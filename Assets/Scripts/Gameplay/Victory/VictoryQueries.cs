@@ -103,7 +103,7 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="defender">The faction whose opponent is required.</param>
         /// <returns>The sole opposing faction, or null when the result is ambiguous.</returns>
-        internal Faction GetSoleOpponent(Faction defender)
+        public Faction GetSoleOpponent(Faction defender)
         {
             Faction liveDefender = GetFaction(defender?.InstanceID);
             if (liveDefender == null)
@@ -125,7 +125,7 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="candidate">The potential winning faction.</param>
         /// <returns>True when the faction has met every victory requirement.</returns>
-        internal bool HasDefeatedEveryOpponent(Faction candidate)
+        public bool HasDefeatedEveryOpponent(Faction candidate)
         {
             Faction liveCandidate = GetFaction(candidate?.InstanceID);
             if (!CanStillWin(liveCandidate))

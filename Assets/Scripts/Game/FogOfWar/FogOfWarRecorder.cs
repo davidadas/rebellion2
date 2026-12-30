@@ -61,7 +61,8 @@ namespace Rebellion.Game.FogOfWar
         /// </summary>
         /// <param name="observations">The lazily resolved faction, planet, sector, and tick for each observation.</param>
         /// <param name="activeChildren">The optional occupancy lookup for this observation group.</param>
-        internal void RecordPlanetSnapshots(
+        /// <returns>True when at least one planet was recorded.</returns>
+        internal bool RecordPlanetSnapshots(
             IEnumerable<(
                 Faction Faction,
                 Planet Planet,
@@ -72,7 +73,7 @@ namespace Rebellion.Game.FogOfWar
         )
         {
             if (observations == null)
-                return;
+                return false;
 
             Dictionary<Faction, ObservationBatch> batches = new();
             HashSet<Faction> recordedFactions = new();
@@ -104,6 +105,7 @@ namespace Rebellion.Game.FogOfWar
             }
             foreach (Faction faction in recordedFactions)
                 RemoveUnrepresentedEntityLocations(faction);
+            return recordedFactions.Count > 0;
         }
 
         /// <summary>
@@ -149,7 +151,8 @@ namespace Rebellion.Game.FogOfWar
         /// <param name="faction">The faction receiving the observations.</param>
         /// <param name="observations">The scene objects to record.</param>
         /// <param name="currentTick">The tick when the objects were observed.</param>
-        public void RecordSelectedObservations(
+        /// <returns>True when at least one selected object could be recorded.</returns>
+        public bool RecordSelectedObservations(
             GameRoot game,
             Faction faction,
             IEnumerable<ISceneNode> observations,
@@ -157,7 +160,7 @@ namespace Rebellion.Game.FogOfWar
         )
         {
             if (game == null || faction == null || observations == null)
-                return;
+                return false;
 
             bool recordedAny = false;
             foreach (ISceneNode observation in observations.Where(node => node != null).Distinct())
@@ -173,6 +176,7 @@ namespace Rebellion.Game.FogOfWar
             }
             if (recordedAny)
                 RemoveUnrepresentedEntityLocations(faction);
+            return recordedAny;
         }
 
         /// <summary>

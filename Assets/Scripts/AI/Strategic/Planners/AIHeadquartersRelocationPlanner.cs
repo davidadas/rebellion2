@@ -217,7 +217,7 @@ namespace Rebellion.AI.Planners
             {
                 Planet openDestination = candidateGroup
                     .Where(candidate =>
-                        context.HeadquartersQueries.CanRelocate(headquarters, candidate)
+                        context.HeadquartersQueries.CanRelocateHeadquarters(headquarters, candidate)
                     )
                     .OrderByDescending(context.Assessment.GetPlanetValue)
                     .ThenBy(candidate => candidate.InstanceID, StringComparer.Ordinal)

@@ -116,7 +116,7 @@ namespace Rebellion.Tests.AI.Proposals
             };
             setupContext.Game.AttachNode(agent, origin);
             Assert.IsTrue(
-                setupContext.Missions.InitiateMission(
+                setupContext.Missions.TryInitiateMission(
                     new MissionContext
                     {
                         MissionTypeID = MissionTypeIDs.Espionage,

@@ -330,7 +330,7 @@ namespace Rebellion.Gameplay
         /// <param name="mission">The mission whose probability rules apply.</param>
         /// <param name="participants">The participants to evaluate.</param>
         /// <returns>The chance that at least one participant succeeds if the objective is reached.</returns>
-        internal double GetObjectiveSuccessProbability(
+        public double GetObjectiveSuccessProbability(
             Mission mission,
             IEnumerable<IMissionParticipant> participants
         )
@@ -358,6 +358,14 @@ namespace Rebellion.Gameplay
             return ((duration?.Base ?? 0) + (duration?.Spread ?? 0) / 2d)
                 / (1 + speedIncrease / 100d);
         }
+
+        /// <summary>
+        /// Lists the faction's active missions in processing order.
+        /// </summary>
+        /// <param name="faction">The faction whose assignments to list.</param>
+        /// <returns>The current assignments, or an empty list for an unknown faction.</returns>
+        public IReadOnlyList<Mission> GetActiveMissions(Faction faction) =>
+            GetActiveMissions(_game, faction);
 
         /// <summary>
         /// Returns the faction's active missions in the same order as mission processing.

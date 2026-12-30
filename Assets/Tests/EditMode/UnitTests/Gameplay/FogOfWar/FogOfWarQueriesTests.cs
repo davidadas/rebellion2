@@ -1793,7 +1793,6 @@ namespace Rebellion.Tests.Gameplay
 
             ManufacturingCommands manufacturing = new ManufacturingCommands(
                 _game,
-                new FleetCommands(_game),
                 new ManufacturingQueries(_game)
             );
             bool enqueued = manufacturing.Enqueue(_coruscant, queuedBuilding, _coruscant);
@@ -1829,7 +1828,6 @@ namespace Rebellion.Tests.Gameplay
             queuedBuilding.BuildingType = BuildingType.Mine;
             ManufacturingCommands manufacturing = new ManufacturingCommands(
                 _game,
-                new FleetCommands(_game),
                 new ManufacturingQueries(_game)
             );
             Assert.IsTrue(manufacturing.Enqueue(_coruscant, queuedBuilding, _coruscant));
