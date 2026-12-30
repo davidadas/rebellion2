@@ -28,6 +28,25 @@ namespace Rebellion.Tests.ContentEditor.EventScript
         }
 
         [Test]
+        public void ScalarFields_DeprecatedTrigger_ExposesFiltersWithoutOfferingLegacyName()
+        {
+            var element = XElement.Parse(
+                "<GameEvent><Triggers><DuelCompleted FirstOfficerInstanceID='pilot'/></Triggers></GameEvent>"
+            );
+            var draft = new EventScriptAuthoring(catalog, element);
+            var triggers = element.Element("Triggers");
+            var duel = triggers.Element("DuelCompleted");
+            var choices = catalog.Fields(draft.TypeOf(triggers)).Select(field => field.Name);
+            CollectionAssert.Contains(choices, "Duel");
+            CollectionAssert.DoesNotContain(choices, "DuelCompleted");
+            var officer = draft
+                .ScalarFields(duel)
+                .Single(field => field.Name == "FirstOfficerInstanceID");
+            Assert.AreEqual("pilot", EventScriptAuthoring.ReadValue(duel, officer));
+            Assert.AreEqual("DuelCompleted", duel.Name.LocalName);
+        }
+
+        [Test]
         public void Fields_EventSchema_ExposesAllRuntimeBindingsAndAcceptsRankArguments()
         {
             var triggers = catalog.Child(catalog.EventType, "Triggers");

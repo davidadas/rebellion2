@@ -73,8 +73,17 @@ internal sealed class EventScriptCatalog
     /// <param name="type">The owning type.</param>
     /// <param name="name">The child element name.</param>
     /// <returns>The matched declaration, or null.</returns>
-    internal EventScriptField Child(XmlSchemaType type, string name) =>
-        Fields(type).FirstOrDefault(field => !field.IsAttribute && field.Name == name);
+    internal EventScriptField Child(XmlSchemaType type, string name)
+    {
+        // Existing drafts may use a legacy name omitted from the trigger picker.
+        if (
+            type?.Name == "TriggersType"
+            && name != null
+            && ResultContract.TryResolve(name, out var contract)
+        )
+            name = contract.Name;
+        return Fields(type).FirstOrDefault(field => !field.IsAttribute && field.Name == name);
+    }
 
     /// <summary>
     /// Identifies a single XML wrapper whose entire content occupies one authoring slot.
