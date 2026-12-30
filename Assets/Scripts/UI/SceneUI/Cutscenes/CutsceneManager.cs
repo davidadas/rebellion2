@@ -23,6 +23,8 @@ public sealed class CutsceneManager : MonoBehaviour
     private GameObject cutscenePrefab;
     private ContentAssets contentAssets;
     private AudioManager audioManager;
+    private InputManager _inputManager;
+    private IDisposable _shortcutSuppression;
 
     private CutscenePlayer activePlayer;
     private Coroutine pendingCompletion;
@@ -75,6 +77,15 @@ public sealed class CutsceneManager : MonoBehaviour
     }
 
     /// <summary>
+    /// Binds the shortcut owner so movie controls cannot also operate the underlying screen.
+    /// </summary>
+    /// <param name="manager">The application's input manager.</param>
+    internal void InitializeInput(InputManager manager)
+    {
+        _inputManager = manager ?? throw new ArgumentNullException(nameof(manager));
+    }
+
+    /// <summary>
     /// Cancels active playback and restores application state on destruction.
     /// </summary>
     private void OnDestroy()
@@ -92,7 +103,16 @@ public sealed class CutsceneManager : MonoBehaviour
     /// </summary>
     /// <param name="clipAddress">The video content address.</param>
     /// <param name="onFinished">The callback invoked after playback completes.</param>
-    public void Play(string clipAddress, Action onFinished)
+    public void Play(string clipAddress, Action onFinished) =>
+        Play(clipAddress, onFinished, CutsceneSkipInput.HoldToSkip);
+
+    /// <summary>
+    /// Plays an addressed video with the skip controls selected by the caller.
+    /// </summary>
+    /// <param name="clipAddress">The video content address.</param>
+    /// <param name="onFinished">The callback invoked after playback completes.</param>
+    /// <param name="skipInput">How the player may skip this video.</param>
+    internal void Play(string clipAddress, Action onFinished, CutsceneSkipInput skipInput)
     {
         CancelPlayback();
         if (videosDisabled || string.IsNullOrWhiteSpace(clipAddress))
@@ -106,7 +126,7 @@ public sealed class CutsceneManager : MonoBehaviour
                 "CutsceneManager has not been initialized with a content asset store."
             );
 
-        StartPlayback(contentAssets.GetVideoUrl(clipAddress), onFinished);
+        StartPlayback(contentAssets.GetVideoUrl(clipAddress), onFinished, skipInput);
     }
 
     /// <summary>
@@ -119,7 +139,7 @@ public sealed class CutsceneManager : MonoBehaviour
     public IDisposable PlayOwned(
         string clipAddress,
         Action onFinished,
-        CutsceneSkipInput skipInput = CutsceneSkipInput.AnyInput
+        CutsceneSkipInput skipInput = CutsceneSkipInput.HoldToSkip
     )
     {
         CancelPlayback();
@@ -219,11 +239,7 @@ public sealed class CutsceneManager : MonoBehaviour
     /// <param name="videoUrl">The local video file URL.</param>
     /// <param name="onFinished">The callback invoked after playback completes.</param>
     /// <param name="skipInput">The inputs admitted by the video's skip control.</param>
-    private void StartPlayback(
-        string videoUrl,
-        Action onFinished,
-        CutsceneSkipInput skipInput = CutsceneSkipInput.AnyInput
-    )
+    private void StartPlayback(string videoUrl, Action onFinished, CutsceneSkipInput skipInput)
     {
         if (cutscenePrefab == null)
             throw new InvalidOperationException("CutsceneManager has not been initialized.");
@@ -310,6 +326,7 @@ public sealed class CutsceneManager : MonoBehaviour
             return;
 
         _presentationPauseApplied = true;
+        _shortcutSuppression = _inputManager?.SuppressApplicationShortcuts();
         PlaybackStarting?.Invoke();
     }
 
@@ -322,6 +339,8 @@ public sealed class CutsceneManager : MonoBehaviour
             return;
 
         _presentationPauseApplied = false;
+        _shortcutSuppression?.Dispose();
+        _shortcutSuppression = null;
         PlaybackFinished?.Invoke();
     }
 

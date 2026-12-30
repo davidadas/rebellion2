@@ -222,6 +222,7 @@ public sealed class AppBootstrap : MonoBehaviour
 
         if (inputManager == null)
             inputManager = CreateInputManager();
+        _cutsceneManager.InitializeInput(inputManager);
 
         _displayManager = new DisplayManager();
         _graphicsManager = new GraphicsManager(transform);

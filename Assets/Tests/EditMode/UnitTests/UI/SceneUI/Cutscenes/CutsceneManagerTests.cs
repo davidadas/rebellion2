@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using NUnit.Framework;
 using UnityEditor;
@@ -238,6 +239,77 @@ namespace Rebellion.Tests.UI.SceneUI.Cutscenes
         }
 
         [UnityTest]
+        public IEnumerator Play_DefaultAddress_RequiresHold()
+        {
+            InitializeOwnedContent();
+
+            _manager.Play("Application/Videos/blank.webm", null);
+
+            Assert.AreEqual(CutsceneSkipInput.HoldToSkip, FindPlayingInstance().SkipInput);
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator Play_StartupRequest_PreservesImmediateSkip()
+        {
+            InitializeOwnedContent();
+
+            _manager.Play("Application/Videos/blank.webm", null, CutsceneSkipInput.AnyInput);
+
+            Assert.AreEqual(CutsceneSkipInput.AnyInput, FindPlayingInstance().SkipInput);
+            yield return null;
+        }
+
+        [Test]
+        public void Play_ImportedClip_RequiresHold()
+        {
+            _manager.Play(_clip, null);
+
+            Assert.AreEqual(CutsceneSkipInput.HoldToSkip, FindPlayingInstance().SkipInput);
+        }
+
+        [UnityTest]
+        public IEnumerator PlayOwned_DefaultRequest_RequiresHold()
+        {
+            InitializeOwnedContent();
+
+            using IDisposable ownership = _manager.PlayOwned("Application/Videos/blank.webm", null);
+
+            Assert.AreEqual(CutsceneSkipInput.HoldToSkip, FindPlayingInstance().SkipInput);
+            yield return null;
+        }
+
+        [Test]
+        public void Play_ReplacementEnds_ReleasesApplicationShortcuts()
+        {
+            InputManager input = _managerObject.AddComponent<InputManager>();
+            _manager.InitializeInput(input);
+            _manager.Play(_clip, null);
+            _manager.Play(_clip, null);
+
+            Assert.IsTrue(input.AreApplicationShortcutsSuppressed);
+            _manager.Play((VideoClip)null, null);
+            Assert.IsFalse(input.AreApplicationShortcutsSuppressed);
+        }
+
+        [UnityTest]
+        public IEnumerator PlayOwned_CancelledWithAnotherModal_PreservesOtherShortcutSuppression()
+        {
+            InitializeOwnedContent();
+            InputManager input = _managerObject.AddComponent<InputManager>();
+            _manager.InitializeInput(input);
+            using IDisposable modal = input.SuppressApplicationShortcuts();
+            IDisposable playback = _manager.PlayOwned("Application/Videos/blank.webm", null);
+
+            playback.Dispose();
+
+            Assert.IsTrue(input.AreApplicationShortcutsSuppressed);
+            modal.Dispose();
+            Assert.IsFalse(input.AreApplicationShortcutsSuppressed);
+            yield return null;
+        }
+
+        [UnityTest]
         public IEnumerator PlayOwned_DisposedOwnership_RestoresApplicationState()
         {
             InitializeOwnedContent();
@@ -287,6 +359,17 @@ namespace Rebellion.Tests.UI.SceneUI.Cutscenes
 
             Assert.AreEqual(0, completions);
             yield return null;
+        }
+
+        /// <summary>
+        /// Finds the active player independently of the template.
+        /// </summary>
+        /// <returns>The single player instantiated by the manager.</returns>
+        private CutscenePlayer FindPlayingInstance()
+        {
+            return UnityEngine
+                .Object.FindObjectsByType<CutscenePlayer>()
+                .Single(player => player.gameObject != _playerPrefab);
         }
 
         /// <summary>

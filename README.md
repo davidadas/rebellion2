@@ -53,6 +53,12 @@ or browse the public [installer and launcher source code](https://github.com/ada
 The installer verifies ownership automatically. You must own either *Star Wars: Rebellion* or
 *Star Wars: Empire at War: Gold Pack* on GOG or Steam.
 
+### Skipping videos
+
+Press a key or click once to skip a startup video. During an in-game cutscene, hold the
+left mouse button or **Esc** for two seconds. The ring fills as you hold. Release early to
+keep watching. **Space** also works except during attack runs.
+
 If a video crashes the game, open the gear menu in the launcher, check **Disable video playback**,
 and select **Save** before launching again. This skips cinematics and editor previews. The
 content pack editor can still check video file locations. To export or publish a package
