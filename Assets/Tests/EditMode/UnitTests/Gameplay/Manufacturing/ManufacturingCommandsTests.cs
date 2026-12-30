@@ -128,6 +128,98 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsEmpty(_coruscant.GetManufacturingQueue());
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void RetargetManufacturingDestination_QueuedRegiment_RejectsMovingCarrierAndFleet(
+            bool direct
+        )
+        {
+            Fleet fleet = new() { InstanceID = "fleet", OwnerInstanceID = "EMPIRE" };
+            CapitalShip ship = new()
+            {
+                InstanceID = "ship",
+                OwnerInstanceID = "EMPIRE",
+                RegimentCapacity = 3,
+                ManufacturingStatus = ManufacturingStatus.Complete,
+            };
+            _game.AttachNode(fleet, _coruscant);
+            _game.AttachNode(ship, fleet);
+            fleet.Movement = new MovementState();
+            Regiment troop = new()
+            {
+                InstanceID = "troop",
+                OwnerInstanceID = "EMPIRE",
+                ManufacturingStatus = ManufacturingStatus.Building,
+            };
+            _game.AttachNode(troop, _coruscant);
+            _coruscant.AddToManufacturingQueue(troop);
+            Assert.IsFalse(
+                _manager.RetargetManufacturingDestination(
+                    _coruscant,
+                    ManufacturingType.Troop,
+                    direct ? ship : fleet,
+                    "EMPIRE"
+                ),
+                "accepted in transit"
+            );
+        }
+
+        [Test]
+        public void RetargetManufacturingDestination_QueuedShip_RejectsMovingFleet()
+        {
+            Fleet fleet = new() { InstanceID = "fleet", OwnerInstanceID = "EMPIRE" };
+            Fleet source = new() { InstanceID = "source", OwnerInstanceID = "EMPIRE" };
+            CapitalShip ship = new()
+            {
+                InstanceID = "ship",
+                OwnerInstanceID = "EMPIRE",
+                ManufacturingStatus = ManufacturingStatus.Building,
+            };
+            _game.AttachNode(fleet, _coruscant);
+            _game.AttachNode(source, _coruscant);
+            _game.AttachNode(ship, source);
+            _coruscant.AddToManufacturingQueue(ship);
+            fleet.Movement = new MovementState();
+            Assert.IsFalse(
+                _manager.RetargetManufacturingDestination(
+                    _coruscant,
+                    ManufacturingType.Ship,
+                    fleet,
+                    "EMPIRE"
+                ),
+                "capital accepted in transit"
+            );
+        }
+
+        [Test]
+        public void RetargetManufacturingDestinations_CapitalShipAndIdleTraining_AllowsForeignPlanet()
+        {
+            _game.GetFactions().Add(new Faction { InstanceID = "OTHER" });
+            Planet target = CreateOrderTestPlanet(_game, "other", "OTHER");
+            Fleet fleet = new() { InstanceID = "fleet", OwnerInstanceID = "EMPIRE" };
+            CapitalShip ship = new()
+            {
+                InstanceID = "ship",
+                OwnerInstanceID = "EMPIRE",
+                ManufacturingStatus = ManufacturingStatus.Building,
+            };
+            _game.AttachNode(fleet, _coruscant);
+            _game.AttachNode(ship, fleet);
+            _coruscant.AddToManufacturingQueue(ship);
+            Assert.IsTrue(
+                _manager.RetargetManufacturingDestinations(
+                    _coruscant,
+                    new[] { ManufacturingType.Ship, ManufacturingType.Troop },
+                    target,
+                    "EMPIRE"
+                )
+            );
+            Assert.AreEqual(
+                target.InstanceID,
+                _coruscant.GetManufacturingDestinationID(ManufacturingType.Troop)
+            );
+        }
+
         [Test]
         public void StartManufacturing_DestroyedDestinationSnapshot_DoesNotDeploy()
         {
@@ -203,6 +295,184 @@ namespace Rebellion.Tests.Gameplay
             );
             Assert.AreSame(destination, replacement.GetParent());
             Assert.IsEmpty(_coruscant.GetManufacturingQueue());
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void RetargetManufacturingDestinations_RejectedThenAccepted_CreatesOnlyOneFleet(
+            bool keepSource
+        )
+        {
+            Planet target = CreateOrderTestPlanet(_game, "target", "EMPIRE");
+            Fleet source = new() { InstanceID = "source", OwnerInstanceID = "EMPIRE" };
+            _game.AttachNode(source, _coruscant);
+            _coruscant.SetManufacturingDestinationID(ManufacturingType.Troop, source.InstanceID);
+            if (keepSource)
+                _game.AttachNode(
+                    new CapitalShip
+                    {
+                        InstanceID = "anchor",
+                        OwnerInstanceID = "EMPIRE",
+                        ManufacturingStatus = ManufacturingStatus.Complete,
+                    },
+                    source
+                );
+            CapitalShip ship = new() { InstanceID = "ship", OwnerInstanceID = "EMPIRE" };
+            Building mine = CreateOrderTestBuildingTemplate("mine");
+            mine.OwnerInstanceID = "EMPIRE";
+            mine.InstanceID = "order";
+            mine.ManufacturingStatus = ManufacturingStatus.Building;
+            _game.AttachNode(ship, source);
+            _game.AttachNode(mine, _coruscant);
+            _coruscant.AddToManufacturingQueue(ship);
+            _coruscant.AddToManufacturingQueue(mine);
+            ManufacturingType[] lanes = { ManufacturingType.Ship, ManufacturingType.Building };
+            target.EnergyCapacity = 0;
+            Assert.IsFalse(
+                _manager.RetargetManufacturingDestinations(_coruscant, lanes, target, "EMPIRE")
+            );
+            Assert.IsEmpty(target.GetChildren<Fleet>());
+            Assert.AreSame(source, ship.GetParent());
+
+            target.EnergyCapacity = 10;
+            Assert.IsTrue(
+                _manager.RetargetManufacturingDestinations(_coruscant, lanes, target, "EMPIRE")
+            );
+            Fleet created = target.GetChildren<Fleet>().Single();
+            Assert.AreEqual("Fleet 1", created.GetDisplayName());
+            Assert.AreEqual(
+                keepSource ? source.InstanceID : null,
+                _coruscant.GetManufacturingDestinationID(ManufacturingType.Troop)
+            );
+            Assert.AreSame(created, ship.GetParent());
+            Assert.AreSame(target, mine.GetParent());
+            Assert.AreSame(
+                keepSource ? source : null,
+                _game.GetSceneNodeByInstanceID<Fleet>("source")
+            );
+        }
+
+        [Test]
+        public void ProcessTick_IdleDestination_ResetsOnlyAfterLastProduct()
+        {
+            Planet target = CreateOrderTestPlanet(_game, "target", "EMPIRE");
+            ManufacturingType lane = ManufacturingType.Building;
+            Assert.IsTrue(
+                _manager.RetargetManufacturingDestination(_coruscant, lane, target, "EMPIRE")
+            );
+            var processor = CreateTickProcessor(_manager);
+            processor.ProcessTick(_game);
+            Assert.AreEqual(target.InstanceID, _coruscant.GetManufacturingDestinationID(lane));
+
+            Building first = CreateOrderTestBuildingTemplate("first");
+            Building last = CreateOrderTestBuildingTemplate("last");
+            foreach (Building product in new[] { first, last })
+            {
+                product.OwnerInstanceID = "EMPIRE";
+                Assert.IsTrue(_manager.Enqueue(_coruscant, product, target));
+            }
+            first.ManufacturingProgress = first.ConstructionCost;
+            processor.ProcessTick(_game);
+            Assert.AreEqual(1, _coruscant.GetManufacturingQueue()[lane].Count);
+            Assert.AreEqual(target.InstanceID, _coruscant.GetManufacturingDestinationID(lane));
+            last.ManufacturingProgress = last.ConstructionCost;
+            processor.ProcessTick(_game);
+            Assert.IsEmpty(_coruscant.GetManufacturingQueue()[lane]);
+            Assert.IsNull(_coruscant.GetManufacturingDestinationID(lane));
+        }
+
+        [Test]
+        public void RetargetManufacturingDestinations_FullPlanetAlreadyHostsMine_OnlyMovesIncomingProducts()
+        {
+            Planet target = CreateOrderTestPlanet(_game, "target", "EMPIRE");
+            target.EnergyCapacity = 1;
+            Building mine = CreateOrderTestBuildingTemplate("mine");
+            mine.OwnerInstanceID = "EMPIRE";
+            Assert.IsTrue(_manager.Enqueue(_coruscant, mine, target));
+            Assert.AreEqual(0, target.GetAvailableEnergy());
+            Regiment troop = new() { InstanceID = "troop", OwnerInstanceID = "EMPIRE" };
+            _game.AttachNode(troop, _coruscant);
+            _coruscant.AddToManufacturingQueue(troop);
+            ManufacturingType[] lanes = { ManufacturingType.Building, ManufacturingType.Troop };
+            Assert.IsTrue(
+                _manager.RetargetManufacturingDestinations(_coruscant, lanes, target, "EMPIRE")
+            );
+            Assert.AreSame(target, troop.GetParent());
+            Assert.AreSame(target, mine.GetParent());
+            Assert.AreEqual(1, target.GetEnergyUsed());
+        }
+
+        [Test]
+        public void RetargetManufacturingDestinations_SeparateOrigins_ValidatesWholeGroup()
+        {
+            Planet former = CreateOrderTestPlanet(_game, "former", "EMPIRE");
+            Planet target = CreateOrderTestPlanet(_game, "target", "EMPIRE");
+            Regiment troop = new()
+            {
+                InstanceID = "troop",
+                OwnerInstanceID = "EMPIRE",
+                ManufacturingStatus = ManufacturingStatus.Building,
+                ManufacturingProgress = 4,
+            };
+            Building mine = CreateOrderTestBuildingTemplate("mine");
+            mine.OwnerInstanceID = "EMPIRE";
+            mine.InstanceID = "order";
+            mine.ManufacturingStatus = ManufacturingStatus.Building;
+            _game.AttachNode(troop, former);
+            _game.AttachNode(mine, _coruscant);
+            _coruscant.AddToManufacturingQueue(troop);
+            _coruscant.AddToManufacturingQueue(mine);
+            ManufacturingType[] lanes = { ManufacturingType.Troop, ManufacturingType.Building };
+            target.EnergyCapacity = 0;
+            Assert.IsFalse(
+                _manager.RetargetManufacturingDestinations(_coruscant, lanes, target, "EMPIRE")
+            );
+            Assert.AreSame(former, troop.GetParent());
+            Assert.AreSame(_coruscant, mine.GetParent());
+            Assert.IsNull(_coruscant.GetManufacturingDestinationID(ManufacturingType.Troop));
+
+            target.EnergyCapacity = 10;
+            Assert.IsTrue(
+                _manager.RetargetManufacturingDestinations(_coruscant, lanes, target, "EMPIRE")
+            );
+            Assert.AreSame(target, troop.GetParent());
+            Assert.AreSame(target, mine.GetParent());
+            Assert.AreEqual(4, troop.ManufacturingProgress);
+        }
+
+        [Test]
+        public void RetargetManufacturingDestination_IdleLane_RejectsIncompleteAndTravellingTargets()
+        {
+            Fleet fleet = new() { InstanceID = "fleet", OwnerInstanceID = "EMPIRE" };
+            CapitalShip ship = new() { InstanceID = "ship", OwnerInstanceID = "EMPIRE" };
+            _game.AttachNode(fleet, _coruscant);
+            _game.AttachNode(ship, fleet);
+            Assert.IsFalse(
+                _manager.RetargetManufacturingDestination(
+                    _coruscant,
+                    ManufacturingType.Troop,
+                    ship,
+                    "EMPIRE"
+                )
+            );
+            ship.ManufacturingStatus = ManufacturingStatus.Complete;
+            fleet.Movement = new MovementState();
+            Assert.IsFalse(
+                _manager.RetargetManufacturingDestination(
+                    _coruscant,
+                    ManufacturingType.Ship,
+                    fleet,
+                    "EMPIRE"
+                )
+            );
+            Assert.IsFalse(
+                _manager.RetargetManufacturingDestination(
+                    _coruscant,
+                    ManufacturingType.Troop,
+                    ship,
+                    "EMPIRE"
+                )
+            );
         }
 
         [TestCase(true)]

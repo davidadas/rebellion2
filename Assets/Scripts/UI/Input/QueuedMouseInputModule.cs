@@ -100,6 +100,16 @@ public sealed class QueuedMouseInputModule : StandaloneInputModule
                 for (int i = 0; i < _pending.Count; i++)
                 {
                     _sample = _pending[i];
+                    // Immediate drags need every sample because several screen pixels
+                    // can map to the same source coordinate at higher UI scales.
+                    if (
+                        !_sample.IsTransition
+                        && i + 1 < _pending.Count
+                        && !_pending[i + 1].IsTransition
+                        && GetLastPointerEventData(kMouseLeftId)
+                            is not { useDragThreshold: false, pointerDrag: not null }
+                    )
+                        continue;
                     ProcessMouseEvent();
                     if (!isActiveAndEnabled || _resetRequested)
                         return;
@@ -238,14 +248,7 @@ public sealed class QueuedMouseInputModule : StandaloneInputModule
                 eventPtr.time,
                 buttonTransition
             );
-            if (
-                !buttonTransition
-                && _pending.Count > 0
-                && !_pending[_pending.Count - 1].IsTransition
-            )
-                _pending[_pending.Count - 1] = sample;
-            else
-                _pending.Add(sample);
+            _pending.Add(sample);
         }
         _capturedButtons = buttons;
         _capturedPosition = position;
@@ -335,6 +338,9 @@ public sealed class QueuedMouseInputModule : StandaloneInputModule
             if (pointer == null)
                 continue;
             pointer.eligibleForClick = false;
+            // End-drag handlers can resolve map drops from this raycast even without
+            // an OnDrop callback. A canceled pointer has no destination.
+            pointer.pointerCurrentRaycast = default;
             ExecuteEvents.Execute(pointer.pointerPress, pointer, ExecuteEvents.pointerUpHandler);
             if (pointer.dragging)
                 ExecuteEvents.Execute(pointer.pointerDrag, pointer, ExecuteEvents.endDragHandler);

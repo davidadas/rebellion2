@@ -22,6 +22,7 @@ namespace Rebellion.Sessions
         {
             typeof(GameEventObserver),
             typeof(MovementObserver),
+            typeof(MaintenanceObserver),
             typeof(RecoveryObserver),
             typeof(HeadquartersObserver),
             typeof(MissionObserver),
@@ -190,7 +191,7 @@ namespace Rebellion.Sessions
                 locator.GetService<HeadquartersCommands>(),
                 locator.GetService<PersonnelCommands>(),
                 locator.GetService<GameResultBus>(),
-                locator.GetService<GameDataCatalog>().Officers
+                locator.GetService<GameDataCatalog>().OfficerDefinitions
             ));
             services.AddSingleton<MessageObserver>();
             foreach (Type observerType in _resultObserverTypes)

@@ -12,13 +12,14 @@ using Rebellion.Util.Logging;
 namespace Rebellion.Gameplay
 {
     /// <summary>
-    /// Routes capture and ownership changes to custody operations in batch order.
+    /// Routes capture, ownership, and arrival changes to custody operations in batch order.
     /// </summary>
     public sealed class CaptiveObserver : IResultObserver, IDisposable
     {
         private readonly GameRoot _game;
         private readonly MovementCommands _movement;
         private readonly MovementQueries _movementQueries;
+        private readonly CaptiveCommands _captiveCommands;
         private IDisposable[] _subscriptions;
 
         /// <summary>
@@ -27,22 +28,26 @@ namespace Rebellion.Gameplay
         /// <param name="game">The authoritative game used to resolve officer ownership.</param>
         /// <param name="movement">The movement operations used to transfer captives.</param>
         /// <param name="movementQueries">The movement destination rules.</param>
+        /// <param name="captiveCommands">Resolves deferred escapes when prisoners arrive.</param>
         public CaptiveObserver(
             GameRoot game,
             MovementCommands movement,
-            MovementQueries movementQueries
+            MovementQueries movementQueries,
+            CaptiveCommands captiveCommands
         )
         {
             _game = game ?? throw new ArgumentNullException(nameof(game));
             _movement = movement ?? throw new ArgumentNullException(nameof(movement));
             _movementQueries =
                 movementQueries ?? throw new ArgumentNullException(nameof(movementQueries));
+            _captiveCommands =
+                captiveCommands ?? throw new ArgumentNullException(nameof(captiveCommands));
         }
 
         /// <summary>
-        /// Registers capture and ownership callbacks with the result bus.
+        /// Registers capture, ownership, and arrival callbacks with the result bus.
         /// </summary>
-        /// <param name="results">The bus that delivers capture and ownership changes.</param>
+        /// <param name="results">The bus that delivers custody-related changes.</param>
         public void Connect(GameResultBus results)
         {
             if (_subscriptions != null)
@@ -54,11 +59,13 @@ namespace Rebellion.Gameplay
             {
                 results.Subscribe<PlanetOwnershipChangedResult>(HandleResults),
                 results.Subscribe<OfficerCaptureStateResult>(HandleResults),
+                results.Subscribe<UnitArrivedResult>(HandleResults),
+                results.Subscribe<UnitPlacedResult>(HandlePlacements),
             };
         }
 
         /// <summary>
-        /// Stops receiving capture and ownership changes.
+        /// Stops receiving custody-related changes.
         /// </summary>
         public void Dispose()
         {
@@ -78,7 +85,7 @@ namespace Rebellion.Gameplay
             if (results == null)
                 return reactions;
 
-            HashSet<string> handledOfficerIds = new HashSet<string>(StringComparer.Ordinal);
+            var currentCaptures = CaptiveStateTransition.GetCurrentCaptures(results);
             foreach (OfficerCaptureStateResult result in results)
             {
                 Officer officer = result?.TargetOfficer;
@@ -89,7 +96,7 @@ namespace Rebellion.Gameplay
                 {
                     // A later capture in the same batch may already have scheduled the next attempt.
                     if (!officer.IsCaptured)
-                        officer.NextEscapeAttemptTick = 0;
+                        officer.CancelEscapeAttempts();
                     continue;
                 }
 
@@ -97,9 +104,17 @@ namespace Rebellion.Gameplay
                     officer.IsCaptured != true
                     || officer.IsKilled
                     || string.IsNullOrEmpty(officer.CaptorInstanceID)
-                    || !handledOfficerIds.Add(officer.InstanceID)
+                    || currentCaptures.GetValueOrDefault(officer.InstanceID) != result
                 )
                     continue;
+
+                currentCaptures.Remove(officer.InstanceID);
+                PersonnelCommands.RelieveCommand(
+                    officer,
+                    result.Tick,
+                    reactions,
+                    sourceEventInstanceID: result.SourceEventInstanceID
+                );
 
                 if (
                     officer.GetParent() is OffMapLocation { IsPrison: true } prison
@@ -119,6 +134,37 @@ namespace Rebellion.Gameplay
                 {
                     AddCustodyObservations(officer, result.Tick, reactions);
                     continue;
+                }
+
+                if (
+                    result.InterceptingShip is CapitalShip ship
+                    && officer.GetParent() == result.ParentAtCapture
+                    && officer.Movement == null
+                    && _game.GetSceneNodeByInstanceID<CapitalShip>(
+                        ship.InstanceID,
+                        includeDisabled: true
+                    ) == ship
+                )
+                {
+                    // A completion action can bring the prisoner and patrol onto the same side.
+                    if (ship.OwnerInstanceID == officer.OwnerInstanceID)
+                    {
+                        _game.MoveNode(officer, ship);
+                        reactions.Add(
+                            CaptiveStateTransition.Release(
+                                officer,
+                                result.Context,
+                                result.Tick,
+                                officer.CaptorInstanceID
+                            )
+                        );
+                        continue;
+                    }
+                    if (TransferToCustody(officer, ship, escort: null, reactions))
+                    {
+                        AddCustodyObservations(officer, result.Tick, reactions);
+                        continue;
+                    }
                 }
 
                 EstablishCustody(
@@ -174,6 +220,59 @@ namespace Rebellion.Gameplay
             }
 
             return reactions;
+        }
+
+        /// <summary>
+        /// Resolves pending prisoner escapes before an arriving carrier can continue its route.
+        /// </summary>
+        /// <param name="results">The completed arrivals.</param>
+        /// <returns>The capture-state changes produced by deferred escape attempts.</returns>
+        public List<GameResult> HandleResults(IReadOnlyList<UnitArrivedResult> results)
+        {
+            List<GameResult> reactions = new();
+            foreach (UnitArrivedResult result in results ?? Array.Empty<UnitArrivedResult>())
+                if (result?.Destination != null)
+                    ResolvePendingEscapes(result.Unit, reactions);
+            return reactions;
+        }
+
+        /// <summary>
+        /// Handles placements that end transit without a normal arrival.
+        /// </summary>
+        /// <param name="results">The units placed at their destinations.</param>
+        /// <returns>Releases triggered by the placements.</returns>
+        private List<GameResult> HandlePlacements(IReadOnlyList<UnitPlacedResult> results)
+        {
+            List<GameResult> reactions = new();
+            foreach (UnitPlacedResult placement in results)
+                ResolvePendingEscapes(placement.Unit, reactions);
+            return reactions;
+        }
+
+        /// <summary>
+        /// Checks the officer or the passengers aboard the carrier that finished travelling.
+        /// </summary>
+        /// <param name="unit">The arriving or placed unit.</param>
+        /// <param name="reactions">The collection receiving releases.</param>
+        private void ResolvePendingEscapes(IGameEntity unit, List<GameResult> reactions)
+        {
+            if (unit is not (Officer or CapitalShip or Fleet))
+                return;
+
+            switch (_game.GetSceneNodeByInstanceID<ISceneNode>(unit.InstanceID))
+            {
+                case Officer officer:
+                    _captiveCommands.ProcessPendingEscape(officer, reactions);
+                    break;
+                case CapitalShip ship:
+                    foreach (Officer passenger in ship.GetEmbarkedUnits<Officer>())
+                        _captiveCommands.ProcessPendingEscape(passenger, reactions);
+                    break;
+                case Fleet fleet:
+                    foreach (Officer passenger in fleet.GetEmbarkedOfficers())
+                        _captiveCommands.ProcessPendingEscape(passenger, reactions);
+                    break;
+            }
         }
 
         /// <summary>

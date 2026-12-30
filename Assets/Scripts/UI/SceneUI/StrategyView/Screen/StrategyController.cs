@@ -326,9 +326,14 @@ public sealed class StrategyController
                 .Distinct(StringComparer.Ordinal)
                 .ToList(),
         };
-        return _appBootstrap
-            .GetContentAssets()
-            .PreloadAsync(initialContent, presentationCancellationToken);
+        ContentAssets assets = _appBootstrap.GetContentAssets();
+        Task hudReady = assets.PreloadAsync(initialContent, presentationCancellationToken);
+        Task advisorsReady = strategyHudController.PrepareAdvisorsAsync(
+            _appBootstrap.GetContentModelCache(),
+            assets,
+            presentationCancellationToken
+        );
+        return Task.WhenAll(hudReady, advisorsReady);
     }
 
     /// <summary>
@@ -2349,7 +2354,11 @@ public sealed class StrategyController
         galacticInformationDisplayController.RestoreFilter(GetSavedGalacticInformationFilter());
         ResetStrategyPresentation();
         windowStateManager.Reset(uiState.Windows);
+        StrategyAdvisorTheme outgoing = uiContext.GetPlayerFactionTheme()?.StrategyAdvisor;
         uiContext.ReplaceGame(game);
+        if (!ReferenceEquals(outgoing, uiContext.GetPlayerFactionTheme()?.StrategyAdvisor))
+            _ = RefreshFactionAdvisorsAsync();
+
         InitializeChatDock();
         windowPlacementController.RefreshMovementBounds();
         PreloadStrategySfx();
@@ -2358,6 +2367,29 @@ public sealed class StrategyController
         RestoreWindows();
         if (!LoadingScreenController.IsLoadInProgress)
             PlayStrategyReadySound();
+    }
+
+    /// <summary>
+    /// Replaces the advisor pair when a hot-loaded save changes the local faction.
+    /// </summary>
+    /// <returns>A task that observes completion or reports a content error.</returns>
+    private async Task RefreshFactionAdvisorsAsync()
+    {
+        try
+        {
+            await strategyHudController.PrepareAdvisorsAsync(
+                _appBootstrap.GetContentModelCache(),
+                _appBootstrap.GetContentAssets(),
+                presentationCancellationToken
+            );
+        }
+        catch (OperationCanceledException)
+            when (presentationCancellationToken.IsCancellationRequested) { }
+        catch (Exception exception)
+        {
+            if (this != null)
+                Debug.LogException(exception);
+        }
     }
 
     /// <summary>
@@ -2676,6 +2708,14 @@ public sealed class StrategyController
     void IFacilityWindowActions.RefreshFacilityState()
     {
         RefreshStrategyState();
+    }
+
+    /// <summary>
+    /// Reports the rejected group once, regardless of how many lanes were selected.
+    /// </summary>
+    void IFacilityWindowActions.RejectFacilityOrder()
+    {
+        strategyHudController.PlayInvalidOrderRejected();
     }
 
     /// <summary>

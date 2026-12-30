@@ -278,8 +278,12 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         /// <summary>
         /// Presents loading, battle progress, or completion without changing encounter state.
         /// </summary>
-        /// <param name="value">The status text.</param>
-        public void SetStatus(string value) => _status.text = value;
+        /// <param name="value">The status text, or an empty value to hide the overlay.</param>
+        public void SetStatus(string value)
+        {
+            _status.text = value;
+            _status.gameObject.SetActive(!string.IsNullOrEmpty(value));
+        }
 
         /// <summary>
         /// Presents the selected units' current condition and orders.
@@ -482,7 +486,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                 binding.Button.transition = Selectable.Transition.SpriteSwap;
                 SetButtonState(binding);
             }
-            _status.gameObject.SetActive(false);
+            SetStatus(string.Empty);
             SetPanel(TacticalCombatHudPanel.Empty);
         }
 

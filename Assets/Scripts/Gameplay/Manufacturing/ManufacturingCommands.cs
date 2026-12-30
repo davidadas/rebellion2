@@ -405,6 +405,8 @@ namespace Rebellion.Gameplay
                         return queued;
 
                     enqueued = EnqueueValidated(producer, item, capitalShipDestination);
+                    if (enqueued)
+                        item.RecordManufacturingDestination(destinationPlanet);
                 }
                 else if (destinationPlanet != null)
                 {
@@ -485,38 +487,100 @@ namespace Rebellion.Gameplay
             string ownerInstanceId
         )
         {
+            return RetargetManufacturingDestinations(
+                producer,
+                new[] { type },
+                destination,
+                ownerInstanceId
+            );
+        }
+
+        /// <summary>
+        /// Validates all selected managers before changing any delivery target.
+        /// </summary>
+        /// <param name="producer">The system producing the selected orders.</param>
+        /// <param name="types">The distinct lanes in the order.</param>
+        /// <param name="destination">The requested delivery system, fleet, or ship.</param>
+        /// <param name="ownerInstanceId">The issuing faction.</param>
+        /// <returns>True when all lanes accepted the target.</returns>
+        public bool RetargetManufacturingDestinations(
+            Planet producer,
+            IReadOnlyList<ManufacturingType> types,
+            ContainerNode destination,
+            string ownerInstanceId
+        )
+        {
             producer = _queries.ResolveRegisteredPlanet(producer);
             destination = _queries.ResolveRegisteredNode(destination) as ContainerNode;
             if (
                 producer?.IsDestroyed != false
-                || type == ManufacturingType.None
-                || destination == null
-                || destination is Planet { IsDestroyed: true }
                 || string.IsNullOrEmpty(ownerInstanceId)
-                || !string.Equals(
-                    producer.GetOwnerInstanceID(),
-                    ownerInstanceId,
-                    StringComparison.Ordinal
-                )
+                || producer.GetOwnerInstanceID() != ownerInstanceId
+                || types == null
+                || types.Count is < 1 or > 3
+                || types.Distinct().Count() != types.Count
+                || !IsLiveDestination(destination)
+                || destination is not (Planet or Fleet or CapitalShip)
+                || destination
+                    is CapitalShip { ManufacturingStatus: not ManufacturingStatus.Complete }
+                || destination is IMovable movable && movable.GetTransitMovement() != null
             )
-            {
                 return false;
+
+            List<ISceneNode> items = new();
+            foreach (ManufacturingType type in types)
+            {
+                if (
+                    type
+                    is not (
+                        ManufacturingType.Ship
+                        or ManufacturingType.Troop
+                        or ManufacturingType.Building
+                    )
+                )
+                    return false;
+
+                if (
+                    producer
+                        .GetManufacturingQueue()
+                        .TryGetValue(type, out List<IManufacturable> queue)
+                    && queue.Count > 0
+                )
+                {
+                    foreach (IManufacturable product in queue)
+                    {
+                        if (product is not ISceneNode node)
+                            return false;
+                        items.Add(node);
+                    }
+                }
+                else if (
+                    type == ManufacturingType.Building
+                    && (
+                        destination is not Planet
+                        || destination.GetOwnerInstanceID() != ownerInstanceId
+                    )
+                )
+                    return false;
             }
+
+            // The original permits a cross-side group only if every queued product is a capital ship.
+            if (
+                destination.GetOwnerInstanceID() != ownerInstanceId
+                && items.Any(item => item is not CapitalShip)
+            )
+                return false;
 
             if (
-                !producer.GetManufacturingQueue().TryGetValue(type, out List<IManufacturable> queue)
-                || queue.Count == 0
+                items.Count > 0
+                && _movementSystem?.TryRetargetProduction(items, destination, ownerInstanceId)
+                    != true
             )
-            {
-                return true;
-            }
-
-            if (_movementSystem == null)
                 return false;
 
-            List<ISceneNode> items = queue.OfType<ISceneNode>().ToList();
-            return items.Count == queue.Count
-                && _movementSystem.TryRequestMove(items, destination, ownerInstanceId);
+            foreach (ManufacturingType type in types)
+                producer.SetManufacturingDestinationID(type, destination.InstanceID);
+            return true;
         }
 
         /// <summary>
@@ -1012,6 +1076,66 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
+        /// Removes a destroyed order before a replacement can reuse its slot. Destruction has
+        /// already detached the unit, so only the matching queue entry belongs to this operation.
+        /// </summary>
+        /// <param name="order">The unit destroyed during construction.</param>
+        /// <param name="results">Receives the idle notification if the lane is now empty.</param>
+        internal void RemoveDestroyedOrder(IManufacturable order, List<GameResult> results)
+        {
+            if (string.IsNullOrEmpty(order.ProducerPlanetID))
+                return;
+
+            Planet producer = _game.GetSceneNodeByInstanceID<Planet>(order.ProducerPlanetID);
+            ManufacturingType type = order.GetManufacturingType();
+            if (
+                producer == null
+                || !producer
+                    .GetManufacturingQueue()
+                    .TryGetValue(type, out List<IManufacturable> items)
+                || items == null
+            )
+                return;
+
+            int index = items.FindIndex(item => ReferenceEquals(item, order));
+            if (index < 0)
+                return;
+
+            items.RemoveAt(index);
+            order.ManufacturingQueueSequence = 0;
+            if (items.Count > 0)
+                return;
+
+            producer.GetManufacturingQueue().Remove(type);
+            producer.SetManufacturingDestinationID(type, null);
+            if (
+                producer.GetProductionFacilityCount(type) > 0
+                && !string.IsNullOrEmpty(producer.GetOwnerInstanceID())
+            )
+                results.Add(CreateQueueIdleResult(producer, type));
+        }
+
+        /// <summary>
+        /// Creates the result emitted when a manufacturing queue becomes idle.
+        /// </summary>
+        /// <param name="planet">The production planet.</param>
+        /// <param name="type">The idle manufacturing type.</param>
+        /// <returns>The queue-idle result.</returns>
+        internal ManufacturingIdleResult CreateQueueIdleResult(
+            Planet planet,
+            ManufacturingType type
+        )
+        {
+            return new ManufacturingIdleResult
+            {
+                ProductionPlanet = planet,
+                Faction = _game.GetFactionByOwnerInstanceID(planet.GetOwnerInstanceID()),
+                ManufacturingType = type,
+                Tick = _game.CurrentTick,
+            };
+        }
+
+        /// <summary>
         /// Clears one manufacturing queue on a planet.
         /// </summary>
         /// <param name="planet">The planet whose queue should be cleared.</param>
@@ -1022,6 +1146,7 @@ namespace Rebellion.Gameplay
             if (planet == null || type == ManufacturingType.None)
                 return false;
 
+            planet.SetManufacturingDestinationID(type, null);
             Dictionary<ManufacturingType, List<IManufacturable>> queue =
                 planet.GetManufacturingQueue();
             if (
@@ -1089,6 +1214,7 @@ namespace Rebellion.Gameplay
             if (queue.Count == 0)
             {
                 queues.Remove(type);
+                producer.SetManufacturingDestinationID(type, null);
             }
 
             return true;

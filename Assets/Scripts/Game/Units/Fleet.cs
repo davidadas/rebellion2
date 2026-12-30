@@ -253,6 +253,14 @@ namespace Rebellion.Game.Units
         public int GetOperationalCapitalShipCount() => GetOperationalCapitalShips().Count();
 
         /// <summary>
+        /// Enumerates the ships removed when scrapping this fleet.
+        /// </summary>
+        /// <returns>Finished ships present in the stationary fleet.</returns>
+        internal IEnumerable<CapitalShip> GetScrappableShips() =>
+            GetChildren<CapitalShip>(includeDisabled: true)
+                .Where(ship => ship.IsPresentAtDestination());
+
+        /// <summary>
         /// Enumerates the capital ships that currently contribute to the fleet.
         /// </summary>
         /// <returns>The ready ships in fleet order.</returns>

@@ -185,7 +185,7 @@ namespace Rebellion.Tests.ContentEditor
         )
         {
             string install = Path.Combine(folder, "installation with spaces");
-            WritePlayer(install, executable);
+            string gameData = WritePlayer(install, executable);
             string editorData = WritePlayer(
                 install,
                 "rebellion2-editor" + Path.GetExtension(executable)
@@ -203,12 +203,59 @@ namespace Rebellion.Tests.ContentEditor
                     GameDifficulty.Easy
                 )
             );
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "--disable-videos") >= 0)
+            {
+                var error = Assert.Throws<IOException>(() =>
+                    session.CreateStartInfo(editorData, platform)
+                );
+                StringAssert.Contains("Update or repair", error.Message);
+                InstallPlayerOptions(gameData);
+            }
             var info = session.CreateStartInfo(editorData, platform);
             Assert.AreEqual(Path.Combine(install, executable), info.FileName);
             Assert.IsFalse(info.UseShellExecute);
             CollectionAssert.Contains(info.ArgumentList, session.RequestPath);
             CollectionAssert.Contains(info.ArgumentList, session.ProfilePath);
             CollectionAssert.Contains(info.ArgumentList, project.ContentRootPath);
+            Assert.AreEqual(
+                Array.IndexOf(Environment.GetCommandLineArgs(), "--disable-videos") >= 0,
+                info.ArgumentList.Contains("--disable-videos")
+            );
+        }
+
+        [Test]
+        public async Task CreateStartInfo_MacBundle_UsesTheOuterPlayersVideoOptionsAsync()
+        {
+            string gameBundle = Path.Combine(folder, "Rebellion 2.app");
+            string editorBundle = Path.Combine(
+                gameBundle,
+                "Contents",
+                "Helpers",
+                "rebellion2-editor.app"
+            );
+            string editorData = Path.Combine(editorBundle, "Contents");
+            Directory.CreateDirectory(editorData);
+            InstallPlayerOptions(Path.Combine(editorData, "Resources", "Data"));
+            using ContentEditorPlaySession session = await ContentEditorPlaySession.PrepareAsync(
+                project,
+                new ContentEditorPlayOptions(
+                    project.Definition.DefaultScenarioID,
+                    project.GetFactionOptions().Keys.First(),
+                    GameSize.Small,
+                    GameDifficulty.Easy
+                )
+            );
+            bool disabled =
+                Array.IndexOf(Environment.GetCommandLineArgs(), "--disable-videos") >= 0;
+            if (disabled)
+                Assert.Throws<IOException>(() =>
+                    session.CreateStartInfo(editorData, RuntimePlatform.OSXPlayer)
+                );
+            InstallPlayerOptions(Path.Combine(gameBundle, "Contents", "Resources", "Data"));
+            var info = session.CreateStartInfo(editorData, RuntimePlatform.OSXPlayer);
+            Assert.AreEqual(gameBundle, info.ArgumentList[2]);
+            Assert.AreEqual("--args", info.ArgumentList[3]);
+            Assert.AreEqual(disabled, info.ArgumentList.Contains("--disable-videos"));
         }
 
         [TestCase(0, "couldn't find Rebellion 2", "from the full game installation")]
@@ -243,6 +290,20 @@ namespace Rebellion.Tests.ContentEditor
             );
             StringAssert.Contains(problem, error.Message);
             StringAssert.Contains(correction, error.Message);
+        }
+
+        /// <summary>
+        /// Copies the supported switches from the game build into the test installation.
+        /// </summary>
+        /// <param name="data">The selected player's data directory.</param>
+        private static void InstallPlayerOptions(string data)
+        {
+            string destination = Path.Combine(data, "StreamingAssets");
+            Directory.CreateDirectory(destination);
+            File.Copy(
+                Path.Combine(Application.streamingAssetsPath, "player-options.txt"),
+                Path.Combine(destination, "player-options.txt")
+            );
         }
 
         /// <summary>

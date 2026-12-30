@@ -1174,12 +1174,7 @@ namespace Rebellion.Tests.Gameplay
                             imageKey: "capital_ship_repaired"
                         ),
                     },
-                    new ShipHullDamageResult
-                    {
-                        Ship = ship,
-                        OldHull = 50,
-                        NewHull = 100,
-                    }
+                    new CapitalShipRepairedResult { Ship = ship }
                 ),
                 alliance
             );
@@ -1229,15 +1224,7 @@ namespace Rebellion.Tests.Gameplay
 
             Message message = FirstMessageFor(
                 factory.CreateMessages(
-                    new GameResult[]
-                    {
-                        new ShipHullDamageResult
-                        {
-                            Ship = ship,
-                            OldHull = 50,
-                            NewHull = 100,
-                        },
-                    },
+                    new GameResult[] { new CapitalShipRepairedResult { Ship = ship } },
                     game
                 ),
                 alliance
@@ -3873,8 +3860,9 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsNull(message.OverlayImagePath);
         }
 
-        [Test]
-        public void CreateMessages_OfficerCapture_NotifiesOwnerAndCaptor()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void CreateMessages_OfficerCapture_NotifiesOwnerAndCaptor(bool alreadyReleased)
         {
             (GameRoot game, Faction alliance, Faction empire, Planet origin, _) =
                 BuildTwoFactionMessageScene();
@@ -3883,7 +3871,7 @@ namespace Rebellion.Tests.Gameplay
                 TypeID = "OFAL001",
                 DisplayName = "Target",
                 OwnerInstanceID = alliance.InstanceID,
-                CaptorInstanceID = empire.InstanceID,
+                CaptorInstanceID = alreadyReleased ? null : empire.InstanceID,
                 MessageImagePath = "target-card",
             };
             game.AttachNode(target, origin);
@@ -3911,6 +3899,7 @@ namespace Rebellion.Tests.Gameplay
                 {
                     TargetOfficer = target,
                     IsCaptured = true,
+                    CaptorInstanceID = alreadyReleased ? empire.InstanceID : null,
                     Context = origin,
                 }
             );
@@ -4560,6 +4549,47 @@ namespace Rebellion.Tests.Gameplay
                 AdvisorSubjectNotification.Report,
                 DeliveryFor(message).AdvisorSubjectNotification
             );
+        }
+
+        [Test]
+        public void CreateMessages_ForceDiscoveryReport_UsesDiscovererVoice()
+        {
+            (GameRoot game, Faction alliance, Planet origin, _) = BuildMessageScene();
+            Officer discoverer = new Officer
+            {
+                OwnerInstanceID = alliance.InstanceID,
+                VoiceSet = new OfficerVoiceSet
+                {
+                    ForceDiscoveryReportPaths = new List<string> { "discovery" },
+                },
+            };
+            Officer candidate = new Officer { OwnerInstanceID = alliance.InstanceID };
+            game.AttachNode(discoverer, origin);
+            game.AttachNode(candidate, origin);
+
+            Message message = FirstMessageFor(
+                CreateMessages(
+                    game,
+                    new[]
+                    {
+                        Definition(
+                            MessageResultType.ForceUserDiscoveredByStudent,
+                            MessageType.Mission,
+                            "discovery",
+                            "discovered:{officer}"
+                        ),
+                    },
+                    new ForceDiscoveryResult
+                    {
+                        EventType = ForceEventType.ForceUserDiscovered,
+                        Officer = candidate,
+                        Discoverer = discoverer,
+                    }
+                ),
+                alliance
+            );
+
+            Assert.That(message.OfficerVoicePath, Is.EqualTo("discovery"));
         }
 
         [Test]

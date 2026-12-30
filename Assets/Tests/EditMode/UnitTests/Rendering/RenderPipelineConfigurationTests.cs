@@ -281,6 +281,7 @@ public sealed class RenderPipelineConfigurationTests
     [TestCase("Custom/LoadingShuttleExhaust", false)]
     [TestCase("Custom/PlanetClouds", false)]
     [TestCase("Custom/PlanetDayNightShade", false)]
+    [TestCase("Custom/AdvisorStage", true)]
     [TestCase("Custom/PlanetSurface", true)]
     [TestCase("Custom/PremultipliedTexture", true)]
     [TestCase("UI/Crisp Sprite", true)]
@@ -390,6 +391,7 @@ public sealed class RenderPipelineConfigurationTests
     /// Verifies that runtime glTF materials remain included in player builds.
     /// </summary>
     /// <param name="shaderName">The glTF shader name to resolve.</param>
+    [TestCase("Custom/AdvisorStage")]
     [TestCase("UnityGLTF/PBRGraph")]
     [TestCase("UnityGLTF/UnlitGraph")]
     public void RuntimeGltfShader_ExternalModelMaterial_IsAlwaysIncluded(string shaderName)

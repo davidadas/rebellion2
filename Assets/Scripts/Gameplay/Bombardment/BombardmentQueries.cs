@@ -316,8 +316,8 @@ namespace Rebellion.Gameplay
         /// <returns>The effective shield strength.</returns>
         internal static int GetEffectiveShieldStrength(CapitalShip ship)
         {
-            return ScaleByCondition(
-                ship.MaxShieldStrength,
+            return SpaceCombatComponentDamage.GetEffectiveShieldCapacity(
+                ship.Components,
                 ship.CurrentHullStrength,
                 ship.MaxHullStrength
             );

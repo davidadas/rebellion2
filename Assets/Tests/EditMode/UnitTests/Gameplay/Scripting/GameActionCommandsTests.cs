@@ -36,6 +36,149 @@ namespace Rebellion.Tests.Gameplay.Scripting
         }
 
         [Test]
+        public void Execute_ImmediateCondition_SeesInitializedOfficer()
+        {
+            GameRoot game = BuildGame(out _, out _);
+            AddOfficerAction arrival = Arrival("pilot", "p1");
+            arrival.Officer.IsKnownJedi = true;
+            arrival.Officer.JediLevel = 50;
+            IfAction check = new()
+            {
+                Conditionals = { new IsForceSensitiveConditional { OfficerInstanceID = "pilot" } },
+                Actions =
+                {
+                    new SetEventVariableAction { Key = "seen", Operand = 1 },
+                },
+            };
+            new GameActionCommands(game, game.Random).Execute(
+                new GameAction[] { arrival, check },
+                null
+            );
+            Assert.That(game.EventRuntime.GetVariable("seen"), Is.EqualTo(1));
+        }
+
+        [Test]
+        public void Execute_NestedArrivalThenDuplicate_RollsBackWholeGroupAndAllowsRetry()
+        {
+            GameRoot game = BuildGame(out _, out _);
+            GameActionCommands commands = new(game, game.Random);
+            AddOfficerAction first = Arrival("first", "p1");
+            IfAction branch = new() { Actions = { first } };
+            long before = game.RandomIndex;
+            commands.Execute(new GameAction[] { branch, first }, null);
+            Assert.That(game.RegisteredOfficers, Is.Empty);
+            Assert.That(game.RandomIndex, Is.EqualTo(before));
+            commands.Execute(new[] { first }, null);
+            Assert.That(game.RegisteredOfficers.Single().InstanceID, Is.EqualTo("first"));
+            Assert.That(game.RandomIndex, Is.GreaterThan(before));
+        }
+
+        [Test]
+        public void Execute_StandaloneArrival_DoesNotLeaveCheckpointOpen()
+        {
+            GameRoot game = BuildGame(out _, out _);
+            Arrival("first", "p1").Execute(game);
+            new GameActionCommands(game, game.Random).Execute(
+                new[] { Arrival("second", "p1") },
+                null
+            );
+            Assert.That(game.RegisteredOfficers.Count, Is.EqualTo(2));
+        }
+
+        [Test]
+        public void Execute_RejectedOfficerGroup_PreservesRosterAndRandomIndex()
+        {
+            GameRoot game = BuildGame(out _, out _);
+            GameActionCommands commands = new(game, game.Random);
+            AddOfficerAction[] group = { Arrival("first", "p1"), Arrival("second", "p2") };
+            game.Random.NextDouble();
+            long before = game.RandomIndex;
+            for (int attempt = 0; attempt < 3; attempt++)
+            {
+                commands.Execute(group, null);
+                Assert.That(game.GetSceneNodeByInstanceID<Officer>("first", true), Is.Null);
+                Assert.That(game.GetSceneNodeByInstanceID<Officer>("second", true), Is.Null);
+                Assert.That(game.RandomIndex, Is.EqualTo(before));
+            }
+
+            group[1].PlanetInstanceID = "p1";
+            commands.Execute(group, null);
+            Assert.That(game.GetSceneNodeByInstanceID<Officer>("first"), Is.Not.Null);
+            Assert.That(game.GetSceneNodeByInstanceID<Officer>("second"), Is.Not.Null);
+            Assert.That(game.RandomIndex, Is.GreaterThan(before));
+            GameRoot control = BuildGame(out _, out _);
+            control.Random = new Rebellion.Util.Random.SystemRandomProvider(
+                game.Summary.Seed,
+                before
+            );
+            new GameActionCommands(control, control.Random).Execute(group, null);
+            Assert.That(game.Random.NextDouble(), Is.EqualTo(control.Random.NextDouble()));
+        }
+
+        [Test]
+        public void Execute_MissingHeadquarters_UsesSameColonyAfterSceneRebuild()
+        {
+            GameRoot game = BuildGame(out Planet first, out Planet second);
+            game.ChangeOwnership(second, "empire");
+            game.ChangeOwnership(first, "rebels");
+            game.ChangeOwnership(first, "empire");
+            GameRoot restored = SerializationHelper.Deserialize<GameRoot>(
+                SerializationHelper.Serialize(game)
+            );
+            restored.SetConfig(TestConfig.Create());
+            restored.RebuildSceneState();
+            foreach (GameRoot campaign in new[] { game, restored })
+            {
+                new GameActionCommands(campaign, campaign.Random).Execute(
+                    new[] { Arrival("pilot", null) },
+                    null
+                );
+                Officer pilot = campaign.GetSceneNodeByInstanceID<Officer>("pilot");
+                Assert.That(pilot.GetParent().InstanceID, Is.EqualTo(first.InstanceID));
+            }
+        }
+
+        /// <summary>
+        /// Creates an arrival that rolls a starting diplomacy rating.
+        /// </summary>
+        /// <param name="id">The test officer's identity.</param>
+        /// <param name="planet">The destination ID, or null to use headquarters.</param>
+        /// <returns>The configured arrival action.</returns>
+        private static AddOfficerAction Arrival(string id, string planet) =>
+            new()
+            {
+                PlanetInstanceID = planet,
+                Officer = new Officer
+                {
+                    InstanceID = id,
+                    TypeID = id,
+                    OwnerInstanceID = "empire",
+                    DiplomacyVariance = 75,
+                },
+            };
+
+        [Test]
+        public void Execute_AddOfficerFromXml_CreatesUniqueOfficerOnOwnedPlanet()
+        {
+            GameRoot game = BuildGame(out Planet planet, out _);
+            GameEvent definition = SerializationHelper.Deserialize<GameEvent>(
+                "<GameEvent><Actions><AddOfficer PlanetInstanceID='p1'><Officer>"
+                    + "<InstanceID>agent</InstanceID><TypeID>OFF1</TypeID><DisplayName>Agent</DisplayName>"
+                    + "<OwnerInstanceID>empire</OwnerInstanceID><IsKnownJedi>true</IsKnownJedi>"
+                    + "<JediLevel>50</JediLevel></Officer></AddOfficer></Actions></GameEvent>"
+            );
+            Officer template = ((AddOfficerAction)definition.Actions.Single()).Officer;
+            GameEvaluationContext context = new("arrival", sourceEventInstanceID: "arrival");
+            new GameActionCommands(game, game.Random).Execute(definition.Actions, context);
+
+            Officer officer = game.GetSceneNodeByInstanceID<Officer>("agent");
+            Assert.That(officer, Is.Not.Null.And.Not.SameAs(template));
+            Assert.That(officer.GetParent(), Is.SameAs(planet));
+            Assert.That(officer.ForceRank, Is.EqualTo(50));
+            Assert.That(game.GetUnrecruitedOfficers(), Is.Empty);
+        }
+
+        [Test]
         public void Execute_CreateOffMapLocationFromXml_RegistersLocationOutsideGalaxy()
         {
             const string xml =
@@ -1508,6 +1651,156 @@ namespace Rebellion.Tests.Gameplay.Scripting
         }
 
         [Test]
+        public void Execute_DestroyFleetWithIncomingShip_PreservesJourneyAndPassengers()
+        {
+            GameRoot game = BuildGame(out Planet home, out _);
+            using GameSession session = new(game, TestGameData.Create(game.Config));
+            CapitalShip carrier = AddCarrier(game, home);
+            Fleet fleet = carrier.GetParentOfType<Fleet>();
+            CapitalShip arriving = AddCarrier(game, home, fleet);
+            MovementState journey = TestMovement.Create(
+                transitTicks: 5,
+                ticksElapsed: 2,
+                destinationPlanetInstanceID: home.InstanceID
+            );
+            arriving.Movement = journey;
+            Starfighter aboard = EntityFactory.CreateStarfighter("passenger", "empire");
+            aboard.ManufacturingStatus = ManufacturingStatus.Complete;
+            game.AttachNode(aboard, arriving);
+            DestroyUnitsAction action = new()
+            {
+                Selectors = { new SelectFleets { InstanceID = fleet.InstanceID } },
+            };
+
+            List<GameResult> results = action.Execute(game);
+            session.Results.Publish(results);
+
+            CollectionAssert.AreEquivalent(
+                new ISceneNode[] { fleet, carrier },
+                results.OfType<GameObjectDestroyedResult>().Select(result => result.DestroyedObject)
+            );
+            Assert.AreSame(home.GetChildren<Fleet>().Single(), arriving.GetParent());
+            Assert.AreSame(journey, arriving.Movement);
+            Assert.AreSame(aboard, game.GetSceneNodeByInstanceID<Starfighter>(aboard.InstanceID));
+            Assert.AreSame(arriving, aboard.GetParent());
+        }
+
+        [Test]
+        public void Execute_DestroyFleetWithPendingOrders_RetainsOnlyIncomingUnits()
+        {
+            GameRoot game = BuildGame(out Planet home, out Planet reportLocation);
+            game.ChangeOwnership(reportLocation, "empire");
+            using GameSession session = new(game, TestGameData.Create(game.Config));
+            CapitalShip carrier = AddCarrier(game, home);
+            Fleet fleet = carrier.GetParentOfType<Fleet>();
+            Starfighter building = EntityFactory.CreateStarfighter("building", "empire");
+            building.ManufacturingStatus = ManufacturingStatus.Building;
+            building.ProducerPlanetID = home.InstanceID;
+            building.ManufacturingProgress = 5;
+            game.AttachNode(building, carrier);
+            home.AddToManufacturingQueue(building);
+            Starfighter aboard = EntityFactory.CreateStarfighter("aboard", "empire");
+            aboard.ManufacturingStatus = ManufacturingStatus.Complete;
+            game.AttachNode(aboard, carrier);
+            SpecialForces training = new()
+            {
+                InstanceID = "training",
+                OwnerInstanceID = "empire",
+                ManufacturingStatus = ManufacturingStatus.Building,
+                ProducerPlanetID = home.InstanceID,
+            };
+            game.AttachNode(training, carrier);
+            home.AddToManufacturingQueue(training);
+            fleet.Movement = TestMovement.Create(transitTicks: 5);
+            DestroyUnitsAction action = new()
+            {
+                PlanetInstanceID = reportLocation.InstanceID,
+                Selectors = { new SelectFleets { InstanceID = fleet.InstanceID } },
+            };
+
+            List<GameResult> results = action.Execute(game);
+            session.Results.Publish(results);
+
+            CollectionAssert.AreEquivalent(
+                new ISceneNode[] { fleet, carrier, aboard, training },
+                results.OfType<GameObjectDestroyedResult>().Select(result => result.DestroyedObject)
+            );
+            Assert.AreSame(
+                building,
+                game.GetSceneNodeByInstanceID<Starfighter>(building.InstanceID)
+            );
+            Assert.AreSame(home, building.GetParent());
+            Assert.AreEqual(5, building.ManufacturingProgress);
+            Assert.AreSame(building, home.GetManufacturingQueue()[ManufacturingType.Ship].Single());
+        }
+
+        [TestCase(ManufacturingStatus.Complete)]
+        [TestCase(ManufacturingStatus.Delivering)]
+        public void Execute_DestroyCarrierWithIncomingFighter_ReroutesToSurvivingCarrier(
+            ManufacturingStatus status
+        )
+        {
+            GameRoot game = BuildGame(out Planet home, out _);
+            using GameSession session = new(game, TestGameData.Create(game.Config));
+            CapitalShip carrier = AddCarrier(game, home);
+            CapitalShip survivor = AddCarrier(game, home, carrier.GetParentOfType<Fleet>());
+            Starfighter fighter = EntityFactory.CreateStarfighter("incoming", "empire");
+            fighter.ManufacturingStatus = status;
+            MovementState journey = TestMovement.Create(
+                transitTicks: 5,
+                ticksElapsed: 2,
+                destinationPlanetInstanceID: home.InstanceID
+            );
+            fighter.Movement = journey;
+            game.AttachNode(fighter, carrier);
+            DestroyUnitsAction action = new()
+            {
+                Selectors = { new SelectCapitalShips { InstanceID = carrier.InstanceID } },
+            };
+
+            List<GameResult> results = action.Execute(game);
+            session.Results.Publish(results);
+
+            Assert.AreSame(
+                carrier,
+                results.OfType<GameObjectDestroyedResult>().Single().DestroyedObject
+            );
+            Assert.AreSame(survivor, fighter.GetParent());
+            Assert.AreSame(journey, fighter.Movement);
+            Assert.AreEqual(2, journey.TicksElapsed);
+        }
+
+        [Test]
+        public void Execute_DestroyCarrierAndExplicitlySelectedOrder_DestroysOrderOnce()
+        {
+            GameRoot game = BuildGame(out Planet home, out _);
+            using GameSession session = new(game, TestGameData.Create(game.Config));
+            CapitalShip carrier = AddCarrier(game, home);
+            Starfighter fighter = EntityFactory.CreateStarfighter("order", "empire");
+            fighter.ManufacturingStatus = ManufacturingStatus.Building;
+            fighter.ProducerPlanetID = home.InstanceID;
+            game.AttachNode(fighter, carrier);
+            home.AddToManufacturingQueue(fighter);
+            DestroyUnitsAction action = new()
+            {
+                Selectors =
+                {
+                    new SelectCapitalShips { InstanceID = carrier.InstanceID },
+                    new SelectStarfighters { InstanceID = fighter.InstanceID },
+                },
+            };
+
+            List<GameResult> results = action.Execute(game);
+            session.Results.Publish(results);
+
+            Assert.IsNull(game.GetSceneNodeByInstanceID<Starfighter>(fighter.InstanceID));
+            CollectionAssert.AreEquivalent(
+                new ISceneNode[] { carrier, fighter },
+                results.OfType<GameObjectDestroyedResult>().Select(result => result.DestroyedObject)
+            );
+        }
+
+        [Test]
         public void Execute_DestroyLastBlockadingFleet_ReportsBlockadeEnd()
         {
             GameRoot game = BuildGame(out Planet planet, out _);
@@ -1679,6 +1972,31 @@ namespace Rebellion.Tests.Gameplay.Scripting
             };
             game.AttachNode(rebelPlanet, sector);
             return game;
+        }
+
+        /// <summary>
+        /// Adds a carrier with two fighter berths to a new or existing fleet.
+        /// </summary>
+        /// <param name="game">The game receiving the carrier.</param>
+        /// <param name="planet">The location for a new fleet.</param>
+        /// <param name="fleet">The existing fleet, if any.</param>
+        /// <returns>The carrier attached to the fleet.</returns>
+        private static CapitalShip AddCarrier(GameRoot game, Planet planet, Fleet fleet = null)
+        {
+            if (fleet == null)
+            {
+                fleet = EntityFactory.CreateFleet("fleet", "empire");
+                game.AttachNode(fleet, planet);
+            }
+
+            CapitalShip ship = new()
+            {
+                OwnerInstanceID = "empire",
+                ManufacturingStatus = ManufacturingStatus.Complete,
+                StarfighterCapacity = 2,
+            };
+            game.AttachNode(ship, fleet);
+            return ship;
         }
     }
 }

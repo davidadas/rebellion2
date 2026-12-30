@@ -159,15 +159,15 @@ namespace Rebellion.Gameplay
         /// <summary>
         /// Keeps existing custody during a transfer, otherwise identifies the occupier or sole opponent.
         /// </summary>
-        /// <param name="origin">The system where the ship was lost.</param>
+        /// <param name="ownerID">The system's controller after the loss, or null for a neutral system.</param>
         /// <param name="officer">A member of the stranded party.</param>
         /// <returns>The captor, or null if no single faction can be identified.</returns>
-        internal Faction FindStrandedCaptor(Planet origin, Officer officer)
+        internal Faction FindStrandedCaptor(string ownerID, Officer officer)
         {
             if (officer.IsCaptured && !string.IsNullOrEmpty(officer.CaptorInstanceID))
                 return _game.GetFactionByOwnerInstanceID(officer.CaptorInstanceID);
-            if (!string.IsNullOrEmpty(origin.OwnerInstanceID))
-                return _game.GetFactionByOwnerInstanceID(origin.OwnerInstanceID);
+            if (!string.IsNullOrEmpty(ownerID))
+                return _game.GetFactionByOwnerInstanceID(ownerID);
 
             Faction opponent = null;
             foreach (Faction faction in _game.GetFactions())
@@ -219,7 +219,7 @@ namespace Rebellion.Gameplay
         /// Distance orders the candidates within each group.
         /// </summary>
         /// <param name="ownerID">The survivors' faction.</param>
-        /// <param name="origin">The wreck system, or null for a return from prison.</param>
+        /// <param name="origin">The departure system, or null for a return from prison.</param>
         /// <param name="planets">The live systems shared by the recovery parties.</param>
         /// <param name="traveler">A traveler who must be accepted by the receiving planet.</param>
         /// <returns>A receiving world or ship, or null when no route exists.</returns>
@@ -418,7 +418,7 @@ namespace Rebellion.Gameplay
             int maxTransitTicks = 0;
             foreach (IMovable liveUnit in liveUnits)
             {
-                if (!CanReceiveMoveOrder(liveUnit, out _))
+                if (!CanReceivePlayerMoveOrder(liveUnit, out _))
                     return false;
 
                 Planet origin = liveUnit.GetParentOfType<Planet>();
@@ -788,12 +788,14 @@ namespace Rebellion.Gameplay
         /// <param name="destination">The shared requested destination.</param>
         /// <param name="resolvedDestinations">The accepted destination for each unit in order.</param>
         /// <param name="rejectionReason">The reason placement was rejected, or null when accepted.</param>
+        /// <param name="deliveryFleet">Optional fleet for capital ships being delivered to a system.</param>
         /// <returns>True when every unit has an accepted destination.</returns>
         internal bool TryResolvePlacementGroupDestinations(
             IReadOnlyList<IMovable> units,
             ContainerNode destination,
             out List<ContainerNode> resolvedDestinations,
-            out string rejectionReason
+            out string rejectionReason,
+            Fleet deliveryFleet = null
         )
         {
             rejectionReason = null;
@@ -810,7 +812,7 @@ namespace Rebellion.Gameplay
                 if (
                     !TryResolveAcceptedDestination(
                         unit,
-                        destination,
+                        unit is CapitalShip && deliveryFleet != null ? deliveryFleet : destination,
                         reservedChildren,
                         out ContainerNode resolvedDestination,
                         out rejectionReason
@@ -866,7 +868,7 @@ namespace Rebellion.Gameplay
                         ownerInstanceId,
                         StringComparison.Ordinal
                     )
-                    || !CanReceiveMoveOrder(movable, out rejectionReason)
+                    || !CanReceivePlayerMoveOrder(movable, out rejectionReason)
                 )
                     return false;
 
@@ -1137,6 +1139,24 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
+        /// Reserves displaced officers for the compulsory departure after the battle.
+        /// Scripted transfers and recovery use the underlying movement checks directly.
+        /// </summary>
+        /// <param name="unit">The live unit selected for a voluntary move.</param>
+        /// <param name="rejectionReason">The reason the order was rejected, if any.</param>
+        /// <returns>Whether the unit can accept the order.</returns>
+        private bool CanReceivePlayerMoveOrder(IMovable unit, out string rejectionReason)
+        {
+            if (unit is Officer { PendingEvacuationPlanetInstanceID: not null })
+            {
+                rejectionReason = $"{unit.GetDisplayName()} is awaiting evacuation.";
+                return false;
+            }
+
+            return CanReceiveMoveOrder(unit, out rejectionReason);
+        }
+
+        /// <summary>
         /// Returns whether a unit can receive a movement order.
         /// </summary>
         /// <param name="unit">The unit to check.</param>
@@ -1374,6 +1394,7 @@ namespace Rebellion.Gameplay
             Fleet fleet = null
         )
         {
+            Fleet departingFleet = fleet?.Movement != null ? fleet : null;
             ContainerNode assigned = unit.GetParent() as ContainerNode;
             if (assigned is CapitalShip ship)
             {
@@ -1382,13 +1403,26 @@ namespace Rebellion.Gameplay
                 fleet ??= ship.GetParent() as Fleet;
             }
 
+            // The fleet can have started withdrawing before its carrier loss is published.
+            // Existing reinforcements can still follow a surviving ship in that fleet.
             ContainerNode local =
-                FindInboundDestination(unit, fleet)
-                ?? FindInboundDestination(unit, destinationPlanet);
+                departingFleet != null
+                && departingFleet.GetOwnerInstanceID() == unit.GetOwnerInstanceID()
+                    ? FindInboundCarrier(
+                        unit,
+                        departingFleet
+                            .GetOperationalCapitalShips()
+                            .Where(ship => ship.CanAcceptChild(unit))
+                    )
+                    : FindInboundDestination(unit, fleet);
+            local ??= FindInboundDestination(unit, destinationPlanet);
             if (local != null)
                 return local;
 
-            ContainerNode previous = GetPreviousLocation(unit);
+            ContainerNode previous = unit
+                is IManufacturable { ManufacturingStatus: ManufacturingStatus.Building } order
+                ? _game.GetSceneNodeByInstanceID<Planet>(order.ProducerPlanetID)
+                : GetPreviousLocation(unit);
             if (previous != assigned)
             {
                 for (
@@ -1450,11 +1484,22 @@ namespace Rebellion.Gameplay
                 return false;
             if (planet.GetOwnerInstanceID() == owner)
                 return !BlockadeQueries.IsBlockadedFor(_game, planet, owner);
-            return unit is Regiment
-                && !planet.IsColonized
-                && string.IsNullOrEmpty(planet.GetOwnerInstanceID())
-                && planet.WasVisitedBy(owner);
+            return CanLandDivertedRegiment(unit, planet);
         }
+
+        /// <summary>
+        /// Checks the neutral landing exception shared by diversion, production and dispatch.
+        /// New manufacturing orders still require an owned surface destination.
+        /// </summary>
+        /// <param name="unit">The reinforcement being redirected or delivered.</param>
+        /// <param name="destination">The assigned landing site.</param>
+        /// <returns>True for a regiment landing on a known, empty and unclaimed world.</returns>
+        internal static bool CanLandDivertedRegiment(IMovable unit, ContainerNode destination) =>
+            unit is Regiment
+            && destination is Planet { IsDestroyed: false, IsColonized: false } planet
+            && string.IsNullOrEmpty(planet.GetOwnerInstanceID())
+            && !string.IsNullOrEmpty(unit.GetOwnerInstanceID())
+            && planet.WasVisitedBy(unit.GetOwnerInstanceID());
 
         /// <summary>
         /// Resolves the last visited container retained by a movement, including older deliveries.
@@ -1501,9 +1546,23 @@ namespace Rebellion.Gameplay
                 return planet;
             if (context is not Planet && context is not Fleet)
                 return null;
-            return context
-                .GetChildren<CapitalShip>(recursive: true)
-                .Where(ship => CanReceiveRelocatedUnit(unit, ship))
+            return FindInboundCarrier(
+                unit,
+                context
+                    .GetChildren<CapitalShip>(recursive: true)
+                    .Where(ship => CanReceiveRelocatedUnit(unit, ship))
+            );
+        }
+
+        /// <summary>
+        /// Chooses the eligible ship with the most space for the incoming unit.
+        /// </summary>
+        /// <param name="unit">The incoming fighter or regiment.</param>
+        /// <param name="ships">Eligible ships in fleet order.</param>
+        /// <returns>The ship with the most remaining berths, or null when none can receive the unit.</returns>
+        private static CapitalShip FindInboundCarrier(IMovable unit, IEnumerable<CapitalShip> ships)
+        {
+            return ships
                 .OrderByDescending(ship =>
                     unit is Regiment
                         ? ship.GetExcessRegimentCapacity()
@@ -2534,7 +2593,7 @@ namespace Rebellion.Gameplay
                     detector,
                     commander,
                     GetPersonnelDetectionProbability(team, detector, commander),
-                    participants.ToDictionary(
+                    team.ToDictionary(
                         participant => participant,
                         participant => GetPersonnelEvasionProbability(participant, commander)
                     )
@@ -2747,7 +2806,7 @@ namespace Rebellion.Gameplay
         /// <param name="participant">The participant attempting to evade.</param>
         /// <param name="commander">The eligible officer supporting the detector.</param>
         /// <returns>The evasion percentage.</returns>
-        private double GetPersonnelEvasionProbability(
+        internal double GetPersonnelEvasionProbability(
             IMissionParticipant participant,
             Officer commander
         )
