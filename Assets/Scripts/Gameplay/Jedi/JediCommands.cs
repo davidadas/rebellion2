@@ -14,7 +14,7 @@ namespace Rebellion.Gameplay
     /// <summary>
     /// Applies Force discovery, growth, and force-user scanning operations.
     /// </summary>
-    public class JediCommands : IResultObserver, IDisposable
+    public class JediCommands : IImmediateResultSource
     {
         private static readonly IComparer<(int Tick, long Order, Officer Scanner)> _scanComparer =
             Comparer<(int Tick, long Order, Officer Scanner)>.Create(
@@ -29,10 +29,14 @@ namespace Rebellion.Gameplay
         private readonly IRandomNumberProvider _provider;
         private readonly List<GameResult> _pendingDiscoveryResults = new();
         private long _forceDiscoveryOrder;
-        private IDisposable _resultSubscription;
 
         /// <summary>
-        /// Creates a new JediCommands.
+        /// Raised once for each completed immediate operation that produced results.
+        /// </summary>
+        public event Action<IReadOnlyList<GameResult>> ResultsProduced;
+
+        /// <summary>
+        /// Restores discovery schedules for the active game.
         /// </summary>
         /// <param name="game">The game instance.</param>
         /// <param name="provider">Random number provider for initial Force ratings.</param>
@@ -41,6 +45,47 @@ namespace Rebellion.Gameplay
             _game = game ?? throw new ArgumentNullException(nameof(game));
             _provider = provider ?? throw new ArgumentNullException(nameof(provider));
             ReconcileDiscoveryState();
+        }
+
+        /// <summary>
+        /// Awards Force experience to an active officer using the same increase as a scripted award.
+        /// </summary>
+        /// <param name="officer">The officer receiving experience.</param>
+        /// <param name="amount">The positive amount to add to the stored Force value.</param>
+        /// <returns>True when the officer received the increase.</returns>
+        public bool TryIncreaseForceRank(Officer officer, int amount)
+        {
+            Officer live = _game.GetSceneNodeByInstanceID<Officer>(officer?.InstanceID);
+            if (live == null || amount <= 0 || live.ForceValue > int.MaxValue - amount)
+                return false;
+            ForceExperienceResult growth = ApplyForceExperience(live, amount, _game.CurrentTick);
+            ResultsProduced?.Invoke(new[] { growth });
+            return true;
+        }
+
+        /// <summary>
+        /// Adds a resolved Force award and records both effective ranks for observers.
+        /// </summary>
+        /// <param name="officer">The selected officer.</param>
+        /// <param name="amount">The resolved change in stored Force value.</param>
+        /// <param name="tick">The tick when the award is applied.</param>
+        /// <returns>The recorded change in Force experience.</returns>
+        internal static ForceExperienceResult ApplyForceExperience(
+            Officer officer,
+            int amount,
+            int tick
+        )
+        {
+            int previous = officer.ForceRank;
+            officer.ForceValue = checked(officer.ForceValue + amount);
+            return new ForceExperienceResult
+            {
+                Officer = officer,
+                ExperienceGained = amount,
+                PreviousForceRank = previous,
+                CurrentForceRank = officer.ForceRank,
+                Tick = tick,
+            };
         }
 
         /// <summary>
@@ -72,25 +117,6 @@ namespace Rebellion.Gameplay
                 SourceEventInstanceID = sourceEventInstanceID,
                 Tick = _game.CurrentTick,
             };
-        }
-
-        /// <summary>
-        /// Observes the results of completed campaign operations.
-        /// </summary>
-        /// <param name="results">The campaign result bus.</param>
-        public void Connect(GameResultBus results)
-        {
-            if (_resultSubscription != null)
-                throw new InvalidOperationException("Jedi commands are already connected.");
-            _resultSubscription = results.ObserveAll(ObserveResults);
-        }
-
-        /// <summary>
-        /// Disconnects from the campaign result bus.
-        /// </summary>
-        public void Dispose()
-        {
-            _resultSubscription?.Dispose();
         }
 
         /// <summary>
@@ -143,83 +169,11 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Refreshes officers affected by each settled result in publication order.
-        /// </summary>
-        /// <param name="results">Results after their campaign reactions have settled.</param>
-        private void ObserveResults(IReadOnlyList<GameResult> results)
-        {
-            foreach (GameResult result in results)
-            {
-                switch (result)
-                {
-                    case MissionStartedResult started:
-                        foreach (Officer officer in started.Participants.OfType<Officer>())
-                            ReconcileForceDiscoveryState(officer, unavailable: true);
-                        break;
-                    case MissionOfficersReleasedResult release:
-                        foreach (Officer officer in release.Officers)
-                            ReconcileForceDiscoveryState(officer);
-                        break;
-                    case OfficerCaptureStateResult custody:
-                        RefreshAffectedOfficers(
-                            custody.TargetOfficer,
-                            unavailable: custody.IsCaptured
-                        );
-                        break;
-                    case OfficerKilledResult death:
-                        RefreshAffectedOfficers(death.TargetOfficer);
-                        break;
-                    case OfficerRecruitedResult recruitment:
-                        RefreshAffectedOfficers(recruitment.Officer);
-                        break;
-                    case ForceProgressionResult progression:
-                        RefreshAffectedOfficers(progression.Officer);
-                        break;
-                    case OfficerForceEligibilityChangedResult eligibility:
-                        RefreshAffectedOfficers(eligibility.Officer);
-                        break;
-                    case GameObjectEnrouteActiveResult transit:
-                        RefreshAffectedOfficers(transit.GameObject, unavailable: transit.IsActive);
-                        break;
-                    case UnitArrivedResult arrival:
-                        RefreshAffectedOfficers(arrival.Unit);
-                        break;
-                    case UnitPlacedResult placement:
-                        RefreshAffectedOfficers(placement.Unit);
-                        break;
-                    case SceneNodeActivationChangedResult activation:
-                        RefreshAffectedOfficers(activation.Node, unavailable: !activation.IsActive);
-                        break;
-                    case GameObjectCreatedResult creation:
-                        RefreshAffectedOfficers(creation.GameObject);
-                        break;
-                }
-            }
-        }
-
-        /// <summary>
-        /// Updates an officer or the passengers affected by a change to their container.
-        /// </summary>
-        /// <param name="entity">The officer or container described by a result.</param>
-        /// <param name="unavailable">Whether this result stopped discovery at any point in the batch.</param>
-        private void RefreshAffectedOfficers(IGameEntity entity, bool unavailable = false)
-        {
-            if (entity is Officer officer)
-                ReconcileForceDiscoveryState(officer, unavailable);
-            else if (entity is ContainerNode container && _game.RegisteredOfficers.Count != 0)
-                container.TraverseIncludingDisabled(child =>
-                {
-                    if (child is Officer passenger)
-                        ReconcileForceDiscoveryState(passenger, unavailable);
-                });
-        }
-
-        /// <summary>
         /// Applies discovery eligibility and schedules or cancels the officer's scan.
         /// </summary>
         /// <param name="officer">The officer whose Force or availability changed.</param>
         /// <param name="unavailable">Whether the result places the officer out of action.</param>
-        private void ReconcileForceDiscoveryState(Officer officer, bool unavailable = false)
+        internal void ReconcileForceDiscoveryState(Officer officer, bool unavailable = false)
         {
             if (
                 _game.Config == null

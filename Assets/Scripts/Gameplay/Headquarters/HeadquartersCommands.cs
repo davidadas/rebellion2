@@ -35,33 +35,21 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Starts a validated headquarters relocation and clears its planetary marker in transit.
-        /// </summary>
-        /// <param name="headquarters">The headquarters building to move.</param>
-        /// <param name="destination">The requested destination planet.</param>
-        /// <returns>True when the movement order was accepted.</returns>
-        public bool TryRelocate(Building headquarters, Planet destination)
-        {
-            return TryRelocate(headquarters, destination, Array.Empty<ISceneNode>());
-        }
-
-        /// <summary>
         /// Starts a validated headquarters relocation with accompanying owned units and clears its
         /// planetary marker in transit.
         /// </summary>
         /// <param name="headquarters">The headquarters building to move.</param>
         /// <param name="destination">The requested destination planet.</param>
-        /// <param name="accompanyingUnits">Owned units that must depart with the headquarters.</param>
+        /// <param name="accompanyingUnits">Optional owned units that must depart with the headquarters.</param>
         /// <returns>True when the complete movement order was accepted.</returns>
-        public bool TryRelocate(
+        public bool TryRelocateHeadquarters(
             Building headquarters,
             Planet destination,
-            IReadOnlyList<ISceneNode> accompanyingUnits
+            IReadOnlyList<ISceneNode> accompanyingUnits = null
         )
         {
             if (
-                accompanyingUnits == null
-                || !_queries.TryResolveRelocation(
+                !_queries.TryResolveRelocation(
                     headquarters,
                     destination,
                     out Building liveHeadquarters,
@@ -72,8 +60,9 @@ namespace Rebellion.Gameplay
 
             Planet origin = liveHeadquarters.GetParentOfType<Planet>();
             List<ISceneNode> relocationGroup = new List<ISceneNode> { liveHeadquarters };
-            relocationGroup.AddRange(accompanyingUnits);
-            bool moved = _movement.TryRequestMove(
+            if (accompanyingUnits != null)
+                relocationGroup.AddRange(accompanyingUnits);
+            bool moved = _movement.TryMoveUnits(
                 relocationGroup,
                 liveDestination,
                 liveHeadquarters.OwnerInstanceID

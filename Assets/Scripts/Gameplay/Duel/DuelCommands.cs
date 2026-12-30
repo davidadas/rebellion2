@@ -11,10 +11,16 @@ namespace Rebellion.Gameplay
     /// <summary>
     /// Completes officer comparisons and their authored reactions before the next operation runs.
     /// </summary>
-    public sealed class DuelCommands
+    public sealed class DuelCommands : IImmediateResultSource
     {
+        private readonly GameRoot _game;
         private readonly DuelResolver _resolver;
         private readonly Func<DuelResult, List<GameResult>> _completeEncounter;
+
+        /// <summary>
+        /// Raised once for each completed immediate operation that produced results.
+        /// </summary>
+        public event Action<IReadOnlyList<GameResult>> ResultsProduced;
 
         /// <summary>
         /// Creates comparison execution with its synchronous authored completion handler.
@@ -30,10 +36,43 @@ namespace Rebellion.Gameplay
             JediCommands jediCommands = null
         )
         {
+            _game = game;
             _resolver = new DuelResolver(game, random, jediCommands);
             _completeEncounter =
                 completeEncounter ?? throw new ArgumentNullException(nameof(completeEncounter));
         }
+
+        /// <summary>
+        /// Resolves a duel between opposing participants at the same planet, including scripted reactions.
+        /// </summary>
+        /// <param name="encountered">The participant being confronted.</param>
+        /// <param name="opposing">The opposing participant.</param>
+        /// <returns>True if the duel took place, including a duel without casualties.</returns>
+        public bool TryResolveDuel(IMissionParticipant encountered, IMissionParticipant opposing)
+        {
+            if (
+                !IsRegistered(encountered)
+                || !IsRegistered(opposing)
+                || !DuelResolver.CanResolveDuel(encountered, opposing)
+            )
+                return false;
+            List<GameResult> results = Resolve(encountered, opposing);
+            if (results.Count > 0)
+                ResultsProduced?.Invoke(results);
+            return true;
+        }
+
+        /// <summary>
+        /// Checks that a combatant belongs to this live game.
+        /// </summary>
+        /// <param name="participant">The participant to check.</param>
+        /// <returns>True for a registered combatant in this session.</returns>
+        private bool IsRegistered(IMissionParticipant participant) =>
+            !string.IsNullOrEmpty(participant?.InstanceID)
+            && ReferenceEquals(
+                _game.GetSceneNodeByInstanceID<IMissionParticipant>(participant.InstanceID),
+                participant
+            );
 
         /// <summary>
         /// Resolves a comparison and applies its authored effects before returning its consequences.
@@ -45,7 +84,7 @@ namespace Rebellion.Gameplay
         /// <param name="audioPath">The audio accompanying the duel report.</param>
         /// <param name="sourceEventInstanceID">The authored event initiating the encounter, when applicable.</param>
         /// <returns>The capture, injury, progression, and authored reaction results.</returns>
-        public List<GameResult> Resolve(
+        internal List<GameResult> Resolve(
             IMissionParticipant encountered,
             IMissionParticipant opposing,
             string imagePath = null,

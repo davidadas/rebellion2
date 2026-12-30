@@ -4,6 +4,7 @@ using System.Linq;
 using NUnit.Framework;
 using Rebellion.Game;
 using Rebellion.Game.Factions;
+using Rebellion.Game.Galaxy;
 using Rebellion.Game.Messages;
 using Rebellion.Game.Results;
 using Rebellion.Gameplay;
@@ -13,6 +14,140 @@ namespace Rebellion.Tests.Gameplay
     [TestFixture]
     public class MessageCommandsTests
     {
+        [Test]
+        public void TrySendMessage_Subject_FormatsAndLinksTheSelectedEntity()
+        {
+            GameRoot game = TestGame.Create(TestConfig.Create());
+            Faction recipient = new() { InstanceID = "recipient", DisplayName = "Alliance" };
+            game.GetFactions().Add(recipient);
+            MessageCommands commands = new(game, new MessageFactory(null));
+            Planet subject = new() { InstanceID = "planet", DisplayName = "Alderaan" };
+            MessageDefinition template = new()
+            {
+                MessageType = MessageType.Mission,
+                Subject = "{subject} report",
+                Body = "For {faction}",
+            };
+
+            Assert.IsTrue(commands.TrySendMessage(recipient, template, subject));
+
+            Message sent = recipient.Messages[MessageType.Mission].Single();
+            Assert.AreEqual("Alderaan report", sent.Title);
+            Assert.AreEqual("For Alliance", sent.Body);
+            Assert.AreEqual(subject.InstanceID, sent.NavigationTargetInstanceID);
+        }
+
+        [Test]
+        public void MarkMessagesRead_RepeatedAndUnknownIds_CountsOnlyMatchingReports()
+        {
+            GameRoot game = TestGame.Create(TestConfig.Create());
+            Faction recipient = new() { InstanceID = "recipient" };
+            game.GetFactions().Add(recipient);
+            MessageCommands commands = new(game, new MessageFactory(null));
+            Message message = new StatusMessage(MessageType.Advice, "Advice", "Body")
+            {
+                InstanceID = "known",
+            };
+            recipient.AddMessage(message);
+
+            Assert.AreEqual(
+                1,
+                commands.MarkMessagesRead(recipient, new[] { "known", "unknown", "known" })
+            );
+            Assert.IsTrue(message.Read);
+            Assert.AreEqual(1, commands.MarkMessagesRead(recipient, new[] { "known" }));
+        }
+
+        [Test]
+        public void AcknowledgeMessages_RepeatedSelection_CountsOnlyNewAcknowledgements()
+        {
+            GameRoot game = TestGame.Create(TestConfig.Create());
+            Faction recipient = new() { InstanceID = "recipient" };
+            game.GetFactions().Add(recipient);
+            MessageCommands commands = new(game, new MessageFactory(null));
+            Message report = new StatusMessage(MessageType.Mission, "Mission", "Body")
+            {
+                InstanceID = "report",
+            };
+            recipient.AddMessage(report);
+
+            Assert.AreEqual(1, commands.AcknowledgeMessages(recipient, new[] { "report" }));
+            Assert.AreEqual(0, commands.AcknowledgeMessages(recipient, new[] { "report" }));
+            Assert.IsFalse(report.Read);
+        }
+
+        [Test]
+        public void TryConsumeMissionContinuation_SameReportTwice_ConsumesOnlyOnce()
+        {
+            GameRoot game = TestGame.Create(TestConfig.Create());
+            Faction recipient = new() { InstanceID = "recipient" };
+            game.GetFactions().Add(recipient);
+            MessageCommands commands = new(game, new MessageFactory(null));
+            recipient.AddMessage(
+                new StatusMessage(MessageType.Mission, "Mission", "Body")
+                {
+                    InstanceID = "report",
+                    MissionContinuationPending = true,
+                }
+            );
+
+            Assert.IsTrue(commands.TryConsumeMissionContinuation(recipient, "report"));
+            Assert.IsFalse(commands.TryConsumeMissionContinuation(recipient, "report"));
+        }
+
+        [Test]
+        public void TryToggleMessageNotifications_InvalidCategory_PreservesPreferences()
+        {
+            GameRoot game = TestGame.Create(TestConfig.Create());
+            Faction recipient = new() { InstanceID = "recipient" };
+            game.GetFactions().Add(recipient);
+            MessageCommands commands = new(game, new MessageFactory(null));
+            Assert.IsFalse(commands.TryToggleMessageNotifications(recipient, (MessageType)999));
+            Assert.IsTrue(recipient.AdvisorMessageNotificationsEnabled);
+            Assert.IsEmpty(recipient.AdvisorMessageNotifications);
+        }
+
+        [Test]
+        public void RemoveMessages_ForeignRecipientWithSameId_PreservesBothInboxes()
+        {
+            GameRoot game = TestGame.Create(TestConfig.Create());
+            Faction live = new() { InstanceID = "recipient" };
+            Faction foreign = new() { InstanceID = live.InstanceID };
+            game.GetFactions().Add(live);
+            MessageCommands commands = new(game, new MessageFactory(null));
+            foreach (Faction recipient in new[] { live, foreign })
+                recipient.AddMessage(
+                    new StatusMessage(MessageType.Fleet, "Fleet", "Body") { InstanceID = "same" }
+                );
+
+            Assert.AreEqual(0, commands.RemoveMessages(foreign, new[] { "same" }));
+            Assert.AreEqual(1, live.Messages[MessageType.Fleet].Count);
+            Assert.AreEqual(1, foreign.Messages[MessageType.Fleet].Count);
+        }
+
+        [Test]
+        public void TrySendMessage_RegisteredRecipient_PublishesOneFormattedMessage()
+        {
+            GameRoot game = TestGame.Create(TestConfig.Create());
+            Faction recipient = new() { InstanceID = "recipient" };
+            game.GetFactions().Add(recipient);
+            MessageCommands commands = new(game, new MessageFactory(null));
+            List<GameResult> results = new();
+            commands.ResultsProduced += results.AddRange;
+            MessageDefinition definition = new()
+            {
+                MessageType = MessageType.Mission,
+                Subject = "Authored",
+            };
+
+            Assert.IsFalse(commands.TrySendMessage(recipient, null));
+            Assert.IsTrue(commands.TrySendMessage(recipient, definition));
+
+            MessageDeliveredResult delivered = results.OfType<MessageDeliveredResult>().Single();
+            Assert.AreSame(recipient, delivered.Recipient);
+            Assert.AreSame(recipient.Messages[MessageType.Mission].Single(), delivered.Message);
+        }
+
         [Test]
         public void Deliver_DeterministicRuntimeIdentities_AssignsBeforePresentationReadsMessage()
         {

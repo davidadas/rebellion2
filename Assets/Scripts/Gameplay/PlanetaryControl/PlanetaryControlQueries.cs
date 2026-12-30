@@ -38,7 +38,7 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="planet">The planet whose owner is requested.</param>
         /// <returns>The recorded owner, or null when the planet is neutral.</returns>
-        internal Faction GetPlanetOwner(Planet planet)
+        public Faction GetPlanetOwner(Planet planet)
         {
             string ownerInstanceId = planet?.GetOwnerInstanceID();
             return string.IsNullOrEmpty(ownerInstanceId)

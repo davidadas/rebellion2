@@ -32,13 +32,75 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ObservePlanet_RegisteredPlanet_RecordsCurrentState()
+        public void TryRecordPlanetSnapshots_UnavailablePlanets_LeavesKnowledgeUntouched()
+        {
+            Assert.IsFalse(
+                _commands.TryRecordPlanetSnapshots(
+                    _alliance,
+                    new Planet[]
+                    {
+                        null,
+                        new() { InstanceID = "unknown" },
+                    }
+                )
+            );
+            Assert.IsEmpty(_alliance.Fog.Snapshots);
+        }
+
+        [Test]
+        public void TryRecordPlanetSnapshots_PartialSelection_RecordsAvailablePlanet()
+        {
+            Assert.IsTrue(
+                _commands.TryRecordPlanetSnapshots(_alliance, new[] { null, _coruscant }, 12)
+            );
+            Assert.AreEqual(
+                12,
+                _alliance.Fog.Snapshots["CORE_SECTOR"].Planets["CORUSCANT"].TickCaptured
+            );
+        }
+
+        [Test]
+        public void TryRecordEntitySnapshots_NoContainingPlanet_ReturnsFalse()
+        {
+            Officer unavailable = CreateOfficer("DETACHED", _empire);
+            Assert.IsFalse(_commands.TryRecordEntitySnapshots(_alliance, new[] { unavailable }));
+            Assert.IsEmpty(_alliance.Fog.Snapshots);
+        }
+
+        [Test]
+        public void TryRecordEntitySnapshot_OneOfficer_LeavesOtherOfficersHidden()
+        {
+            Officer observed = CreateOfficer("VADER", _empire);
+            _game.AttachNode(observed, _coruscant);
+            _game.AttachNode(CreateOfficer("HIDDEN", _empire), _coruscant);
+
+            Assert.IsTrue(_commands.TryRecordEntitySnapshot(_alliance, observed, 42));
+
+            PlanetSnapshot snapshot = _alliance.Fog.Snapshots["CORE_SECTOR"].Planets["CORUSCANT"];
+            Assert.AreEqual("VADER", snapshot.Officers.Single().InstanceID);
+            Assert.AreEqual(42, snapshot.TickCaptured);
+        }
+
+        [Test]
+        public void TryRecordPlanetOwnership_NoRegisteredObserver_ReturnsFalse()
+        {
+            Assert.IsFalse(
+                _commands.TryRecordPlanetOwnership(
+                    _coruscant,
+                    new[] { new Faction { InstanceID = "unknown" } }
+                )
+            );
+            Assert.IsEmpty(_alliance.Fog.Snapshots);
+        }
+
+        [Test]
+        public void TryRecordPlanetSnapshot_RegisteredPlanet_RecordsCurrentState()
         {
             _game.CurrentTick = 42;
             Officer vader = CreateOfficer("VADER", _empire);
             _game.AttachNode(vader, _coruscant);
 
-            bool observed = _commands.ObservePlanet(_alliance, _coruscant);
+            bool observed = _commands.TryRecordPlanetSnapshot(_alliance, _coruscant);
 
             Assert.IsTrue(observed);
             PlanetSnapshot snapshot = _alliance.Fog.Snapshots["CORE_SECTOR"].Planets["CORUSCANT"];
@@ -47,29 +109,33 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ForgetEntity_RememberedOfficer_RemovesObservation()
+        public void TryForgetEntityIntel_RememberedOfficer_RemovesObservation()
         {
             Officer vader = CreateOfficer("VADER", _empire);
             _game.AttachNode(vader, _coruscant);
-            _commands.ObservePlanet(_alliance, _coruscant);
+            _commands.TryRecordPlanetSnapshot(_alliance, _coruscant);
 
-            bool forgotten = _commands.ForgetEntity(_alliance, vader.InstanceID);
+            bool forgotten = _commands.TryForgetEntityIntel(_alliance, vader.InstanceID);
 
             Assert.IsTrue(forgotten);
             Assert.IsEmpty(_alliance.Fog.Snapshots["CORE_SECTOR"].Planets["CORUSCANT"].Officers);
         }
 
         [Test]
-        public void ForgetEntityAt_NewerLocationKnown_PreservesNewerObservation()
+        public void TryForgetEntityIntelAtPlanet_NewerLocationKnown_PreservesNewerObservation()
         {
             Officer vader = CreateOfficer("VADER", _empire);
             _game.AttachNode(vader, _coruscant);
-            _commands.ObservePlanet(_alliance, _coruscant);
+            _commands.TryRecordPlanetSnapshot(_alliance, _coruscant);
             MakeTatooineImperial();
             _game.MoveNode(vader, _tatooine);
-            _commands.ObservePlanet(_alliance, _tatooine);
+            _commands.TryRecordPlanetSnapshot(_alliance, _tatooine);
 
-            bool forgotten = _commands.ForgetEntityAt(_alliance, vader.InstanceID, _coruscant);
+            bool forgotten = _commands.TryForgetEntityIntelAtPlanet(
+                _alliance,
+                vader.InstanceID,
+                _coruscant
+            );
 
             Assert.IsTrue(forgotten);
             Assert.AreEqual(_tatooine.InstanceID, _alliance.Fog.EntityLastSeenAt[vader.InstanceID]);
@@ -84,7 +150,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ObservePlanet_PlanetWithAllEntities_CreatesAccurateSnapshot()
+        public void TryRecordPlanetSnapshot_PlanetWithAllEntities_CreatesAccurateSnapshot()
         {
             _coruscant.NumRawResourceNodes = 5;
             _coruscant.EnergyCapacity = 1;
@@ -107,7 +173,7 @@ namespace Rebellion.Tests.Gameplay
             _coruscant.AddChild(starport);
             _coruscant.AddChild(tieFighter);
 
-            ObservePlanet(_alliance, _coruscant, _coreSector, 10);
+            RecordPlanetSnapshot(_alliance, _coruscant, _coreSector, 10);
 
             PlanetSectorSnapshot sectorSnapshot = _alliance.Fog.Snapshots["CORE_SECTOR"];
             PlanetSnapshot snapshot = sectorSnapshot.Planets["CORUSCANT"];
@@ -122,13 +188,13 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ObservePlanet_DeepCopy_ModifyingGameDoesNotAffectSnapshot()
+        public void TryRecordPlanetSnapshot_DeepCopy_ModifyingGameDoesNotAffectSnapshot()
         {
             Officer vader = CreateOfficer("VADER", _empire);
             vader.SetBaseRating(SkillRating.Diplomacy, 50);
             _game.AttachNode(vader, _coruscant);
 
-            ObservePlanet(_alliance, _coruscant, _coreSector, 10);
+            RecordPlanetSnapshot(_alliance, _coruscant, _coreSector, 10);
 
             vader.SetBaseRating(SkillRating.Diplomacy, 99);
             _coruscant.RemoveChild(vader);
@@ -141,12 +207,12 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ObservePlanet_SingleEntity_CopiesEntityWithSameInstanceID()
+        public void TryRecordPlanetSnapshot_SingleEntity_CopiesEntityWithSameInstanceID()
         {
             Officer vader = CreateOfficer("VADER", _empire);
             _game.AttachNode(vader, _coruscant);
 
-            ObservePlanet(_alliance, _coruscant, _coreSector, 10);
+            RecordPlanetSnapshot(_alliance, _coruscant, _coreSector, 10);
 
             PlanetSectorSnapshot sectorSnapshot = _alliance.Fog.Snapshots["CORE_SECTOR"];
             PlanetSnapshot snapshot = sectorSnapshot.Planets["CORUSCANT"];
@@ -156,27 +222,27 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ObservePlanet_UnvisitedPlanet_MarksPlanetVisited()
+        public void TryRecordPlanetSnapshot_UnvisitedPlanet_MarksPlanetVisited()
         {
             Assert.IsFalse(_coruscant.WasVisitedBy(_alliance.InstanceID));
 
-            ObservePlanet(_alliance, _coruscant, _coreSector, 10);
+            RecordPlanetSnapshot(_alliance, _coruscant, _coreSector, 10);
 
             Assert.IsTrue(_coruscant.WasVisitedBy(_alliance.InstanceID));
         }
 
         [Test]
-        public void ObservePlanet_EntityMoves_RemovedFromOldPlanetSnapshot()
+        public void TryRecordPlanetSnapshot_EntityMoves_RemovedFromOldPlanetSnapshot()
         {
             Officer vader = CreateOfficer("VADER", _empire);
             _game.AttachNode(vader, _coruscant);
 
-            ObservePlanet(_alliance, _coruscant, _coreSector, 10);
+            RecordPlanetSnapshot(_alliance, _coruscant, _coreSector, 10);
 
             MakeTatooineImperial();
             _game.MoveNode(vader, _tatooine);
 
-            ObservePlanet(_alliance, _tatooine, _outerRim, 20);
+            RecordPlanetSnapshot(_alliance, _tatooine, _outerRim, 20);
 
             PlanetSectorSnapshot coreSnapshot = _alliance.Fog.Snapshots["CORE_SECTOR"];
             PlanetSnapshot coruscantSnapshot = coreSnapshot.Planets["CORUSCANT"];
@@ -191,7 +257,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ObservePlanet_MultipleEntitiesMove_InvalidationIndependentPerEntity()
+        public void TryRecordPlanetSnapshot_MultipleEntitiesMove_InvalidationIndependentPerEntity()
         {
             Officer vader = CreateOfficer("VADER", _empire);
             Fleet fleet = CreateFleet("FLEET1", _empire);
@@ -199,15 +265,15 @@ namespace Rebellion.Tests.Gameplay
             _game.AttachNode(fleet, _coruscant);
             AddCapitalShip(fleet, _empire, "CS1");
 
-            ObservePlanet(_alliance, _coruscant, _coreSector, 10);
+            RecordPlanetSnapshot(_alliance, _coruscant, _coreSector, 10);
 
             MakeTatooineImperial();
             _game.MoveNode(vader, _tatooine);
-            ObservePlanet(_alliance, _tatooine, _outerRim, 20);
+            RecordPlanetSnapshot(_alliance, _tatooine, _outerRim, 20);
 
             _hoth.OwnerInstanceID = _empire.InstanceID; // Set owner so fleet can move here
             _game.MoveNode(fleet, _hoth);
-            ObservePlanet(_alliance, _hoth, _outerRim, 30);
+            RecordPlanetSnapshot(_alliance, _hoth, _outerRim, 30);
 
             PlanetSectorSnapshot coreSnapshot = _alliance.Fog.Snapshots["CORE_SECTOR"];
             PlanetSnapshot coruscantSnapshot = coreSnapshot.Planets["CORUSCANT"];
@@ -217,13 +283,13 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ObservePlanet_EntitySeenTwiceSamePlanet_DoesNotDuplicate()
+        public void TryRecordPlanetSnapshot_EntitySeenTwiceSamePlanet_DoesNotDuplicate()
         {
             Officer vader = CreateOfficer("VADER", _empire);
             _game.AttachNode(vader, _coruscant);
 
-            ObservePlanet(_alliance, _coruscant, _coreSector, 10);
-            ObservePlanet(_alliance, _coruscant, _coreSector, 20);
+            RecordPlanetSnapshot(_alliance, _coruscant, _coreSector, 10);
+            RecordPlanetSnapshot(_alliance, _coruscant, _coreSector, 20);
 
             PlanetSectorSnapshot sectorSnapshot = _alliance.Fog.Snapshots["CORE_SECTOR"];
             PlanetSnapshot snapshot = sectorSnapshot.Planets["CORUSCANT"];
@@ -232,19 +298,19 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ObservePlanet_EntityMovesBackToOriginalPlanet_HandledCorrectly()
+        public void TryRecordPlanetSnapshot_EntityMovesBackToOriginalPlanet_HandledCorrectly()
         {
             Officer vader = CreateOfficer("VADER", _empire);
             _game.AttachNode(vader, _coruscant);
 
-            ObservePlanet(_alliance, _coruscant, _coreSector, 10);
+            RecordPlanetSnapshot(_alliance, _coruscant, _coreSector, 10);
 
             MakeTatooineImperial();
             _game.MoveNode(vader, _tatooine);
-            ObservePlanet(_alliance, _tatooine, _outerRim, 20);
+            RecordPlanetSnapshot(_alliance, _tatooine, _outerRim, 20);
 
             _game.MoveNode(vader, _coruscant);
-            ObservePlanet(_alliance, _coruscant, _coreSector, 30);
+            RecordPlanetSnapshot(_alliance, _coruscant, _coreSector, 30);
 
             PlanetSectorSnapshot coreSnapshot = _alliance.Fog.Snapshots["CORE_SECTOR"];
             PlanetSnapshot coruscantSnapshot = coreSnapshot.Planets["CORUSCANT"];
@@ -258,17 +324,17 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ObservePlanet_VaderRediscovered_RemovesFromOldPlanet()
+        public void TryRecordPlanetSnapshot_VaderRediscovered_RemovesFromOldPlanet()
         {
             Officer vader = CreateOfficer("VADER", _empire);
             _game.AttachNode(vader, _coruscant);
 
-            ObservePlanet(_alliance, _coruscant, _coreSector, 10);
+            RecordPlanetSnapshot(_alliance, _coruscant, _coreSector, 10);
 
             MakeTatooineImperial();
             _game.MoveNode(vader, _tatooine);
 
-            ObservePlanet(_alliance, _tatooine, _outerRim, 20);
+            RecordPlanetSnapshot(_alliance, _tatooine, _outerRim, 20);
 
             GalaxyMap view = _queries.BuildFactionView(_alliance);
 
@@ -287,9 +353,9 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ObservePlanet_EmptyPlanet_CreatesPlanetSnapshot()
+        public void TryRecordPlanetSnapshot_EmptyPlanet_CreatesPlanetSnapshot()
         {
-            ObservePlanet(_alliance, _tatooine, _outerRim, 10);
+            RecordPlanetSnapshot(_alliance, _tatooine, _outerRim, 10);
 
             PlanetSectorSnapshot sectorSnapshot = _alliance.Fog.Snapshots["OUTERRIM"];
             PlanetSnapshot snapshot = sectorSnapshot.Planets["TATOOINE"];
@@ -298,7 +364,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ObservePlanet_NestedEntityObservedElsewhere_RemovesOldFleetManifestEntry()
+        public void TryRecordPlanetSnapshot_NestedEntityObservedElsewhere_RemovesOldFleetManifestEntry()
         {
             Fleet fleet = CreateFleet("FLEET", _empire);
             CapitalShip ship = new CapitalShip
@@ -312,11 +378,11 @@ namespace Rebellion.Tests.Gameplay
             _game.AttachNode(fleet, _coruscant);
             _game.AttachNode(ship, fleet);
             _game.AttachNode(regiment, ship);
-            ObservePlanet(_alliance, _coruscant, _coreSector, 10);
+            RecordPlanetSnapshot(_alliance, _coruscant, _coreSector, 10);
 
             MakeTatooineImperial();
             _game.MoveNode(regiment, _tatooine);
-            ObservePlanet(_alliance, _tatooine, _outerRim, 20);
+            RecordPlanetSnapshot(_alliance, _tatooine, _outerRim, 20);
 
             PlanetSnapshot oldSnapshot = _alliance.Fog.Snapshots[_coreSector.InstanceID].Planets[
                 _coruscant.InstanceID
@@ -335,42 +401,42 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ObservePlanet_EntityOnPlanet_UpdatesLastSeenIndex()
+        public void TryRecordPlanetSnapshot_EntityOnPlanet_UpdatesLastSeenIndex()
         {
             Officer vader = CreateOfficer("VADER", _empire);
             _game.AttachNode(vader, _coruscant);
 
-            ObservePlanet(_alliance, _coruscant, _coreSector, 10);
+            RecordPlanetSnapshot(_alliance, _coruscant, _coreSector, 10);
 
             Assert.AreEqual("CORUSCANT", _alliance.Fog.EntityLastSeenAt["VADER"]);
 
             MakeTatooineImperial();
             _game.MoveNode(vader, _tatooine);
-            ObservePlanet(_alliance, _tatooine, _outerRim, 20);
+            RecordPlanetSnapshot(_alliance, _tatooine, _outerRim, 20);
 
             Assert.AreEqual("TATOOINE", _alliance.Fog.EntityLastSeenAt["VADER"]);
         }
 
         [Test]
-        public void ObservePlanet_PlanetInPlanetSector_MapsPlanetToSector()
+        public void TryRecordPlanetSnapshot_PlanetInPlanetSector_MapsPlanetToSector()
         {
-            ObservePlanet(_alliance, _coruscant, _coreSector, 10);
+            RecordPlanetSnapshot(_alliance, _coruscant, _coreSector, 10);
 
             Assert.AreEqual("CORE_SECTOR", _alliance.Fog.PlanetToSector["CORUSCANT"]);
 
-            ObservePlanet(_alliance, _tatooine, _outerRim, 20);
+            RecordPlanetSnapshot(_alliance, _tatooine, _outerRim, 20);
 
             Assert.AreEqual("OUTERRIM", _alliance.Fog.PlanetToSector["TATOOINE"]);
         }
 
         [Test]
-        public void ObservePlanet_PlanetVisible_SnapshotNotOverwrittenWithoutExplicitCall()
+        public void TryRecordPlanetSnapshot_PlanetVisible_SnapshotNotOverwrittenWithoutExplicitCall()
         {
             Officer vader = CreateOfficer("VADER", _empire);
             vader.SetBaseRating(SkillRating.Diplomacy, 50);
             _game.AttachNode(vader, _coruscant);
 
-            ObservePlanet(_alliance, _coruscant, _coreSector, 10);
+            RecordPlanetSnapshot(_alliance, _coruscant, _coreSector, 10);
 
             PlanetSectorSnapshot sectorSnapshot = _alliance.Fog.Snapshots["CORE_SECTOR"];
             PlanetSnapshot snapshot = sectorSnapshot.Planets["CORUSCANT"];
@@ -396,7 +462,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ObservePlanet_Invalidation_RemovesOnlyTargetEntity()
+        public void TryRecordPlanetSnapshot_Invalidation_RemovesOnlyTargetEntity()
         {
             Officer vader = CreateOfficer("VADER", _empire);
             Officer tarkin = CreateOfficer("PALPATINE", _empire);
@@ -412,11 +478,11 @@ namespace Rebellion.Tests.Gameplay
             _game.AttachNode(fleet, _coruscant);
             _game.AttachNode(destroyer, fleet);
 
-            ObservePlanet(_alliance, _coruscant, _coreSector, 10);
+            RecordPlanetSnapshot(_alliance, _coruscant, _coreSector, 10);
 
             MakeTatooineImperial();
             _game.MoveNode(vader, _tatooine);
-            ObservePlanet(_alliance, _tatooine, _outerRim, 20);
+            RecordPlanetSnapshot(_alliance, _tatooine, _outerRim, 20);
 
             PlanetSectorSnapshot coreSnapshot = _alliance.Fog.Snapshots["CORE_SECTOR"];
             PlanetSnapshot coruscantSnapshot = coreSnapshot.Planets["CORUSCANT"];
@@ -448,14 +514,14 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ObservePlanet_CapturedFriendlyOfficer_IncludesDetachedOfficer()
+        public void TryRecordPlanetSnapshot_CapturedFriendlyOfficer_IncludesDetachedOfficer()
         {
             Officer leia = CreateOfficer("LEIA", _alliance);
             leia.IsCaptured = true;
             leia.CaptorInstanceID = _empire.InstanceID;
             _game.AttachNode(leia, _coruscant);
 
-            ObservePlanet(_alliance, _coruscant, _coreSector, 10);
+            RecordPlanetSnapshot(_alliance, _coruscant, _coreSector, 10);
 
             PlanetSnapshot snapshot = _alliance.Fog.Snapshots["CORE_SECTOR"].Planets["CORUSCANT"];
 
@@ -466,11 +532,11 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ObservePlanet_OrdinaryObservation_ManufacturingRemainsHidden()
+        public void TryRecordPlanetSnapshot_OrdinaryObservation_ManufacturingRemainsHidden()
         {
             AddQueuedBuilding(_coruscant, _empire, "HIDDEN_BUILDING", 25);
 
-            ObservePlanet(_alliance, _coruscant, _coreSector, 10);
+            RecordPlanetSnapshot(_alliance, _coruscant, _coreSector, 10);
 
             PlanetSnapshot snapshot = _alliance.Fog.Snapshots["CORE_SECTOR"].Planets["CORUSCANT"];
             Assert.IsFalse(snapshot.HasManufacturingIntelligence);
@@ -481,7 +547,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ObservePlanet_ParticipantSeenElsewhere_RemovesParticipantFromStaleMission()
+        public void TryRecordPlanetSnapshot_ParticipantSeenElsewhere_RemovesParticipantFromStaleMission()
         {
             Officer vader = CreateOfficer("VADER", _empire);
             vader.DisplayName = "Darth Vader";
@@ -499,7 +565,7 @@ namespace Rebellion.Tests.Gameplay
             MakeTatooineImperial();
             _game.MoveNode(vader, _tatooine);
             vader.DisplayName = "Vader observed elsewhere";
-            ObservePlanet(_alliance, _tatooine, _outerRim, 20);
+            RecordPlanetSnapshot(_alliance, _tatooine, _outerRim, 20);
 
             PlanetSnapshot coruscantSnapshot = _alliance
                 .Fog
@@ -577,7 +643,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ObservePlanet_FleetPresentOnArrivalDay_ReplacesIncomingReportWithCurrentShips()
+        public void TryRecordPlanetSnapshot_FleetPresentOnArrivalDay_ReplacesIncomingReportWithCurrentShips()
         {
             Fleet fleet = CreateFleet("INCOMING_FLEET", _empire);
             _game.AttachNode(fleet, _coruscant);
@@ -587,7 +653,7 @@ namespace Rebellion.Tests.Gameplay
 
             fleet.Movement = null;
             AddCapitalShip(fleet, _empire, "REINFORCEMENT");
-            ObservePlanet(_alliance, _coruscant, _coreSector, 15);
+            RecordPlanetSnapshot(_alliance, _coruscant, _coreSector, 15);
 
             Fleet remembered = _alliance
                 .Fog.Snapshots[_coreSector.InstanceID]
@@ -599,14 +665,14 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ObservePlanet_AfterEspionage_PreservesMissionIntelligence()
+        public void TryRecordPlanetSnapshot_AfterEspionage_PreservesMissionIntelligence()
         {
             Mission empireMission = CreateMission("M1", _empire, _coruscant);
             _game.AttachNode(empireMission, _coruscant);
             FogOfWarRecorder recorder = new FogOfWarRecorder();
             recorder.RecordEspionageSnapshot(_alliance, _coruscant, _coreSector, 10);
 
-            ObservePlanet(_alliance, _coruscant, _coreSector, 20);
+            RecordPlanetSnapshot(_alliance, _coruscant, _coreSector, 20);
 
             PlanetSnapshot snapshot = _alliance.Fog.Snapshots[_coreSector.InstanceID].Planets[
                 _coruscant.InstanceID
@@ -616,7 +682,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ObservePlanet_AfterEspionage_PreservesStaleManufacturingIntel()
+        public void TryRecordPlanetSnapshot_AfterEspionage_PreservesStaleManufacturingIntel()
         {
             Building knownBuilding = AddQueuedBuilding(_coruscant, _empire, "KNOWN_BUILDING", 25);
             FogOfWarRecorder recorder = new FogOfWarRecorder();
@@ -624,7 +690,7 @@ namespace Rebellion.Tests.Gameplay
 
             knownBuilding.ManufacturingProgress = 75;
             AddQueuedBuilding(_coruscant, _empire, "UNKNOWN_BUILDING", 10);
-            ObservePlanet(_alliance, _coruscant, _coreSector, 20);
+            RecordPlanetSnapshot(_alliance, _coruscant, _coreSector, 20);
 
             GalaxyMap view = _queries.BuildFactionView(_alliance);
             Planet viewCoruscant = view.GetChildren<PlanetSector>()
@@ -641,7 +707,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ObservePlanet_AfterEspionage_PreservesAbsentManufacturingIntel()
+        public void TryRecordPlanetSnapshot_AfterEspionage_PreservesAbsentManufacturingIntel()
         {
             Building knownBuilding = AddQueuedBuilding(_coruscant, _empire, "KNOWN_BUILDING", 25);
             FogOfWarRecorder recorder = new FogOfWarRecorder();
@@ -649,7 +715,7 @@ namespace Rebellion.Tests.Gameplay
 
             _coruscant.ManufacturingQueue[ManufacturingType.Building].Remove(knownBuilding);
             _game.DetachNode(knownBuilding);
-            ObservePlanet(_alliance, _coruscant, _coreSector, 20);
+            RecordPlanetSnapshot(_alliance, _coruscant, _coreSector, 20);
 
             PlanetSnapshot snapshot = _alliance.Fog.Snapshots[_coreSector.InstanceID].Planets[
                 _coruscant.InstanceID
@@ -664,7 +730,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ObservePlanet_AfterEspionage_RemovesAbsentCargoFromPreservedShip()
+        public void TryRecordPlanetSnapshot_AfterEspionage_RemovesAbsentCargoFromPreservedShip()
         {
             Fleet fleet = CreateFleet("KNOWN_FLEET", _empire);
             _game.AttachNode(fleet, _coruscant);
@@ -683,7 +749,7 @@ namespace Rebellion.Tests.Gameplay
             recorder.RecordEspionageSnapshot(_alliance, _coruscant, _coreSector, 10);
 
             _game.DetachNode(departedRegiment);
-            ObservePlanet(_alliance, _coruscant, _coreSector, 20);
+            RecordPlanetSnapshot(_alliance, _coruscant, _coreSector, 20);
 
             PlanetSnapshot snapshot = _alliance.Fog.Snapshots[_coreSector.InstanceID].Planets[
                 _coruscant.InstanceID
@@ -696,7 +762,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ObservePlanet_AfterEspionage_PreservesFleetContainingOnlyManufacturingShip()
+        public void TryRecordPlanetSnapshot_AfterEspionage_PreservesFleetContainingOnlyManufacturingShip()
         {
             Fleet fleet = CreateFleet("KNOWN_FLEET", _empire);
             CapitalShip knownShip = new CapitalShip
@@ -712,7 +778,7 @@ namespace Rebellion.Tests.Gameplay
             recorder.RecordEspionageSnapshot(_alliance, _coruscant, _coreSector, 10);
 
             knownShip.ManufacturingProgress = 75;
-            ObservePlanet(_alliance, _coruscant, _coreSector, 20);
+            RecordPlanetSnapshot(_alliance, _coruscant, _coreSector, 20);
 
             PlanetSnapshot snapshot = _alliance.Fog.Snapshots[_coreSector.InstanceID].Planets[
                 _coruscant.InstanceID
@@ -734,7 +800,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ObservePlanet_AfterEspionage_RemovesAbsentFleetContainingOnlyManufacturingShip()
+        public void TryRecordPlanetSnapshot_AfterEspionage_RemovesAbsentFleetContainingOnlyManufacturingShip()
         {
             Fleet fleet = CreateFleet("KNOWN_FLEET", _empire);
             CapitalShip knownShip = new CapitalShip
@@ -749,7 +815,7 @@ namespace Rebellion.Tests.Gameplay
             recorder.RecordEspionageSnapshot(_alliance, _coruscant, _coreSector, 10);
 
             _game.DetachNode(knownShip);
-            ObservePlanet(_alliance, _coruscant, _coreSector, 20);
+            RecordPlanetSnapshot(_alliance, _coruscant, _coreSector, 20);
 
             PlanetSnapshot snapshot = _alliance.Fog.Snapshots[_coreSector.InstanceID].Planets[
                 _coruscant.InstanceID
@@ -762,7 +828,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ObservePlanet_EnemyUnitsInTransit_NotRecorded()
+        public void TryRecordPlanetSnapshot_EnemyUnitsInTransit_NotRecorded()
         {
             Officer officer = CreateOfficer("MOVING_OFFICER", _empire);
             officer.Movement = TestMovement.Create(transitTicks: 10, ticksElapsed: 5);
@@ -781,7 +847,7 @@ namespace Rebellion.Tests.Gameplay
             _game.AttachNode(fleet, _coruscant);
             AddCapitalShip(fleet, _empire, "MOVING_FLEET_SHIP");
 
-            ObservePlanet(_alliance, _coruscant, _coreSector, 10);
+            RecordPlanetSnapshot(_alliance, _coruscant, _coreSector, 10);
 
             PlanetSnapshot snapshot = _alliance.Fog.Snapshots[_coreSector.InstanceID].Planets[
                 _coruscant.InstanceID
@@ -793,7 +859,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ObservePlanet_EmptyFleet_ExcludedFromSnapshot()
+        public void TryRecordPlanetSnapshot_EmptyFleet_ExcludedFromSnapshot()
         {
             // An empty fleet (no capital ships) should not appear in snapshots
             Fleet emptyFleet = new Fleet
@@ -803,7 +869,7 @@ namespace Rebellion.Tests.Gameplay
             };
             _game.AttachNode(emptyFleet, _coruscant);
 
-            ObservePlanet(_empire, _coruscant, _coreSector, _game.CurrentTick);
+            RecordPlanetSnapshot(_empire, _coruscant, _coreSector, _game.CurrentTick);
 
             GalaxyMap view = _queries.BuildFactionView(_empire);
             Planet viewCoruscant = view.GetChildren<PlanetSector>()
@@ -818,7 +884,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ObservePlanet_FleetWithShips_IncludedInSnapshot()
+        public void TryRecordPlanetSnapshot_FleetWithShips_IncludedInSnapshot()
         {
             Fleet fleet = new Fleet
             {
@@ -834,7 +900,7 @@ namespace Rebellion.Tests.Gameplay
             };
             _game.AttachNode(ship, fleet);
 
-            ObservePlanet(_empire, _coruscant, _coreSector, _game.CurrentTick);
+            RecordPlanetSnapshot(_empire, _coruscant, _coreSector, _game.CurrentTick);
 
             GalaxyMap view = _queries.BuildFactionView(_empire);
             Planet viewCoruscant = view.GetChildren<PlanetSector>()
@@ -854,7 +920,7 @@ namespace Rebellion.Tests.Gameplay
             Fleet fleet = CreateFleet("FLEET", _empire);
             _game.AttachNode(fleet, _coruscant);
             CapitalShip ship = AddCapitalShip(fleet, _empire, "SHIP");
-            ObservePlanet(_alliance, _coruscant, _coreSector, 10);
+            RecordPlanetSnapshot(_alliance, _coruscant, _coreSector, 10);
 
             _game.MoveNode(fleet, _hoth);
             _game.CurrentTick = 20;
@@ -889,7 +955,7 @@ namespace Rebellion.Tests.Gameplay
             Fleet fleet = CreateFleet("FLEET", _empire);
             _game.AttachNode(fleet, _coruscant);
             CapitalShip ship = AddCapitalShip(fleet, _empire, "SHIP");
-            ObservePlanet(_alliance, _coruscant, _coreSector, 10);
+            RecordPlanetSnapshot(_alliance, _coruscant, _coreSector, 10);
             PlanetSnapshot duplicateSnapshot = new PlanetSnapshot { TickCaptured = 20 };
             duplicateSnapshot.Fleets.Add(FogOfWarRecorder.CopyFleetForSnapshot(fleet));
             PlanetSectorSnapshot outerRimSnapshot = new PlanetSectorSnapshot();
@@ -941,7 +1007,7 @@ namespace Rebellion.Tests.Gameplay
 
         [TestCase(false)]
         [TestCase(true)]
-        public void ObservePlanets_MovedFleetAcrossObservationOrder_PreservesCurrentLocation(
+        public void TryRecordPlanetSnapshots_MovedFleetAcrossObservationOrder_PreservesCurrentLocation(
             bool destinationFirst
         )
         {
@@ -950,10 +1016,10 @@ namespace Rebellion.Tests.Gameplay
             CapitalShip ship = AddCapitalShip(fleet, _empire, "MOVING_SHIP");
             Officer passenger = CreateOfficer("PASSENGER", _empire);
             _game.AttachNode(passenger, ship);
-            _commands.ObservePlanet(_alliance, _coruscant, 10);
+            _commands.TryRecordPlanetSnapshot(_alliance, _coruscant, 10);
             _game.MoveNode(fleet, _tatooine);
 
-            _commands.ObservePlanets(
+            _commands.TryRecordPlanetSnapshots(
                 _alliance,
                 destinationFirst
                     ? new[] { _tatooine, _coruscant }
@@ -973,25 +1039,25 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ObservePlanets_ForwardEntriesAbsentFromSnapshots_RemovesUnrepresentedEntries()
+        public void TryRecordPlanetSnapshots_ForwardEntriesAbsentFromSnapshots_RemovesUnrepresentedEntries()
         {
             _alliance.Fog.EntityLastSeenAt["ORPHAN"] = _coruscant.InstanceID;
             _alliance.Fog.EntityLastSeenAt[string.Empty] = _coruscant.InstanceID;
             _alliance.Fog.EntityLastSeenAt["UNOBSERVED"] = _hoth.InstanceID;
             _alliance.Fog.EntityLastSeenAt["UNLOCATED"] = null;
 
-            _commands.ObservePlanets(_alliance, new[] { _coruscant }, 20);
+            _commands.TryRecordPlanetSnapshots(_alliance, new[] { _coruscant }, 20);
 
             Assert.IsEmpty(_alliance.Fog.EntityLastSeenAt);
         }
 
         [Test]
-        public void ObservePlanets_RevisitedPlanet_RemovesEntityInsertedByFirstObservation()
+        public void TryRecordPlanetSnapshots_RevisitedPlanet_RemovesEntityInsertedByFirstObservation()
         {
             Officer officer = CreateOfficer("NEW_OBSERVATION", _empire);
             _game.AttachNode(officer, _coruscant);
 
-            _commands.ObservePlanets(
+            _commands.TryRecordPlanetSnapshots(
                 _alliance,
                 EnumerateAfter(_coruscant, () => _game.DetachNode(officer), _coruscant),
                 20
@@ -1008,13 +1074,13 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ObservePlanets_EnumeratorThrowsAfterFirstPlanet_PreservesCompletedObservation()
+        public void TryRecordPlanetSnapshots_EnumeratorThrowsAfterFirstPlanet_PreservesCompletedObservation()
         {
             Officer officer = CreateOfficer("RECORDED_FIRST", _empire);
             _game.AttachNode(officer, _coruscant);
 
             Assert.Throws<InvalidOperationException>(() =>
-                _commands.ObservePlanets(_alliance, EnumerateThenThrow(_coruscant), 20)
+                _commands.TryRecordPlanetSnapshots(_alliance, EnumerateThenThrow(_coruscant), 20)
             );
 
             Assert.AreEqual(
@@ -1024,7 +1090,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ObservePlanets_LaterPlanetHasCyclicHierarchy_PreservesCompletedObservation()
+        public void TryRecordPlanetSnapshots_LaterPlanetHasCyclicHierarchy_PreservesCompletedObservation()
         {
             Officer officer = CreateOfficer("RECORDED_FIRST", _empire);
             _game.AttachNode(officer, _coruscant);
@@ -1032,7 +1098,7 @@ namespace Rebellion.Tests.Gameplay
             try
             {
                 Assert.Throws<InvalidOperationException>(() =>
-                    _commands.ObservePlanets(_alliance, new[] { _coruscant, _hoth }, 20)
+                    _commands.TryRecordPlanetSnapshots(_alliance, new[] { _coruscant, _hoth }, 20)
                 );
 
                 Assert.AreEqual(
@@ -1047,11 +1113,11 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ObservePlanets_EnumerationChangesCurrentTick_RecordsEachItemAtItsOwnTick()
+        public void TryRecordPlanetSnapshots_EnumerationChangesCurrentTick_RecordsEachItemAtItsOwnTick()
         {
             _game.CurrentTick = 10;
 
-            _commands.ObservePlanets(
+            _commands.TryRecordPlanetSnapshots(
                 _alliance,
                 EnumerateAfter(_coruscant, () => _game.CurrentTick = 20, _tatooine)
             );
@@ -1075,9 +1141,9 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ObservePlanets_ForwardDictionaryReplacedDuringBatch_UsesCurrentIndex()
+        public void TryRecordPlanetSnapshots_ForwardDictionaryReplacedDuringBatch_UsesCurrentIndex()
         {
-            _commands.ObservePlanets(
+            _commands.TryRecordPlanetSnapshots(
                 _alliance,
                 EnumerateAfter(
                     _coruscant,
@@ -1095,7 +1161,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ObservePlanets_PriorMissionParticipantMoves_PreservesRemainingSnapshotParticipants()
+        public void TryRecordPlanetSnapshots_PriorMissionParticipantMoves_PreservesRemainingSnapshotParticipants()
         {
             MakeTatooineImperial();
             Officer moving = CreateOfficer("MOVING_PARTICIPANT", _empire);
@@ -1108,7 +1174,7 @@ namespace Rebellion.Tests.Gameplay
             new FogOfWarRecorder().RecordEspionageSnapshot(_alliance, _coruscant, _coreSector, 10);
             _game.MoveNode(moving, _tatooine);
 
-            _commands.ObservePlanets(_alliance, new[] { _tatooine, _coruscant }, 20);
+            _commands.TryRecordPlanetSnapshots(_alliance, new[] { _tatooine, _coruscant }, 20);
 
             Assert.AreEqual(
                 _tatooine.InstanceID,
@@ -1125,13 +1191,13 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ObservePlanets_AfterEspionage_PreservesObservedManufacturingState()
+        public void TryRecordPlanetSnapshots_AfterEspionage_PreservesObservedManufacturingState()
         {
             Building building = AddQueuedBuilding(_coruscant, _empire, "QUEUED_BUILDING", 25);
             new FogOfWarRecorder().RecordEspionageSnapshot(_alliance, _coruscant, _coreSector, 10);
             building.ManufacturingProgress = 75;
 
-            _commands.ObservePlanets(_alliance, new[] { _coruscant, _tatooine }, 20);
+            _commands.TryRecordPlanetSnapshots(_alliance, new[] { _coruscant, _tatooine }, 20);
 
             Building recorded = _alliance
                 .Fog.Snapshots[_coreSector.InstanceID]
@@ -1141,7 +1207,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ObservePlanets_MixedRepeatedObservations_MatchesIndividualSerializedFog()
+        public void TryRecordPlanetSnapshots_MixedRepeatedObservations_MatchesIndividualSerializedFog()
         {
             MakeTatooineImperial();
             _game.AttachNode(CreateOfficer("FIRST", _empire), _coruscant);
@@ -1160,11 +1226,11 @@ namespace Rebellion.Tests.Gameplay
             Planet[] observations = { _coruscant, _tatooine, _coruscant };
             _alliance.Fog = initialState();
             foreach (Planet planet in observations)
-                _commands.ObservePlanet(_alliance, planet, 20);
+                _commands.TryRecordPlanetSnapshot(_alliance, planet, 20);
             string individual = SerializationHelper.Serialize(_alliance.Fog);
             _alliance.Fog = initialState();
 
-            _commands.ObservePlanets(_alliance, observations, 20);
+            _commands.TryRecordPlanetSnapshots(_alliance, observations, 20);
 
             Assert.AreEqual(individual, SerializationHelper.Serialize(_alliance.Fog));
         }
@@ -1205,11 +1271,16 @@ namespace Rebellion.Tests.Gameplay
         /// <param name="planet">The observed planet.</param>
         /// <param name="sector">The expected containing sector.</param>
         /// <param name="tick">The observation tick.</param>
-        private void ObservePlanet(Faction faction, Planet planet, PlanetSector sector, int tick)
+        private void RecordPlanetSnapshot(
+            Faction faction,
+            Planet planet,
+            PlanetSector sector,
+            int tick
+        )
         {
             Assert.AreSame(sector, planet.GetParentOfType<PlanetSector>());
             _game.CurrentTick = tick;
-            Assert.IsTrue(_commands.ObservePlanet(faction, planet));
+            Assert.IsTrue(_commands.TryRecordPlanetSnapshot(faction, planet));
         }
     }
 }

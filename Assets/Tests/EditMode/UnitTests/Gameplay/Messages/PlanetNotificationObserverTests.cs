@@ -21,8 +21,7 @@ namespace Rebellion.Tests.Gameplay
         private Faction _owner;
         private Planet _planet;
         private Building _mine;
-        private SmugglingCommands _smuggling;
-        private JediCommands _jediCommands;
+        private SmugglingTracker _smuggling;
         private MovementCommands _movement;
         private PlanetNotificationObserver _observer;
         private GameResultBus _results;
@@ -73,7 +72,6 @@ namespace Rebellion.Tests.Gameplay
         public void TearDown()
         {
             _observer.Dispose();
-            _jediCommands.Dispose();
         }
 
         [Test]
@@ -167,7 +165,11 @@ namespace Rebellion.Tests.Gameplay
             Connect();
 
             List<GameResult> results = new();
-            Fleet formed = new FleetCommands(_game).CreateFleet(new[] { ship }, "owner", results);
+            Fleet formed = new FleetComposition(_game).CreateFleet(
+                new[] { ship },
+                "owner",
+                results
+            );
             List<GameResult> completed = _results.Publish(results);
 
             Assert.That(ship.GetParent(), Is.SameAs(formed));
@@ -411,29 +413,17 @@ namespace Rebellion.Tests.Gameplay
         private void Connect()
         {
             _observer?.Dispose();
-            _jediCommands?.Dispose();
-            _smuggling = new SmugglingCommands(_game);
-            _jediCommands = new JediCommands(_game, new ThrowingRNG());
-            PlanetaryControlCommands control = new(
-                _game,
-                new PlanetaryControlQueries(_game),
-                new FogOfWarQueries(_game)
-            );
+            _smuggling = new SmugglingTracker(_game);
             _movement = new MovementCommands(
                 _game,
                 new FogOfWarCommands(_game),
-                new FleetCommands(_game),
                 new FogOfWarQueries(_game),
                 new MovementQueries(_game)
             );
-            UprisingResolver uprising = new(
-                _game,
-                new ThrowingRNG(),
-                control,
-                _jediCommands,
-                new CaptiveCommands(_game, new ThrowingRNG(), _movement)
+            _observer = new PlanetNotificationObserver(
+                _smuggling,
+                new GarrisonWarnings(_game, new GarrisonRules(_game))
             );
-            _observer = new PlanetNotificationObserver(_smuggling, uprising);
             _results = new GameResultBus();
             _observer.Connect(_results);
         }

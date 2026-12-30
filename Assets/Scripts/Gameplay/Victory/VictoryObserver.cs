@@ -61,7 +61,7 @@ namespace Rebellion.Gameplay
                 if (candidate == null || !_queries.HasDefeatedEveryOpponent(candidate))
                     continue;
 
-                VictoryResult victory = _commands.TryDeclareVictory(candidate);
+                VictoryResult victory = _commands.TryRecordVictory(candidate);
                 if (victory == null)
                     continue;
 

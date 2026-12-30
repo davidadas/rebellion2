@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using Rebellion.Game;
 using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
@@ -15,15 +16,25 @@ namespace Rebellion.Gameplay
     /// </summary>
     internal sealed class MissionTickProcessor : ITickProcessor
     {
-        private readonly MissionResolver _resolver;
+        private readonly MissionCommands _commands;
+        private readonly MissionParticipants _participants;
+        private readonly MissionEncounterResolver _encounters;
 
         /// <summary>
-        /// Creates mission tick processing.
+        /// Advances active missions during a game tick.
         /// </summary>
-        /// <param name="resolver">The mission lifecycle resolver.</param>
-        public MissionTickProcessor(MissionResolver resolver)
+        /// <param name="commands">Mission lifecycle operations.</param>
+        /// <param name="participants">Updates the roster when participants leave a mission.</param>
+        /// <param name="encounters">Resolves encounters at mission checkpoints.</param>
+        public MissionTickProcessor(
+            MissionCommands commands,
+            MissionParticipants participants,
+            MissionEncounterResolver encounters
+        )
         {
-            _resolver = resolver ?? throw new ArgumentNullException(nameof(resolver));
+            _commands = commands ?? throw new ArgumentNullException(nameof(commands));
+            _participants = participants ?? throw new ArgumentNullException(nameof(participants));
+            _encounters = encounters ?? throw new ArgumentNullException(nameof(encounters));
         }
 
         /// <summary>
@@ -34,12 +45,7 @@ namespace Rebellion.Gameplay
         public IReadOnlyList<GameResult> ProcessTick(GameRoot game)
         {
             List<GameResult> results = new List<GameResult>();
-            foreach (
-                (
-                    IReadOnlyList<GameResult> Results,
-                    bool RequiresImmediateSettlement
-                ) step in ProcessTickIncrementally(game)
-            )
+            foreach (var step in ProcessTickIncrementally(game))
                 results.AddRange(step.Results);
 
             return results;
@@ -50,11 +56,16 @@ namespace Rebellion.Gameplay
         /// the next mission observes the game state.
         /// </summary>
         /// <param name="game">The game state being advanced.</param>
-        /// <returns>The ordered result batches and their settlement requirement.</returns>
+        /// <param name="beginObjective">Optional handler for objectives that reach the participant roll.</param>
+        /// <returns>Ordered settlement batches, suspending on an incomplete objective before applying it.</returns>
         internal IEnumerable<(
             IReadOnlyList<GameResult> Results,
-            bool RequiresImmediateSettlement
-        )> ProcessTickIncrementally(GameRoot game)
+            bool RequiresImmediateSettlement,
+            Task Pending
+        )> ProcessTickIncrementally(
+            GameRoot game,
+            Func<Mission, Task<MissionAttempt>> beginObjective = null
+        )
         {
             List<GameResult> results = new List<GameResult>();
             Dictionary<string, bool> recruitmentAvailabilityBefore =
@@ -64,12 +75,24 @@ namespace Rebellion.Gameplay
                 if (mission.GetParent() == null)
                     continue;
 
-                List<GameResult> missionResults = AdvanceMission(game, mission);
+                List<GameResult> missionResults = AdvanceMission(game, mission, out bool ready);
+                if (ready)
+                {
+                    Task<MissionAttempt> attempt = beginObjective?.Invoke(mission);
+                    if (attempt?.IsCompleted == false)
+                        yield return (null, false, attempt);
+                    _commands.CompleteObjective(
+                        mission,
+                        missionResults,
+                        attempt?.GetAwaiter().GetResult()
+                    );
+                    CompleteStep(mission, missionResults);
+                }
                 if (missionResults.Count == 0)
                     continue;
 
                 results.AddRange(missionResults);
-                yield return (missionResults, true);
+                yield return (missionResults, true, null);
             }
 
             int resultCountBeforeRecruitment = results.Count;
@@ -81,7 +104,8 @@ namespace Rebellion.Gameplay
                         resultCountBeforeRecruitment,
                         results.Count - resultCountBeforeRecruitment
                     ),
-                    false
+                    false,
+                    null
                 );
             }
         }
@@ -91,9 +115,11 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="game">The game state being advanced.</param>
         /// <param name="mission">The mission to advance.</param>
+        /// <param name="ready">True if the objective is due and has survived all interception checks.</param>
         /// <returns>The results produced while advancing the mission.</returns>
-        private List<GameResult> AdvanceMission(GameRoot game, Mission mission)
+        private List<GameResult> AdvanceMission(GameRoot game, Mission mission, out bool ready)
         {
+            ready = false;
             if (mission == null || mission.GetParent() == null)
                 return new List<GameResult>();
             List<GameResult> results = new List<GameResult>();
@@ -110,7 +136,7 @@ namespace Rebellion.Gameplay
             }
             if (killedParticipants != null)
             {
-                _resolver.RemoveUnavailableParticipants(mission, killedParticipants, results);
+                _participants.RemoveUnavailableParticipants(mission, killedParticipants, results);
                 if (mission.GetParent() == null)
                     return CompleteStep(mission, results);
             }
@@ -118,19 +144,12 @@ namespace Rebellion.Gameplay
             MissionCompletionReason? abortReason = mission.GetAbortReason(game);
             if (abortReason.HasValue)
             {
-                AddMissionResults(
+                _commands.EndUnsuccessfulMission(
                     mission,
-                    mission.ResolveInterruption(game, _resolver.RandomProvider),
-                    results
-                );
-                MissionCompletedResult completed = mission.BuildTerminatingResult(
                     MissionOutcome.Failed,
                     abortReason.Value,
-                    game,
-                    mission.GetAllParticipants()
+                    results
                 );
-                results.Add(completed);
-                _resolver.FinishMission(mission, completed, results);
                 return CompleteStep(mission, results);
             }
 
@@ -142,7 +161,7 @@ namespace Rebellion.Gameplay
             string foilingFactionInstanceID = null;
             if (!mission.DetectionResolved)
             {
-                wasDetected = _resolver.ResolveEncounter(
+                wasDetected = _encounters.ResolveEncounter(
                     mission,
                     MissionEncounterPhase.Arrival,
                     results,
@@ -154,20 +173,14 @@ namespace Rebellion.Gameplay
             }
             if (wasDetected)
             {
-                AddMissionResults(
+                _commands.EndUnsuccessfulMission(
                     mission,
-                    mission.ResolveInterruption(game, _resolver.RandomProvider),
-                    results
-                );
-                MissionCompletedResult completed = mission.BuildTerminatingResult(
                     MissionOutcome.Foiled,
                     MissionCompletionReason.Foiled,
-                    game,
-                    participantsBeforeDetection
+                    results,
+                    participantsBeforeDetection,
+                    foilingFactionInstanceID
                 );
-                completed.FoilingFactionInstanceID = foilingFactionInstanceID;
-                results.Add(completed);
-                _resolver.FinishMission(mission, completed, results);
                 return CompleteStep(mission, results);
             }
 
@@ -179,7 +192,7 @@ namespace Rebellion.Gameplay
             if (!mission.PreObjectiveEncounterResolved)
             {
                 mission.PreObjectiveEncounterResolved = true;
-                wasDetected = _resolver.ResolveEncounter(
+                wasDetected = _encounters.ResolveEncounter(
                     mission,
                     MissionEncounterPhase.PreObjective,
                     results,
@@ -190,55 +203,19 @@ namespace Rebellion.Gameplay
             }
             if (wasDetected)
             {
-                AddMissionResults(
+                _commands.EndUnsuccessfulMission(
                     mission,
-                    mission.ResolveInterruption(game, _resolver.RandomProvider),
-                    results
-                );
-                MissionCompletedResult completed = mission.BuildTerminatingResult(
                     MissionOutcome.Foiled,
                     MissionCompletionReason.Foiled,
-                    game,
-                    participantsBeforeDetection
+                    results,
+                    participantsBeforeDetection,
+                    foilingFactionInstanceID
                 );
-                completed.FoilingFactionInstanceID = foilingFactionInstanceID;
-                results.Add(completed);
-                _resolver.FinishMission(mission, completed, results);
                 return CompleteStep(mission, results);
             }
 
-            results.AddRange(_resolver.ResolveCompletedObjective(mission));
-            MissionCompletedResult completedResult = results
-                .OfType<MissionCompletedResult>()
-                .LastOrDefault();
-            if (completedResult != null)
-                _resolver.FinishMission(mission, completedResult, results);
-
-            return CompleteStep(mission, results);
-        }
-
-        /// <summary>
-        /// Adds mission-origin metadata to interruption results before appending them.
-        /// </summary>
-        /// <param name="mission">The mission producing the results.</param>
-        /// <param name="source">The results produced by the interruption.</param>
-        /// <param name="destination">The lifecycle result collection.</param>
-        private static void AddMissionResults(
-            Mission mission,
-            IEnumerable<GameResult> source,
-            ICollection<GameResult> destination
-        )
-        {
-            if (source == null)
-                return;
-
-            foreach (GameResult result in source.Where(result => result != null))
-            {
-                mission.SetResultMissionID(result);
-                if (string.IsNullOrEmpty(result.SourceEventInstanceID))
-                    result.SourceEventInstanceID = mission.SourceEventInstanceID;
-                destination.Add(result);
-            }
+            ready = true;
+            return results;
         }
 
         /// <summary>

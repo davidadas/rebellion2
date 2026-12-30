@@ -83,7 +83,7 @@ namespace Rebellion.AI.Proposals
             )
                 return false;
             if (aboard)
-                return PersonnelQueries.CanChangeCommand(Officer, Rank);
+                return PersonnelQueries.CanChangeOfficerRank(Officer, Rank);
 
             return context.Movement != null
                 && Fleet.Movement == null
@@ -111,7 +111,7 @@ namespace Rebellion.AI.Proposals
             if (!CanExecute(context))
                 return;
             if (Officer.GetParentOfType<Fleet>() != Fleet)
-                context.Movement.TryRequestMove(
+                context.Movement.TryMoveUnits(
                     new ISceneNode[] { Officer },
                     Fleet,
                     context.Faction.InstanceID
@@ -119,9 +119,9 @@ namespace Rebellion.AI.Proposals
             if (
                 Officer.GetParentOfType<Fleet>() == Fleet
                 && Officer.CurrentRank != Rank
-                && PersonnelQueries.CanChangeCommand(Officer, Rank)
+                && PersonnelQueries.CanChangeOfficerRank(Officer, Rank)
             )
-                context.OfficerCommands.TrySetRank(
+                context.OfficerCommands.TryToggleOfficerRank(
                     Officer.InstanceID,
                     Rank,
                     context.Faction.InstanceID

@@ -251,7 +251,7 @@ namespace Rebellion.AI.Proposals
         /// <param name="context">The unchanged context in which the mission was validated.</param>
         internal override void ExecuteValidated(AITurnContext context)
         {
-            context.Missions.InitiateMission(CreateContext());
+            context.Missions.TryInitiateMission(CreateContext());
         }
 
         /// <summary>

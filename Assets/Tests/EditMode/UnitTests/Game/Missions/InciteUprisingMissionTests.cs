@@ -327,7 +327,7 @@ namespace Rebellion.Tests.Game.Missions
                         support,
                         core
                     );
-                    UprisingResolver resolver = CreateCompletionResolver(
+                    UprisingLifecycle resolver = CreateCompletionLifecycle(
                         outcomeGame,
                         new QueueRNG(
                             0,
@@ -369,7 +369,7 @@ namespace Rebellion.Tests.Game.Missions
             double probability =
                 mission.GetObjectiveSuccessProbability(mission.GetMainParticipants(), game, planet)
                 / 100d;
-            UprisingResolver resolver = CreateCompletionResolver(game, new QueueRNG(0));
+            UprisingLifecycle resolver = CreateCompletionLifecycle(game, new QueueRNG(0));
             resolver.TryExecuteMission(mission, out List<GameResult> results);
 
             Assert.AreEqual(primaryEnabled ? 1 : 0, probability);
@@ -391,7 +391,7 @@ namespace Rebellion.Tests.Game.Missions
                 100,
                 mission.GetObjectiveSuccessProbability(mission.GetMainParticipants(), game, planet)
             );
-            CreateCompletionResolver(game, new QueueRNG(0))
+            CreateCompletionLifecycle(game, new QueueRNG(0))
                 .TryExecuteMission(mission, out List<GameResult> results);
             Assert.AreEqual(
                 MissionOutcome.Success,
@@ -414,7 +414,7 @@ namespace Rebellion.Tests.Game.Missions
                 100,
                 mission.GetObjectiveSuccessProbability(mission.GetMainParticipants(), game, planet)
             );
-            CreateCompletionResolver(game, new QueueRNG(0))
+            CreateCompletionLifecycle(game, new QueueRNG(0))
                 .TryExecuteMission(mission, out List<GameResult> results);
             Assert.AreEqual(
                 MissionOutcome.Success,
@@ -432,7 +432,7 @@ namespace Rebellion.Tests.Game.Missions
             var (game, planet, mission) = BuildCompletionScene(CreateCompletionConfig(), 6, 80);
             if (uprising)
                 planet.BeginUprising();
-            CreateCompletionResolver(game, new QueueRNG(0))
+            CreateCompletionLifecycle(game, new QueueRNG(0))
                 .TryExecuteMission(mission, out List<GameResult> results);
             MissionCompletedResult report = results.OfType<MissionCompletedResult>().Single();
 
@@ -457,7 +457,7 @@ namespace Rebellion.Tests.Game.Missions
             config.Uprising.SecondaryConsequenceTable.Clear();
             var (game, planet, mission) = BuildCompletionScene(config, 0, 80, core: true);
 
-            CreateCompletionResolver(game, new QueueRNG(0.5))
+            CreateCompletionLifecycle(game, new QueueRNG(0.5))
                 .TryExecuteMission(mission, out List<GameResult> results);
             MissionCompletedResult report = results.OfType<MissionCompletedResult>().Single();
 
@@ -706,7 +706,7 @@ namespace Rebellion.Tests.Game.Missions
                 game,
                 planet
             );
-            UprisingResolver resolver = CreateCompletionResolver(game, new QueueRNG(0));
+            UprisingLifecycle resolver = CreateCompletionLifecycle(game, new QueueRNG(0));
             resolver.TryExecuteMission(mission, out List<GameResult> results);
 
             Assert.Zero(probability);
@@ -922,9 +922,9 @@ namespace Rebellion.Tests.Game.Missions
         /// <param name="game">The isolated scenario game.</param>
         /// <param name="rng">The controlled participant and consequence rolls.</param>
         /// <returns>The uprising resolver.</returns>
-        private static UprisingResolver CreateCompletionResolver(GameRoot game, QueueRNG rng)
+        private static UprisingLifecycle CreateCompletionLifecycle(GameRoot game, QueueRNG rng)
         {
-            return TestSystems.CreateUprisingResolver(
+            return TestSystems.CreateUprisingLifecycle(
                 game,
                 rng,
                 new PlanetaryControlCommands(

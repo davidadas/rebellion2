@@ -10,11 +10,11 @@ namespace Rebellion.Tests.Gameplay
     public class VictoryCommandsTests
     {
         [Test]
-        public void TryDeclareVictory_RegisteredWinner_ReturnsOutcome()
+        public void TryRecordVictory_RegisteredWinner_ReturnsOutcome()
         {
             (GameRoot game, Faction winner, Faction loser, VictoryCommands commands) = BuildGame();
 
-            VictoryResult result = commands.TryDeclareVictory(winner);
+            VictoryResult result = commands.TryRecordVictory(winner);
 
             Assert.IsNotNull(result);
             Assert.AreSame(winner, result.Winner);
@@ -23,11 +23,11 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TryDeclareVictory_UnregisteredWinner_ReturnsNull()
+        public void TryRecordVictory_UnregisteredWinner_ReturnsNull()
         {
             (_, _, _, VictoryCommands commands) = BuildGame();
 
-            VictoryResult result = commands.TryDeclareVictory(
+            VictoryResult result = commands.TryRecordVictory(
                 new Faction { InstanceID = "unknown" }
             );
 
@@ -35,12 +35,12 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TryDeclareVictory_AfterDeclaration_ReturnsNull()
+        public void TryRecordVictory_AfterDeclaration_ReturnsNull()
         {
             (_, Faction winner, _, VictoryCommands commands) = BuildGame();
-            commands.TryDeclareVictory(winner);
+            commands.TryRecordVictory(winner);
 
-            VictoryResult result = commands.TryDeclareVictory(winner);
+            VictoryResult result = commands.TryRecordVictory(winner);
 
             Assert.IsNull(result);
         }

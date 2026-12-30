@@ -1,54 +1,45 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Xml;
 using Rebellion.Game;
-using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Results;
 using Rebellion.Game.Units;
-using Rebellion.SceneGraph;
 
 namespace Rebellion.Gameplay
 {
     /// <summary>
-    /// Owns fleet formation and empty-fleet removal for the active game graph.
+    /// Issues orders for a fleet using the campaign's movement and maintenance rules.
     /// </summary>
-    public sealed class FleetCommands
+    public sealed class FleetCommands : IImmediateResultSource
     {
         private readonly GameRoot _game;
+        private readonly FleetComposition _composition;
+        private readonly MovementCommands _movement;
+        private readonly MaintenanceCommands _maintenance;
 
         /// <summary>
-        /// Creates fleet commands for one game.
+        /// Reports newly formed fleets. Movement and scrapping publish through their own services.
         /// </summary>
-        /// <param name="game">The active game graph.</param>
-        public FleetCommands(GameRoot game)
+        public event Action<IReadOnlyList<GameResult>> ResultsProduced;
+
+        /// <summary>
+        /// Creates fleet orders for one campaign.
+        /// </summary>
+        /// <param name="game">The active campaign.</param>
+        /// <param name="movement">The campaign's movement and waypoint service.</param>
+        /// <param name="maintenance">The campaign's unit scrapping service.</param>
+        public FleetCommands(
+            GameRoot game,
+            MovementCommands movement,
+            MaintenanceCommands maintenance
+        )
         {
             _game = game ?? throw new ArgumentNullException(nameof(game));
-        }
-
-        /// <summary>
-        /// Creates an empty fleet for a faction at a registered planet.
-        /// </summary>
-        /// <param name="destination">The destination planet or its snapshot.</param>
-        /// <param name="ownerInstanceId">The owning faction identifier.</param>
-        /// <returns>The attached fleet, or null when the request is invalid.</returns>
-        internal Fleet CreateAtPlanet(Planet destination, string ownerInstanceId)
-        {
-            Planet liveDestination = ResolveLivePlanet(destination);
-            if (liveDestination == null || string.IsNullOrEmpty(ownerInstanceId))
-                return null;
-
-            Faction faction = _game
-                .GetFactions()
-                .FirstOrDefault(candidate =>
-                    string.Equals(candidate.InstanceID, ownerInstanceId, StringComparison.Ordinal)
-                );
-            if (faction == null)
-                return null;
-
-            Fleet fleet = faction.CreateFleet();
-            _game.AttachNode(fleet, liveDestination);
-            return fleet;
+            _composition = new FleetComposition(game);
+            _movement = movement ?? throw new ArgumentNullException(nameof(movement));
+            _maintenance = maintenance ?? throw new ArgumentNullException(nameof(maintenance));
         }
 
         /// <summary>
@@ -56,190 +47,142 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="capitalShips">The capital ships or their snapshots.</param>
         /// <param name="ownerInstanceId">The faction authorized to form the fleet.</param>
-        /// <returns>The attached fleet, or null when the selection is invalid.</returns>
-        public Fleet CreateFleet(IReadOnlyList<CapitalShip> capitalShips, string ownerInstanceId) =>
-            CreateFleet(capitalShips, ownerInstanceId, null);
-
-        /// <summary>
-        /// Forms a fleet and records the result after the selected ships have been reassigned.
-        /// </summary>
-        /// <param name="capitalShips">The capital ships or their snapshots.</param>
-        /// <param name="ownerInstanceId">The faction authorized to form the fleet.</param>
-        /// <param name="results">The gameplay operation's result collection, when supplied.</param>
-        /// <param name="transferFrom">For a change of allegiance, the original fleet whose trip the ships must finish.</param>
-        /// <returns>The attached fleet, or null when the selection is invalid.</returns>
-        internal Fleet CreateFleet(
+        /// <param name="fleet">The attached fleet on success, otherwise null.</param>
+        /// <returns>True when all selected ships formed a fleet.</returns>
+        public bool TryCreateFleet(
             IReadOnlyList<CapitalShip> capitalShips,
             string ownerInstanceId,
-            ICollection<GameResult> results,
-            Fleet transferFrom = null
+            out Fleet fleet
         )
         {
-            if (
-                capitalShips == null
-                || capitalShips.Count == 0
-                || string.IsNullOrEmpty(ownerInstanceId)
-            )
-                return null;
-
-            List<CapitalShip> ships = ResolveLiveCapitalShips(
-                capitalShips,
-                includeDisabled: transferFrom != null
-            );
-            if (ships.Count != capitalShips.Count || ships.Distinct().Count() != ships.Count)
-                return null;
-
-            Planet planet = ships[0].GetParentOfType<Planet>();
-            if (planet == null)
-                return null;
-
-            List<Fleet> sourceFleets = new List<Fleet>(ships.Count);
-            foreach (CapitalShip ship in ships)
-            {
-                if (
-                    !string.Equals(
-                        ship.GetOwnerInstanceID(),
-                        ownerInstanceId,
-                        StringComparison.Ordinal
-                    )
-                    || ship.GetParent() is not Fleet sourceFleet
-                    || !ReferenceEquals(sourceFleet.GetParentOfType<Planet>(), planet)
-                    || (
-                        transferFrom != null
-                            ? sourceFleet != transferFrom
-                                || sourceFleet.OwnerInstanceID == ownerInstanceId
-                            : ship.ManufacturingStatus != ManufacturingStatus.Building
-                                && ((IMovable)ship).GetTransitMovement() != null
-                    )
-                )
-                    return null;
-
-                sourceFleets.Add(sourceFleet);
-            }
-
-            Faction faction = _game
-                .GetFactions()
-                .FirstOrDefault(candidate =>
-                    string.Equals(candidate.InstanceID, ownerInstanceId, StringComparison.Ordinal)
-                );
-            if (faction == null)
-                return null;
-
-            Fleet fleet = faction.CreateFleet();
-            fleet.Movement = transferFrom?.Movement?.CreateCopy();
-            _game.AttachNode(fleet, planet);
-
-            foreach (CapitalShip ship in ships)
-            {
-                if (transferFrom != null)
-                    foreach (
-                        Officer officer in ship.GetEmbarkedUnits<Officer>(includeDisabled: true)
-                    )
-                        PersonnelCommands.RelieveCommand(
-                            officer,
-                            _game.CurrentTick,
-                            results,
-                            transferFrom
-                        );
-                _game.MoveNode(ship, fleet);
-            }
-
-            foreach (Fleet sourceFleet in sourceFleets.Distinct())
-                RemoveEmptyFleet(sourceFleet);
-
-            results?.Add(new FleetFormedResult { Fleet = fleet, Tick = _game.CurrentTick });
-            return fleet;
-        }
-
-        /// <summary>
-        /// Keeps pending ships bound for the same system when their assigned fleets are removed.
-        /// </summary>
-        /// <param name="fleets">The fleets being removed.</param>
-        /// <param name="explicitTargets">Units directly targeted for destruction.</param>
-        internal void RerouteIncomingShips(
-            IEnumerable<Fleet> fleets,
-            ISet<ISceneNode> explicitTargets = null
-        )
-        {
-            var arrivals = fleets
-                .SelectMany(fleet => fleet.GetChildren<CapitalShip>(includeDisabled: true))
-                .Where(ship =>
-                    !ship.IsAtAssignedContainer() && explicitTargets?.Contains(ship) != true
-                )
-                .GroupBy(ship => (Planet: ship.GetParentOfType<Planet>(), ship.OwnerInstanceID));
-
-            foreach (var group in arrivals)
-            {
-                Fleet destination = CreateAtPlanet(group.Key.Planet, group.Key.OwnerInstanceID);
-                foreach (CapitalShip ship in group)
-                {
-                    _game.MoveNode(ship, destination);
-                    if (ship.ManufacturingStatus == ManufacturingStatus.Building)
-                        ((IManufacturable)ship).RecordManufacturingDestination(destination);
-                }
-            }
-        }
-
-        /// <summary>
-        /// Removes an attached fleet when it contains no capital ships.
-        /// </summary>
-        /// <param name="fleet">The fleet or fleet snapshot to remove.</param>
-        /// <returns>True when an empty attached fleet was removed.</returns>
-        internal bool RemoveEmptyFleet(Fleet fleet)
-        {
-            Fleet liveFleet = string.IsNullOrEmpty(fleet?.InstanceID)
-                ? null
-                : _game.GetSceneNodeByInstanceID<Fleet>(fleet.InstanceID);
-            if (
-                liveFleet?.GetParent() == null
-                || liveFleet.GetChildren<CapitalShip>(includeDisabled: true).Any()
-            )
+            Action<IReadOnlyList<GameResult>> publish = ResultsProduced;
+            List<GameResult> results = publish == null ? null : new List<GameResult>();
+            fleet = _composition.CreateFleet(capitalShips, ownerInstanceId, results);
+            if (fleet == null)
                 return false;
 
-            ManufacturingObserver.ResetIdleTargets(_game, liveFleet);
-            _game.DetachNode(liveFleet);
+            publish?.Invoke(results);
             return true;
         }
 
         /// <summary>
-        /// Resolves capital-ship snapshots to their registered game nodes.
+        /// Renames a fleet owned by the issuing faction.
         /// </summary>
-        /// <param name="capitalShips">The capital ships to resolve.</param>
-        /// <param name="includeDisabled">Whether an ownership transfer may select inactive ships.</param>
-        /// <returns>The resolved ships, or an empty list when any ship is invalid.</returns>
-        private List<CapitalShip> ResolveLiveCapitalShips(
-            IReadOnlyList<CapitalShip> capitalShips,
-            bool includeDisabled
-        )
+        /// <param name="fleet">The fleet or its snapshot.</param>
+        /// <param name="name">The exact name to display and save.</param>
+        /// <param name="ownerInstanceId">The issuing faction.</param>
+        /// <returns>True if the live fleet accepted the name.</returns>
+        public bool TryRenameFleet(Fleet fleet, string name, string ownerInstanceId)
         {
-            List<CapitalShip> ships = new List<CapitalShip>(capitalShips.Count);
-            foreach (CapitalShip capitalShip in capitalShips)
-            {
-                CapitalShip liveShip = string.IsNullOrEmpty(capitalShip?.InstanceID)
-                    ? null
-                    : _game.GetSceneNodeByInstanceID<CapitalShip>(
-                        capitalShip.InstanceID,
-                        includeDisabled
-                    );
-                if (liveShip == null)
-                    return new List<CapitalShip>();
+            Fleet live = _game.GetSceneNodeByInstanceID<Fleet>(fleet?.InstanceID);
+            if (
+                live == null
+                || string.IsNullOrEmpty(ownerInstanceId)
+                || live.GetOwnerInstanceID() != ownerInstanceId
+                || string.IsNullOrEmpty(name)
+                || !IsValidXmlText(name)
+            )
+                return false;
 
-                ships.Add(liveShip);
-            }
-
-            return ships;
+            live.DisplayName = name;
+            return true;
         }
 
         /// <summary>
-        /// Resolves a planet snapshot to its registered game node.
+        /// Assigns a manual capital ship name that automatic naming will preserve.
         /// </summary>
-        /// <param name="planet">The planet to resolve.</param>
-        /// <returns>The registered planet, or null.</returns>
-        private Planet ResolveLivePlanet(Planet planet)
+        /// <param name="ship">The ship or its snapshot.</param>
+        /// <param name="name">The exact name to display and save.</param>
+        /// <param name="ownerInstanceId">The issuing faction.</param>
+        /// <returns>True if the live ship accepted the name.</returns>
+        public bool TryRenameCapitalShip(CapitalShip ship, string name, string ownerInstanceId)
         {
-            return string.IsNullOrEmpty(planet?.InstanceID)
-                ? null
-                : _game.GetSceneNodeByInstanceID<Planet>(planet.InstanceID);
+            CapitalShip live = _game.GetSceneNodeByInstanceID<CapitalShip>(ship?.InstanceID);
+            if (
+                live == null
+                || string.IsNullOrEmpty(ownerInstanceId)
+                || live.GetOwnerInstanceID() != ownerInstanceId
+                || string.IsNullOrWhiteSpace(name)
+                || !IsValidXmlText(name)
+            )
+                return false;
+
+            live.AssignName(name);
+            return true;
+        }
+
+        /// <summary>
+        /// Orders a fleet to travel to a planet, replacing its queued route.
+        /// </summary>
+        /// <param name="fleet">The fleet to move.</param>
+        /// <param name="destination">The destination planet.</param>
+        /// <param name="ownerInstanceId">The faction issuing the order.</param>
+        /// <returns>True if the fleet accepted the order.</returns>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        public bool TryMoveFleet(Fleet fleet, Planet destination, string ownerInstanceId) =>
+            _movement.TryMoveUnits(new[] { fleet }, destination, ownerInstanceId);
+
+        /// <summary>
+        /// Transfers the source fleet's ships to the destination fleet as a single order.
+        /// </summary>
+        /// <param name="source">The fleet contributing ships.</param>
+        /// <param name="destination">The fleet receiving ships.</param>
+        /// <param name="ownerInstanceId">The faction issuing the order.</param>
+        /// <returns>True if the entire transfer was accepted.</returns>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        public bool TryMergeFleets(Fleet source, Fleet destination, string ownerInstanceId) =>
+            _movement.TryMoveUnits(new[] { source }, destination, ownerInstanceId);
+
+        /// <summary>
+        /// Scraps the fleet's present ships and reroutes incoming reinforcements.
+        /// </summary>
+        /// <param name="fleet">The fleet to scrap.</param>
+        /// <param name="ownerInstanceId">The faction issuing the order.</param>
+        /// <returns>True if the fleet had eligible ships and the order was accepted.</returns>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        public bool TryScrapFleet(Fleet fleet, string ownerInstanceId) =>
+            _maintenance.TryScrapUnits(new[] { fleet }, ownerInstanceId);
+
+        /// <summary>
+        /// Assigns an ordered route to a fleet and starts its first leg when stationary.
+        /// </summary>
+        /// <param name="fleet">The fleet receiving the route.</param>
+        /// <param name="waypointPlanetIds">The planet IDs in travel order.</param>
+        /// <param name="ownerInstanceId">The faction issuing the order.</param>
+        /// <returns>True if the entire route was accepted.</returns>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        public bool TrySetWaypoints(
+            Fleet fleet,
+            IReadOnlyList<string> waypointPlanetIds,
+            string ownerInstanceId
+        ) => _movement.TrySetFleetWaypoints(new[] { fleet }, waypointPlanetIds, ownerInstanceId);
+
+        /// <summary>
+        /// Clears the fleet's remaining waypoints while preserving travel already in progress.
+        /// </summary>
+        /// <param name="fleet">The fleet whose route should be cleared.</param>
+        /// <param name="ownerInstanceId">The faction issuing the order.</param>
+        /// <returns>True if queued waypoints were cleared.</returns>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        public bool TryClearWaypoints(Fleet fleet, string ownerInstanceId) =>
+            _movement.TryClearFleetWaypoints(new[] { fleet }, ownerInstanceId);
+
+        /// <summary>
+        /// Checks submitted text before it can enter the XML-persisted game model.
+        /// </summary>
+        /// <param name="text">The non-null text to validate without changing it.</param>
+        /// <returns>Whether XML character data can represent the complete text.</returns>
+        internal static bool IsValidXmlText(string text)
+        {
+            try
+            {
+                XmlConvert.VerifyXmlChars(text);
+                return true;
+            }
+            catch (XmlException)
+            {
+                return false;
+            }
         }
     }
 

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Rebellion.Game;
+using Rebellion.Game.Galaxy;
 using Rebellion.Game.GameEvents;
 using Rebellion.Game.Results;
 using Rebellion.Game.Scripting;
@@ -14,17 +15,20 @@ namespace Rebellion.Gameplay.Scripting
     /// <summary>
     /// Executes authored game actions and their deferred command requests.
     /// </summary>
-    public sealed partial class GameActionCommands : IGameActionExecutor
+    public sealed class GameActionCommands : IGameActionExecutor, IImmediateResultSource
     {
         private readonly GameRoot _game;
         private readonly IRandomNumberProvider _provider;
-        private readonly UnitFactory _unitFactory;
-        private readonly MovementCommands _movementCommands;
-        private readonly PlanetaryControlCommands _planetaryControlCommands;
-        private readonly DuelCommands _duelCommands;
+        private readonly bool _hasDeferredCommands;
         private readonly MessageCommands _messageCommands;
-        private readonly MissionResolver _missionResolver;
-        private readonly BlockadeTransitionResolver _blockadeTransitionResolver;
+        private readonly ScriptedDuelActions _duelActions;
+        private readonly ScriptedCaptureActions _captureActions;
+        private readonly ScriptedUnitActions _unitActions;
+
+        /// <summary>
+        /// Raised once for each completed immediate operation that produced results.
+        /// </summary>
+        public event Action<IReadOnlyList<GameResult>> ResultsProduced;
 
         /// <summary>
         /// Creates a new GameActionCommands.
@@ -53,7 +57,7 @@ namespace Rebellion.Gameplay.Scripting
                 planetaryControlCommands,
                 duelCommands,
                 messageCommands,
-                missionResolver: null,
+                missionParticipants: null,
                 blockadeTransitionResolver: null
             ) { }
 
@@ -67,7 +71,7 @@ namespace Rebellion.Gameplay.Scripting
         /// <param name="planetaryControlCommands">The ownership operations.</param>
         /// <param name="duelCommands">The officer encounter operations.</param>
         /// <param name="messageCommands">The authored message delivery operations.</param>
-        /// <param name="missionResolver">The mission lifecycle resolver.</param>
+        /// <param name="missionParticipants">Reconciles participants when a scripted action changes their state.</param>
         /// <param name="blockadeTransitionResolver">Resolves blockade changes after game actions.</param>
         internal GameActionCommands(
             GameRoot game,
@@ -77,20 +81,48 @@ namespace Rebellion.Gameplay.Scripting
             PlanetaryControlCommands planetaryControlCommands,
             DuelCommands duelCommands,
             MessageCommands messageCommands,
-            MissionResolver missionResolver,
+            MissionParticipants missionParticipants,
             BlockadeTransitionResolver blockadeTransitionResolver
         )
         {
             _game = game;
             _provider = provider;
-            _unitFactory = unitFactory;
-            _movementCommands = movementCommands;
-            _planetaryControlCommands = planetaryControlCommands;
-            _duelCommands = duelCommands;
+            _hasDeferredCommands =
+                movementCommands != null
+                || planetaryControlCommands != null
+                || duelCommands != null
+                || messageCommands != null;
+            blockadeTransitionResolver ??= new BlockadeTransitionResolver(game);
             _messageCommands = messageCommands;
-            _missionResolver = missionResolver;
-            _blockadeTransitionResolver =
-                blockadeTransitionResolver ?? new BlockadeTransitionResolver(game);
+            _duelActions = new ScriptedDuelActions(duelCommands);
+            _captureActions = new ScriptedCaptureActions(missionParticipants, movementCommands);
+            _unitActions = new ScriptedUnitActions(
+                unitFactory,
+                movementCommands,
+                planetaryControlCommands,
+                missionParticipants,
+                blockadeTransitionResolver
+            );
+        }
+
+        /// <summary>
+        /// Runs an authored action sequence and publishes its completed effects together.
+        /// </summary>
+        /// <param name="actions">The ordered actions to run.</param>
+        /// <param name="evaluation">The bindings and source for the sequence.</param>
+        /// <returns>False if the sequence requested a retry before committing.</returns>
+        public bool TryExecuteActions(
+            IEnumerable<GameAction> actions,
+            GameEvaluationContext evaluation
+        )
+        {
+            if (actions == null)
+                return false;
+            GameActionContext context = Prepare(actions, evaluation);
+            List<GameResult> results = Complete(context);
+            if (results.Count > 0)
+                ResultsProduced?.Invoke(results);
+            return !context.RetryRequested;
         }
 
         /// <summary>
@@ -99,7 +131,7 @@ namespace Rebellion.Gameplay.Scripting
         /// <param name="actions">The authored action batch.</param>
         /// <param name="evaluation">Bindings, trigger data, and source attribution for this execution.</param>
         /// <returns>Direct results followed by results from deferred command requests.</returns>
-        public List<GameResult> Execute(
+        internal List<GameResult> Execute(
             IEnumerable<GameAction> actions,
             GameEvaluationContext evaluation
         )
@@ -122,12 +154,7 @@ namespace Rebellion.Gameplay.Scripting
             GameActionInterpreter.ExecuteActions(actions, context, this);
             if (context.DeferredOperations.Any(operation => operation.RequiresCommands))
             {
-                if (
-                    _movementCommands == null
-                    && _planetaryControlCommands == null
-                    && _duelCommands == null
-                    && _messageCommands == null
-                )
+                if (!_hasDeferredCommands)
                     throw new InvalidOperationException(
                         $"{context.Evaluation?.SourceKind ?? "Script"} '{context.Evaluation?.SourceID}' produced deferred work without configured commands."
                     );
@@ -156,6 +183,188 @@ namespace Rebellion.Gameplay.Scripting
                 results.AddRange(ExecuteDeferred(context));
             }
             return results;
+        }
+
+        /// <summary>
+        /// Executes one concrete gameplay effect selected by the shared interpreter.
+        /// </summary>
+        /// <param name="action">The authored gameplay action.</param>
+        /// <param name="context">The current script activation.</param>
+        void IGameActionExecutor.Execute(GameAction action, GameActionContext context)
+        {
+            // Results and deferred commands can be discarded. Direct changes must either
+            // register an undo step or prevent the activation from being replayed.
+            if (
+                action
+                is not (
+                    null
+                    or SetEventVariableAction
+                    or ReserveOfficersAction
+                    or RevealToFactionAction
+                    or SendMessageAction
+                    or PlayVideoAction
+                    or AddOfficerAction
+                    or CreateOffMapLocationAction
+                    or SendUnitsAction
+                    or EscortCaptivesAction
+                )
+            )
+                context.CommitEffects();
+
+            switch (action)
+            {
+                case SetEventVariableAction definition:
+                    Execute(definition, context);
+                    break;
+                case ReserveOfficersAction definition:
+                    ScriptedOfficerActions.Execute(definition, context);
+                    break;
+                case RevealToFactionAction definition:
+                    ScriptedPresentationActions.Execute(definition, context);
+                    break;
+                case SendMessageAction definition:
+                    ScriptedPresentationActions.Execute(definition, context, _messageCommands);
+                    break;
+                case SetCaptureStatusAction definition:
+                    _captureActions.Execute(definition, context);
+                    break;
+                case ChangeOfficerRatingAction definition:
+                    ScriptedOfficerActions.Execute(definition, context);
+                    break;
+                case ApplyOfficerTraitAction definition:
+                    ScriptedOfficerActions.Execute(definition, context);
+                    break;
+                case RemoveOfficerTraitAction definition:
+                    ScriptedOfficerActions.Execute(definition, context);
+                    break;
+                case IncreaseForceRankAction definition:
+                    ScriptedOfficerActions.Execute(definition, context);
+                    break;
+                case SetForceSensitiveAction definition:
+                    ScriptedOfficerActions.Execute(definition, context);
+                    break;
+                case SetForceEligibleAction definition:
+                    ScriptedOfficerActions.Execute(definition, context);
+                    break;
+                case ApplyOfficerInjuryAction definition:
+                    ScriptedOfficerActions.Execute(definition, context);
+                    break;
+                case HealOfficerAction definition:
+                    ScriptedOfficerActions.Execute(definition, context);
+                    break;
+                case SetOfficerImagesAction definition:
+                    ScriptedOfficerActions.Execute(definition, context);
+                    break;
+                case SetOfficerVoiceSetAction definition:
+                    ScriptedOfficerActions.Execute(definition, context);
+                    break;
+                case TriggerDuelAction definition:
+                    _duelActions.Execute(definition, context);
+                    break;
+                case PlayVideoAction definition:
+                    ScriptedPresentationActions.Execute(definition, context);
+                    break;
+                case SetDisplayNameAction definition:
+                    ScriptedPresentationActions.Execute(definition, context);
+                    break;
+                case SetDisplayStatusAction definition:
+                    ScriptedPresentationActions.Execute(definition, context);
+                    break;
+                case ClearDisplayStatusAction definition:
+                    ScriptedPresentationActions.Execute(definition, context);
+                    break;
+                case ChangeRawResourceNodesAction definition:
+                    ScriptedPlanetActions.Execute(definition, context);
+                    break;
+                case ChangeEnergyCapacityAction definition:
+                    ScriptedPlanetActions.Execute(definition, context);
+                    break;
+                case ChangePopularSupportAction definition:
+                    ScriptedPlanetActions.Execute(definition, context);
+                    break;
+                case SetPopularSupportAction definition:
+                    ScriptedPlanetActions.Execute(definition, context);
+                    break;
+                case DamagePlanetResourcesAction definition:
+                    ScriptedPlanetActions.Execute(definition, context);
+                    break;
+                case DestroyUnitsAction definition:
+                    _unitActions.Execute(definition, context);
+                    break;
+                case ChangeOwnerAction definition:
+                    _unitActions.Execute(definition, context);
+                    break;
+                case AddOfficerAction definition:
+                    ScriptedOfficerActions.Execute(definition, context);
+                    break;
+                case PlaceUnitsAction definition:
+                    _unitActions.Execute(definition, context);
+                    break;
+                case SendUnitsAction definition:
+                    _unitActions.Execute(definition, context);
+                    break;
+                case CreateOffMapLocationAction definition:
+                    OffMapLocation location = context.Game.CreateOffMapLocation(
+                        definition.InstanceID,
+                        definition.DisplayName
+                    );
+                    if (location != null)
+                        context.TrackPreparation(() =>
+                            context.Game.RemoveEmptyOffMapLocation(location)
+                        );
+                    break;
+                case EscortCaptivesAction definition:
+                    _unitActions.Execute(definition, context);
+                    break;
+                case SetNodeStateAction definition:
+                    _unitActions.Execute(definition, context);
+                    break;
+                case null:
+                    throw new NullReferenceException();
+                default:
+                    throw new InvalidOperationException(
+                        $"Unsupported game action '{action.GetType().Name}'."
+                    );
+            }
+        }
+
+        /// <summary>
+        /// Applies the authored operation to one event-runtime variable.
+        /// </summary>
+        /// <param name="action">The authored action definition.</param>
+        /// <param name="context">The current action execution context.</param>
+        private static void Execute(SetEventVariableAction action, GameActionContext context)
+        {
+            int operand = GameActionNumericValue.ResolveInteger(
+                action.Operand,
+                action.OperandBinding,
+                action.RollInteger,
+                context,
+                "SetEventVariable",
+                "Operand"
+            );
+            GameEventRuntimeState runtime = context.Game.EventRuntime;
+            int previousValue = runtime.GetVariable(action.Key);
+            bool existed = runtime.Variables.ContainsKey(action.Key);
+            int currentValue = action.Operation switch
+            {
+                EventVariableOperation.Set => operand,
+                EventVariableOperation.Add => checked(previousValue + operand),
+                EventVariableOperation.Minimum => Math.Min(previousValue, operand),
+                EventVariableOperation.Maximum => Math.Max(previousValue, operand),
+                _ => throw new InvalidOperationException(
+                    $"Unsupported event variable operation '{action.Operation}'."
+                ),
+            };
+            runtime.SetVariable(action.Key, currentValue);
+            context.TrackPreparation(() =>
+            {
+                if (existed)
+                    runtime.SetVariable(action.Key, previousValue);
+                else
+                    runtime.Variables.Remove(action.Key);
+            });
+            return;
         }
 
         /// <summary>
@@ -190,36 +399,6 @@ namespace Rebellion.Gameplay.Scripting
                 }
             }
             return results;
-        }
-
-        /// <summary>
-        /// Reconciles captured participants before the next authored action observes their missions.
-        /// </summary>
-        /// <param name="officers">The newly captured officers.</param>
-        /// <param name="context">The activation receiving interruption results.</param>
-        private void ReconcileMissionsForCapture(
-            IReadOnlyList<Officer> officers,
-            GameActionContext context
-        )
-        {
-            if (_missionResolver == null)
-                return;
-
-            try
-            {
-                context.Results.AddRange(
-                    _missionResolver
-                        .ReconcileMissionsForCapturedOfficers(officers)
-                        .Where(result => result != null)
-                );
-            }
-            catch (Exception exception)
-            {
-                throw new GameActionCommandException(
-                    "Failed to reconcile missions for captured officers.",
-                    exception
-                );
-            }
         }
     }
 }

@@ -82,7 +82,6 @@ namespace Rebellion.Tests.Gameplay
             _movementSystem = new MovementCommands(
                 _game,
                 new FogOfWarCommands(_game),
-                new FleetCommands(_game),
                 new FogOfWarQueries(_game),
                 movementQueries
             );
@@ -613,7 +612,10 @@ namespace Rebellion.Tests.Gameplay
             fighter.Movement.SetPosition(new Point(1, 0));
             _commands.OwnershipChanging += _observer.ObserveOwnershipChange;
 
-            PlanetOwnershipChangedResult change = _commands.TransferPlanet(_targetPlanet, _rebels);
+            PlanetOwnershipChangedResult change = _commands.ApplyPlanetTransfer(
+                _targetPlanet,
+                _rebels
+            );
             List<GameResult> results = _observer.HandleResults(new[] { change });
 
             Assert.AreSame(carrier, fighter.GetParent());
@@ -803,7 +805,6 @@ namespace Rebellion.Tests.Gameplay
             MovementCommands movement = new MovementCommands(
                 _game,
                 new FogOfWarCommands(_game),
-                new FleetCommands(_game),
                 new FogOfWarQueries(_game),
                 movementQueries,
                 new FixedRNG()
@@ -815,7 +816,10 @@ namespace Rebellion.Tests.Gameplay
                 new PlanetaryControlQueries(_game)
             );
 
-            PlanetOwnershipChangedResult change = _commands.TransferPlanet(_targetPlanet, _rebels);
+            PlanetOwnershipChangedResult change = _commands.ApplyPlanetTransfer(
+                _targetPlanet,
+                _rebels
+            );
             List<GameResult> reactions = observer.HandleResults(new[] { change });
 
             CollectionAssert.Contains(change.BlockadedFactionInstanceIDs, _empire.InstanceID);
@@ -1045,7 +1049,7 @@ namespace Rebellion.Tests.Gameplay
             PlanetaryControlCommands control = session.GetService<PlanetaryControlCommands>();
 
             List<GameResult> results = session.Pipeline.ProcessResults(
-                new[] { control.TransferPlanet(_targetPlanet, _rebels, reason) }
+                new[] { control.ApplyPlanetTransfer(_targetPlanet, _rebels, reason) }
             );
 
             var capture = results.OfType<OfficerCaptureStateResult>().Single();
@@ -1101,7 +1105,7 @@ namespace Rebellion.Tests.Gameplay
             PlanetaryControlCommands control = session.GetService<PlanetaryControlCommands>();
 
             List<GameResult> results = session.Pipeline.ProcessResults(
-                new[] { control.ClearPlanetOwnership(_targetPlanet) }
+                new[] { control.ApplyPlanetRelease(_targetPlanet) }
             );
 
             Assert.AreSame(elsewhere, defender.GetParentOfType<Planet>());
@@ -1214,9 +1218,7 @@ namespace Rebellion.Tests.Gameplay
                 : new ISceneNode[] { ship };
             using GameSession session = TestGameData.CreateSession(_game);
             List<GameResult> results = session.Pipeline.ProcessResults(
-                session
-                    .GetService<PlanetaryControlCommands>()
-                    .ChangeOwnership(_empire, Array.Empty<Planet>(), transfers)
+                session.GetService<PlanetaryControlCommands>().TransferUnits(_empire, transfers)
             );
 
             Assert.AreSame(fleet, escort.GetParent());
@@ -1256,7 +1258,7 @@ namespace Rebellion.Tests.Gameplay
             session.Pipeline.ProcessResults(
                 session
                     .GetService<PlanetaryControlCommands>()
-                    .ChangeOwnership(_empire, Array.Empty<Planet>(), new[] { ship })
+                    .TransferUnits(_empire, new[] { ship })
             );
 
             Assert.AreSame(
@@ -1590,7 +1592,7 @@ namespace Rebellion.Tests.Gameplay
                 }
             );
             PlanetaryControlCommands control = session.GetService<PlanetaryControlCommands>();
-            session.Pipeline.ProcessResults(new[] { control.ClearPlanetOwnership(_targetPlanet) });
+            session.Pipeline.ProcessResults(new[] { control.ApplyPlanetRelease(_targetPlanet) });
 
             Assert.AreSame(_empirePlanet, traveler.GetParent());
             Assert.IsNotNull(traveler.Movement);
@@ -1628,7 +1630,7 @@ namespace Rebellion.Tests.Gameplay
             PlanetaryControlCommands control = session.GetService<PlanetaryControlCommands>();
 
             List<GameResult> results = session.Pipeline.ProcessResults(
-                new[] { control.ClearPlanetOwnership(_targetPlanet) }
+                new[] { control.ApplyPlanetRelease(_targetPlanet) }
             );
 
             Assert.AreEqual(
@@ -1971,7 +1973,7 @@ namespace Rebellion.Tests.Gameplay
             AddBlockadingFleet(_targetPlanet, "opponent");
             using GameSession session = TestGameData.CreateSession(_game);
             PlanetaryControlCommands control = session.GetService<PlanetaryControlCommands>();
-            session.Results.Publish(control.ClearPlanetOwnership(_targetPlanet));
+            session.Results.Publish(control.ApplyPlanetRelease(_targetPlanet));
             _game.DeleteNode(friendly);
             session.Results.Publish(
                 new GameObjectDestroyedResult
@@ -2006,7 +2008,7 @@ namespace Rebellion.Tests.Gameplay
             List<GameResult> results = new();
             using IDisposable observation = session.Results.Observe<GameResult>(results.AddRange);
             PlanetaryControlCommands control = session.GetService<PlanetaryControlCommands>();
-            session.Results.Publish(control.ClearPlanetOwnership(_targetPlanet));
+            session.Results.Publish(control.ApplyPlanetRelease(_targetPlanet));
             Assert.AreEqual(_targetPlanet.InstanceID, officer.PendingEvacuationPlanetInstanceID);
 
             Assert.IsTrue(
@@ -2036,11 +2038,11 @@ namespace Rebellion.Tests.Gameplay
             session.Tick.ReconcileLoadedState();
             Assert.IsTrue(session.GetService<SpaceCombatCommands>().HasPendingDecision);
             PlanetaryControlCommands control = session.GetService<PlanetaryControlCommands>();
-            session.Results.Publish(control.ClearPlanetOwnership(_targetPlanet));
+            session.Results.Publish(control.ApplyPlanetRelease(_targetPlanet));
             Assert.IsTrue(
                 session
                     .GetService<MaintenanceCommands>()
-                    .TryScrap(new[] { ship }, _empire.InstanceID)
+                    .TryScrapUnits(new[] { ship }, _empire.InstanceID)
             );
             Assert.AreEqual(_targetPlanet.InstanceID, officer.PendingEvacuationPlanetInstanceID);
             Assert.IsFalse(officer.IsMovable());
@@ -2057,7 +2059,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsFalse(
                 session
                     .GetService<MovementCommands>()
-                    .TryRequestMove(new[] { officer }, _empirePlanet, _empire.InstanceID)
+                    .TryMoveUnits(new[] { officer }, _empirePlanet, _empire.InstanceID)
             );
 
             if (reload)
@@ -2072,7 +2074,7 @@ namespace Rebellion.Tests.Gameplay
                 officer = restored.GetSceneNodeByInstanceID<Officer>(officer.InstanceID);
             }
             else
-                Assert.IsNull(session.Tick.ResolveCombat(autoResolve: true));
+                Assert.IsNull(session.Tick.AutoResolveCombat());
 
             Assert.IsNull(officer.PendingEvacuationPlanetInstanceID);
             Assert.AreEqual(OfficerRank.None, officer.CurrentRank);
@@ -2101,8 +2103,8 @@ namespace Rebellion.Tests.Gameplay
             }
             using GameSession live = TestGameData.CreateSession(_game);
             PlanetaryControlCommands control = live.GetService<PlanetaryControlCommands>();
-            live.Results.Publish(control.ClearPlanetOwnership(second));
-            live.Results.Publish(control.ClearPlanetOwnership(_targetPlanet));
+            live.Results.Publish(control.ApplyPlanetRelease(second));
+            live.Results.Publish(control.ApplyPlanetRelease(_targetPlanet));
             GameRoot game = reload
                 ? SerializationHelper.Deserialize<GameRoot>(SerializationHelper.Serialize(_game))
                 : _game;
@@ -2120,7 +2122,7 @@ namespace Rebellion.Tests.Gameplay
                 .ToArray();
 
             Assert.IsTrue(
-                session.GetService<MaintenanceCommands>().TryScrap(ships, _empire.InstanceID)
+                session.GetService<MaintenanceCommands>().TryScrapUnits(ships, _empire.InstanceID)
             );
 
             Officer firstOfficer = game.GetSceneNodeByInstanceID<Officer>(
@@ -2147,17 +2149,13 @@ namespace Rebellion.Tests.Gameplay
             AddBlockadingFleet(_targetPlanet, "opponent");
             using GameSession session = TestGameData.CreateSession(_game);
             PlanetaryControlCommands control = session.GetService<PlanetaryControlCommands>();
-            session.Results.Publish(control.ClearPlanetOwnership(_targetPlanet));
+            session.Results.Publish(control.ApplyPlanetRelease(_targetPlanet));
             Assert.AreSame(_targetPlanet, officer.GetParent());
 
             if (capturedFleet)
             {
                 session.Results.Publish(
-                    control.ChangeOwnership(
-                        _rebels,
-                        Array.Empty<Planet>(),
-                        new ISceneNode[] { friendly, ship }
-                    )
+                    control.TransferUnits(_rebels, new ISceneNode[] { friendly, ship })
                 );
             }
             else
@@ -2201,10 +2199,10 @@ namespace Rebellion.Tests.Gameplay
             AddBlockadingFleet(_targetPlanet, "opponent");
             using GameSession session = TestGameData.CreateSession(_game);
             PlanetaryControlCommands control = session.GetService<PlanetaryControlCommands>();
-            session.Results.Publish(control.ClearPlanetOwnership(_targetPlanet));
+            session.Results.Publish(control.ApplyPlanetRelease(_targetPlanet));
             Assert.AreSame(_targetPlanet, officer.GetParent());
             if (recaptured)
-                session.Results.Publish(control.TransferPlanet(_targetPlanet, _empire));
+                session.Results.Publish(control.ApplyPlanetTransfer(_targetPlanet, _empire));
             _game.MoveNode(friendly, _empirePlanet);
 
             List<GameResult> results = session.Results.Publish(
@@ -2269,7 +2267,10 @@ namespace Rebellion.Tests.Gameplay
                 new PlanetaryControlQueries(_game)
             );
 
-            PlanetOwnershipChangedResult change = _commands.TransferPlanet(_targetPlanet, _rebels);
+            PlanetOwnershipChangedResult change = _commands.ApplyPlanetTransfer(
+                _targetPlanet,
+                _rebels
+            );
             List<GameResult> reactions = observer.HandleResults(new[] { change });
 
             BlockadeChangedResult blockade = reactions.OfType<BlockadeChangedResult>().Single();
@@ -2679,7 +2680,6 @@ namespace Rebellion.Tests.Gameplay
             MovementCommands movement = new MovementCommands(
                 restored,
                 new FogOfWarCommands(restored),
-                new FleetCommands(restored),
                 new FogOfWarQueries(restored),
                 new MovementQueries(restored)
             );
@@ -2958,7 +2958,7 @@ namespace Rebellion.Tests.Gameplay
                 AddForcePatrol(_targetPlanet);
             using GameSession session = TestGameData.CreateSession(_game);
             PlanetaryControlCommands control = session.GetService<PlanetaryControlCommands>();
-            session.Pipeline.ProcessResults(new[] { control.ClearPlanetOwnership(_targetPlanet) });
+            session.Pipeline.ProcessResults(new[] { control.ApplyPlanetRelease(_targetPlanet) });
             if (arrival)
             {
                 AddForcePatrol(_empirePlanet);
@@ -2996,7 +2996,7 @@ namespace Rebellion.Tests.Gameplay
             using GameSession session = TestGameData.CreateSession(_game);
             PlanetaryControlCommands control = session.GetService<PlanetaryControlCommands>();
             List<GameResult> results = session.Pipeline.ProcessResults(
-                new[] { control.ClearPlanetOwnership(_targetPlanet) }
+                new[] { control.ApplyPlanetRelease(_targetPlanet) }
             );
             if (arrivals.Length == 0)
                 return results;

@@ -16,7 +16,7 @@ namespace Rebellion.Gameplay
     /// Escape probability is based on the officer's skills and the forces guarding
     /// the officer's immediate location.
     /// </summary>
-    public class CaptiveCommands
+    public class CaptiveCommands : IImmediateResultSource
     {
         private readonly GameRoot _game;
         private readonly IRandomNumberProvider _provider;
@@ -103,7 +103,7 @@ namespace Rebellion.Gameplay
             if (liveOfficer.GetParent() is OffMapLocation)
             {
                 List<GameResult> results = new();
-                if (!_movementCommands.TryReturnFromPrison(liveOfficer, results))
+                if (!_movementCommands.Recovery.TryReturnFromPrison(liveOfficer, results))
                     return false;
                 ResultsProduced?.Invoke(results);
                 return true;
@@ -192,7 +192,7 @@ namespace Rebellion.Gameplay
 
             officer.EscapeRequested = false;
             if (officer.GetParent() is OffMapLocation { IsPrison: true })
-                _movementCommands.TryReturnFromPrison(officer, results);
+                _movementCommands.Recovery.TryReturnFromPrison(officer, results);
             else if (
                 officer.GetParentOfType<Planet>() is { } planet
                 && TryReleaseToSafety(officer, planet) is { } result

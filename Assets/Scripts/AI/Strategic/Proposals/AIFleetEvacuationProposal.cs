@@ -275,7 +275,7 @@ namespace Rebellion.AI.Proposals
             )
                 return null;
 
-            bool canTravelIntact = MovementQueries.CanFleetTravel(
+            bool canTravelIntact = MovementRules.CanFleetTravel(
                 fleet,
                 requireWorkingHyperdrive: false
             );
@@ -285,7 +285,7 @@ namespace Rebellion.AI.Proposals
 
             int rating = split?.Rating ?? context.MovementQueries.GetMovementHyperdrive(fleet);
             bool retargetsManufacturing =
-                split == null && MovementQueries.IsManufacturingDestinationChange(fleet);
+                split == null && MovementRules.IsManufacturingDestinationChange(fleet);
             int? departureStrength = null;
             Planet nearest = null;
             double nearestDistance = double.MaxValue;
@@ -350,7 +350,7 @@ namespace Rebellion.AI.Proposals
             if (!IsReturnDestination(context, fleet, destination))
                 return false;
 
-            bool canTravelIntact = MovementQueries.CanFleetTravel(
+            bool canTravelIntact = MovementRules.CanFleetTravel(
                 fleet,
                 requireWorkingHyperdrive: false
             );
@@ -510,7 +510,7 @@ namespace Rebellion.AI.Proposals
             )
                 return false;
 
-            if (MovementQueries.CanStartTravel(fleet, destination))
+            if (MovementRules.CanStartTravel(fleet, destination))
                 return true;
 
             Planet origin = fleet.GetParentOfType<Planet>();
@@ -544,7 +544,7 @@ namespace Rebellion.AI.Proposals
                 origin,
                 owner
             );
-            return departAfterSplit && MovementQueries.CanStartTravel(fleet, destination);
+            return departAfterSplit && MovementRules.CanStartTravel(fleet, destination);
         }
 
         /// <summary>
@@ -603,7 +603,7 @@ namespace Rebellion.AI.Proposals
             )
                 return false;
 
-            return context.Movement.TryRequestMove(
+            return context.Movement.TryMoveUnits(
                 new ISceneNode[] { fleet },
                 destination,
                 context.Faction.InstanceID

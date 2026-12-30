@@ -773,9 +773,7 @@ namespace Rebellion.Tests.Multiplayer
                 {
                     VictoryResult result = session
                         .GetService<VictoryCommands>()
-                        .TryDeclareVictory(
-                            session.Game.GetFactionByOwnerInstanceID(_hostFactionID)
-                        );
+                        .TryRecordVictory(session.Game.GetFactionByOwnerInstanceID(_hostFactionID));
                     session.Pipeline.ProcessResults(new[] { result });
                 };
             Assert.IsTrue(peers.Host.TryBeginTick(true));

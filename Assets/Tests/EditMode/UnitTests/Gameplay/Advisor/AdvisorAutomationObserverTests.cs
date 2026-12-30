@@ -63,17 +63,15 @@ namespace Rebellion.Tests.Gameplay
             MovementCommands movement = new MovementCommands(
                 _game,
                 new FogOfWarCommands(_game),
-                new FleetCommands(_game),
                 new FogOfWarQueries(_game),
                 new MovementQueries(_game)
             );
             _manufacturing = new ManufacturingCommands(
                 _game,
-                new FleetCommands(_game),
                 new ManufacturingQueries(_game),
                 movement
             );
-            AdvisorAutomationCommands automation = new AdvisorAutomationCommands(
+            AdvisorCommands automation = new AdvisorCommands(
                 _game,
                 gameData.Buildings,
                 gameData.Regiments,
@@ -95,7 +93,13 @@ namespace Rebellion.Tests.Gameplay
         public void Connect_OwnershipResult_CleansCapturedQueueBeforeQueuingNewWork()
         {
             Assert.IsTrue(
-                _manufacturing.StartManufacturing(_planet, _mineTemplate, _planet, 1, _factionId)
+                _manufacturing.TryQueueOrReplaceProduction(
+                    _planet,
+                    _mineTemplate,
+                    _planet,
+                    1,
+                    _factionId
+                )
             );
             Building capturedOrder = (Building)GetBuildingQueue().Single();
             GameResultBus results = new GameResultBus();

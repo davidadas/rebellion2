@@ -180,6 +180,7 @@ namespace Rebellion.Analyzers
                     when member.Name
                         is "GetObjectiveSuccessProbability"
                             or "GetMissionOdds"
+                            or "GetDisplayedMissionOdds"
                             or "GetOperationalMissionOdds"
                             or "TryGetOperationalMissionOdds"
                             or "GetMissionSuccessUpperBound"

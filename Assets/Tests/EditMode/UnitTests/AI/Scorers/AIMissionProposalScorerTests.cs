@@ -939,7 +939,9 @@ namespace Rebellion.Tests.AI.Scorers
             );
 
             Assert.IsTrue(proposal.CanExecute(context));
-            MissionOdds odds = context.MissionQueries.GetMissionOdds(proposal.CreateContext());
+            MissionOdds odds = context.MissionQueries.GetDisplayedMissionOdds(
+                proposal.CreateContext()
+            );
             Assert.IsNotNull(odds);
             Assert.Less(
                 odds.ObjectiveSuccessProbability,

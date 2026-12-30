@@ -56,7 +56,7 @@ namespace Rebellion.Gameplay
         /// <param name="headquarters">The headquarters building to move.</param>
         /// <param name="destination">The requested destination planet.</param>
         /// <returns>True when the relocation order is valid.</returns>
-        public bool CanRelocate(Building headquarters, Planet destination)
+        public bool CanRelocateHeadquarters(Building headquarters, Planet destination)
         {
             return TryResolveRelocation(headquarters, destination, out _, out _);
         }

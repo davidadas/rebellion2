@@ -86,213 +86,6 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsFalse(results.OfType<GameObjectDamagedResult>().Any());
         }
 
-        [TestCase(false)]
-        [TestCase(true)]
-        public void GetCommandModifiers_ZeroLeadership_DistinguishesSelectedAdmiralFromNoAdmiral(
-            bool hasAdmiral
-        )
-        {
-            GameRoot game = TestGame.Create(TestConfig.Create());
-            game.GetFactions().Add(new Faction { InstanceID = "empire" });
-            PlanetSector sector = new PlanetSector { InstanceID = "sector" };
-            Planet planet = new Planet { InstanceID = "planet", OwnerInstanceID = "empire" };
-            game.AttachNode(sector, game.Galaxy);
-            game.AttachNode(planet, sector);
-            Fleet fleet = CreateFleet(game, "fleet", "empire", planet, 1, 100, 10);
-            CapitalShip ship = fleet.GetChildren<CapitalShip>().Single();
-            if (hasAdmiral)
-            {
-                Officer admiral = new Officer
-                {
-                    InstanceID = "admiral",
-                    OwnerInstanceID = "empire",
-                    CurrentRank = OfficerRank.Admiral,
-                };
-                admiral.SetBaseRating(SkillRating.Leadership, 0);
-                game.AttachNode(admiral, ship);
-            }
-
-            SpaceCombatCommandModifiers modifiers = SpaceCombatCommands.GetCommandModifiers(
-                new[] { fleet },
-                planet,
-                "empire"
-            );
-
-            Assert.AreEqual(0, modifiers.AdmiralLeadership);
-            Assert.AreSame(hasAdmiral ? ship : null, modifiers.AdmiralShip);
-        }
-
-        [TestCase(OfficerRank.Admiral, SkillRating.Leadership)]
-        [TestCase(OfficerRank.Commander, SkillRating.Combat)]
-        public void GetCommandModifiers_OfficerOnDestroyedCarrier_SelectsOfficerOnSurvivingShip(
-            OfficerRank rank,
-            SkillRating rating
-        )
-        {
-            (GameRoot game, _, CapitalShip carrier) = CreateTacticalEncounter();
-            Fleet fleet = carrier.GetParentOfType<Fleet>();
-            CapitalShip survivor = (CapitalShip)carrier.CreateCopy();
-            survivor.InstanceID = "surviving-command-ship";
-            game.AttachNode(survivor, fleet);
-            Officer wreckOfficer = new()
-            {
-                OwnerInstanceID = fleet.OwnerInstanceID,
-                CurrentRank = rank,
-            };
-            wreckOfficer.SetBaseRating(rating, 80);
-            game.AttachNode(wreckOfficer, carrier);
-            Officer survivorOfficer = new()
-            {
-                OwnerInstanceID = fleet.OwnerInstanceID,
-                CurrentRank = rank,
-            };
-            survivorOfficer.SetBaseRating(rating, 40);
-            game.AttachNode(survivorOfficer, survivor);
-            carrier.CurrentHullStrength = 0;
-
-            SpaceCombatCommandModifiers modifiers = SpaceCombatCommands.GetCommandModifiers(
-                new[] { fleet },
-                fleet.GetParentOfType<Planet>(),
-                fleet.OwnerInstanceID
-            );
-
-            Assert.AreSame(
-                survivor,
-                rank == OfficerRank.Admiral ? modifiers.AdmiralShip : modifiers.CommanderShip
-            );
-        }
-
-        [Test]
-        public void GetCommandModifiers_SelectedCommanderOnPlanet_DoesNotUseLowerRatedShipCommander()
-        {
-            GameRoot game = TestGame.Create(TestConfig.Create());
-            game.GetFactions().Add(new Faction { InstanceID = "empire" });
-            PlanetSector sector = new PlanetSector { InstanceID = "sector" };
-            Planet planet = new Planet
-            {
-                InstanceID = "planet",
-                OwnerInstanceID = "empire",
-                IsColonized = true,
-            };
-            game.AttachNode(sector, game.Galaxy);
-            game.AttachNode(planet, sector);
-            Fleet firstFleet = CreateFleet(game, "first", "empire", planet, 1, 100, 10);
-            Fleet secondFleet = CreateFleet(game, "second", "empire", planet, 1, 100, 10);
-            Officer firstAdmiral = new Officer
-            {
-                InstanceID = "first-admiral",
-                OwnerInstanceID = "empire",
-                CurrentRank = OfficerRank.Admiral,
-            };
-            firstAdmiral.SetBaseRating(SkillRating.Leadership, 40);
-            Officer secondAdmiral = new Officer
-            {
-                InstanceID = "second-admiral",
-                OwnerInstanceID = "empire",
-                CurrentRank = OfficerRank.Admiral,
-            };
-            secondAdmiral.SetBaseRating(SkillRating.Leadership, 80);
-            Officer fleetCommander = new Officer
-            {
-                InstanceID = "fleet-commander",
-                OwnerInstanceID = "empire",
-                CurrentRank = OfficerRank.Commander,
-            };
-            fleetCommander.SetBaseRating(SkillRating.Combat, 60);
-            Officer systemCommander = new Officer
-            {
-                InstanceID = "system-commander",
-                OwnerInstanceID = "empire",
-                CurrentRank = OfficerRank.Commander,
-            };
-            systemCommander.SetBaseRating(SkillRating.Combat, 70);
-            game.AttachNode(firstAdmiral, firstFleet.GetChildren<CapitalShip>().Single());
-            game.AttachNode(fleetCommander, firstFleet.GetChildren<CapitalShip>().Single());
-            game.AttachNode(secondAdmiral, secondFleet.GetChildren<CapitalShip>().Single());
-            game.AttachNode(systemCommander, planet);
-
-            SpaceCombatCommandModifiers modifiers = SpaceCombatCommands.GetCommandModifiers(
-                new[] { firstFleet, secondFleet },
-                planet,
-                "empire"
-            );
-
-            Assert.AreEqual(80, modifiers.AdmiralLeadership);
-            Assert.AreEqual(0, modifiers.CommanderCombat);
-            Assert.AreSame(secondFleet.GetChildren<CapitalShip>().Single(), modifiers.AdmiralShip);
-            Assert.IsNull(modifiers.CommanderShip);
-        }
-
-        [Test]
-        public void GetCommandModifiers_UnavailableAndNonparticipatingOfficers_IgnoresThem()
-        {
-            GameRoot game = TestGame.Create(TestConfig.Create());
-            game.GetFactions().Add(new Faction { InstanceID = "empire" });
-            PlanetSector sector = new PlanetSector { InstanceID = "sector" };
-            Planet planet = new Planet
-            {
-                InstanceID = "planet",
-                OwnerInstanceID = "empire",
-                IsColonized = true,
-            };
-            game.AttachNode(sector, game.Galaxy);
-            game.AttachNode(planet, sector);
-            Fleet participating = CreateFleet(game, "participating", "empire", planet, 1, 100, 10);
-            Fleet excluded = CreateFleet(game, "excluded", "empire", planet, 1, 100, 10);
-            Officer activeAdmiral = new Officer
-            {
-                InstanceID = "active-admiral",
-                OwnerInstanceID = "empire",
-                CurrentRank = OfficerRank.Admiral,
-            };
-            activeAdmiral.SetBaseRating(SkillRating.Leadership, 30);
-            Officer killedAdmiral = new Officer
-            {
-                InstanceID = "killed-admiral",
-                OwnerInstanceID = "empire",
-                CurrentRank = OfficerRank.Admiral,
-                IsKilled = true,
-            };
-            killedAdmiral.SetBaseRating(SkillRating.Leadership, 100);
-            Officer excludedAdmiral = new Officer
-            {
-                InstanceID = "excluded-admiral",
-                OwnerInstanceID = "empire",
-                CurrentRank = OfficerRank.Admiral,
-            };
-            excludedAdmiral.SetBaseRating(SkillRating.Leadership, 90);
-            Officer activeCommander = new Officer
-            {
-                InstanceID = "active-commander",
-                OwnerInstanceID = "empire",
-                CurrentRank = OfficerRank.Commander,
-            };
-            activeCommander.SetBaseRating(SkillRating.Combat, 40);
-            Officer retiredCommander = new Officer
-            {
-                InstanceID = "retired-commander",
-                OwnerInstanceID = "empire",
-                CurrentRank = OfficerRank.Commander,
-                IsRetired = true,
-            };
-            retiredCommander.SetBaseRating(SkillRating.Combat, 100);
-            CapitalShip participatingShip = participating.GetChildren<CapitalShip>().Single();
-            game.AttachNode(activeAdmiral, participatingShip);
-            game.AttachNode(killedAdmiral, participatingShip);
-            game.AttachNode(activeCommander, participatingShip);
-            game.AttachNode(excludedAdmiral, excluded.GetChildren<CapitalShip>().Single());
-            game.AttachNode(retiredCommander, planet);
-
-            SpaceCombatCommandModifiers modifiers = SpaceCombatCommands.GetCommandModifiers(
-                new[] { participating },
-                planet,
-                "empire"
-            );
-
-            Assert.AreEqual(30, modifiers.AdmiralLeadership);
-            Assert.AreEqual(40, modifiers.CommanderCombat);
-        }
-
         [Test]
         public void Resolve_SystemCommander_IncludesSelectedOfficerInCombatReport()
         {
@@ -1103,7 +896,7 @@ namespace Rebellion.Tests.Gameplay
                 game
             );
             if (commands.HasPendingDecision)
-                results = commands.ResolvePending(autoResolve: true);
+                results = commands.AutoResolvePending();
             SpaceCombatResult result = GetCombatResult(results);
 
             if (waitsForStalemate)
@@ -1175,7 +968,7 @@ namespace Rebellion.Tests.Gameplay
                 game
             );
             if (commands.HasPendingDecision)
-                results = commands.ResolvePending(autoResolve: true);
+                results = commands.AutoResolvePending();
             SpaceCombatResult result = GetCombatResult(results);
             SpaceCombatResult.SideOutcome outcome =
                 result.AttackerOwnerInstanceID == owner
@@ -2202,7 +1995,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsTrue(manager.HasPendingDecision);
             Assert.IsEmpty(new SpaceCombatTickProcessor(manager).ProcessTick(game));
 
-            List<GameResult> resolvedResults = manager.ResolvePending(autoResolve: true);
+            List<GameResult> resolvedResults = manager.AutoResolvePending();
 
             Assert.IsFalse(manager.HasPendingDecision);
             Assert.IsNotEmpty(resolvedResults);
@@ -2337,7 +2130,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ResolvePending_MultipleColocatedFleets_IncludesEveryFleet()
+        public void AutoResolvePending_MultipleColocatedFleets_IncludesEveryFleet()
         {
             GameRoot game = TestGame.Create(TestConfig.Create());
             game.GetFactions().Add(new Faction { InstanceID = "empire" });
@@ -2372,7 +2165,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsTrue(fleets.All(fleet => fleet.IsInCombat));
 
             SpaceCombatResult result = manager
-                .ResolvePending(autoResolve: true)
+                .AutoResolvePending()
                 .OfType<SpaceCombatResult>()
                 .Single();
 
@@ -2388,7 +2181,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ResolvePending_MultipleColocatedFleets_DestroysEveryLosingFleetAndReportsEveryShip()
+        public void AutoResolvePending_MultipleColocatedFleets_DestroysEveryLosingFleetAndReportsEveryShip()
         {
             GameRoot game = TestGame.Create(TestConfig.Create());
             game.GetFactions().Add(new Faction { InstanceID = "empire" });
@@ -2416,7 +2209,7 @@ namespace Rebellion.Tests.Gameplay
 
             new SpaceCombatTickProcessor(manager).ProcessTick(game);
             SpaceCombatResult result = manager
-                .ResolvePending(autoResolve: true)
+                .AutoResolvePending()
                 .OfType<SpaceCombatResult>()
                 .Single();
 
@@ -2451,7 +2244,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ResolvePending_MultipleColocatedFleets_ExcludesInTransitSiblingFleet()
+        public void AutoResolvePending_MultipleColocatedFleets_ExcludesInTransitSiblingFleet()
         {
             GameRoot game = TestGame.Create(TestConfig.Create());
             game.GetFactions().Add(new Faction { InstanceID = "empire" });
@@ -2479,7 +2272,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsFalse(inTransitFleet.IsInCombat);
             Assert.IsTrue(opposingFleet.IsInCombat);
             SpaceCombatResult result = manager
-                .ResolvePending(autoResolve: true)
+                .AutoResolvePending()
                 .OfType<SpaceCombatResult>()
                 .Single();
             HashSet<string> participatingShipIds = result
@@ -2492,7 +2285,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ResolvePending_PlanetaryStarfighters_ParticipateInCombat()
+        public void AutoResolvePending_PlanetaryStarfighters_ParticipateInCombat()
         {
             GameRoot game = CreateGame();
             game.SetFactionController("empire", "player1", PlayerControllerType.Human);
@@ -2522,7 +2315,7 @@ namespace Rebellion.Tests.Gameplay
 
             new SpaceCombatTickProcessor(manager).ProcessTick(game);
             SpaceCombatResult result = manager
-                .ResolvePending(autoResolve: true)
+                .AutoResolvePending()
                 .OfType<SpaceCombatResult>()
                 .Single();
 
@@ -2533,7 +2326,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ResolvePending_PlanetaryHyperdriveFightersReachWithdrawalThreshold_WithdrawsFighters()
+        public void AutoResolvePending_PlanetaryHyperdriveFightersReachWithdrawalThreshold_WithdrawsFighters()
         {
             GameRoot game = CreateAutomaticCombatGame();
             game.Random = new SequenceRNG();
@@ -2574,7 +2367,7 @@ namespace Rebellion.Tests.Gameplay
 
             new SpaceCombatTickProcessor(manager).ProcessTick(game);
             SpaceCombatResult result = manager
-                .ResolvePending(autoResolve: true)
+                .AutoResolvePending()
                 .OfType<SpaceCombatResult>()
                 .Single();
             SpaceCombatResult.SideOutcome allianceOutcome =
@@ -2590,7 +2383,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ResolvePending_PlanetaryNonHyperdriveFightersReachWithdrawalThreshold_DestroysFighters()
+        public void AutoResolvePending_PlanetaryNonHyperdriveFightersReachWithdrawalThreshold_DestroysFighters()
         {
             GameRoot game = CreateAutomaticCombatGame();
             game.Random = new MaximumRNG();
@@ -2626,7 +2419,7 @@ namespace Rebellion.Tests.Gameplay
 
             new SpaceCombatTickProcessor(manager).ProcessTick(game);
             SpaceCombatResult result = manager
-                .ResolvePending(autoResolve: true)
+                .AutoResolvePending()
                 .OfType<SpaceCombatResult>()
                 .Single();
             SpaceCombatResult.SideOutcome allianceOutcome =
@@ -2639,7 +2432,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ResolvePending_FleetAndPlanetaryNonHyperdriveFightersWithdraw_DestroysStrandedFighters()
+        public void AutoResolvePending_FleetAndPlanetaryNonHyperdriveFightersWithdraw_DestroysStrandedFighters()
         {
             GameRoot game = CreateAutomaticCombatGame();
             game.Config.Combat.SpaceCombat.AutoResolveRetreatStrengthRatio = 0.75;
@@ -2704,7 +2497,7 @@ namespace Rebellion.Tests.Gameplay
 
             new SpaceCombatTickProcessor(manager).ProcessTick(game);
             SpaceCombatResult result = manager
-                .ResolvePending(autoResolve: true)
+                .AutoResolvePending()
                 .OfType<SpaceCombatResult>()
                 .Single();
             SpaceCombatResult.SideOutcome allianceOutcome =
@@ -2719,7 +2512,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ResolvePending_OneFleetWithoutHyperdrive_WithdrawsCapableFleetAndDestroysTrappedFleetTogether()
+        public void AutoResolvePending_OneFleetWithoutHyperdrive_WithdrawsCapableFleetAndDestroysTrappedFleetTogether()
         {
             GameRoot game = CreateAutomaticCombatGame();
             game.Config.Combat.SpaceCombat.AutoResolveRetreatStrengthRatio = 0.75;
@@ -2770,7 +2563,7 @@ namespace Rebellion.Tests.Gameplay
 
             new SpaceCombatTickProcessor(manager).ProcessTick(game);
             SpaceCombatResult result = manager
-                .ResolvePending(autoResolve: true)
+                .AutoResolvePending()
                 .OfType<SpaceCombatResult>()
                 .Single();
             SpaceCombatResult.SideOutcome allianceOutcome =
@@ -2787,7 +2580,9 @@ namespace Rebellion.Tests.Gameplay
 
         [TestCase(0)]
         [TestCase(60)]
-        public void ResolvePending_WithdrawingFleetCarriesFighter_PreservesFighter(int hyperdrive)
+        public void AutoResolvePending_WithdrawingFleetCarriesFighter_PreservesFighter(
+            int hyperdrive
+        )
         {
             GameRoot game = CreateAutomaticCombatGame();
             game.Config.Combat.SpaceCombat.AutoResolveRetreatStrengthRatio = 0.75;
@@ -2854,7 +2649,7 @@ namespace Rebellion.Tests.Gameplay
 
             new SpaceCombatTickProcessor(manager).ProcessTick(game);
             SpaceCombatResult result = manager
-                .ResolvePending(autoResolve: true)
+                .AutoResolvePending()
                 .OfType<SpaceCombatResult>()
                 .Single();
             SpaceCombatResult.SideOutcome allianceOutcome =
@@ -2873,7 +2668,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ResolvePending_CarrierDestroyedWithRecoveryCapacity_ReparentsFighterAndWithdrawsFleet()
+        public void AutoResolvePending_CarrierDestroyedWithRecoveryCapacity_ReparentsFighterAndWithdrawsFleet()
         {
             (
                 GameRoot game,
@@ -2907,7 +2702,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ResolvePending_CarrierBayFreedByDestroyedFighter_RecoversWithdrawnFighter()
+        public void AutoResolvePending_CarrierBayFreedByDestroyedFighter_RecoversWithdrawnFighter()
         {
             (
                 GameRoot game,
@@ -2942,7 +2737,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ResolvePending_DestroyedSlowShip_CalculatesWithdrawalFromSurvivingShips()
+        public void AutoResolvePending_DestroyedSlowShip_CalculatesWithdrawalFromSurvivingShips()
         {
             (GameRoot game, Fleet retreatingFleet, CapitalShip destroyedShip, _, _, _, _, _) =
                 ResolveCarrierDestructionWithdrawal(
@@ -2957,7 +2752,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ResolvePending_CarrierInOtherFleetHasRecoveryCapacity_ReparentsFighter()
+        public void AutoResolvePending_CarrierInOtherFleetHasRecoveryCapacity_ReparentsFighter()
         {
             (
                 GameRoot game,
@@ -2989,7 +2784,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ResolvePending_CarrierDestroyedWithoutRecoveryCapacity_DeletesStrandedFighter()
+        public void AutoResolvePending_CarrierDestroyedWithoutRecoveryCapacity_DeletesStrandedFighter()
         {
             (
                 GameRoot game,
@@ -3022,7 +2817,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ResolvePending_CarrierDestroyedWithPartiallyOccupiedRecoveryCapacity_PreservesOnlyAvailableFighters()
+        public void AutoResolvePending_CarrierDestroyedWithPartiallyOccupiedRecoveryCapacity_PreservesOnlyAvailableFighters()
         {
             (
                 GameRoot game,
@@ -3056,7 +2851,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ResolvePending_InTransitFighterOccupiesRecoveryCarrier_RecordsStrandedFighterLoss()
+        public void AutoResolvePending_InTransitFighterOccupiesRecoveryCarrier_RecordsStrandedFighterLoss()
         {
             (
                 GameRoot game,
@@ -3088,7 +2883,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ResolvePending_CarrierDestroyedWithLimitedCapacity_PrioritizesNonHyperdriveFighter()
+        public void AutoResolvePending_CarrierDestroyedWithLimitedCapacity_PrioritizesNonHyperdriveFighter()
         {
             (
                 GameRoot game,
@@ -3120,7 +2915,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ResolvePending_HyperdriveFighterOccupiesRecoveryCarrier_EvacuatesHyperdriveFighterAndRecoversNonHyperdriveFighter()
+        public void AutoResolvePending_HyperdriveFighterOccupiesRecoveryCarrier_EvacuatesHyperdriveFighterAndRecoversNonHyperdriveFighter()
         {
             (
                 GameRoot game,
@@ -3154,7 +2949,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ResolvePending_AutomaticWithdrawalFleetWithoutHyperdrive_DestroysFleet()
+        public void AutoResolvePending_AutomaticWithdrawalFleetWithoutHyperdrive_DestroysFleet()
         {
             GameRoot game = CreateAutomaticCombatGame();
             game.Config.Combat.SpaceCombat.AutoResolveRetreatStrengthRatio = 0.33;
@@ -3190,7 +2985,7 @@ namespace Rebellion.Tests.Gameplay
 
             new SpaceCombatTickProcessor(manager).ProcessTick(game);
             SpaceCombatResult result = manager
-                .ResolvePending(autoResolve: true)
+                .AutoResolvePending()
                 .OfType<SpaceCombatResult>()
                 .Single();
             SpaceCombatResult.SideOutcome retreatingOutcome =
@@ -3204,7 +2999,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ResolvePending_AutomaticWithdrawalWithOneRemoteCarrierBay_WithdrawsOnlyReservedFighter()
+        public void AutoResolvePending_AutomaticWithdrawalWithOneRemoteCarrierBay_WithdrawsOnlyReservedFighter()
         {
             GameRoot game = CreateAutomaticCombatGame();
             game.Config.Combat.SpaceCombat.AutoResolveRetreatStrengthRatio = 1.01;
@@ -3262,7 +3057,7 @@ namespace Rebellion.Tests.Gameplay
 
             new SpaceCombatTickProcessor(manager).ProcessTick(game);
             SpaceCombatResult result = manager
-                .ResolvePending(autoResolve: true)
+                .AutoResolvePending()
                 .OfType<SpaceCombatResult>()
                 .Single();
 
@@ -3283,7 +3078,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ResolvePending_CapitalShipAgainstPlanetaryFighter_DestroysFighter()
+        public void AutoResolvePending_CapitalShipAgainstPlanetaryFighter_DestroysFighter()
         {
             GameRoot game = CreateAutomaticCombatGame();
             game.Config.Combat.SpaceCombat.LaserCannonCapitalDamageMultiplier = 1;
@@ -3321,7 +3116,7 @@ namespace Rebellion.Tests.Gameplay
 
             new SpaceCombatTickProcessor(manager).ProcessTick(game);
             SpaceCombatResult result = manager
-                .ResolvePending(autoResolve: true)
+                .AutoResolvePending()
                 .OfType<SpaceCombatResult>()
                 .Single();
 
@@ -3920,7 +3715,7 @@ namespace Rebellion.Tests.Gameplay
             CreateFleet(game, "opponent", "alliance", combatPlanet, 1, 1000, 100);
             SpaceCombatCommands manager = MakeSpaceCombat(game);
 
-            Assert.IsFalse(MovementQueries.CanStartTravel(fleet, empireHome));
+            Assert.IsFalse(MovementRules.CanStartTravel(fleet, empireHome));
             new SpaceCombatTickProcessor(manager).ProcessTick(game);
             List<GameResult> results = manager.ResolvePendingRetreat("empire");
 
@@ -4437,11 +4232,11 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ResolvePending_NoPendingEncounter_ThrowsInvalidOperationException()
+        public void AutoResolvePending_NoPendingEncounter_ThrowsInvalidOperationException()
         {
             SpaceCombatCommands commands = MakeSpaceCombat(CreateGame());
 
-            Assert.Throws<InvalidOperationException>(() => commands.ResolvePending(true));
+            Assert.Throws<InvalidOperationException>(() => commands.AutoResolvePending());
         }
 
         [Test]
@@ -4455,12 +4250,12 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ResolvePending_ResolverThrows_RetainsPendingDecision()
+        public void AutoResolvePending_ResolverThrows_RetainsPendingDecision()
         {
             (GameRoot game, SpaceCombatCommands commands, Fleet empireFleet, Fleet allianceFleet) =
                 CreatePendingEncounter(failResolution: true);
 
-            Assert.Throws<InvalidOperationException>(() => commands.ResolvePending(true));
+            Assert.Throws<InvalidOperationException>(() => commands.AutoResolvePending());
 
             Assert.IsTrue(commands.HasPendingDecision);
             Assert.IsFalse(empireFleet.IsInCombat);
@@ -4482,21 +4277,6 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsTrue(allianceFleet.IsInCombat);
             Assert.IsNull(empireFleet.Movement);
             Assert.IsNull(allianceFleet.Movement);
-        }
-
-        [Test]
-        public void ResolvePending_ManualResolutionWithoutSession_PreservesPendingEncounter()
-        {
-            (_, SpaceCombatCommands commands, Fleet empireFleet, Fleet allianceFleet) =
-                CreatePendingEncounter(failResolution: true);
-
-            Assert.Throws<InvalidOperationException>(() => commands.ResolvePending(false));
-
-            Assert.IsTrue(commands.HasPendingDecision);
-            Assert.IsTrue(empireFleet.IsInCombat);
-            Assert.IsTrue(allianceFleet.IsInCombat);
-            Assert.AreEqual(100, empireFleet.GetChildren<CapitalShip>()[0].CurrentHullStrength);
-            Assert.AreEqual(100, allianceFleet.GetChildren<CapitalShip>()[0].CurrentHullStrength);
         }
 
         [TestCase(1)]
@@ -6898,7 +6678,6 @@ namespace Rebellion.Tests.Gameplay
             MovementCommands movement = new(
                 game,
                 new FogOfWarCommands(game),
-                new FleetCommands(game),
                 new FogOfWarQueries(game),
                 movementQueries
             );
@@ -6993,7 +6772,7 @@ namespace Rebellion.Tests.Gameplay
         {
             Planet planet =
                 attacker.GetParentOfType<Planet>() ?? defender.GetParentOfType<Planet>();
-            results = manager.Resolve(
+            results = manager.ResolveAutomaticFleetEncounter(
                 new SpaceCombatDecision
                 {
                     AttackerFleetInstanceIDs = new List<string> { attacker.InstanceID },
@@ -7001,8 +6780,7 @@ namespace Rebellion.Tests.Gameplay
                     AttackerOwnerInstanceID = attacker.OwnerInstanceID,
                     DefenderOwnerInstanceID = defender.OwnerInstanceID,
                     PlanetInstanceID = planet?.InstanceID,
-                },
-                true
+                }
             );
             return results.Count > 0;
         }
@@ -7021,7 +6799,6 @@ namespace Rebellion.Tests.Gameplay
             MovementCommands movement = new MovementCommands(
                 game,
                 new FogOfWarCommands(game),
-                new FleetCommands(game),
                 new FogOfWarQueries(game),
                 new MovementQueries(game)
             );
@@ -7308,7 +7085,7 @@ namespace Rebellion.Tests.Gameplay
             SpaceCombatCommands manager = MakeSpaceCombat(game);
 
             new SpaceCombatTickProcessor(manager).ProcessTick(game);
-            List<GameResult> results = manager.ResolvePending(autoResolve: true);
+            List<GameResult> results = manager.AutoResolvePending();
             PublishMovementReactions(game, results);
             SpaceCombatResult result = results.OfType<SpaceCombatResult>().Single();
 
@@ -7794,7 +7571,7 @@ namespace Rebellion.Tests.Gameplay
             List<GameResult> results;
             if (scenario == "auto")
             {
-                results = commands.ResolvePending(autoResolve: true);
+                results = commands.AutoResolvePending();
             }
             else
             {

@@ -597,7 +597,7 @@ internal sealed class StrategyStatusInfoBuilder
         info.Rows.Add(
             new StrategyStatusRow(
                 "Hyperdrive Rating:",
-                MovementQueries.CanTravelBetweenPlanets(fleet) ? "Yes" : "No"
+                MovementRules.CanTravelBetweenPlanets(fleet) ? "Yes" : "No"
             )
         );
         return info;

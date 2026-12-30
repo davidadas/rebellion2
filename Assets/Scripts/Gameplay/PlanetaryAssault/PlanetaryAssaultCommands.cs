@@ -15,7 +15,7 @@ namespace Rebellion.Gameplay
     /// <summary>
     /// Coordinates planetary-assault commands and applies their resolved outcomes.
     /// </summary>
-    public class PlanetaryAssaultCommands
+    public class PlanetaryAssaultCommands : IImmediateResultSource
     {
         private readonly GameRoot _game;
         private readonly PlanetaryControlCommands _ownership;
@@ -52,12 +52,30 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="attackingFleets">The attacking fleets.</param>
         /// <param name="targetPlanet">The assault target planet.</param>
-        /// <returns>The assault result, or null when the assault cannot execute.</returns>
-        public PlanetaryAssaultResult TryExecute(
+        /// <param name="result">The completed combat result, or null when the order was rejected.</param>
+        /// <returns>True when combat was resolved, regardless of the attacker's success.</returns>
+        public bool TryAssaultPlanet(
             IReadOnlyList<Fleet> attackingFleets,
-            Planet targetPlanet
+            Planet targetPlanet,
+            out PlanetaryAssaultResult result
+        ) => TryLand(attackingFleets, targetPlanet, null, out result);
+
+        /// <summary>
+        /// Executes a validated planetary-assault command and publishes its results.
+        /// </summary>
+        /// <param name="attackingFleets">The attacking fleets.</param>
+        /// <param name="targetPlanet">The assault target planet.</param>
+        /// <param name="losses">External regiment casualties, or null to simulate combat.</param>
+        /// <param name="result">The completed combat result, or null when the order was rejected.</param>
+        /// <returns>True when combat was resolved, regardless of the attacker's success.</returns>
+        private bool TryLand(
+            IReadOnlyList<Fleet> attackingFleets,
+            Planet targetPlanet,
+            (IReadOnlyList<string> Attackers, IReadOnlyList<string> Defenders)? losses,
+            out PlanetaryAssaultResult result
         )
         {
+            result = null;
             List<Fleet> requestedFleets =
                 attackingFleets?.Where(fleet => fleet != null).ToList() ?? new List<Fleet>();
             if (
@@ -66,18 +84,35 @@ namespace Rebellion.Gameplay
                     targetPlanet,
                     out List<Fleet> fleets,
                     out Planet liveTarget
-                ) || !_queries.CanExecute(fleets, liveTarget)
+                )
             )
-                return null;
+                return false;
 
-            PlanetaryAssaultResult result = Execute(fleets, liveTarget);
+            PlanetaryAssaultResult resolved = null;
+            if (losses.HasValue)
+            {
+                resolved = _resolver.ResolveCasualties(
+                    fleets,
+                    liveTarget,
+                    losses.Value.Attackers,
+                    losses.Value.Defenders
+                );
+                if (resolved == null)
+                    return false;
+            }
+            result = ExecuteLanding(
+                fleets,
+                liveTarget,
+                CaptureForces(fleets, liveTarget),
+                resolved
+            );
             List<GameResult> results = new List<GameResult> { result };
             results.AddRange(result.Events);
             if (result.OwnershipChange != null)
                 results.Add(result.OwnershipChange);
 
             ResultsProduced?.Invoke(results);
-            return result;
+            return true;
         }
 
         /// <summary>
@@ -86,17 +121,20 @@ namespace Rebellion.Gameplay
         /// <param name="attackingFleets">The attacking fleet snapshots.</param>
         /// <param name="targetPlanet">The visible target planet snapshot.</param>
         /// <param name="perspectiveOwnerInstanceId">The faction receiving the report.</param>
+        /// <param name="losses">External regiment casualties, or null to simulate combat.</param>
         /// <returns>The faction-visible report, or null when the assault cannot execute.</returns>
-        public CombatReport TryExecuteReport(
+        internal CombatReport AssaultPlanetWithReport(
             IReadOnlyList<Fleet> attackingFleets,
             Planet targetPlanet,
-            string perspectiveOwnerInstanceId
+            string perspectiveOwnerInstanceId,
+            (IReadOnlyList<string> Attackers, IReadOnlyList<string> Defenders)? losses = null
         )
         {
             HashSet<string> visibleUnitIds = CombatReport.CaptureVisibleUnitInstanceIDs(
                 (attackingFleets ?? Array.Empty<Fleet>()).Cast<ISceneNode>().Append(targetPlanet)
             );
-            PlanetaryAssaultResult result = TryExecute(attackingFleets, targetPlanet);
+            if (!TryLand(attackingFleets, targetPlanet, losses, out PlanetaryAssaultResult result))
+                return null;
             return result?.AttackerOwnerInstanceID == perspectiveOwnerInstanceId
                 ? CombatReport.CaptureVisible(result, perspectiveOwnerInstanceId, visibleUnitIds)
                 : null;
@@ -110,15 +148,39 @@ namespace Rebellion.Gameplay
         /// <returns>The assault outcome and applied game-state changes.</returns>
         internal PlanetaryAssaultResult Execute(List<Fleet> attackingFleets, Planet defendingPlanet)
         {
+            if (!_queries.CanAssault(attackingFleets, defendingPlanet))
+                return new PlanetaryAssaultResult
+                {
+                    Planet = defendingPlanet,
+                    Tick = _game.CurrentTick,
+                };
+
+            PlanetaryAssaultResult result = CaptureForces(attackingFleets, defendingPlanet);
+            if (!_queries.CanLand(attackingFleets, defendingPlanet, out bool blockedByShields))
+            {
+                result.BlockedByShields = blockedByShields;
+                return result;
+            }
+
+            return ExecuteLanding(attackingFleets, defendingPlanet, result);
+        }
+
+        /// <summary>
+        /// Captures the initial forces for an assault report before combat changes them.
+        /// </summary>
+        /// <param name="attackingFleets">The live fleets in orbit.</param>
+        /// <param name="defendingPlanet">The planet under attack.</param>
+        /// <returns>The pre-combat record.</returns>
+        private PlanetaryAssaultResult CaptureForces(
+            List<Fleet> attackingFleets,
+            Planet defendingPlanet
+        )
+        {
             PlanetaryAssaultResult result = new PlanetaryAssaultResult
             {
                 Planet = defendingPlanet,
                 Tick = _game.CurrentTick,
             };
-
-            if (!PlanetaryAssaultQueries.CanAssault(_game, attackingFleets, defendingPlanet))
-                return result;
-
             string attackerId = attackingFleets[0].GetOwnerInstanceID();
             string defenderId = defendingPlanet.GetOwnerInstanceID();
             result.AttackingFaction = _game.GetFactionByOwnerInstanceID(attackerId);
@@ -130,27 +192,29 @@ namespace Rebellion.Gameplay
                 CombatUnitSnapshot.CapturePlanetUnits(defendingPlanet, defenderId)
             );
 
-            if (
-                PlanetaryAssaultResolver.IsBlockedByShields(
-                    defendingPlanet,
-                    _game.Config.Combat.PlanetaryAssault.ShieldGeneratorLimit
-                )
-            )
-            {
-                result.BlockedByShields = true;
-                return result;
-            }
+            return result;
+        }
 
-            if (!PlanetaryAssaultResolver.HasReadyAttackers(attackingFleets))
-                return result;
-
+        /// <summary>
+        /// Resolves an admitted landing and applies its results once for either command source.
+        /// </summary>
+        /// <param name="attackingFleets">The live fleets in orbit.</param>
+        /// <param name="defendingPlanet">The planet under attack.</param>
+        /// <param name="result">The pre-combat record.</param>
+        /// <param name="supplied">Validated landing outcome, or null for normal combat.</param>
+        /// <returns>The completed assault.</returns>
+        private PlanetaryAssaultResult ExecuteLanding(
+            List<Fleet> attackingFleets,
+            Planet defendingPlanet,
+            PlanetaryAssaultResult result,
+            PlanetaryAssaultResult supplied = null
+        )
+        {
             SetAssaultCombatState(attackingFleets, defendingPlanet, true);
             try
             {
-                PlanetaryAssaultResult resolvedResult = _resolver.Resolve(
-                    attackingFleets,
-                    defendingPlanet
-                );
+                PlanetaryAssaultResult resolvedResult =
+                    supplied ?? _resolver.Resolve(attackingFleets, defendingPlanet);
                 resolvedResult.Planet = result.Planet;
                 resolvedResult.Tick = result.Tick;
                 resolvedResult.AttackingFaction = result.AttackingFaction;
@@ -204,7 +268,7 @@ namespace Rebellion.Gameplay
             if (!result.Success)
                 return;
 
-            result.OwnershipChange = _ownership.TransferPlanet(
+            result.OwnershipChange = _ownership.ApplyPlanetTransfer(
                 planet,
                 attacker,
                 PlanetOwnershipChangeReason.Assault

@@ -319,7 +319,6 @@ namespace Rebellion.Tests.Gameplay
             game.AttachNode(allianceOfficer, alliancePlanet);
             game.AttachNode(empireOfficer, planet);
 
-            PersonnelCommands commands = new PersonnelCommands(game, new PersonnelQueries(game));
             return new BattleScene
             {
                 Game = game,
@@ -328,7 +327,7 @@ namespace Rebellion.Tests.Gameplay
                 Planet = planet,
                 AllianceOfficer = allianceOfficer,
                 EmpireOfficer = empireOfficer,
-                Observer = new OfficerLoyaltyObserver(game, commands),
+                Observer = new OfficerLoyaltyObserver(game),
             };
         }
 

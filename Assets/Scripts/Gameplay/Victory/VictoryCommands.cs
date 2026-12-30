@@ -1,28 +1,55 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Rebellion.Game;
 using Rebellion.Game.Factions;
-using VictoryResult = Rebellion.Game.Results.VictoryResult;
+using Rebellion.Game.Results;
 
 namespace Rebellion.Gameplay
 {
     /// <summary>
     /// Evaluates and records victory conditions.
     /// </summary>
-    public class VictoryCommands
+    public class VictoryCommands : IImmediateResultSource
     {
         private readonly GameRoot _game;
-        private bool _victoryDeclared;
+        private readonly VictoryQueries _queries;
 
-        internal bool IsDeclared => _victoryDeclared;
+        /// <summary>
+        /// Raised once for each completed immediate operation that produced results.
+        /// </summary>
+        public event Action<IReadOnlyList<GameResult>> ResultsProduced;
+
+        /// <summary>
+        /// Whether this campaign has already recorded a winner.
+        /// </summary>
+        public bool IsDeclared { get; private set; }
 
         /// <summary>
         /// Creates victory operations for one game.
         /// </summary>
         /// <param name="game">The game instance.</param>
-        public VictoryCommands(GameRoot game)
+        /// <param name="queries">The campaign's victory criteria.</param>
+        public VictoryCommands(GameRoot game, VictoryQueries queries = null)
         {
             _game = game;
+            _queries = queries ?? new VictoryQueries(game);
+        }
+
+        /// <summary>
+        /// Declares victory if the candidate meets the campaign objectives against every opponent.
+        /// </summary>
+        /// <param name="candidate">The faction claiming victory.</param>
+        /// <returns>True only for the first successful declaration.</returns>
+        public bool TryDeclareVictory(Faction candidate)
+        {
+            if (IsDeclared || !_queries.HasDefeatedEveryOpponent(candidate))
+                return false;
+            VictoryResult victory = TryRecordVictory(candidate);
+            if (victory == null)
+                return false;
+            ResultsProduced?.Invoke(new[] { victory });
+            return true;
         }
 
         /// <summary>
@@ -30,9 +57,9 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="winner">The faction that won the game.</param>
         /// <returns>The declared outcome, or null when the request is invalid or already settled.</returns>
-        public VictoryResult TryDeclareVictory(Faction winner)
+        internal VictoryResult TryRecordVictory(Faction winner)
         {
-            Faction liveWinner = ResolveFaction(winner);
+            Faction liveWinner = _queries.GetFaction(winner?.InstanceID);
             if (liveWinner == null)
                 return null;
 
@@ -57,10 +84,10 @@ namespace Rebellion.Gameplay
             IReadOnlyCollection<Faction> defeatedFactions
         )
         {
-            if (_victoryDeclared)
+            if (IsDeclared)
                 return null;
 
-            _victoryDeclared = true;
+            IsDeclared = true;
             return new VictoryResult
             {
                 Winner = winner,
@@ -68,20 +95,6 @@ namespace Rebellion.Gameplay
                 GameMode = _game.Summary.VictoryCondition,
                 Tick = _game.CurrentTick,
             };
-        }
-
-        /// <summary>
-        /// Resolves a faction argument to the faction registered with the active game.
-        /// </summary>
-        /// <param name="faction">The faction or snapshot to resolve.</param>
-        /// <returns>The registered faction, or null when it cannot be resolved.</returns>
-        private Faction ResolveFaction(Faction faction)
-        {
-            return string.IsNullOrEmpty(faction?.InstanceID)
-                ? null
-                : _game
-                    .GetFactions()
-                    .FirstOrDefault(candidate => candidate.InstanceID == faction.InstanceID);
         }
     }
 }

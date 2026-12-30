@@ -1,10 +1,14 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
 using System.Text.RegularExpressions;
 using ArchUnitNET.Fluent;
 using ArchUnitNET.Loader;
 using ArchUnitNET.NUnit;
 using NUnit.Framework;
 using Rebellion.Game;
+using Rebellion.Game.Results;
 using Rebellion.Multiplayer;
 using Rebellion.Multiplayer.Tactical;
 using Rebellion.Tactical.Rendering;
@@ -27,6 +31,116 @@ namespace Rebellion.Architecture.Tests
         public void GameplayRuntime_Dependencies_ExcludePresentationTransportAndUnqualifiedServices()
         {
             CreateGameplayRule(_runtimePattern).Check(_architecture);
+        }
+
+        [Test]
+        public void GameplayQueries_Dependencies_ExcludeCommandsAndSimulationEffects()
+        {
+            Types()
+                .That()
+                .HaveFullNameMatching(
+                    @"^Rebellion\.Gameplay\.(?:.*Queries|GarrisonRules|MovementRules|MovementTravelTime|MovementDestinations|SpaceCombatLeadership|MissionDetection|MissionEncounterCalculator|PersonnelMovementEncounterCalculator)$"
+                )
+                .Should()
+                .NotDependOnAny(
+                    Types()
+                        .That()
+                        .HaveFullNameMatching(
+                            @"^Rebellion\.(?:Gameplay\.(?:.*Commands|.*TickProcessor|.*Observer|GameResultBus|GameResultPipeline)|Util\.Random\.IRandomNumberProvider)$"
+                        )
+                )
+                .Check(_architecture);
+        }
+
+        [Test]
+        public void GameplayCommands_Dependencies_ExcludeObserverAndTickLifecycles()
+        {
+            Types()
+                .That()
+                .HaveFullNameMatching(
+                    @"^Rebellion\.Gameplay\.(?:.*Commands|MissionEncounterResolver|MissionParticipants|MissionTravel|MissionCasualties|UprisingLifecycle|UprisingResolver|UprisingIncidents|UprisingTimers|GarrisonWarnings|MovementTransit|MovementArrivals|MovementEvacuation|MissionMovement|SpaceCombatEncounterResolver|SpaceCombatFighterRecovery|SpaceCombatLossApplier|SpaceCombatResultApplier|TacticalCombatResultImporter|TacticalCombatResultBinder|Scripting\.Scripted.*Actions)$"
+                )
+                .Should()
+                .NotDependOnAny(
+                    Types()
+                        .That()
+                        .HaveFullNameMatching(
+                            @"^Rebellion\.Gameplay\.(?:IResultObserver|ITickProcessor)$"
+                        )
+                )
+                .Check(_architecture);
+        }
+
+        [Test]
+        public void CampaignCommands_PublicOperations_AreUnambiguousByName()
+        {
+            const BindingFlags flags =
+                BindingFlags.DeclaredOnly
+                | BindingFlags.Instance
+                | BindingFlags.Static
+                | BindingFlags.Public
+                | BindingFlags.NonPublic;
+            var commandTypes = Assembly
+                .Load("Rebellion.Gameplay")
+                .GetExportedTypes()
+                .Where(type =>
+                    type.IsClass && type.Name.EndsWith("Commands", StringComparison.Ordinal)
+                );
+            foreach (System.Type type in commandTypes)
+            {
+                var operations = type.GetMethods(flags)
+                    .Where(method => !method.IsSpecialName)
+                    .GroupBy(method => method.Name)
+                    .Where(group => group.Any(method => method.IsPublic));
+                foreach (var operation in operations)
+                {
+                    Assert.That(
+                        operation.Count(),
+                        Is.EqualTo(1),
+                        type.FullName + "." + operation.Key
+                    );
+                }
+            }
+        }
+
+        [Test]
+        public void CampaignCommands_PublicMethods_OfferOperationsWithoutUnpublishedBatches()
+        {
+            var commands = Assembly
+                .Load("Rebellion.Gameplay")
+                .GetExportedTypes()
+                .Where(type =>
+                    type.IsClass && type.Name.EndsWith("Commands", StringComparison.Ordinal)
+                )
+                .ToList();
+            Assert.That(commands, Is.Not.Empty);
+
+            foreach (var command in commands)
+            {
+                var operations = command
+                    .GetMethods(
+                        BindingFlags.Public
+                            | BindingFlags.Instance
+                            | BindingFlags.Static
+                            | BindingFlags.DeclaredOnly
+                    )
+                    .Where(method => !method.IsSpecialName)
+                    .ToArray();
+
+                Assert.That(operations, Is.Not.Empty, command.FullName);
+                var exposed = operations
+                    .Where(method =>
+                        method
+                            .GetParameters()
+                            .Select(parameter => parameter.ParameterType)
+                            .Select(type => type.IsByRef ? type.GetElementType() : type)
+                            .Append(method.ReturnType)
+                            .Any(typeof(IEnumerable<GameResult>).IsAssignableFrom)
+                    )
+                    .Select(method => method.Name);
+
+                Assert.That(exposed, Is.Empty, command.FullName);
+            }
         }
 
         [TestCase(typeof(OptionsMenuController))]

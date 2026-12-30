@@ -56,7 +56,7 @@ namespace Rebellion.AI.Proposals
         public override void Execute(AITurnContext context)
         {
             if (CanExecute(context))
-                context.Missions.AbortMission(Mission.InstanceID);
+                context.Missions.TryAbortMission(Mission.InstanceID);
         }
 
         /// <summary>

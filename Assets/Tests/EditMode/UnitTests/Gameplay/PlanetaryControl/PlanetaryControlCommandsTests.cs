@@ -77,7 +77,6 @@ namespace Rebellion.Tests.Gameplay
             _movementSystem = new MovementCommands(
                 _game,
                 new FogOfWarCommands(_game),
-                new FleetCommands(_game),
                 new FogOfWarQueries(_game),
                 new MovementQueries(_game)
             );
@@ -89,14 +88,93 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ChangeOwnership_UnitTransfer_PreservesParentAndUpdatesOwner()
+        public void TryTransferPlanet_UnknownAndUnchangedOwner_PublishesOnlyActualChanges()
+        {
+            List<GameResult> results = new();
+            _commands.ResultsProduced += results.AddRange;
+            Planet snapshot = new() { InstanceID = _empirePlanet.InstanceID };
+
+            Assert.IsFalse(
+                _commands.TryTransferPlanet(snapshot, new Faction { InstanceID = "unknown" })
+            );
+            Assert.IsFalse(_commands.TryTransferPlanet(snapshot, _empire));
+            Assert.IsEmpty(results);
+            Assert.IsTrue(_commands.TryTransferPlanet(snapshot, _rebels));
+            Assert.AreSame(
+                _empirePlanet,
+                results.OfType<PlanetOwnershipChangedResult>().Single().Planet
+            );
+            Assert.AreEqual(_rebels.InstanceID, _empirePlanet.OwnerInstanceID);
+            Assert.IsTrue(_commands.TryClearPlanetOwnership(snapshot));
+            Assert.IsFalse(_commands.TryClearPlanetOwnership(snapshot));
+            Assert.AreEqual(2, results.Count);
+            Assert.IsTrue(string.IsNullOrEmpty(_empirePlanet.OwnerInstanceID));
+        }
+
+        [Test]
+        public void TryTransferUnit_RegisteredUnit_PublishesOneOwnershipChange()
+        {
+            Regiment regiment = EntityFactory.CreateRegiment("regiment", _empire.InstanceID);
+            _game.AttachNode(regiment, _empirePlanet);
+            List<GameResult> results = new();
+            _commands.ResultsProduced += results.AddRange;
+
+            Assert.IsFalse(_commands.TryTransferUnit(_empirePlanet, _rebels));
+            Assert.IsTrue(_commands.TryTransferUnit(regiment, _rebels));
+            Assert.IsFalse(_commands.TryTransferUnit(regiment, _rebels));
+            Assert.AreSame(regiment, results.OfType<UnitOwnershipChangedResult>().Single().Unit);
+            Assert.AreEqual(_rebels.InstanceID, regiment.OwnerInstanceID);
+        }
+
+        [Test]
+        public void TryTransferUnit_CapitalShipChangesSide_JoinsNewOwnersFleet()
+        {
+            Fleet source = new() { InstanceID = "source", OwnerInstanceID = _empire.InstanceID };
+            CapitalShip ship = new()
+            {
+                InstanceID = "patrol",
+                OwnerInstanceID = _empire.InstanceID,
+                ManufacturingStatus = ManufacturingStatus.Complete,
+            };
+            _game.AttachNode(source, _empirePlanet);
+            _game.AttachNode(ship, source);
+
+            Assert.IsFalse(_commands.TryTransferUnit(source, _rebels));
+            Assert.IsTrue(_commands.TryTransferUnit(ship, _rebels));
+
+            Fleet destination = ship.GetParentOfType<Fleet>();
+            Assert.IsNotNull(destination);
+            Assert.AreNotSame(source, destination);
+            Assert.AreEqual(_rebels.InstanceID, destination.OwnerInstanceID);
+            Assert.AreEqual(destination.OwnerInstanceID, ship.OwnerInstanceID);
+        }
+
+        [Test]
+        public void TryChangePopularSupport_RegisteredFaction_PublishesOnlyChangedDistribution()
+        {
+            _empirePlanet.SetPopularSupport(_empire.InstanceID, 70);
+            _empirePlanet.SetPopularSupport(_rebels.InstanceID, 30);
+            List<GameResult> results = new();
+            _commands.ResultsProduced += results.AddRange;
+
+            Assert.IsFalse(_commands.TryChangePopularSupport(_empirePlanet, _rebels, 0));
+            Assert.IsTrue(_commands.TryChangePopularSupport(_empirePlanet, _rebels, 5));
+
+            Assert.AreSame(
+                _empirePlanet,
+                results.OfType<PlanetSupportChangedResult>().Single().Planet
+            );
+            Assert.Greater(_empirePlanet.GetPopularSupport(_rebels.InstanceID), 30);
+        }
+
+        [Test]
+        public void TransferUnits_UnitTransfer_PreservesParentAndUpdatesOwner()
         {
             Officer officer = EntityFactory.CreateOfficer("transferred", _empire.InstanceID);
             _game.AttachNode(officer, _empirePlanet);
 
-            List<GameResult> results = _commands.ChangeOwnership(
+            List<GameResult> results = _commands.TransferUnits(
                 _rebels,
-                Array.Empty<Planet>(),
                 new ISceneNode[] { officer }
             );
 
@@ -124,7 +202,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsEmpty(results);
             Assert.IsNull(_targetPlanet.OwnerInstanceID);
             Assert.IsNull(new PlanetaryControlQueries(_game).GetPlanetController(_targetPlanet));
-            Assert.IsNull(_commands.TransferPlanet(_targetPlanet, _rebels));
+            Assert.IsNull(_commands.ApplyPlanetTransfer(_targetPlanet, _rebels));
         }
 
         [TestCase(SupportChange.Decrease, -10, 45)]
@@ -132,7 +210,7 @@ namespace Rebellion.Tests.Gameplay
         [TestCase(SupportChange.Decrease, 10, 60)]
         [TestCase(SupportChange.Increase, -10, 40)]
         [TestCase(SupportChange.Decrease, -1, 50)]
-        public void ChangePopularSupport_SectorSuppression_ReducesOnlyConfiguredDirection(
+        public void ApplyPopularSupportChange_SectorSuppression_ReducesOnlyConfiguredDirection(
             SupportChange resistance,
             int shift,
             int expectedSupport
@@ -156,13 +234,13 @@ namespace Rebellion.Tests.Gameplay
                 fleet
             );
 
-            _commands.ChangePopularSupport(_targetPlanet, _empire, shift);
+            _commands.ApplyPopularSupportChange(_targetPlanet, _empire, shift);
 
             Assert.AreEqual(expectedSupport, _targetPlanet.GetPopularSupport(_empire.InstanceID));
         }
 
         [Test]
-        public void ChangePopularSupport_SuppressionInAnotherSector_AppliesFullShift()
+        public void ApplyPopularSupportChange_SuppressionInAnotherSector_AppliesFullShift()
         {
             _game.Config.SupportShift.WeakSupportPenaltyDivisor = 2;
             _empire.Settings.SupportResistance = SupportChange.Decrease;
@@ -190,7 +268,7 @@ namespace Rebellion.Tests.Gameplay
             _targetPlanet.SetPopularSupport(_empire.InstanceID, 50);
             _targetPlanet.SetPopularSupport(_rebels.InstanceID, 50);
 
-            _commands.ChangePopularSupport(_targetPlanet, _empire, -10);
+            _commands.ApplyPopularSupportChange(_targetPlanet, _empire, -10);
 
             Assert.AreEqual(40, _targetPlanet.GetPopularSupport(_empire.InstanceID));
         }
@@ -200,7 +278,7 @@ namespace Rebellion.Tests.Gameplay
         [TestCase(SupportChange.Decrease, 10, 60)]
         [TestCase(SupportChange.Increase, -10, 40)]
         [TestCase(SupportChange.Decrease, -1, 50)]
-        public void ChangePopularSupport_EnemySectorSuppression_UsesConfiguredResistance(
+        public void ApplyPopularSupportChange_EnemySectorSuppression_UsesConfiguredResistance(
             SupportChange resistance,
             int shift,
             int expectedSupport
@@ -224,13 +302,13 @@ namespace Rebellion.Tests.Gameplay
             _targetPlanet.SetPopularSupport(_empire.InstanceID, 50);
             _targetPlanet.SetPopularSupport(_rebels.InstanceID, 50);
 
-            _commands.ChangePopularSupport(_targetPlanet, _empire, shift);
+            _commands.ApplyPopularSupportChange(_targetPlanet, _empire, shift);
 
             Assert.AreEqual(expectedSupport, _targetPlanet.GetPopularSupport(_empire.InstanceID));
         }
 
         [Test]
-        public void TransferPlanet_OwnershipTransition_ReportsBeforeAndAfterOwnerMutation()
+        public void ApplyPlanetTransfer_OwnershipTransition_ReportsBeforeAndAfterOwnerMutation()
         {
             string ownerWhileChanging = "not-called";
             string ownerAfterChange = "not-called";
@@ -239,42 +317,42 @@ namespace Rebellion.Tests.Gameplay
             _commands.OwnershipChanged += result =>
                 ownerAfterChange = result.Planet.GetOwnerInstanceID();
 
-            _commands.TransferPlanet(_targetPlanet, _empire);
+            _commands.ApplyPlanetTransfer(_targetPlanet, _empire);
 
             Assert.IsNull(ownerWhileChanging);
             Assert.AreEqual(_empire.InstanceID, ownerAfterChange);
         }
 
         [Test]
-        public void ChangeOwnership_UnitAlreadyOwned_ReturnsNoResults()
+        public void TransferUnits_UnitAlreadyOwned_ReturnsNoResults()
         {
             Officer officer = EntityFactory.CreateOfficer("unchanged", _empire.InstanceID);
             _game.AttachNode(officer, _empirePlanet);
 
-            List<GameResult> results = _commands.ChangeOwnership(
+            List<GameResult> results = _commands.TransferUnits(
                 _empire,
-                Array.Empty<Planet>(),
                 new ISceneNode[] { officer }
             );
 
             Assert.IsEmpty(results);
         }
 
-        [Test]
-        public void ChangeOwnership_LaterUnitIsNull_PreservesEarlierTransferAndThrows()
+        [TestCase(true)]
+        [TestCase(false)]
+        public void TransferUnits_InvalidSelection_PreservesOwnershipBeforeRejection(
+            bool selectPlanet
+        )
         {
             Officer officer = EntityFactory.CreateOfficer("transferred", _empire.InstanceID);
             _game.AttachNode(officer, _empirePlanet);
+            ISceneNode invalid = selectPlanet ? _empirePlanet : null;
 
-            Assert.Throws<NullReferenceException>(() =>
-                _commands.ChangeOwnership(
-                    _rebels,
-                    Array.Empty<Planet>(),
-                    new ISceneNode[] { officer, null }
-                )
+            Assert.Throws<ArgumentException>(() =>
+                _commands.TransferUnits(_rebels, new ISceneNode[] { officer, invalid })
             );
 
-            Assert.AreEqual(_rebels.InstanceID, officer.OwnerInstanceID);
+            Assert.AreEqual(_empire.InstanceID, officer.OwnerInstanceID);
+            Assert.AreEqual(_empire.InstanceID, _empirePlanet.OwnerInstanceID);
         }
 
         [Test]
@@ -323,16 +401,16 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TransferPlanet_ValidTransfer_ChangesPlanetOwner()
+        public void ApplyPlanetTransfer_ValidTransfer_ChangesPlanetOwner()
         {
-            TransferPlanet(_targetPlanet, _rebels);
+            ApplyPlanetTransfer(_targetPlanet, _rebels);
 
             Assert.AreEqual("rebels", _targetPlanet.GetOwnerInstanceID());
         }
 
         [TestCase(false)]
         [TestCase(true)]
-        public void TransferPlanet_CoreWorld_NotifiesThirdFactionRegardlessOfExploration(
+        public void ApplyPlanetTransfer_CoreWorld_NotifiesThirdFactionRegardlessOfExploration(
             bool explored
         )
         {
@@ -342,13 +420,16 @@ namespace Rebellion.Tests.Gameplay
             if (explored)
                 _targetPlanet.AddVisitor(spectator.InstanceID);
 
-            PlanetOwnershipChangedResult result = _commands.TransferPlanet(_targetPlanet, _empire);
+            PlanetOwnershipChangedResult result = _commands.ApplyPlanetTransfer(
+                _targetPlanet,
+                _empire
+            );
 
             CollectionAssert.Contains(result.ObserverFactionInstanceIDs, spectator.InstanceID);
         }
 
         [Test]
-        public void TransferPlanet_TransfersBuildings_ToNewOwner()
+        public void ApplyPlanetTransfer_TransfersBuildings_ToNewOwner()
         {
             _game.ChangeOwnership(_targetPlanet, "empire");
             _targetPlanet.EnergyCapacity = 1;
@@ -361,13 +442,13 @@ namespace Rebellion.Tests.Gameplay
             };
             _game.AttachNode(building, _targetPlanet);
 
-            TransferPlanet(_targetPlanet, _rebels);
+            ApplyPlanetTransfer(_targetPlanet, _rebels);
 
             Assert.AreEqual("rebels", building.GetOwnerInstanceID());
         }
 
         [Test]
-        public void TransferPlanet_InactivePlanet_TransfersRetainedBuildingsToNewOwner()
+        public void ApplyPlanetTransfer_InactivePlanet_TransfersRetainedBuildingsToNewOwner()
         {
             _game.ChangeOwnership(_targetPlanet, "empire");
             _targetPlanet.EnergyCapacity = 1;
@@ -380,13 +461,13 @@ namespace Rebellion.Tests.Gameplay
             _game.AttachNode(building, _targetPlanet);
             _targetPlanet.IsEnabled = false;
 
-            TransferPlanet(_targetPlanet, _rebels);
+            ApplyPlanetTransfer(_targetPlanet, _rebels);
 
             Assert.AreEqual("rebels", building.GetOwnerInstanceID());
         }
 
         [Test]
-        public void TransferPlanet_HiddenOuterRimKnownFacility_PreservesLastKnownOwnership()
+        public void ApplyPlanetTransfer_HiddenOuterRimKnownFacility_PreservesLastKnownOwnership()
         {
             Faction observer = AddFaction("observer");
             _targetPlanet.GetParentOfType<PlanetSector>().SectorType = PlanetSectorType.OuterRim;
@@ -397,7 +478,7 @@ namespace Rebellion.Tests.Gameplay
             AddBuilding(_targetPlanet, "unknown-building", null);
 
             _game.CurrentTick = 20;
-            PlanetOwnershipChangedResult result = TransferPlanet(_targetPlanet, _empire);
+            PlanetOwnershipChangedResult result = ApplyPlanetTransfer(_targetPlanet, _empire);
 
             PlanetSnapshot snapshot = GetPlanetSnapshot(observer, _targetPlanet);
             Assert.AreEqual(5, snapshot.TickCaptured);
@@ -408,13 +489,13 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TransferPlanet_HiddenOuterRimUnknownPlanet_DoesNotCreateSnapshot()
+        public void ApplyPlanetTransfer_HiddenOuterRimUnknownPlanet_DoesNotCreateSnapshot()
         {
             Faction observer = AddFaction("observer");
             PlanetSector sector = _targetPlanet.GetParentOfType<PlanetSector>();
             sector.SectorType = PlanetSectorType.OuterRim;
 
-            PlanetOwnershipChangedResult result = TransferPlanet(_targetPlanet, _empire);
+            PlanetOwnershipChangedResult result = ApplyPlanetTransfer(_targetPlanet, _empire);
 
             Assert.IsFalse(
                 observer.Fog.Snapshots.TryGetValue(
@@ -426,7 +507,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TransferPlanet_CoreObserver_RefreshesFacilitiesWithoutRevealingGarrison()
+        public void ApplyPlanetTransfer_CoreObserver_RefreshesFacilitiesWithoutRevealingGarrison()
         {
             Faction observer = AddFaction("observer");
             _targetPlanet.EnergyCapacity = 2;
@@ -435,7 +516,10 @@ namespace Rebellion.Tests.Gameplay
             Building newBuilding = AddBuilding(_targetPlanet, "unknown-building", null);
 
             _game.CurrentTick = 20;
-            PlanetOwnershipChangedResult result = _commands.TransferPlanet(_targetPlanet, _empire);
+            PlanetOwnershipChangedResult result = _commands.ApplyPlanetTransfer(
+                _targetPlanet,
+                _empire
+            );
             Regiment regiment = new Regiment
             {
                 InstanceID = "unknown-regiment",
@@ -463,7 +547,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TransferPlanet_VisibleOuterRimObserver_UpdatesKnownBuildingOwnershipWithoutRevealingUnknown()
+        public void ApplyPlanetTransfer_VisibleOuterRimObserver_UpdatesKnownBuildingOwnershipWithoutRevealingUnknown()
         {
             Faction observer = AddFaction("observer");
             _targetPlanet.GetParentOfType<PlanetSector>().SectorType = PlanetSectorType.OuterRim;
@@ -482,7 +566,7 @@ namespace Rebellion.Tests.Gameplay
             _game.AttachNode(observerShip, observerFleet);
 
             _game.CurrentTick = 20;
-            PlanetOwnershipChangedResult result = TransferPlanet(_targetPlanet, _empire);
+            PlanetOwnershipChangedResult result = ApplyPlanetTransfer(_targetPlanet, _empire);
 
             PlanetSnapshot snapshot = GetPlanetSnapshot(observer, _targetPlanet);
             Assert.AreEqual(5, snapshot.TickCaptured);
@@ -493,12 +577,12 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TransferPlanet_PreviousOwnerSnapshot_Refreshed()
+        public void ApplyPlanetTransfer_PreviousOwnerSnapshot_Refreshed()
         {
             _game.ChangeOwnership(_targetPlanet, "empire");
 
             _game.CurrentTick = 20;
-            TransferPlanet(_targetPlanet, _rebels);
+            ApplyPlanetTransfer(_targetPlanet, _rebels);
 
             PlanetSnapshot snapshot = GetPlanetSnapshot(_empire, _targetPlanet);
             Assert.AreEqual(20, snapshot.TickCaptured);
@@ -506,12 +590,12 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TransferPlanet_FleetAtPlanet_FleetNotEvicted()
+        public void ApplyPlanetTransfer_FleetAtPlanet_FleetNotEvicted()
         {
             Fleet empireFleet = new Fleet("empire", "Empire Fleet");
             _game.AttachNode(empireFleet, _targetPlanet);
 
-            TransferPlanet(_targetPlanet, _rebels);
+            ApplyPlanetTransfer(_targetPlanet, _rebels);
 
             Assert.IsNull(empireFleet.Movement, "Fleet should not be evicted on planet transfer");
             Assert.AreEqual(
@@ -522,18 +606,18 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TransferPlanet_PlanetWithNewOwnerFleets_DoesNotEvictNewOwnerFleets()
+        public void ApplyPlanetTransfer_PlanetWithNewOwnerFleets_DoesNotEvictNewOwnerFleets()
         {
             Fleet rebelFleet = new Fleet("rebels", "Rebel Fleet");
             _game.AttachNode(rebelFleet, _targetPlanet);
 
-            TransferPlanet(_targetPlanet, _rebels);
+            ApplyPlanetTransfer(_targetPlanet, _rebels);
 
             Assert.IsNull(rebelFleet.Movement, "New owner fleet should not be evicted");
         }
 
         [Test]
-        public void TransferPlanet_PlanetWithActiveMissions_PreservesMissionsForLifecycleValidation()
+        public void ApplyPlanetTransfer_PlanetWithActiveMissions_PreservesMissionsForLifecycleValidation()
         {
             StubMission empireMission = EntityFactory.CreateMission(
                 "m1",
@@ -542,13 +626,13 @@ namespace Rebellion.Tests.Gameplay
             );
             _game.AttachNode(empireMission, _targetPlanet);
 
-            TransferPlanet(_targetPlanet, _rebels);
+            ApplyPlanetTransfer(_targetPlanet, _rebels);
 
             Assert.AreEqual(_targetPlanet, empireMission.GetParent());
         }
 
         [Test]
-        public void TransferPlanet_PlanetWithActiveMission_DoesNotMoveMissionParticipants()
+        public void ApplyPlanetTransfer_PlanetWithActiveMission_DoesNotMoveMissionParticipants()
         {
             _game.ChangeOwnership(_targetPlanet, "empire");
 
@@ -563,14 +647,14 @@ namespace Rebellion.Tests.Gameplay
             _game.AttachNode(empireMission, _targetPlanet);
             _game.MoveNode(officer, empireMission);
 
-            TransferPlanet(_targetPlanet, _rebels);
+            ApplyPlanetTransfer(_targetPlanet, _rebels);
 
             Assert.IsNull(officer.Movement);
             Assert.AreEqual(empireMission, officer.GetParent());
         }
 
         [Test]
-        public void TransferPlanet_PlanetWithNewOwnerMissions_DoesNotCancelThem()
+        public void ApplyPlanetTransfer_PlanetWithNewOwnerMissions_DoesNotCancelThem()
         {
             StubMission rebelMission = EntityFactory.CreateMission(
                 "m1",
@@ -579,7 +663,7 @@ namespace Rebellion.Tests.Gameplay
             );
             _game.AttachNode(rebelMission, _targetPlanet);
 
-            TransferPlanet(_targetPlanet, _rebels);
+            ApplyPlanetTransfer(_targetPlanet, _rebels);
 
             Assert.IsNotNull(
                 rebelMission.GetParent(),
@@ -588,7 +672,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TransferPlanet_PlanetWithNewOwnerDiplomacyMission_DoesNotCancelIt()
+        public void ApplyPlanetTransfer_PlanetWithNewOwnerDiplomacyMission_DoesNotCancelIt()
         {
             _targetPlanet.PopularSupport = new Dictionary<string, int> { { "rebels", 70 } };
             _targetPlanet.VisitingFactionIDs = new List<string> { "rebels" };
@@ -604,27 +688,27 @@ namespace Rebellion.Tests.Gameplay
             );
             _game.AttachNode(diplomacyMission, _targetPlanet);
 
-            TransferPlanet(_targetPlanet, _rebels);
+            ApplyPlanetTransfer(_targetPlanet, _rebels);
 
             Assert.AreEqual(_targetPlanet, diplomacyMission.GetParent());
             Assert.IsTrue(diplomacyMission.ShouldRepeatAfterCompletion(_game));
         }
 
         [Test]
-        public void TransferPlanet_PlanetWithEnemyOfficers_EvictsEnemyOfficers()
+        public void ApplyPlanetTransfer_PlanetWithEnemyOfficers_EvictsEnemyOfficers()
         {
             _game.ChangeOwnership(_targetPlanet, "empire");
             Officer officer = EntityFactory.CreateOfficer("o1", "empire");
             _game.AttachNode(officer, _targetPlanet);
 
-            TransferPlanet(_targetPlanet, _rebels);
+            ApplyPlanetTransfer(_targetPlanet, _rebels);
 
             Assert.IsNotNull(officer.Movement, "Evicted officer should be in transit");
             Assert.AreEqual(_empirePlanet, officer.GetParentOfType<Planet>());
         }
 
         [Test]
-        public void TransferPlanet_PlanetWithEnemyRegiments_EvictsEnemyRegiments()
+        public void ApplyPlanetTransfer_PlanetWithEnemyRegiments_EvictsEnemyRegiments()
         {
             _empirePlanet.SetFullPopularSupport(_empire.InstanceID);
             _game.ChangeOwnership(_targetPlanet, "empire");
@@ -633,14 +717,14 @@ namespace Rebellion.Tests.Gameplay
             regiment.ManufacturingStatus = ManufacturingStatus.Complete;
             _game.AttachNode(regiment, _targetPlanet);
 
-            TransferPlanet(_targetPlanet, _rebels);
+            ApplyPlanetTransfer(_targetPlanet, _rebels);
 
             Assert.IsNotNull(regiment.Movement, "Evicted regiment should be in transit");
             Assert.AreEqual(_empirePlanet, regiment.GetParentOfType<Planet>());
         }
 
         [Test]
-        public void TransferPlanet_EnemyRegimentWithNoReachableDestination_DestroysRegiment()
+        public void ApplyPlanetTransfer_EnemyRegimentWithNoReachableDestination_DestroysRegiment()
         {
             _game.ChangeOwnership(_targetPlanet, "empire");
             _game.ChangeOwnership(_empirePlanet, "rebels");
@@ -649,7 +733,7 @@ namespace Rebellion.Tests.Gameplay
             regiment.ManufacturingStatus = ManufacturingStatus.Complete;
             _game.AttachNode(regiment, _targetPlanet);
 
-            TransferPlanet(_targetPlanet, _rebels);
+            ApplyPlanetTransfer(_targetPlanet, _rebels);
 
             Assert.IsNull(
                 regiment.GetParentOfType<Planet>(),
@@ -659,7 +743,7 @@ namespace Rebellion.Tests.Gameplay
 
         [TestCase(false)]
         [TestCase(true)]
-        public void TransferPlanet_EnemyOfficerWithNoReachableDestination_CapturesOnlySurvivors(
+        public void ApplyPlanetTransfer_EnemyOfficerWithNoReachableDestination_CapturesOnlySurvivors(
             bool killed
         )
         {
@@ -670,7 +754,7 @@ namespace Rebellion.Tests.Gameplay
             Officer officer = EntityFactory.CreateOfficer("o-stranded", "empire");
             _game.AttachNode(officer, _targetPlanet);
 
-            TransferPlanet(_targetPlanet, _rebels);
+            ApplyPlanetTransfer(_targetPlanet, _rebels);
 
             Assert.IsTrue(officer.InjuryPoints > 0);
             Assert.AreEqual(killed, officer.IsKilled);
@@ -690,7 +774,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TransferPlanet_StationedEnemyStarfighterWithoutHyperdrive_DestroysStarfighter()
+        public void ApplyPlanetTransfer_StationedEnemyStarfighterWithoutHyperdrive_DestroysStarfighter()
         {
             _game.ChangeOwnership(_targetPlanet, "empire");
             Starfighter fighter = new Starfighter
@@ -704,7 +788,7 @@ namespace Rebellion.Tests.Gameplay
             };
             _game.AttachNode(fighter, _targetPlanet);
 
-            TransferPlanet(_targetPlanet, _rebels);
+            ApplyPlanetTransfer(_targetPlanet, _rebels);
 
             Assert.IsNull(fighter.GetParent());
             Assert.IsNull(fighter.Movement);
@@ -712,7 +796,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TransferPlanet_InTransitStarfighterDestinedForPlanet_ReroutesStarfighter()
+        public void ApplyPlanetTransfer_InTransitStarfighterDestinedForPlanet_ReroutesStarfighter()
         {
             _game.ChangeOwnership(_targetPlanet, "empire");
             Point currentPosition = new Point(50, 0);
@@ -730,7 +814,7 @@ namespace Rebellion.Tests.Gameplay
             };
             _game.AttachNode(fighter, _targetPlanet);
 
-            TransferPlanet(_targetPlanet, _rebels);
+            ApplyPlanetTransfer(_targetPlanet, _rebels);
 
             Assert.AreSame(_empirePlanet, fighter.GetParentOfType<Planet>());
             Assert.IsNotNull(fighter.Movement);
@@ -742,7 +826,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TransferPlanet_InTransitFleetAtPlanet_FleetNotRedirected()
+        public void ApplyPlanetTransfer_InTransitFleetAtPlanet_FleetNotRedirected()
         {
             // Fleet already reparented to target (our immediate-reparent model) but mid-flight.
             Fleet empireFleet = new Fleet("empire", "Empire Fleet");
@@ -754,7 +838,7 @@ namespace Rebellion.Tests.Gameplay
                 currentPosition: _empirePlanet.GetPosition()
             );
 
-            TransferPlanet(_targetPlanet, _rebels);
+            ApplyPlanetTransfer(_targetPlanet, _rebels);
 
             Assert.AreEqual(
                 _targetPlanet,
@@ -764,7 +848,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TransferPlanet_InTransitOfficerDestinedForPlanet_EvictsOfficer()
+        public void ApplyPlanetTransfer_InTransitOfficerDestinedForPlanet_EvictsOfficer()
         {
             _game.ChangeOwnership(_targetPlanet, "empire");
             Officer officer = EntityFactory.CreateOfficer("o1", "empire");
@@ -776,7 +860,7 @@ namespace Rebellion.Tests.Gameplay
                 currentPosition: _empirePlanet.GetPosition()
             );
 
-            TransferPlanet(_targetPlanet, _rebels);
+            ApplyPlanetTransfer(_targetPlanet, _rebels);
 
             Assert.IsNotNull(officer.Movement, "Evicted in-transit officer should be redirected");
             Assert.AreEqual(
@@ -788,7 +872,7 @@ namespace Rebellion.Tests.Gameplay
 
         [TestCase(false)]
         [TestCase(true)]
-        public void TransferPlanet_TravellingOfficers_PreservesSharedTravelOnlyForTheirParty(
+        public void ApplyPlanetTransfer_TravellingOfficers_PreservesSharedTravelOnlyForTheirParty(
             bool separateOrders
         )
         {
@@ -843,7 +927,7 @@ namespace Rebellion.Tests.Gameplay
                 _empirePlanet
             );
 
-            TransferPlanet(_targetPlanet, _rebels);
+            ApplyPlanetTransfer(_targetPlanet, _rebels);
 
             Assert.AreSame(_empirePlanet, smuggler.GetParent());
             Assert.AreSame(_empirePlanet, companion.GetParent());
@@ -860,7 +944,7 @@ namespace Rebellion.Tests.Gameplay
 
         [TestCase(false)]
         [TestCase(true)]
-        public void TransferPlanet_TravellingPartyWithSpecialForces_UsesCommonSafeDestination(
+        public void ApplyPlanetTransfer_TravellingPartyWithSpecialForces_UsesCommonSafeDestination(
             bool nearerUncolonizedPlanet
         )
         {
@@ -917,7 +1001,7 @@ namespace Rebellion.Tests.Gameplay
                 _empirePlanet
             );
 
-            TransferPlanet(_targetPlanet, _rebels);
+            ApplyPlanetTransfer(_targetPlanet, _rebels);
 
             foreach (IMovable unit in party)
             {
@@ -928,7 +1012,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TransferPlanet_RedirectsInTransitOfficer_OriginIsCurrentPosition()
+        public void ApplyPlanetTransfer_RedirectsInTransitOfficer_OriginIsCurrentPosition()
         {
             // Officer is mid-flight to _targetPlanet. After the planet changes sides the officer
             // should be redirected to the nearest empire planet, and the new journey must begin
@@ -945,7 +1029,7 @@ namespace Rebellion.Tests.Gameplay
                 currentPosition: midPoint
             );
 
-            TransferPlanet(_targetPlanet, _rebels);
+            ApplyPlanetTransfer(_targetPlanet, _rebels);
 
             Assert.IsNotNull(officer.Movement, "Officer should be in transit after redirect");
             Assert.AreEqual(
@@ -961,12 +1045,12 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TransferPlanet_FleetAtPlanet_FleetOwnershipUnchanged()
+        public void ApplyPlanetTransfer_FleetAtPlanet_FleetOwnershipUnchanged()
         {
             Fleet empireFleet = new Fleet("empire", "Empire Fleet");
             _game.AttachNode(empireFleet, _targetPlanet);
 
-            TransferPlanet(_targetPlanet, _rebels);
+            ApplyPlanetTransfer(_targetPlanet, _rebels);
 
             Assert.AreEqual(
                 "empire",
@@ -976,13 +1060,13 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TransferPlanet_EvictedOfficer_DoesNotChangeOfficerOwner()
+        public void ApplyPlanetTransfer_EvictedOfficer_DoesNotChangeOfficerOwner()
         {
             _game.ChangeOwnership(_targetPlanet, "empire");
             Officer officer = EntityFactory.CreateOfficer("o1", "empire");
             _game.AttachNode(officer, _targetPlanet);
 
-            TransferPlanet(_targetPlanet, _rebels);
+            ApplyPlanetTransfer(_targetPlanet, _rebels);
 
             Assert.AreEqual(
                 "empire",
@@ -992,7 +1076,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TransferPlanet_BuildingAtPlanet_BuildingNotEvicted()
+        public void ApplyPlanetTransfer_BuildingAtPlanet_BuildingNotEvicted()
         {
             _game.ChangeOwnership(_targetPlanet, "empire");
             _targetPlanet.EnergyCapacity = 1;
@@ -1006,7 +1090,7 @@ namespace Rebellion.Tests.Gameplay
             };
             _game.AttachNode(building, _targetPlanet);
 
-            TransferPlanet(_targetPlanet, _rebels);
+            ApplyPlanetTransfer(_targetPlanet, _rebels);
 
             Assert.IsNull(
                 building.Movement,
@@ -1020,7 +1104,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ClearPlanetOwnership_ActiveDiplomacyMission_PreservesMission()
+        public void ApplyPlanetRelease_ActiveDiplomacyMission_PreservesMission()
         {
             _game.ChangeOwnership(_targetPlanet, _rebels.InstanceID);
             _targetPlanet.PopularSupport = new Dictionary<string, int>
@@ -1041,7 +1125,7 @@ namespace Rebellion.Tests.Gameplay
             _game.AttachNode(diplomacyMission, _targetPlanet);
             _game.AttachNode(officer, diplomacyMission);
 
-            _commands.ClearPlanetOwnership(_targetPlanet);
+            _commands.ApplyPlanetRelease(_targetPlanet);
 
             Assert.AreSame(_targetPlanet, diplomacyMission.GetParent());
             Assert.IsNull(officer.Movement);
@@ -1356,11 +1440,11 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ChangePopularSupport_MaximumPositiveShift_SaturatesAtFullSupport()
+        public void ApplyPopularSupportChange_MaximumPositiveShift_SaturatesAtFullSupport()
         {
             _targetPlanet.SetPopularSupport(_empire.InstanceID, 50);
 
-            _commands.ChangePopularSupport(_targetPlanet, _empire, int.MaxValue);
+            _commands.ApplyPopularSupportChange(_targetPlanet, _empire, int.MaxValue);
 
             Assert.AreEqual(100, _targetPlanet.GetPopularSupport(_empire.InstanceID));
         }
@@ -1385,7 +1469,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ClearPlanetOwnership_ColonizedPlanet_ReleasesBuildingsAndRetainsSupport()
+        public void ApplyPlanetRelease_ColonizedPlanet_ReleasesBuildingsAndRetainsSupport()
         {
             _game.ChangeOwnership(_targetPlanet, _empire.InstanceID);
             _targetPlanet.SetPopularSupport(_empire.InstanceID, 55);
@@ -1402,7 +1486,7 @@ namespace Rebellion.Tests.Gameplay
             };
             _game.AttachNode(mine, _targetPlanet);
 
-            _commands.ClearPlanetOwnership(_targetPlanet);
+            _commands.ApplyPlanetRelease(_targetPlanet);
 
             Assert.IsNull(_targetPlanet.GetOwnerInstanceID());
             Assert.IsTrue(_targetPlanet.IsColonized);
@@ -1413,14 +1497,14 @@ namespace Rebellion.Tests.Gameplay
             CollectionAssert.DoesNotContain(_empire.GetOwnedUnitsByType<Planet>(), _targetPlanet);
             CollectionAssert.DoesNotContain(_empire.GetOwnedUnitsByType<Building>(), mine);
 
-            _commands.TransferPlanet(_targetPlanet, _rebels);
+            _commands.ApplyPlanetTransfer(_targetPlanet, _rebels);
 
             Assert.AreEqual(_rebels.InstanceID, mine.GetOwnerInstanceID());
             CollectionAssert.Contains(_rebels.GetOwnedUnitsByType<Building>(), mine);
         }
 
         [Test]
-        public void ClearPlanetOwnership_ActiveMobileHeadquarters_ProducesDestruction()
+        public void ApplyPlanetRelease_ActiveMobileHeadquarters_ProducesDestruction()
         {
             _empire.Settings.Headquarters = new HeadquartersSettings
             {
@@ -1444,7 +1528,7 @@ namespace Rebellion.Tests.Gameplay
             using HeadquartersObserver observer = new(_game);
             observer.Connect(bus);
 
-            List<GameResult> results = bus.Publish(_commands.ClearPlanetOwnership(_targetPlanet));
+            List<GameResult> results = bus.Publish(_commands.ApplyPlanetRelease(_targetPlanet));
 
             Assert.IsNull(_targetPlanet.OwnerInstanceID);
             Assert.IsNull(_game.GetSceneNodeByInstanceID<Building>(headquarters.InstanceID));
@@ -1459,13 +1543,13 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ClearPlanetOwnership_UncolonizedPlanet_ClearsClaimSupport()
+        public void ApplyPlanetRelease_UncolonizedPlanet_ClearsClaimSupport()
         {
             _targetPlanet.IsColonized = false;
             _game.ChangeOwnership(_targetPlanet, _empire.InstanceID);
             _targetPlanet.SetFullPopularSupport(_empire.InstanceID);
 
-            _commands.ClearPlanetOwnership(_targetPlanet);
+            _commands.ApplyPlanetRelease(_targetPlanet);
 
             Assert.IsNull(_targetPlanet.GetOwnerInstanceID());
             Assert.IsEmpty(_targetPlanet.PopularSupport);
@@ -1473,31 +1557,34 @@ namespace Rebellion.Tests.Gameplay
 
         [TestCase(null)]
         [TestCase("")]
-        public void ClearPlanetOwnership_AlreadyNeutral_PreservesHeadquarters(string owner)
+        public void ApplyPlanetRelease_AlreadyNeutral_PreservesHeadquarters(string owner)
         {
             AssertNeutralHeadquartersPreserved(
                 owner,
-                () => _commands.ClearPlanetOwnership(_targetPlanet)
+                () => _commands.ApplyPlanetRelease(_targetPlanet)
             );
         }
 
         [TestCase(null)]
         [TestCase("")]
-        public void TransferPlanet_AlreadyNeutral_PreservesHeadquarters(string owner)
+        public void ApplyPlanetTransfer_AlreadyNeutral_PreservesHeadquarters(string owner)
         {
             AssertNeutralHeadquartersPreserved(
                 owner,
-                () => _commands.TransferPlanet(_targetPlanet, null)
+                () => _commands.ApplyPlanetTransfer(_targetPlanet, null)
             );
         }
 
         [Test]
-        public void TransferPlanet_AlreadyOwned_PreservesUprising()
+        public void ApplyPlanetTransfer_AlreadyOwned_PreservesUprising()
         {
             _game.ChangeOwnership(_targetPlanet, _empire.InstanceID);
             _targetPlanet.BeginUprising();
 
-            PlanetOwnershipChangedResult result = _commands.TransferPlanet(_targetPlanet, _empire);
+            PlanetOwnershipChangedResult result = _commands.ApplyPlanetTransfer(
+                _targetPlanet,
+                _empire
+            );
 
             Assert.IsNull(result);
             Assert.IsTrue(_targetPlanet.IsInUprising);
@@ -1641,11 +1728,9 @@ namespace Rebellion.Tests.Gameplay
             game.AttachNode(planet, planetSector);
 
             FogOfWarCommands fogOfWarSystem = new FogOfWarCommands(game);
-            FleetCommands fleetSystem = new FleetCommands(game);
             MovementCommands movementSystem = new MovementCommands(
                 game,
                 fogOfWarSystem,
-                fleetSystem,
                 new FogOfWarQueries(game),
                 new MovementQueries(game)
             );
@@ -1704,7 +1789,7 @@ namespace Rebellion.Tests.Gameplay
         {
             PlanetSector planetSector = planet.GetParentOfType<PlanetSector>();
             _game.CurrentTick = tick;
-            new FogOfWarCommands(_game).ObservePlanet(faction, planet);
+            new FogOfWarCommands(_game).TryRecordPlanetSnapshot(faction, planet);
         }
 
         /// <summary>
@@ -1757,9 +1842,9 @@ namespace Rebellion.Tests.Gameplay
         /// <param name="planet">The planet to transfer.</param>
         /// <param name="newOwner">The faction receiving control.</param>
         /// <returns>The initial ownership change.</returns>
-        private PlanetOwnershipChangedResult TransferPlanet(Planet planet, Faction newOwner)
+        private PlanetOwnershipChangedResult ApplyPlanetTransfer(Planet planet, Faction newOwner)
         {
-            PlanetOwnershipChangedResult result = _commands.TransferPlanet(planet, newOwner);
+            PlanetOwnershipChangedResult result = _commands.ApplyPlanetTransfer(planet, newOwner);
             PublishResults(_commands, new[] { result });
             return result;
         }

@@ -49,14 +49,14 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void CanRetire_OwnedOfficerAndSpecialForces_ReturnsTrue()
+        public void CanRetirePersonnel_OwnedOfficerAndSpecialForces_ReturnsTrue()
         {
             Officer officer = CreateOfficer("officer");
             SpecialForces specialForces = CreateSpecialForces("special-forces");
             _game.AttachNode(officer, _planet);
             _game.AttachNode(specialForces, _planet);
 
-            bool canRetire = _queries.CanRetire(
+            bool canRetire = _queries.CanRetirePersonnel(
                 new ISceneNode[] { officer, specialForces },
                 _ownerId
             );
@@ -65,7 +65,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void CanRetire_BlockedPersonnel_ReturnsFalse()
+        public void CanRetirePersonnel_BlockedPersonnel_ReturnsFalse()
         {
             Officer capturedOfficer = CreateOfficer("captured");
             capturedOfficer.IsCaptured = true;
@@ -77,18 +77,24 @@ namespace Rebellion.Tests.Gameplay
             _game.AttachNode(movingOfficer, _planet);
             _game.AttachNode(buildingForces, _planet);
 
-            Assert.IsFalse(_queries.CanRetire(new ISceneNode[] { capturedOfficer }, _ownerId));
-            Assert.IsFalse(_queries.CanRetire(new ISceneNode[] { movingOfficer }, _ownerId));
-            Assert.IsFalse(_queries.CanRetire(new ISceneNode[] { buildingForces }, _ownerId));
+            Assert.IsFalse(
+                _queries.CanRetirePersonnel(new ISceneNode[] { capturedOfficer }, _ownerId)
+            );
+            Assert.IsFalse(
+                _queries.CanRetirePersonnel(new ISceneNode[] { movingOfficer }, _ownerId)
+            );
+            Assert.IsFalse(
+                _queries.CanRetirePersonnel(new ISceneNode[] { buildingForces }, _ownerId)
+            );
         }
 
         [Test]
-        public void CanRetire_SnapshotSelection_ResolvesLivePersonnel()
+        public void CanRetirePersonnel_SnapshotSelection_ResolvesLivePersonnel()
         {
             Officer officer = CreateOfficer("officer");
             _game.AttachNode(officer, _planet);
 
-            bool canRetire = _queries.CanRetire(
+            bool canRetire = _queries.CanRetirePersonnel(
                 new ISceneNode[] { new Officer { InstanceID = officer.InstanceID } },
                 _ownerId
             );
@@ -97,25 +103,25 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void CanRetire_EligibleSelection_LeavesPersonnelActive()
+        public void CanRetirePersonnel_EligibleSelection_LeavesPersonnelActive()
         {
             Officer officer = CreateOfficer("officer");
             _game.AttachNode(officer, _planet);
 
-            _queries.CanRetire(new ISceneNode[] { officer }, _ownerId);
+            _queries.CanRetirePersonnel(new ISceneNode[] { officer }, _ownerId);
 
             Assert.IsTrue(officer.IsActive());
             Assert.IsFalse(officer.IsRetired);
         }
 
         [Test]
-        public void CanRetire_CapturedLiveOfficerWithEligibleSnapshot_ReturnsFalse()
+        public void CanRetirePersonnel_CapturedLiveOfficerWithEligibleSnapshot_ReturnsFalse()
         {
             Officer officer = CreateOfficer("officer");
             officer.IsCaptured = true;
             _game.AttachNode(officer, _planet);
 
-            bool canRetire = _queries.CanRetire(
+            bool canRetire = _queries.CanRetirePersonnel(
                 new ISceneNode[] { CreateOfficer(officer.InstanceID) },
                 _ownerId
             );
@@ -124,13 +130,13 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void CanChangeCommand_AdmiralAtPlanet_ReturnsFalse()
+        public void CanChangeOfficerRank_AdmiralAtPlanet_ReturnsFalse()
         {
             Officer officer = CreateOfficer("candidate");
             officer.AllowedRanks = new[] { OfficerRank.Admiral };
             _game.AttachNode(officer, _planet);
 
-            bool allowed = PersonnelQueries.CanChangeCommand(officer, OfficerRank.Admiral);
+            bool allowed = PersonnelQueries.CanChangeOfficerRank(officer, OfficerRank.Admiral);
 
             Assert.IsFalse(allowed);
         }
@@ -139,7 +145,7 @@ namespace Rebellion.Tests.Gameplay
         [TestCase(false, true, false, 0)]
         [TestCase(false, false, true, 0)]
         [TestCase(false, false, false, 1)]
-        public void CanChangeCommand_UnavailableOfficer_ReturnsFalse(
+        public void CanChangeOfficerRank_UnavailableOfficer_ReturnsFalse(
             bool captured,
             bool killed,
             bool retired,
@@ -154,7 +160,7 @@ namespace Rebellion.Tests.Gameplay
             officer.InjuryPoints = injuryPoints;
             _game.AttachNode(officer, _planet);
 
-            bool allowed = PersonnelQueries.CanChangeCommand(officer, OfficerRank.Commander);
+            bool allowed = PersonnelQueries.CanChangeOfficerRank(officer, OfficerRank.Commander);
 
             Assert.IsFalse(allowed);
         }

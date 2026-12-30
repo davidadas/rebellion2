@@ -129,7 +129,7 @@ namespace Rebellion.AI.Proposals
             if (Unit is not ISceneNode sceneNode)
                 return;
 
-            context.Movement.TryRequestMove(
+            context.Movement.TryMoveUnits(
                 new ISceneNode[] { sceneNode },
                 Destination,
                 context.Faction.InstanceID

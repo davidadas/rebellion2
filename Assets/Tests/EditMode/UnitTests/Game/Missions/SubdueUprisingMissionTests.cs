@@ -414,7 +414,7 @@ namespace Rebellion.Tests.Game.Missions
                     core,
                     subdue: true
                 );
-                UprisingResolver resolver = CreateCompletionResolver(
+                UprisingLifecycle resolver = CreateCompletionLifecycle(
                     outcomeGame,
                     new QueueRNG(0, (roll + 0.5) / (config.Uprising.SubdueOwnedSupportRange + 1))
                 );
@@ -480,7 +480,7 @@ namespace Rebellion.Tests.Game.Missions
                 40,
                 subdue: true
             );
-            UprisingResolver resolver = CreateCompletionResolver(game, new QueueRNG(0, 0));
+            UprisingLifecycle resolver = CreateCompletionLifecycle(game, new QueueRNG(0, 0));
 
             resolver.TryExecuteMission(mission, out List<GameResult> results);
 
@@ -573,17 +573,14 @@ namespace Rebellion.Tests.Game.Missions
             FixedRNG rng
         )
         {
-            FleetCommands fleet = new FleetCommands(game);
             MovementCommands movement = new MovementCommands(
                 game,
                 fog,
-                fleet,
                 new FogOfWarQueries(game),
                 new MovementQueries(game)
             );
             ManufacturingCommands manufacturing = new ManufacturingCommands(
                 game,
-                fleet,
                 new ManufacturingQueries(game),
                 movement
             );
@@ -592,7 +589,7 @@ namespace Rebellion.Tests.Game.Missions
                 new PlanetaryControlQueries(game),
                 new FogOfWarQueries(game)
             );
-            UprisingResolver uprising = TestSystems.CreateUprisingResolver(
+            UprisingLifecycle uprising = TestSystems.CreateUprisingLifecycle(
                 game,
                 rng,
                 control,
@@ -697,9 +694,9 @@ namespace Rebellion.Tests.Game.Missions
         /// <param name="game">The isolated scenario game.</param>
         /// <param name="rng">The controlled participant and consequence rolls.</param>
         /// <returns>The uprising resolver.</returns>
-        private static UprisingResolver CreateCompletionResolver(GameRoot game, QueueRNG rng)
+        private static UprisingLifecycle CreateCompletionLifecycle(GameRoot game, QueueRNG rng)
         {
-            return TestSystems.CreateUprisingResolver(
+            return TestSystems.CreateUprisingLifecycle(
                 game,
                 rng,
                 new PlanetaryControlCommands(

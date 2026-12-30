@@ -13,7 +13,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
     public sealed class GameEventTickProcessorTests
     {
         [Test]
-        public void Constructor_NullCommands_ThrowsArgumentNullException()
+        public void Constructor_NullEvents_ThrowsArgumentNullException()
         {
             Assert.Throws<ArgumentNullException>(() => new GameEventTickProcessor(null));
         }
@@ -24,7 +24,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             GameRoot game = TestGame.Create(TestConfig.Create());
             var eventRandom = new FixedRNG();
             GameEventTickProcessor processor = new(
-                new GameEventCommands(game, eventRandom, new GameActionCommands(game, eventRandom))
+                new GameEventProcessor(game, eventRandom, new GameActionCommands(game, eventRandom))
             );
 
             Assert.Throws<ArgumentNullException>(() => processor.ProcessTick(null));
@@ -47,7 +47,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             game.CurrentTick = 1;
             var eventRandom = new FixedRNG();
             GameEventTickProcessor processor = new(
-                new GameEventCommands(game, eventRandom, new GameActionCommands(game, eventRandom))
+                new GameEventProcessor(game, eventRandom, new GameActionCommands(game, eventRandom))
             );
 
             processor.ProcessTick(game);

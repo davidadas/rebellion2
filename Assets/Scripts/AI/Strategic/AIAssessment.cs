@@ -593,7 +593,7 @@ namespace Rebellion.AI
             foreach (var observation in _knownHostileFleetLocations)
             {
                 Fleet fleet = observation.Fleet;
-                if (!MovementQueries.CanTravelBetweenPlanets(fleet))
+                if (!MovementRules.CanTravelBetweenPlanets(fleet))
                     continue;
                 long responseTicks = Math.Max(
                     0L,
@@ -2199,7 +2199,7 @@ namespace Rebellion.AI
                         key.Mission.Owner,
                         key.Mission.Location,
                         TargetOwner: context.SelectedTarget?.GetOwnerInstanceID(),
-                        PlanetaryObjective: MissionQueries.UsesPlanetaryDetectors(
+                        PlanetaryObjective: MissionDetection.UsesPlanetaryDetectors(
                             MissionEncounterPhase.PreObjective,
                             context.SelectedTarget
                         )
@@ -2321,7 +2321,7 @@ namespace Rebellion.AI
             )
                 return Array.Empty<ISceneNode>();
 
-            bool planetaryEncounter = MissionQueries.UsesPlanetaryDetectors(phase, objective);
+            bool planetaryEncounter = MissionDetection.UsesPlanetaryDetectors(phase, objective);
             if (
                 !planetaryEncounter
                 && phase != MissionEncounterPhase.PreObjective
@@ -2739,7 +2739,7 @@ namespace Rebellion.AI
 
             if (isFleetDetector)
                 AddIndexedValue(_planetMissionFleetDetectors, planet.InstanceID, candidate);
-            else if (MissionQueries.CanUsePlanetaryDetectors(planet, _faction.InstanceID))
+            else if (MissionDetection.CanUsePlanetaryDetectors(planet, _faction.InstanceID))
                 AddIndexedValue(_planetMissionDetectors, planet.InstanceID, candidate);
         }
 

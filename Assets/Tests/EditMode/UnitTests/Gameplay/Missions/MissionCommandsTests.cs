@@ -27,7 +27,7 @@ namespace Rebellion.Tests.Gameplay
     {
         [TestCase(true)]
         [TestCase(false)]
-        public void InitiateMission_DepartureFoiled_RevealsOnlyLocalTarget(bool localTarget)
+        public void TryInitiateMission_DepartureFoiled_RevealsOnlyLocalTarget(bool localTarget)
         {
             var (game, planet, officer, movement) = BuildScene(factionOwnsPlanet: true);
             game.GetFactions().Add(new Faction { InstanceID = "rebels" });
@@ -80,7 +80,7 @@ namespace Rebellion.Tests.Gameplay
             commands.ResultsProduced += results.AddRange;
 
             Assert.That(
-                commands.InitiateMission(
+                commands.TryInitiateMission(
                     CreateContext(InciteUprisingMission.MissionTypeID, officer, target)
                 ),
                 Is.True
@@ -129,7 +129,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void AbortMission_UnstartedMissionWithStaleReturnLocation_DoesNotRevealTarget()
+        public void TryAbortMission_UnstartedMissionWithStaleReturnLocation_DoesNotRevealTarget()
         {
             var (game, _, mission, commands) = BuildConcurrentMissionsScene();
             Planet target = mission.GetParentOfType<Planet>();
@@ -138,7 +138,7 @@ namespace Rebellion.Tests.Gameplay
             officer.MissionReturnLocationInstanceID = target.InstanceID;
             mission.HasInitiated = false;
 
-            Assert.That(commands.AbortMission(mission.InstanceID), Is.True);
+            Assert.That(commands.TryAbortMission(mission.InstanceID), Is.True);
 
             Faction faction = game.GetFactionByOwnerInstanceID(mission.OwnerInstanceID);
             Assert.That(
@@ -208,7 +208,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void AbortMission_RepeatingMissionBeforeNextProgress_RefreshesControlIntelligence()
+        public void TryAbortMission_RepeatingMissionBeforeNextProgress_RefreshesControlIntelligence()
         {
             var (game, _, mission, commands) = BuildConcurrentMissionsScene(ownerSupport: 80);
             Planet target = mission.GetParentOfType<Planet>();
@@ -223,7 +223,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.That(mission.CurrentProgress, Is.Zero);
             target.PopularSupport["rebels"] = 70;
 
-            Assert.That(commands.AbortMission(mission.InstanceID), Is.True);
+            Assert.That(commands.TryAbortMission(mission.InstanceID), Is.True);
 
             Assert.That(
                 faction.Fog.Snapshots["sector1"].Planets[target.InstanceID].PopularSupport[
@@ -234,7 +234,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void AbortMission_TravellingParticipants_DoesNotRevealDestination()
+        public void TryAbortMission_TravellingParticipants_DoesNotRevealDestination()
         {
             var (game, _, mission, commands) = BuildConcurrentMissionsScene();
             Planet target = mission.GetParentOfType<Planet>();
@@ -247,7 +247,7 @@ namespace Rebellion.Tests.Gameplay
                 destinationPlanetInstanceID: target.InstanceID
             );
 
-            Assert.That(commands.AbortMission(mission.InstanceID), Is.True);
+            Assert.That(commands.TryAbortMission(mission.InstanceID), Is.True);
 
             Assert.That(
                 faction.Fog.Snapshots.Values.SelectMany(sector => sector.Planets.Keys),
@@ -256,7 +256,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void AbortMission_LocalParticipants_RefreshesControlIntelligence()
+        public void TryAbortMission_LocalParticipants_RefreshesControlIntelligence()
         {
             var (game, _, mission, commands) = BuildConcurrentMissionsScene();
             Planet target = mission.GetParentOfType<Planet>();
@@ -265,7 +265,7 @@ namespace Rebellion.Tests.Gameplay
             officer.MissionReturnLocationInstanceID = target.InstanceID;
             game.MoveNode(officer, mission);
 
-            Assert.That(commands.AbortMission(mission.InstanceID), Is.True);
+            Assert.That(commands.TryAbortMission(mission.InstanceID), Is.True);
 
             PlanetSnapshot snapshot = faction.Fog.Snapshots["sector1"].Planets[target.InstanceID];
             Assert.That(
@@ -278,7 +278,7 @@ namespace Rebellion.Tests.Gameplay
         [TestCase(false, true)]
         [TestCase(true, false)]
         [TestCase(true, true)]
-        public void AbortMission_DiplomatAtNewlyOwnedPlanet_RemainsAtMissionPlanet(
+        public void TryAbortMission_DiplomatAtNewlyOwnedPlanet_RemainsAtMissionPlanet(
             bool blockaded,
             bool hasDetectionBlocker
         )
@@ -302,7 +302,7 @@ namespace Rebellion.Tests.Gameplay
                 movement
             );
             Assert.IsTrue(
-                missions.InitiateMission(
+                missions.TryInitiateMission(
                     CreateContext(DiplomacyMission.MissionTypeID, officer, target)
                 )
             );
@@ -347,7 +347,7 @@ namespace Rebellion.Tests.Gameplay
             List<GameResult> results = new List<GameResult>();
             missions.ResultsProduced += results.AddRange;
 
-            Assert.IsTrue(missions.AbortMission(mission.InstanceID));
+            Assert.IsTrue(missions.TryAbortMission(mission.InstanceID));
 
             Assert.IsNull(mission.GetParent());
             Assert.AreSame(target, officer.GetParent());
@@ -356,7 +356,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void AbortMission_DiplomatStillTravelingToFriendlyPlanet_ReturnsTowardOrigin()
+        public void TryAbortMission_DiplomatStillTravelingToFriendlyPlanet_ReturnsTowardOrigin()
         {
             var (game, home, officer, movement) = BuildScene(factionOwnsPlanet: true);
             Planet target = new Planet
@@ -376,7 +376,7 @@ namespace Rebellion.Tests.Gameplay
                 movement
             );
             Assert.IsTrue(
-                missions.InitiateMission(
+                missions.TryInitiateMission(
                     CreateContext(DiplomacyMission.MissionTypeID, officer, target)
                 )
             );
@@ -393,7 +393,7 @@ namespace Rebellion.Tests.Gameplay
                 home
             );
 
-            Assert.IsTrue(missions.AbortMission(mission.InstanceID));
+            Assert.IsTrue(missions.TryAbortMission(mission.InstanceID));
 
             Assert.IsNull(mission.GetParent());
             Assert.AreSame(home, officer.GetParent());
@@ -404,7 +404,7 @@ namespace Rebellion.Tests.Gameplay
 
         [TestCase(false)]
         [TestCase(true)]
-        public void InitiateMission_OfficersSharingTravelTrait_DepartAndArriveTogether(
+        public void TryInitiateMission_OfficersSharingTravelTrait_DepartAndArriveTogether(
             bool traitOnDecoy
         )
         {
@@ -423,7 +423,7 @@ namespace Rebellion.Tests.Gameplay
                 (Planet)context.Location
             );
 
-            Assert.IsTrue(missions.InitiateMission(context));
+            Assert.IsTrue(missions.TryInitiateMission(context));
 
             Assert.Less(expectedTicks, normalTicks);
             Assert.AreEqual(expectedTicks, officer.Movement.TransitTicks);
@@ -468,7 +468,7 @@ namespace Rebellion.Tests.Gameplay
                 home,
                 (Planet)context.Location
             );
-            Assert.IsTrue(missions.InitiateMission(context));
+            Assert.IsTrue(missions.TryInitiateMission(context));
             Mission mission = game.GetSceneNodesByType<Mission>().Single();
             officer.Movement = null;
             decoy.Movement = null;
@@ -493,7 +493,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void InitiateMission_OfficersDepartingDifferentPlanets_ReturnsFalse()
+        public void TryInitiateMission_OfficersDepartingDifferentPlanets_ReturnsFalse()
         {
             var (game, context, officer, decoy, _, missions) = BuildTravelMissionScene();
             Planet home = officer.GetParentOfType<Planet>();
@@ -507,7 +507,7 @@ namespace Rebellion.Tests.Gameplay
             };
             game.AttachNode(otherHome, home.GetParent());
             game.MoveNode(decoy, otherHome);
-            Assert.IsFalse(missions.InitiateMission(context));
+            Assert.IsFalse(missions.TryInitiateMission(context));
             Assert.IsNull(officer.Movement);
             Assert.IsNull(decoy.Movement);
             Assert.IsEmpty(game.GetSceneNodesByType<Mission>());
@@ -521,7 +521,7 @@ namespace Rebellion.Tests.Gameplay
         [TestCase(false, true, true)]
         [TestCase(true, false, true)]
         [TestCase(true, true, true)]
-        public void AbortMission_EspionageWithSharedTravel_ReturnsOfficersTogether(
+        public void TryAbortMission_EspionageWithSharedTravel_ReturnsOfficersTogether(
             bool traitOnDecoy,
             bool arrived,
             bool reload
@@ -533,7 +533,7 @@ namespace Rebellion.Tests.Gameplay
             ((Planet)context.Location).AddVisitor(officer.GetOwnerInstanceID());
             Planet home = officer.GetParentOfType<Planet>();
             BindTravelTrait(traitOnDecoy ? decoy : officer);
-            Assert.IsTrue(missions.InitiateMission(context));
+            Assert.IsTrue(missions.TryInitiateMission(context));
             Mission mission = game.GetSceneNodesByType<Mission>().Single();
             int outboundTicks = officer.Movement.TransitTicks;
             int elapsedTicks = arrived ? outboundTicks : outboundTicks / 2;
@@ -554,7 +554,6 @@ namespace Rebellion.Tests.Gameplay
                 movement = new MovementCommands(
                     game,
                     new FogOfWarCommands(game),
-                    new FleetCommands(game),
                     new FogOfWarQueries(game),
                     new MovementQueries(game)
                 );
@@ -588,7 +587,7 @@ namespace Rebellion.Tests.Gameplay
                 home
             );
 
-            Assert.IsTrue(missions.AbortMission(mission.InstanceID));
+            Assert.IsTrue(missions.TryAbortMission(mission.InstanceID));
 
             Assert.AreEqual(expectedTicks, officer.Movement.TransitTicks);
             Assert.AreEqual(expectedTicks, decoy.Movement.TransitTicks);
@@ -602,7 +601,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void AbortMission_ReturnDestinationLost_KeepsPartyTogether()
+        public void TryAbortMission_ReturnDestinationLost_KeepsPartyTogether()
         {
             var (game, context, officer, decoy, _, _) = BuildTravelMissionScene();
             game.SetFactionController("empire", "empire-player", PlayerControllerType.Human);
@@ -647,7 +646,7 @@ namespace Rebellion.Tests.Gameplay
                 )
             );
             MissionCommands missions = session.GetService<MissionCommands>();
-            Assert.IsTrue(missions.InitiateMission(context));
+            Assert.IsTrue(missions.TryInitiateMission(context));
             Mission mission = game.GetSceneNodesByType<Mission>().Single();
             int outboundTicks = officer.Movement.TransitTicks;
             mission.Initiate(outboundTicks + 1000);
@@ -656,14 +655,14 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreSame(mission, officer.GetParent());
             Assert.AreSame(mission, decoy.GetParent());
             Assert.AreEqual("rebels", ((Planet)context.Location).GetOwnerInstanceID());
-            Assert.IsTrue(missions.AbortMission(mission.InstanceID));
+            Assert.IsTrue(missions.TryAbortMission(mission.InstanceID));
             Assert.IsNotNull(officer.Movement);
             Assert.IsNotNull(decoy.Movement);
             Assert.AreEqual(officer.Movement.TransitTicks, decoy.Movement.TransitTicks);
             home.SetFullPopularSupport("rebels");
             PlanetOwnershipChangedResult ownershipChange = session
                 .GetService<PlanetaryControlCommands>()
-                .TransferPlanet(home, game.GetFactionByOwnerInstanceID("rebels"));
+                .ApplyPlanetTransfer(home, game.GetFactionByOwnerInstanceID("rebels"));
             session.Pipeline.ProcessResults(
                 new GameResult[] { ownershipChange },
                 processMessages: false
@@ -686,12 +685,12 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void AbortMission_ParticipantsAtDifferentTransitPositions_ReturnIndependently()
+        public void TryAbortMission_ParticipantsAtDifferentTransitPositions_ReturnIndependently()
         {
             var (game, context, officer, decoy, _, missions) = BuildTravelMissionScene();
             Planet home = officer.GetParentOfType<Planet>();
             BindTravelTrait(officer);
-            Assert.IsTrue(missions.InitiateMission(context));
+            Assert.IsTrue(missions.TryInitiateMission(context));
             Mission mission = game.GetSceneNodesByType<Mission>().Single();
             officer.Movement.SetPosition(new Point(100, 0));
             decoy.Movement.SetPosition(new Point(40, 0));
@@ -709,7 +708,7 @@ namespace Rebellion.Tests.Gameplay
                 home
             );
 
-            Assert.IsTrue(missions.AbortMission(mission.InstanceID));
+            Assert.IsTrue(missions.TryAbortMission(mission.InstanceID));
 
             Assert.AreEqual(expectedOfficerTicks, officer.Movement.TransitTicks);
             Assert.AreEqual(expectedDecoyTicks, decoy.Movement.TransitTicks);
@@ -718,7 +717,7 @@ namespace Rebellion.Tests.Gameplay
 
         [TestCase(false)]
         [TestCase(true)]
-        public void InitiateMission_DecoyDepartingHostileSystem_ExposesOnlySurfaceDecoy(
+        public void TryInitiateMission_DecoyDepartingHostileSystem_ExposesOnlySurfaceDecoy(
             bool aboardShip
         )
         {
@@ -766,7 +765,7 @@ namespace Rebellion.Tests.Gameplay
             system.ResultsProduced += results.AddRange;
 
             Assert.IsTrue(
-                system.InitiateMission(
+                system.TryInitiateMission(
                     CreateContext(
                         EspionageMission.MissionTypeID,
                         new List<IMissionParticipant> { spy },
@@ -949,7 +948,7 @@ namespace Rebellion.Tests.Gameplay
             game.AttachNode(mission, planet);
             game.MoveNode(officer, mission);
             mission.Initiate(0);
-            new PersonnelCommands(game, new PersonnelQueries(game)).KillOfficer(officer);
+            new PersonnelCommands(game, new PersonnelQueries(game)).MarkOfficerKilled(officer);
             MissionCommands system = TestSystems.CreateMissionCommands(
                 game,
                 new ThrowingRNG(),
@@ -991,7 +990,7 @@ namespace Rebellion.Tests.Gameplay
             game.MoveNode(survivor, mission);
             mission.Initiate(2);
             mission.DetectionResolved = true;
-            new PersonnelCommands(game, new PersonnelQueries(game)).KillOfficer(officer);
+            new PersonnelCommands(game, new PersonnelQueries(game)).MarkOfficerKilled(officer);
             MissionCommands system = TestSystems.CreateMissionCommands(
                 game,
                 new ThrowingRNG(),
@@ -1145,7 +1144,6 @@ namespace Rebellion.Tests.Gameplay
             MovementCommands movement = new MovementCommands(
                 game,
                 fogOfWar,
-                new FleetCommands(game),
                 new FogOfWarQueries(game),
                 new MovementQueries(game)
             );
@@ -1206,7 +1204,6 @@ namespace Rebellion.Tests.Gameplay
             MovementCommands movement = new MovementCommands(
                 game,
                 new FogOfWarCommands(game),
-                new FleetCommands(game),
                 new FogOfWarQueries(game),
                 new MovementQueries(game)
             );
@@ -1288,7 +1285,6 @@ namespace Rebellion.Tests.Gameplay
             MovementCommands movement = new MovementCommands(
                 game,
                 new FogOfWarCommands(game),
-                new FleetCommands(game),
                 new FogOfWarQueries(game),
                 new MovementQueries(game)
             );
@@ -1652,7 +1648,6 @@ namespace Rebellion.Tests.Gameplay
             MovementCommands movement = new MovementCommands(
                 game,
                 new FogOfWarCommands(game),
-                new FleetCommands(game),
                 new FogOfWarQueries(game),
                 new MovementQueries(game)
             );
@@ -1663,7 +1658,7 @@ namespace Rebellion.Tests.Gameplay
             );
 
             Assert.IsTrue(
-                missions.InitiateMission(
+                missions.TryInitiateMission(
                     CreateContext(DiplomacyMission.MissionTypeID, officer, target)
                 )
             );
@@ -3411,7 +3406,7 @@ namespace Rebellion.Tests.Gameplay
         [TestCase(false, false)]
         [TestCase(true, false)]
         [TestCase(false, true)]
-        public void InitiateMission_ForceDecoyUnavailableBeforeDeparture_TravelsOnlyWhenAvailable(
+        public void TryInitiateMission_ForceDecoyUnavailableBeforeDeparture_TravelsOnlyWhenAvailable(
             bool injured,
             bool captured
         )
@@ -3451,7 +3446,7 @@ namespace Rebellion.Tests.Gameplay
                 movement
             );
 
-            bool initiated = commands.InitiateMission(
+            bool initiated = commands.TryInitiateMission(
                 CreateContext(
                     EspionageMission.MissionTypeID,
                     new List<IMissionParticipant> { primary },
@@ -4436,7 +4431,7 @@ namespace Rebellion.Tests.Gameplay
             regiment.ManufacturingStatus = ManufacturingStatus.Complete;
             game.AttachNode(regiment, targetPlanet);
 
-            missions.InitiateMission(
+            missions.TryInitiateMission(
                 CreateContext(
                     SabotageMission.MissionTypeID,
                     participant,
@@ -4471,7 +4466,7 @@ namespace Rebellion.Tests.Gameplay
             Regiment regiment = EntityFactory.CreateRegiment("regiment", "rebels");
             regiment.ManufacturingStatus = ManufacturingStatus.Complete;
             game.AttachNode(regiment, targetPlanet);
-            missions.InitiateMission(
+            missions.TryInitiateMission(
                 CreateContext(
                     SabotageMission.MissionTypeID,
                     participant,
@@ -4502,7 +4497,7 @@ namespace Rebellion.Tests.Gameplay
                 Officer target,
                 MissionCommands missions
             ) = BuildOfficerTargetMissionScene(friendlyTarget: false, capturedTarget: false);
-            missions.InitiateMission(
+            missions.TryInitiateMission(
                 CreateContext(
                     AbductionMission.MissionTypeID,
                     participant,
@@ -4533,7 +4528,7 @@ namespace Rebellion.Tests.Gameplay
                 Officer target,
                 MissionCommands missions
             ) = BuildOfficerTargetMissionScene(friendlyTarget: false, capturedTarget: false);
-            missions.InitiateMission(
+            missions.TryInitiateMission(
                 CreateContext(
                     AbductionMission.MissionTypeID,
                     participant,
@@ -4579,7 +4574,7 @@ namespace Rebellion.Tests.Gameplay
 
             game.MoveNode(target, otherPlanet);
 
-            bool created = missions.InitiateMission(
+            bool created = missions.TryInitiateMission(
                 CreateContext(
                     AbductionMission.MissionTypeID,
                     participant,
@@ -4611,7 +4606,7 @@ namespace Rebellion.Tests.Gameplay
             context.Location = viewPlanet;
             context.SelectedTarget = viewTarget;
 
-            Assert.IsTrue(missions.InitiateMission(context));
+            Assert.IsTrue(missions.TryInitiateMission(context));
             Mission mission = game.GetSceneNodesByType<Mission>().Single();
             MovementTickProcessor travel = new(movement);
             int travelTicks = officer.Movement.TicksRemaining();
@@ -4644,7 +4639,7 @@ namespace Rebellion.Tests.Gameplay
                 Officer target,
                 MissionCommands missions
             ) = BuildOfficerTargetMissionScene(friendlyTarget: false, capturedTarget: false);
-            missions.InitiateMission(
+            missions.TryInitiateMission(
                 CreateContext(
                     AssassinationMission.MissionTypeID,
                     participant,
@@ -4673,7 +4668,7 @@ namespace Rebellion.Tests.Gameplay
                 Officer target,
                 MissionCommands missions
             ) = BuildOfficerTargetMissionScene(friendlyTarget: false, capturedTarget: false);
-            missions.InitiateMission(
+            missions.TryInitiateMission(
                 CreateContext(
                     AssassinationMission.MissionTypeID,
                     participant,
@@ -4704,7 +4699,7 @@ namespace Rebellion.Tests.Gameplay
                 Officer target,
                 MissionCommands missions
             ) = BuildOfficerTargetMissionScene(friendlyTarget: true, capturedTarget: true);
-            missions.InitiateMission(
+            missions.TryInitiateMission(
                 CreateContext(
                     RescueMission.MissionTypeID,
                     participant,
@@ -5065,7 +5060,7 @@ namespace Rebellion.Tests.Gameplay
         /// Ends a repeating espionage mission when its initial departure is foiled.
         /// </summary>
         [Test]
-        public void InitiateMission_RepeatingEspionageFoiledOnDeparture_TerminatesBeforeTravel()
+        public void TryInitiateMission_RepeatingEspionageFoiledOnDeparture_TerminatesBeforeTravel()
         {
             GameRoot game = TestGame.Create(TestConfig.Create());
             game.GetFactions().Add(new Faction { InstanceID = "empire" });
@@ -5120,7 +5115,6 @@ namespace Rebellion.Tests.Gameplay
             MovementCommands movement = new MovementCommands(
                 game,
                 new FogOfWarCommands(game),
-                new FleetCommands(game),
                 new FogOfWarQueries(game),
                 new MovementQueries(game)
             );
@@ -5132,7 +5126,7 @@ namespace Rebellion.Tests.Gameplay
 
             List<GameResult> results = new List<GameResult>();
             system.ResultsProduced += results.AddRange;
-            bool initiated = system.InitiateMission(
+            bool initiated = system.TryInitiateMission(
                 CreateContext(EspionageMission.MissionTypeID, officer, target, isRepeating: true)
             );
 
@@ -5152,7 +5146,7 @@ namespace Rebellion.Tests.Gameplay
 
         [TestCase(false)]
         [TestCase(true)]
-        public void InitiateMission_RepeatingEspionageWithHostileGarrison_ChecksSurfaceSpiesOnly(
+        public void TryInitiateMission_RepeatingEspionageWithHostileGarrison_ChecksSurfaceSpiesOnly(
             bool aboardShip
         )
         {
@@ -5199,7 +5193,7 @@ namespace Rebellion.Tests.Gameplay
             system.ResultsProduced += results.AddRange;
 
             Assert.IsTrue(
-                system.InitiateMission(
+                system.TryInitiateMission(
                     CreateContext(EspionageMission.MissionTypeID, spies, target, isRepeating: true)
                 )
             );
@@ -5217,7 +5211,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void InitiateMission_HostileForceUserOnMission_DoesNotFoilBeforeTravel()
+        public void TryInitiateMission_HostileForceUserOnMission_DoesNotFoilBeforeTravel()
         {
             GameRoot game = TestGame.Create(TestConfig.Create());
             game.GetFactions().Add(new Faction { InstanceID = "empire" });
@@ -5258,7 +5252,6 @@ namespace Rebellion.Tests.Gameplay
             MovementCommands movement = new MovementCommands(
                 game,
                 new FogOfWarCommands(game),
-                new FleetCommands(game),
                 new FogOfWarQueries(game),
                 new MovementQueries(game)
             );
@@ -5270,7 +5263,7 @@ namespace Rebellion.Tests.Gameplay
 
             List<GameResult> results = new List<GameResult>();
             system.ResultsProduced += results.AddRange;
-            bool initiated = system.InitiateMission(
+            bool initiated = system.TryInitiateMission(
                 CreateContext(
                     SabotageMission.MissionTypeID,
                     participant,
@@ -5290,7 +5283,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void InitiateMission_ParticipantAssigned_SetsParticipantParentToMission()
+        public void TryInitiateMission_ParticipantAssigned_SetsParticipantParentToMission()
         {
             GameConfig config = TestConfig.Create();
             GameRoot game = TestGame.Create(config);
@@ -5334,7 +5327,6 @@ namespace Rebellion.Tests.Gameplay
             MovementCommands movement = new MovementCommands(
                 game,
                 fog,
-                new FleetCommands(game),
                 new FogOfWarQueries(game),
                 new MovementQueries(game)
             );
@@ -5344,7 +5336,7 @@ namespace Rebellion.Tests.Gameplay
                 movement
             );
 
-            missionSystem.InitiateMission(
+            missionSystem.TryInitiateMission(
                 CreateContext(
                     SabotageMission.MissionTypeID,
                     officer,
@@ -5365,7 +5357,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void InitiateMission_AssignedParticipant_IsOnMission()
+        public void TryInitiateMission_AssignedParticipant_IsOnMission()
         {
             GameConfig config = TestConfig.Create();
             GameRoot game = TestGame.Create(config);
@@ -5409,7 +5401,6 @@ namespace Rebellion.Tests.Gameplay
             MovementCommands movement = new MovementCommands(
                 game,
                 fog,
-                new FleetCommands(game),
                 new FogOfWarQueries(game),
                 new MovementQueries(game)
             );
@@ -5419,7 +5410,7 @@ namespace Rebellion.Tests.Gameplay
                 movement
             );
 
-            missionSystem.InitiateMission(
+            missionSystem.TryInitiateMission(
                 CreateContext(
                     SabotageMission.MissionTypeID,
                     officer,
@@ -5450,9 +5441,7 @@ namespace Rebellion.Tests.Gameplay
             while (!mission.IsComplete())
                 mission.IncrementProgress();
 
-            IReadOnlyList<GameResult> results = new MissionTickProcessor(
-                TestSystems.GetMissionResolver(system)
-            ).ProcessTick(game);
+            IReadOnlyList<GameResult> results = system.ProcessMissionTick(game);
 
             Assert.IsTrue(
                 results.Any(r => r is MissionCompletedResult),
@@ -5506,9 +5495,7 @@ namespace Rebellion.Tests.Gameplay
                 new FixedRNG(0.0),
                 movement
             );
-            IReadOnlyList<GameResult> results = new MissionTickProcessor(
-                TestSystems.GetMissionResolver(system)
-            ).ProcessTick(game);
+            IReadOnlyList<GameResult> results = system.ProcessMissionTick(game);
 
             RecruitmentExhaustedResult exhausted = results
                 .OfType<RecruitmentExhaustedResult>()
@@ -5596,7 +5583,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void AbortMission_ActiveMission_ReturnsParticipantAndDetachesMission()
+        public void TryAbortMission_ActiveMission_ReturnsParticipantAndDetachesMission()
         {
             (GameRoot game, Planet planet, Officer officer, MovementCommands movement) = BuildScene(
                 factionOwnsPlanet: true
@@ -5610,7 +5597,7 @@ namespace Rebellion.Tests.Gameplay
                 movement
             );
 
-            bool aborted = system.AbortMission(mission.InstanceID);
+            bool aborted = system.TryAbortMission(mission.InstanceID);
 
             Assert.IsTrue(aborted);
             Assert.AreEqual(planet, officer.GetParent());
@@ -5618,7 +5605,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void AbortMissions_ActiveMissionSelection_AbortsEveryMission()
+        public void TryAbortMissions_ActiveMissionSelection_AbortsEveryMission()
         {
             (GameRoot game, Planet planet, Officer officer, MovementCommands movement) = BuildScene(
                 factionOwnsPlanet: true
@@ -5637,7 +5624,7 @@ namespace Rebellion.Tests.Gameplay
                 movement
             );
 
-            bool aborted = system.AbortMissions(
+            bool aborted = system.TryAbortMissions(
                 new[] { firstMission.InstanceID, secondMission.InstanceID }
             );
 
@@ -5649,7 +5636,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void AbortMissions_SelectionContainsMissingMission_PreservesEveryMission()
+        public void TryAbortMissions_SelectionContainsMissingMission_PreservesEveryMission()
         {
             (GameRoot game, Planet planet, Officer officer, MovementCommands movement) = BuildScene(
                 factionOwnsPlanet: true
@@ -5663,7 +5650,7 @@ namespace Rebellion.Tests.Gameplay
                 movement
             );
 
-            bool aborted = system.AbortMissions(new[] { mission.InstanceID, "missing" });
+            bool aborted = system.TryAbortMissions(new[] { mission.InstanceID, "missing" });
 
             Assert.IsFalse(aborted);
             Assert.AreEqual(planet, mission.GetParent());
@@ -5671,7 +5658,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void AbortMission_ParticipantInTransit_ReturnsParticipantToOrigin()
+        public void TryAbortMission_ParticipantInTransit_ReturnsParticipantToOrigin()
         {
             (GameRoot game, Planet planet, Officer officer, MovementCommands movement) = BuildScene(
                 factionOwnsPlanet: true
@@ -5685,7 +5672,7 @@ namespace Rebellion.Tests.Gameplay
                 movement
             );
 
-            bool aborted = system.AbortMission(mission.InstanceID);
+            bool aborted = system.TryAbortMission(mission.InstanceID);
 
             Assert.IsTrue(aborted);
             Assert.AreEqual(planet, officer.GetParent());
@@ -5696,7 +5683,7 @@ namespace Rebellion.Tests.Gameplay
         /// Verifies abort capture is published at its original tick and never replayed by ticking.
         /// </summary>
         [Test]
-        public void AbortMission_StrandedOfficer_PublishesCaptureImmediatelyOnce()
+        public void TryAbortMission_StrandedOfficer_PublishesCaptureImmediatelyOnce()
         {
             (GameRoot game, Planet planet, Officer officer, MovementCommands movement) = BuildScene(
                 factionOwnsPlanet: true
@@ -5714,7 +5701,7 @@ namespace Rebellion.Tests.Gameplay
 
             List<GameResult> results = new List<GameResult>();
             system.ResultsProduced += results.AddRange;
-            Assert.IsTrue(system.AbortMission(mission.InstanceID));
+            Assert.IsTrue(system.TryAbortMission(mission.InstanceID));
             Assert.IsTrue(officer.IsCaptured);
             Assert.IsNull(mission.GetParent());
 
@@ -5725,13 +5712,11 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(42, capture.Tick);
             Assert.AreEqual(90, officer.NextEscapeAttemptTick);
             Assert.AreEqual(mission.InstanceID, capture.MissionInstanceID);
-            Assert.IsEmpty(
-                new MissionTickProcessor(TestSystems.GetMissionResolver(system)).ProcessTick(game)
-            );
+            Assert.IsEmpty(system.ProcessMissionTick(game));
         }
 
         [Test]
-        public void InitiateMission_ResearchWithDiscipline_AttachesResearchMissionToPlanet()
+        public void TryInitiateMission_ResearchWithDiscipline_AttachesResearchMissionToPlanet()
         {
             (GameRoot game, Planet planet, Officer officer, MovementCommands movement) = BuildScene(
                 factionOwnsPlanet: true
@@ -5745,7 +5730,7 @@ namespace Rebellion.Tests.Gameplay
                 movement
             );
 
-            system.InitiateMission(
+            system.TryInitiateMission(
                 CreateContext(
                     ResearchMission.MissionTypeID,
                     officer,
@@ -5777,7 +5762,7 @@ namespace Rebellion.Tests.Gameplay
                 movement
             );
             Assert.IsTrue(
-                system.InitiateMission(
+                system.TryInitiateMission(
                     CreateContext(
                         ResearchMission.MissionTypeID,
                         officer,
@@ -5807,7 +5792,7 @@ namespace Rebellion.Tests.Gameplay
         /// Verifies starting a mission publishes its start result without requiring a tick.
         /// </summary>
         [Test]
-        public void InitiateMission_StartedMission_PublishesMissionStartedResultImmediately()
+        public void TryInitiateMission_StartedMission_PublishesMissionStartedResultImmediately()
         {
             (GameRoot game, Planet planet, Officer officer, MovementCommands movement) = BuildScene(
                 factionOwnsPlanet: true
@@ -5821,7 +5806,7 @@ namespace Rebellion.Tests.Gameplay
             );
             List<GameResult> results = new List<GameResult>();
             commands.ResultsProduced += results.AddRange;
-            bool initiated = commands.InitiateMission(
+            bool initiated = commands.TryInitiateMission(
                 CreateContext(
                     ResearchMission.MissionTypeID,
                     officer,
@@ -5839,7 +5824,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void InitiateMission_CommandingOfficer_ClearsCommandRank()
+        public void TryInitiateMission_CommandingOfficer_ClearsCommandRank()
         {
             (GameRoot game, Planet planet, Officer officer, MovementCommands movement) = BuildScene(
                 factionOwnsPlanet: true
@@ -5856,7 +5841,7 @@ namespace Rebellion.Tests.Gameplay
             TestSystems.GetPersonnelCommands(commands).ResultsProduced += results =>
                 rankResults.AddRange(results);
 
-            bool initiated = commands.InitiateMission(
+            bool initiated = commands.TryInitiateMission(
                 CreateContext(
                     ResearchMission.MissionTypeID,
                     officer,
@@ -5876,7 +5861,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void InitiateMission_ExhaustedResearch_ReturnsFalse()
+        public void TryInitiateMission_ExhaustedResearch_ReturnsFalse()
         {
             (GameRoot game, Planet planet, Officer officer, MovementCommands movement) = BuildScene(
                 factionOwnsPlanet: true
@@ -5891,7 +5876,7 @@ namespace Rebellion.Tests.Gameplay
                 movement
             );
 
-            bool initiated = missions.InitiateMission(
+            bool initiated = missions.TryInitiateMission(
                 CreateContext(
                     ResearchMission.MissionTypeID,
                     officer,
@@ -5908,7 +5893,7 @@ namespace Rebellion.Tests.Gameplay
         [TestCase(GameDifficulty.Medium, 0, 5)]
         [TestCase(GameDifficulty.Hard, 50, 4)]
         [TestCase(GameDifficulty.Hard, int.MaxValue, 1)]
-        public void InitiateMission_AIFaction_AppliesExecutionSpeedIncrease(
+        public void TryInitiateMission_AIFaction_AppliesExecutionSpeedIncrease(
             GameDifficulty difficulty,
             int increasePercent,
             int expectedTicks
@@ -5930,7 +5915,7 @@ namespace Rebellion.Tests.Gameplay
                 movement
             );
 
-            bool created = system.InitiateMission(
+            bool created = system.TryInitiateMission(
                 CreateContext(DiplomacyMission.MissionTypeID, officer, planet)
             );
 
@@ -5942,7 +5927,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void InitiateMission_HumanFaction_DoesNotApplyExecutionSpeedIncrease()
+        public void TryInitiateMission_HumanFaction_DoesNotApplyExecutionSpeedIncrease()
         {
             (GameRoot game, Planet planet, Officer officer, MovementCommands movement) = BuildScene(
                 factionOwnsPlanet: true
@@ -5964,7 +5949,7 @@ namespace Rebellion.Tests.Gameplay
                 movement
             );
 
-            bool created = system.InitiateMission(
+            bool created = system.TryInitiateMission(
                 CreateContext(DiplomacyMission.MissionTypeID, officer, planet)
             );
 
@@ -5974,7 +5959,7 @@ namespace Rebellion.Tests.Gameplay
 
         [TestCase(0, 60)]
         [TestCase(30, 90)]
-        public void InitiateMission_JediTraining_UsesConfiguredExecutionRange(
+        public void TryInitiateMission_JediTraining_UsesConfiguredExecutionRange(
             int rolledSpread,
             int expectedTicks
         )
@@ -5997,7 +5982,7 @@ namespace Rebellion.Tests.Gameplay
                 movement
             );
 
-            bool created = system.InitiateMission(
+            bool created = system.TryInitiateMission(
                 CreateContext(
                     JediTrainingMission.MissionTypeID,
                     new List<IMissionParticipant> { trainer, student },
@@ -6014,7 +5999,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void InitiateMission_WithFactionViewObjects_UsesLiveSceneGraphNodes()
+        public void TryInitiateMission_WithFactionViewObjects_UsesLiveSceneGraphNodes()
         {
             (
                 GameRoot game,
@@ -6031,7 +6016,7 @@ namespace Rebellion.Tests.Gameplay
             Regiment viewRegiment = CreateCompletedRegiment(regiment.InstanceID, "rebels");
             viewRegiment.SetParent(viewPlanet);
 
-            bool created = missions.InitiateMission(
+            bool created = missions.TryInitiateMission(
                 CreateContext(
                     SabotageMission.MissionTypeID,
                     new List<IMissionParticipant> { viewParticipant },
@@ -6048,7 +6033,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void InitiateMission_EnemyRegimentFactionViewTarget_AttachesToLivePlanet()
+        public void TryInitiateMission_EnemyRegimentFactionViewTarget_AttachesToLivePlanet()
         {
             (
                 GameRoot game,
@@ -6066,7 +6051,7 @@ namespace Rebellion.Tests.Gameplay
             viewRegiment.ManufacturingStatus = ManufacturingStatus.Complete;
             viewRegiment.SetParent(viewPlanet);
 
-            bool created = missions.InitiateMission(
+            bool created = missions.TryInitiateMission(
                 CreateContext(
                     SabotageMission.MissionTypeID,
                     participant,
@@ -6086,7 +6071,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void InitiateMission_EnemyOfficerFactionViewTarget_AttachesToLivePlanet()
+        public void TryInitiateMission_EnemyOfficerFactionViewTarget_AttachesToLivePlanet()
         {
             (
                 GameRoot game,
@@ -6100,7 +6085,7 @@ namespace Rebellion.Tests.Gameplay
             Officer viewTarget = EntityFactory.CreateOfficer(target.InstanceID, "rebels");
             viewTarget.SetParent(viewPlanet);
 
-            bool created = missions.InitiateMission(
+            bool created = missions.TryInitiateMission(
                 CreateContext(
                     AbductionMission.MissionTypeID,
                     participant,
@@ -6173,7 +6158,7 @@ namespace Rebellion.Tests.Gameplay
                 .GetChildren<Planet>(recursive: true)
                 .Single(planet => planet.InstanceID == targetPlanet.InstanceID);
 
-            bool created = missions.InitiateMission(
+            bool created = missions.TryInitiateMission(
                 CreateContext(
                     missionTypeID,
                     participant,
@@ -6198,7 +6183,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void InitiateMission_StaleCompletedViewTarget_CreatesMissionFromObservedState()
+        public void TryInitiateMission_StaleCompletedViewTarget_CreatesMissionFromObservedState()
         {
             (
                 GameRoot game,
@@ -6217,7 +6202,7 @@ namespace Rebellion.Tests.Gameplay
             viewRegiment.ManufacturingStatus = ManufacturingStatus.Complete;
             viewRegiment.SetParent(viewPlanet);
 
-            bool created = missions.InitiateMission(
+            bool created = missions.TryInitiateMission(
                 CreateContext(
                     SabotageMission.MissionTypeID,
                     participant,
@@ -6231,7 +6216,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void InitiateMission_IneligibleSelectedTarget_ReturnsFalse()
+        public void TryInitiateMission_IneligibleSelectedTarget_ReturnsFalse()
         {
             (
                 GameRoot game,
@@ -6242,7 +6227,7 @@ namespace Rebellion.Tests.Gameplay
                 MissionCommands missions
             ) = BuildOfficerTargetMissionScene(friendlyTarget: false, capturedTarget: false);
 
-            bool created = missions.InitiateMission(
+            bool created = missions.TryInitiateMission(
                 CreateContext(
                     SabotageMission.MissionTypeID,
                     participant,
@@ -6256,7 +6241,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void InitiateMission_SabotageTargetOnDifferentPlanet_ReturnsFalse()
+        public void TryInitiateMission_SabotageTargetOnDifferentPlanet_ReturnsFalse()
         {
             (
                 GameRoot game,
@@ -6278,7 +6263,7 @@ namespace Rebellion.Tests.Gameplay
             regiment.ManufacturingStatus = ManufacturingStatus.Complete;
             game.AttachNode(regiment, otherPlanet);
 
-            bool created = missions.InitiateMission(
+            bool created = missions.TryInitiateMission(
                 CreateContext(
                     SabotageMission.MissionTypeID,
                     participant,
@@ -6440,7 +6425,6 @@ namespace Rebellion.Tests.Gameplay
             MovementCommands movement = new MovementCommands(
                 game,
                 new FogOfWarCommands(game),
-                new FleetCommands(game),
                 new FogOfWarQueries(game),
                 new MovementQueries(game)
             );
@@ -6507,7 +6491,6 @@ namespace Rebellion.Tests.Gameplay
             MovementCommands movement = new MovementCommands(
                 game,
                 new FogOfWarCommands(game),
-                new FleetCommands(game),
                 new FogOfWarQueries(game),
                 new MovementQueries(game)
             );
@@ -6845,7 +6828,6 @@ namespace Rebellion.Tests.Gameplay
             MovementCommands movement = new MovementCommands(
                 game,
                 new FogOfWarCommands(game),
-                new FleetCommands(game),
                 new FogOfWarQueries(game),
                 new MovementQueries(game)
             );
@@ -6961,7 +6943,6 @@ namespace Rebellion.Tests.Gameplay
             MovementCommands movement = new MovementCommands(
                 game,
                 new FogOfWarCommands(game),
-                new FleetCommands(game),
                 new FogOfWarQueries(game),
                 new MovementQueries(game)
             );
@@ -7030,7 +7011,6 @@ namespace Rebellion.Tests.Gameplay
             MovementCommands movement = new MovementCommands(
                 game,
                 new FogOfWarCommands(game),
-                new FleetCommands(game),
                 new FogOfWarQueries(game),
                 new MovementQueries(game)
             );
@@ -7167,17 +7147,14 @@ namespace Rebellion.Tests.Gameplay
 
             StubRNG rng = new StubRNG();
             FogOfWarCommands fog = new FogOfWarCommands(game);
-            FleetCommands fleet = new FleetCommands(game);
             MovementCommands movement = new MovementCommands(
                 game,
                 fog,
-                fleet,
                 new FogOfWarQueries(game),
                 new MovementQueries(game)
             );
             ManufacturingCommands manufacturing = new ManufacturingCommands(
                 game,
-                fleet,
                 new ManufacturingQueries(game),
                 movement
             );
@@ -7186,7 +7163,7 @@ namespace Rebellion.Tests.Gameplay
                 new PlanetaryControlQueries(game),
                 new FogOfWarQueries(game)
             );
-            UprisingResolver uprising = TestSystems.CreateUprisingResolver(
+            UprisingLifecycle uprising = TestSystems.CreateUprisingLifecycle(
                 game,
                 rng,
                 control,

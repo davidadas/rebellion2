@@ -173,7 +173,7 @@ namespace Rebellion.AI.Proposals
             {
                 if (group.Key?.InstanceID == Destination.InstanceID)
                     continue;
-                context.Movement.TryRequestMove(
+                context.Movement.TryMoveUnits(
                     group.Cast<ISceneNode>().ToArray(),
                     Destination,
                     context.Faction.InstanceID

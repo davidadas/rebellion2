@@ -14,18 +14,15 @@ namespace Rebellion.Gameplay
     public sealed class OfficerLoyaltyObserver : IResultObserver, IDisposable
     {
         private readonly GameRoot _game;
-        private readonly PersonnelCommands _commands;
         private IDisposable[] _subscriptions;
 
         /// <summary>
         /// Creates the officer-loyalty result observer.
         /// </summary>
         /// <param name="game">The active game graph.</param>
-        /// <param name="commands">The personnel operations.</param>
-        public OfficerLoyaltyObserver(GameRoot game, PersonnelCommands commands)
+        public OfficerLoyaltyObserver(GameRoot game)
         {
             _game = game ?? throw new ArgumentNullException(nameof(game));
-            _commands = commands ?? throw new ArgumentNullException(nameof(commands));
         }
 
         /// <summary>
@@ -251,12 +248,12 @@ namespace Rebellion.Gameplay
                     $"Faction '{controller.InstanceID}' BattleLossLoyaltyDivisor must be greater than zero."
                 );
 
-            int shift = PersonnelCommands.CalculateBattleLossLoyalty(
+            int shift = OfficerLoyalty.CalculateBattleLossLoyalty(
                 controllerLoss,
                 opponentLoss,
                 divisor
             );
-            _commands.ApplyGlobalLoyaltyShift(controller, shift);
+            OfficerLoyalty.ApplyShift(_game, controller, shift);
         }
     }
 }

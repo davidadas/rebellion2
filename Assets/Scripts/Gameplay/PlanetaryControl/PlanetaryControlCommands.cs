@@ -14,12 +14,17 @@ namespace Rebellion.Gameplay
     /// <summary>
     /// Manages planetary ownership and popular support.
     /// </summary>
-    public class PlanetaryControlCommands
+    public class PlanetaryControlCommands : IImmediateResultSource
     {
         private readonly GameRoot _game;
         private readonly PlanetaryControlQueries _queries;
         private readonly FogOfWarQueries _fogOfWarQueries;
         private readonly HashSet<string> _controlChangesInProgress = new HashSet<string>();
+
+        /// <summary>
+        /// Raised once for each completed immediate operation that produced results.
+        /// </summary>
+        public event Action<IReadOnlyList<GameResult>> ResultsProduced;
 
         /// <summary>
         /// Raised before a planet's registered owner is changed.
@@ -46,6 +51,113 @@ namespace Rebellion.Gameplay
             _game = game;
             _queries = queries;
             _fogOfWarQueries = fogOfWarQueries;
+        }
+
+        /// <summary>
+        /// Transfers an intact planet to a registered faction and announces the ownership change.
+        /// </summary>
+        /// <param name="planet">The planet to transfer.</param>
+        /// <param name="newOwner">The faction taking control.</param>
+        /// <returns>True when ownership changed.</returns>
+        public bool TryTransferPlanet(Planet planet, Faction newOwner)
+        {
+            Planet live = ResolvePlanet(planet);
+            Faction owner = ResolveOwner(newOwner);
+            return live != null && owner != null && PublishChange(ApplyPlanetTransfer(live, owner));
+        }
+
+        /// <summary>
+        /// Removes the planet's controller, clearing support on uncolonized worlds.
+        /// </summary>
+        /// <param name="planet">The planet to release from faction control.</param>
+        /// <returns>True when ownership changed.</returns>
+        public bool TryClearPlanetOwnership(Planet planet)
+        {
+            Planet live = ResolvePlanet(planet);
+            return live != null && PublishChange(ApplyPlanetRelease(live));
+        }
+
+        /// <summary>
+        /// Transfers an individual registered unit to another faction.
+        /// </summary>
+        /// <param name="unit">The officer, ship, fighter, regiment, special forces unit or building.</param>
+        /// <param name="newOwner">The faction receiving the unit.</param>
+        /// <returns>True when ownership changed.</returns>
+        public bool TryTransferUnit(ISceneNode unit, Faction newOwner)
+        {
+            if (!IsTransferableUnit(unit) || string.IsNullOrEmpty(unit.InstanceID))
+                return false;
+
+            ISceneNode live = _game.GetSceneNodeByInstanceID<ISceneNode>(unit.InstanceID);
+            Faction owner = ResolveOwner(newOwner);
+            if (owner == null || !IsTransferableUnit(live) || live.GetType() != unit.GetType())
+                return false;
+            if (
+                string.IsNullOrEmpty(live.OwnerInstanceID)
+                || !_game.GetFactions().Any(faction => faction.InstanceID == live.OwnerInstanceID)
+            )
+                return false;
+            if (live.OwnerInstanceID == owner.InstanceID)
+                return false;
+
+            List<GameResult> results = TransferUnits(owner, new[] { live });
+            ResultsProduced?.Invoke(results);
+            return true;
+        }
+
+        /// <summary>
+        /// Applies a configured support shift to a registered planet and reports any change.
+        /// </summary>
+        /// <param name="planet">The planet whose support changes.</param>
+        /// <param name="faction">The faction whose support is being adjusted.</param>
+        /// <param name="shift">The signed change in popular support.</param>
+        /// <returns>True when the distribution of support changed.</returns>
+        public bool TryChangePopularSupport(Planet planet, Faction faction, int shift)
+        {
+            Planet live = ResolvePlanet(planet);
+            Faction owner = ResolveOwner(faction);
+            return live != null
+                && owner != null
+                && shift != 0
+                && PublishChange(ApplyPopularSupportChange(live, owner, shift));
+        }
+
+        /// <summary>
+        /// Resolves a supplied planet or snapshot to an intact campaign planet.
+        /// </summary>
+        /// <param name="planet">The requested planet.</param>
+        /// <returns>The current planet, or null if unavailable.</returns>
+        private Planet ResolvePlanet(Planet planet)
+        {
+            if (string.IsNullOrEmpty(planet?.InstanceID))
+                return null;
+            Planet live = _game.GetSceneNodeByInstanceID<Planet>(planet.InstanceID);
+            return live?.IsDestroyed == false ? live : null;
+        }
+
+        /// <summary>
+        /// Resolves a faction against this campaign before mutating ownership or support.
+        /// </summary>
+        /// <param name="faction">The requested faction.</param>
+        /// <returns>The registered faction, or null for a missing or unknown ID.</returns>
+        private Faction ResolveOwner(Faction faction) =>
+            string.IsNullOrEmpty(faction?.InstanceID)
+                ? null
+                : _game
+                    .GetFactions()
+                    .FirstOrDefault(owner => owner.InstanceID == faction.InstanceID);
+
+        /// <summary>
+        /// Publishes a completed ownership or support change to the current session.
+        /// </summary>
+        /// <param name="change">The recorded change, if any.</param>
+        /// <returns>True when a change occurred.</returns>
+        private bool PublishChange(GameResult change)
+        {
+            if (change == null)
+                return false;
+            ResultsProduced?.Invoke(new[] { change });
+            return true;
         }
 
         /// <summary>
@@ -105,7 +217,7 @@ namespace Rebellion.Gameplay
             int shift = blockadeSupportsFavoredFaction
                 ? config.BlockadeMatchShift
                 : config.BlockadeOpposeShift;
-            PlanetSupportChangedResult change = ChangePopularSupport(
+            PlanetSupportChangedResult change = ApplyPopularSupportChange(
                 planet,
                 blockadingFaction,
                 shift
@@ -197,25 +309,47 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Transfers the selected planets and units through their existing ownership rules.
+        /// Transfers planets through the planetary control rules for a deferred action.
         /// </summary>
-        /// <param name="newOwner">The faction receiving ownership.</param>
-        /// <param name="planets">The planets to transfer before the individual units.</param>
-        /// <param name="units">The individual units whose ownership indexes must be updated.</param>
-        /// <returns>The ownership changes in the order they occurred.</returns>
-        public List<GameResult> ChangeOwnership(
-            Faction newOwner,
-            IReadOnlyList<Planet> planets,
-            IReadOnlyList<ISceneNode> units
-        )
+        /// <param name="newOwner">The faction receiving control.</param>
+        /// <param name="planets">The planets selected for transfer.</param>
+        /// <returns>The ownership changes to publish when the action completes.</returns>
+        internal List<GameResult> TransferPlanets(Faction newOwner, IReadOnlyList<Planet> planets)
         {
             List<GameResult> results = new List<GameResult>();
             foreach (Planet planet in planets)
             {
-                if (planet.OwnerInstanceID != newOwner.InstanceID)
-                    results.Add(TransferPlanet(planet, newOwner));
+                PlanetOwnershipChangedResult result = ApplyPlanetTransfer(planet, newOwner);
+                if (result != null)
+                    results.Add(result);
             }
 
+            return results;
+        }
+
+        /// <summary>
+        /// Checks the whole selection before changing the ownership of individual units.
+        /// </summary>
+        /// <param name="newOwner">The faction receiving the units.</param>
+        /// <param name="units">The units to transfer.</param>
+        /// <returns>The ownership changes to publish when the action completes.</returns>
+        internal List<GameResult> TransferUnits(Faction newOwner, IReadOnlyList<ISceneNode> units)
+        {
+            if (
+                units.Any(unit =>
+                    unit is Fleet fleet
+                        ? fleet
+                            .GetChildren<CapitalShip>(includeDisabled: true)
+                            .Any(ship => !units.Contains(ship))
+                        : !IsTransferableUnit(unit)
+                )
+            )
+                throw new ArgumentException(
+                    "Ownership transfers require a selection of units.",
+                    nameof(units)
+                );
+
+            List<GameResult> results = new List<GameResult>();
             foreach (ISceneNode unit in units)
             {
                 UnitOwnershipChangedResult result = ChangeUnitOwnership(unit, newOwner);
@@ -232,7 +366,7 @@ namespace Rebellion.Gameplay
             )
             {
                 List<CapitalShip> ships = transfer.Distinct().ToList();
-                new FleetCommands(_game).CreateFleet(
+                new FleetComposition(_game).CreateFleet(
                     ships,
                     newOwner.InstanceID,
                     results,
@@ -244,6 +378,19 @@ namespace Rebellion.Gameplay
 
             return results;
         }
+
+        /// <summary>
+        /// Returns whether ownership can be transferred for the selected unit type.
+        /// </summary>
+        /// <param name="node">The selected campaign object.</param>
+        /// <returns>True for units and buildings that can change owner individually.</returns>
+        internal static bool IsTransferableUnit(ISceneNode node) =>
+            node is Officer
+            || node is CapitalShip
+            || node is Starfighter
+            || node is Regiment
+            || node is SpecialForces
+            || node is Building;
 
         /// <summary>
         /// Transfers embarked troops the new owner can field. Orders still en route are separate.
@@ -293,6 +440,9 @@ namespace Rebellion.Gameplay
         /// <returns>The ownership-change result, or null when the owner is unchanged.</returns>
         internal UnitOwnershipChangedResult ChangeUnitOwnership(ISceneNode unit, Faction newOwner)
         {
+            if (unit is not Fleet && !IsTransferableUnit(unit))
+                throw new ArgumentException("Expected a unit or fleet.", nameof(unit));
+
             Faction previousOwner = _game.GetFactionByOwnerInstanceID(unit.OwnerInstanceID);
             if (previousOwner == newOwner)
                 return null;
@@ -375,7 +525,7 @@ namespace Rebellion.Gameplay
 
             if (!planet.IsColonized && !string.IsNullOrEmpty(currentOwner) && !hasStationedRegiment)
             {
-                results.Add(ClearPlanetOwnership(planet));
+                results.Add(ApplyPlanetRelease(planet));
             }
         }
 
@@ -386,7 +536,7 @@ namespace Rebellion.Gameplay
         /// <param name="newOwner">The faction receiving ownership.</param>
         /// <param name="reason">The cause of the ownership change.</param>
         /// <returns>The ownership-change result, or null when the owner is unchanged or the planet is destroyed.</returns>
-        public PlanetOwnershipChangedResult TransferPlanet(
+        internal PlanetOwnershipChangedResult ApplyPlanetTransfer(
             Planet planet,
             Faction newOwner,
             PlanetOwnershipChangeReason reason = PlanetOwnershipChangeReason.None
@@ -401,7 +551,7 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="planet">The planet whose ownership is being cleared.</param>
         /// <returns>The ownership-change result, or null when the planet is already neutral or destroyed.</returns>
-        public PlanetOwnershipChangedResult ClearPlanetOwnership(Planet planet)
+        internal PlanetOwnershipChangedResult ApplyPlanetRelease(Planet planet)
         {
             PlanetOwnershipChangedResult result = ApplyPlanetOwnershipChange(
                 planet,
@@ -421,7 +571,7 @@ namespace Rebellion.Gameplay
         /// <param name="faction">The faction whose support is adjusted.</param>
         /// <param name="shift">The signed support adjustment.</param>
         /// <returns>The completed support change, or null when support stayed the same.</returns>
-        internal PlanetSupportChangedResult ChangePopularSupport(
+        internal PlanetSupportChangedResult ApplyPopularSupportChange(
             Planet planet,
             Faction faction,
             int shift
@@ -545,7 +695,7 @@ namespace Rebellion.Gameplay
                     if (support < threshold)
                         continue;
 
-                    PlanetOwnershipChangedResult result = TransferPlanet(planet, faction);
+                    PlanetOwnershipChangedResult result = ApplyPlanetTransfer(planet, faction);
                     result.Reason = PlanetOwnershipChangeReason.PopularSupport;
                     results.Add(result);
 

@@ -95,11 +95,15 @@ namespace Rebellion.Gameplay
             {
                 if (result.Category == PlanetIntelligenceCategory.None)
                 {
-                    _commands.ObserveEntities(result.Recipient, result.Observations, result.Tick);
+                    _commands.TryRecordEntitySnapshots(
+                        result.Recipient,
+                        result.Observations,
+                        result.Tick
+                    );
                     continue;
                 }
                 foreach (Planet planet in result.Observations.OfType<Planet>())
-                    _commands.ObservePlanetIntelligence(
+                    _commands.TryRecordPlanetIntelligence(
                         result.Recipient,
                         planet,
                         result.Category,
@@ -231,7 +235,7 @@ namespace Rebellion.Gameplay
                     )
                         continue;
 
-                    _commands.ObservePlanetIntelligence(
+                    _commands.TryRecordPlanetIntelligence(
                         faction,
                         planet,
                         PlanetIntelligenceCategory.Planet
@@ -259,7 +263,7 @@ namespace Rebellion.Gameplay
             };
 
             foreach (Faction faction in _game.GetFactions())
-                _commands.ObservePlanets(
+                _commands.RecordVisiblePlanets(
                     faction,
                     EnumerateVisiblePlanets(faction, getActiveChildren),
                     activeChildren: getActiveChildren
@@ -306,7 +310,7 @@ namespace Rebellion.Gameplay
                 )
             )
             {
-                _commands.ForgetEntity(faction, entityId);
+                _commands.TryForgetEntityIntel(faction, entityId);
             }
         }
 
@@ -327,7 +331,7 @@ namespace Rebellion.Gameplay
                 )
             )
             {
-                _commands.ForgetEntity(faction, result.TargetOfficer.InstanceID);
+                _commands.TryForgetEntityIntel(faction, result.TargetOfficer.InstanceID);
             }
         }
 
@@ -360,7 +364,7 @@ namespace Rebellion.Gameplay
             )
             {
                 foreach (Faction faction in informedFactions)
-                    _commands.ForgetEntity(faction, entityId);
+                    _commands.TryForgetEntityIntel(faction, entityId);
             }
         }
 
@@ -378,7 +382,7 @@ namespace Rebellion.Gameplay
                 .Concat(result.LostStarfighters)
                 .Concat(result.LostRegiments);
             foreach (ISceneNode lostUnit in lostUnits.Where(unit => unit != null))
-                _commands.ForgetEntity(result.Faction, lostUnit.InstanceID);
+                _commands.TryForgetEntityIntel(result.Faction, lostUnit.InstanceID);
         }
 
         /// <summary>
@@ -397,9 +401,9 @@ namespace Rebellion.Gameplay
             Faction owner = FindFaction(officer.OwnerInstanceID);
             Faction captor = FindFaction(result.CaptorInstanceID);
 
-            _commands.ForgetEntity(owner, officer.InstanceID);
+            _commands.TryForgetEntityIntel(owner, officer.InstanceID);
             if (captor != owner)
-                _commands.ForgetEntity(captor, officer.InstanceID);
+                _commands.TryForgetEntityIntel(captor, officer.InstanceID);
         }
 
         /// <summary>
@@ -435,7 +439,7 @@ namespace Rebellion.Gameplay
                     return;
             }
 
-            _commands.ForgetEntityAt(
+            _commands.TryForgetEntityIntelAtPlanet(
                 owner,
                 targetedMission.TargetEntityInstanceID,
                 result.Location
@@ -452,7 +456,7 @@ namespace Rebellion.Gameplay
                 return;
 
             if (result.PreviousOwner != null)
-                _commands.ObservePlanetLoss(result.PreviousOwner, result.Planet, result.Tick);
+                _commands.RecordPlanetLoss(result.PreviousOwner, result.Planet, result.Tick);
 
             IEnumerable<Faction> observers = result.ObserverFactionInstanceIDs
                 is { Count: > 0 } observerIds
@@ -460,7 +464,7 @@ namespace Rebellion.Gameplay
                 : _game
                     .GetFactions()
                     .Where(faction => _queries.IsPlanetControlVisible(result.Planet, faction));
-            _commands.ObservePlanetOwnership(result.Planet, observers, result.Tick);
+            _commands.TryRecordPlanetOwnership(result.Planet, observers, result.Tick);
         }
 
         /// <summary>
@@ -480,7 +484,7 @@ namespace Rebellion.Gameplay
                 return;
 
             foreach (Faction faction in _game.GetFactions())
-                _commands.ObservePlanetIntelligence(
+                _commands.TryRecordPlanetIntelligence(
                     faction,
                     planet,
                     PlanetIntelligenceCategory.Buildings | PlanetIntelligenceCategory.Manufacturing,
@@ -496,7 +500,7 @@ namespace Rebellion.Gameplay
         /// <param name="tick">The tick represented by the report.</param>
         private void RecordPlanetDestruction(Faction faction, Planet planet, int tick)
         {
-            _commands.ObservePlanetIntelligence(
+            _commands.TryRecordPlanetIntelligence(
                 faction,
                 planet,
                 PlanetIntelligenceCategory.Planet

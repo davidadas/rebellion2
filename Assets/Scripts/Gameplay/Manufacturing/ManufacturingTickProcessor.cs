@@ -221,7 +221,7 @@ namespace Rebellion.Gameplay
                 if (!HasInvalidPlanetDestination(item))
                     continue;
 
-                _commands.CancelManufacturing(item, producer.GetOwnerInstanceID());
+                _commands.TryCancelManufacturing(item, producer.GetOwnerInstanceID());
             }
         }
 
@@ -250,7 +250,7 @@ namespace Rebellion.Gameplay
                         item.ProducerOwnerID,
                         StringComparison.Ordinal
                     )
-                    && !MovementQueries.CanLandDivertedRegiment(item, destination)
+                    && !MovementRules.CanLandDivertedRegiment(item, destination)
                 );
         }
 

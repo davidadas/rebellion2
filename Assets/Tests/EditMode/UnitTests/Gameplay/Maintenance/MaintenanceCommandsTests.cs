@@ -195,7 +195,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TryScrap_LaterSelectionIsUnfinished_PreservesEarlierSelection()
+        public void TryScrapUnits_LaterSelectionIsUnfinished_PreservesEarlierSelection()
         {
             GameRoot game = CreateGame();
             Faction owner = CreateFaction("owner", "Owner");
@@ -212,14 +212,14 @@ namespace Rebellion.Tests.Gameplay
             MaintenanceCommands maintenance = new MaintenanceCommands(game, new FixedRNG());
 
             Assert.IsFalse(
-                maintenance.TryScrap(new IManufacturable[] { first, second }, owner.InstanceID)
+                maintenance.TryScrapUnits(new IManufacturable[] { first, second }, owner.InstanceID)
             );
 
             Assert.AreSame(first, game.GetSceneNodeByInstanceID<Building>(first.InstanceID));
         }
 
         [Test]
-        public void TryScrap_MultipleUnits_NotifiesAfterAllRemovals()
+        public void TryScrapUnits_MultipleUnits_NotifiesAfterAllRemovals()
         {
             GameRoot game = CreateGame();
             Faction owner = CreateFaction("owner", "Owner");
@@ -247,13 +247,13 @@ namespace Rebellion.Tests.Gameplay
                 );
             };
 
-            maintenance.TryScrap(new IManufacturable[] { first, second }, owner.InstanceID);
+            maintenance.TryScrapUnits(new IManufacturable[] { first, second }, owner.InstanceID);
 
             Assert.AreEqual(1, deliveries);
         }
 
         [Test]
-        public void TryScrap_Fleet_ScrapsEveryCapitalShipAndRemovesFleet()
+        public void TryScrapUnits_Fleet_ScrapsEveryCapitalShipAndRemovesFleet()
         {
             GameConfig config = TestConfig.Create();
             config.Production.ScrapRefundDivisor = 2;
@@ -286,7 +286,7 @@ namespace Rebellion.Tests.Gameplay
             IReadOnlyList<GameResult> produced = null;
             maintenance.ResultsProduced += results => produced = results;
 
-            bool scrapped = maintenance.TryScrap(new ISceneNode[] { fleet }, owner.InstanceID);
+            bool scrapped = maintenance.TryScrapUnits(new ISceneNode[] { fleet }, owner.InstanceID);
 
             Assert.IsTrue(scrapped);
             Assert.IsNull(game.GetSceneNodeByInstanceID<Fleet>(fleet.InstanceID));
@@ -302,7 +302,7 @@ namespace Rebellion.Tests.Gameplay
         [TestCase(ManufacturingStatus.Building)]
         [TestCase(ManufacturingStatus.Delivering)]
         [TestCase(ManufacturingStatus.Complete)]
-        public void TryScrap_FleetWithReinforcements_ScrapsOnlyPresentShips(
+        public void TryScrapUnits_FleetWithReinforcements_ScrapsOnlyPresentShips(
             ManufacturingStatus status
         )
         {
@@ -347,7 +347,7 @@ namespace Rebellion.Tests.Gameplay
             IReadOnlyList<GameResult> produced = null;
             maintenance.ResultsProduced += results => produced = results;
 
-            bool scrapped = maintenance.TryScrap(new ISceneNode[] { fleet }, owner.InstanceID);
+            bool scrapped = maintenance.TryScrapUnits(new ISceneNode[] { fleet }, owner.InstanceID);
 
             Assert.IsTrue(scrapped);
             Assert.IsNull(game.GetSceneNodeByInstanceID<Fleet>(fleet.InstanceID));
@@ -376,7 +376,7 @@ namespace Rebellion.Tests.Gameplay
 
         [TestCase(false)]
         [TestCase(true)]
-        public void TryScrap_NoShipsPresent_RejectsWithoutRemovingFleet(bool fleetInTransit)
+        public void TryScrapUnits_NoShipsPresent_RejectsWithoutRemovingFleet(bool fleetInTransit)
         {
             var scene = BuildCarrierScrapScene();
             Fleet fleet = scene.carrier.GetParentOfType<Fleet>();
@@ -387,19 +387,19 @@ namespace Rebellion.Tests.Gameplay
             MaintenanceCommands maintenance = new MaintenanceCommands(scene.game, new FixedRNG());
 
             Assert.IsFalse(
-                maintenance.TryScrap(new ISceneNode[] { fleet }, fleet.GetOwnerInstanceID())
+                maintenance.TryScrapUnits(new ISceneNode[] { fleet }, fleet.GetOwnerInstanceID())
             );
             Assert.AreSame(fleet, scene.game.GetSceneNodeByInstanceID<Fleet>(fleet.InstanceID));
             Assert.AreSame(fleet, scene.carrier.GetParent());
         }
 
         [Test]
-        public void TryScrap_FleetWithOfficer_RestoresOfficerAtLocalPlanet()
+        public void TryScrapUnits_FleetWithOfficer_RestoresOfficerAtLocalPlanet()
         {
             var scene = BuildCarrierScrapScene();
             Fleet fleet = (Fleet)scene.carrier.GetParent();
 
-            bool scrapped = scene.maintenance.TryScrap(
+            bool scrapped = scene.maintenance.TryScrapUnits(
                 new ISceneNode[] { fleet },
                 scene.owner.InstanceID
             );
@@ -424,7 +424,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TryScrap_ListenerThrows_PropagatesAfterRemoval()
+        public void TryScrapUnits_ListenerThrows_PropagatesAfterRemoval()
         {
             GameRoot game = CreateGame();
             Faction owner = CreateFaction("owner", "Owner");
@@ -442,7 +442,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreSame(
                 failure,
                 Assert.Throws<InvalidOperationException>(() =>
-                    maintenance.TryScrap(new IManufacturable[] { building }, owner.InstanceID)
+                    maintenance.TryScrapUnits(new IManufacturable[] { building }, owner.InstanceID)
                 )
             );
 
@@ -450,11 +450,11 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TryScrap_CapitalShipWithOfficer_RestoresOfficerAtLocalPlanet()
+        public void TryScrapUnits_CapitalShipWithOfficer_RestoresOfficerAtLocalPlanet()
         {
             var scene = BuildCarrierScrapScene();
 
-            bool scrapped = scene.maintenance.TryScrap(
+            bool scrapped = scene.maintenance.TryScrapUnits(
                 new IManufacturable[] { scene.carrier },
                 scene.owner.InstanceID
             );
@@ -474,12 +474,12 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TryScrap_CapitalShipWithInactiveOfficer_RelocatesOfficerWithoutActivating()
+        public void TryScrapUnits_CapitalShipWithInactiveOfficer_RelocatesOfficerWithoutActivating()
         {
             var scene = BuildCarrierScrapScene();
             scene.officer.IsEnabled = false;
 
-            bool scrapped = scene.maintenance.TryScrap(
+            bool scrapped = scene.maintenance.TryScrapUnits(
                 new IManufacturable[] { scene.carrier },
                 scene.owner.InstanceID
             );
@@ -498,7 +498,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TryScrap_CapitalShipWithCompletedFighter_DestroysFighter()
+        public void TryScrapUnits_CapitalShipWithCompletedFighter_DestroysFighter()
         {
             var scene = BuildCarrierScrapScene();
             scene.carrier.StarfighterCapacity = 1;
@@ -506,7 +506,7 @@ namespace Rebellion.Tests.Gameplay
             fighter.ManufacturingStatus = ManufacturingStatus.Complete;
             scene.game.AttachNode(fighter, scene.carrier);
 
-            bool scrapped = scene.maintenance.TryScrap(
+            bool scrapped = scene.maintenance.TryScrapUnits(
                 new IManufacturable[] { scene.carrier },
                 scene.owner.InstanceID
             );
@@ -521,7 +521,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TryScrap_LastDefendingCapitalShip_ReportsBlockadeStart()
+        public void TryScrapUnits_LastDefendingCapitalShip_ReportsBlockadeStart()
         {
             var scene = BuildCarrierScrapScene();
             Faction opponent = CreateFaction("alliance", "Alliance");
@@ -543,7 +543,7 @@ namespace Rebellion.Tests.Gameplay
                 observed.AddRange
             );
 
-            bool scrapped = scene.maintenance.TryScrap(
+            bool scrapped = scene.maintenance.TryScrapUnits(
                 new IManufacturable[] { scene.carrier },
                 scene.owner.InstanceID
             );
@@ -557,7 +557,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TryScrap_LastDefendingPlanetaryFighter_ReportsBlockadeStart()
+        public void TryScrapUnits_LastDefendingPlanetaryFighter_ReportsBlockadeStart()
         {
             var scene = BuildCarrierScrapScene();
             scene.game.DeleteNode(scene.carrier.GetParent());
@@ -590,7 +590,7 @@ namespace Rebellion.Tests.Gameplay
             );
             Assert.IsFalse(BlockadeQueries.IsBlockaded(scene.game, scene.origin));
 
-            bool scrapped = scene.maintenance.TryScrap(
+            bool scrapped = scene.maintenance.TryScrapUnits(
                 new IManufacturable[] { fighter },
                 scene.owner.InstanceID
             );
@@ -605,7 +605,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TryScrap_CapitalShipWithRegimentAndAvailableCarrier_DestroysRegiment()
+        public void TryScrapUnits_CapitalShipWithRegimentAndAvailableCarrier_DestroysRegiment()
         {
             GameConfig config = new GameConfig();
             config.Production.ScrapRefundDivisor = 1;
@@ -629,7 +629,7 @@ namespace Rebellion.Tests.Gameplay
             scene.game.AttachNode(availableCarrier, fleet);
             scene.game.AttachNode(regiment, scene.carrier);
 
-            bool scrapped = scene.maintenance.TryScrap(
+            bool scrapped = scene.maintenance.TryScrapUnits(
                 new IManufacturable[] { scene.carrier },
                 scene.owner.InstanceID
             );
@@ -645,7 +645,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TryScrap_CapitalShipWithSpecialForcesAndAvailableCarrier_DestroysSpecialForces()
+        public void TryScrapUnits_CapitalShipWithSpecialForcesAndAvailableCarrier_DestroysSpecialForces()
         {
             GameConfig config = new GameConfig();
             config.Production.ScrapRefundDivisor = 1;
@@ -668,7 +668,7 @@ namespace Rebellion.Tests.Gameplay
             scene.game.AttachNode(availableCarrier, fleet);
             scene.game.AttachNode(specialForces, scene.carrier);
 
-            bool scrapped = scene.maintenance.TryScrap(
+            bool scrapped = scene.maintenance.TryScrapUnits(
                 new IManufacturable[] { scene.carrier },
                 scene.owner.InstanceID
             );
@@ -1309,7 +1309,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TryScrap_OwnedSurfaceRegiment_RefundsRemovesAndReportsGarrisonChange()
+        public void TryScrapUnits_OwnedSurfaceRegiment_RefundsRemovesAndReportsGarrisonChange()
         {
             GameRoot game = CreateGame();
             game.Config.Production.ScrapRefundDivisor = 7;
@@ -1331,7 +1331,7 @@ namespace Rebellion.Tests.Gameplay
             IReadOnlyList<GameResult> results = null;
             maintenanceSystem.ResultsProduced += producedResults => results = producedResults;
 
-            bool scrapped = maintenanceSystem.TryScrap(
+            bool scrapped = maintenanceSystem.TryScrapUnits(
                 new List<IManufacturable> { regiment },
                 "empire"
             );
@@ -1344,7 +1344,43 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TryScrap_OwnedBuilding_ReportsScrappedObjectAndContext()
+        public void TryScrapUnits_DuplicateItem_RejectsBeforeRefundOrRemoval()
+        {
+            GameRoot game = CreateGame();
+            game.Config.Production.ScrapRefundDivisor = 2;
+            Faction empire = CreateFaction("empire", "Empire");
+            game.GetFactions().Add(empire);
+            PlanetSector sector = new PlanetSector { InstanceID = "s1" };
+            Planet planet = CreatePlanet("p1", "Coruscant", "empire");
+            Building shipyard = new Building
+            {
+                InstanceID = "shipyard1",
+                OwnerInstanceID = "empire",
+                ManufacturingStatus = ManufacturingStatus.Complete,
+                BuildingType = BuildingType.Shipyard,
+                ConstructionCost = 10,
+            };
+            game.AttachNode(sector, game.GetGalaxyMap());
+            game.AttachNode(planet, sector);
+            game.AttachNode(shipyard, planet);
+            var commands = new MaintenanceCommands(game, new FixedRNG());
+            int publications = 0;
+            commands.ResultsProduced += _ => publications++;
+            int initialMaterials = empire.RefinedMaterialStockpile;
+
+            bool scrapped = commands.TryScrapUnits(
+                new IManufacturable[] { shipyard, shipyard },
+                "empire"
+            );
+
+            Assert.IsFalse(scrapped);
+            Assert.AreSame(planet, shipyard.GetParent());
+            Assert.AreEqual(initialMaterials, empire.RefinedMaterialStockpile);
+            Assert.AreEqual(0, publications);
+        }
+
+        [Test]
+        public void TryScrapUnits_OwnedBuilding_ReportsScrappedObjectAndContext()
         {
             GameRoot game = CreateGame();
             Faction empire = CreateFaction("empire", "Empire");
@@ -1365,7 +1401,7 @@ namespace Rebellion.Tests.Gameplay
             IReadOnlyList<GameResult> results = null;
             maintenanceSystem.ResultsProduced += producedResults => results = producedResults;
 
-            bool scrapped = maintenanceSystem.TryScrap(
+            bool scrapped = maintenanceSystem.TryScrapUnits(
                 new List<IManufacturable> { shipyard },
                 "empire"
             );
@@ -1379,7 +1415,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TryScrap_UnitUnderConstruction_PreservesUnitAndMaterials()
+        public void TryScrapUnits_UnitUnderConstruction_PreservesUnitAndMaterials()
         {
             GameRoot game = CreateGame();
             Faction empire = CreateFaction("empire", "Empire");
@@ -1400,7 +1436,7 @@ namespace Rebellion.Tests.Gameplay
             IReadOnlyList<GameResult> results = null;
             maintenanceSystem.ResultsProduced += producedResults => results = producedResults;
 
-            bool scrapped = maintenanceSystem.TryScrap(
+            bool scrapped = maintenanceSystem.TryScrapUnits(
                 new List<IManufacturable> { regiment },
                 "empire"
             );
@@ -1413,7 +1449,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TryScrap_OtherFactionUnit_PreservesUnit()
+        public void TryScrapUnits_OtherFactionUnit_PreservesUnit()
         {
             GameRoot game = CreateGame();
             Faction empire = CreateFaction("empire", "Empire");
@@ -1433,7 +1469,7 @@ namespace Rebellion.Tests.Gameplay
             IReadOnlyList<GameResult> results = null;
             maintenanceSystem.ResultsProduced += producedResults => results = producedResults;
 
-            bool scrapped = maintenanceSystem.TryScrap(
+            bool scrapped = maintenanceSystem.TryScrapUnits(
                 new List<IManufacturable> { regiment },
                 "alliance"
             );
@@ -1508,7 +1544,6 @@ namespace Rebellion.Tests.Gameplay
             MovementCommands movement = new MovementCommands(
                 game,
                 new FogOfWarCommands(game),
-                new FleetCommands(game),
                 new FogOfWarQueries(game),
                 new MovementQueries(game)
             );

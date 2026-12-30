@@ -1791,7 +1791,7 @@ namespace Rebellion.AI
                     || !string.IsNullOrEmpty(targetPlanetId)
                         && targetPlanetId != receivingPlanet?.InstanceID
                 )
-                && !MovementQueries.CanTravelBetweenPlanets(capitalShip)
+                && !MovementRules.CanTravelBetweenPlanets(capitalShip)
             )
                 return false;
             if (
@@ -1966,10 +1966,8 @@ namespace Rebellion.AI
         /// <param name="fleet">The fleet.</param>
         /// <returns>True when the fleet depart condition is met; otherwise false.</returns>
         public bool CanFleetDepart(Fleet fleet) =>
-            (
-                fleet == null
-                || MovementQueries.CanFleetTravel(fleet, requireWorkingHyperdrive: false)
-            ) && CanLeaveLocalDefense(fleet);
+            (fleet == null || MovementRules.CanFleetTravel(fleet, requireWorkingHyperdrive: false))
+            && CanLeaveLocalDefense(fleet);
 
         /// <summary>
         /// Checks departure eligibility for orders that can detach damaged ships before moving.

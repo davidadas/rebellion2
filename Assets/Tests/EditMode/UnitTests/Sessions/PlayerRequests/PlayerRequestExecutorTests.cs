@@ -71,6 +71,98 @@ namespace Rebellion.Tests.PlayerRequests
         }
 
         [Test]
+        public void Execute_AdvisorSettings_RoundTripWithCampaign()
+        {
+            _game.Config.AI.Garrison.ResourceFacilitiesPerGarrison = 2;
+            foreach (PlayerAdvisorOption option in Enum.GetValues(typeof(PlayerAdvisorOption)))
+            {
+                Assert.IsTrue(
+                    _executor
+                        .Execute(_ownerID, new ToggleAdvisorOptionRequest { Option = option })
+                        .Accepted
+                );
+            }
+
+            GameSerializer serializer = new(typeof(GameRoot));
+            using MemoryStream save = new();
+            serializer.Serialize(save, _game);
+            save.Position = 0;
+            GameRoot restored = (GameRoot)serializer.Deserialize(save);
+            Faction actor = restored.GetFactionByOwnerInstanceID(_ownerID);
+
+            Assert.IsTrue(actor.ManageGarrisons);
+            Assert.IsTrue(actor.ManageProduction);
+            Assert.IsTrue(actor.ManageNaming);
+            Assert.IsFalse(actor.AgentAdvice);
+            Assert.IsFalse(actor.TranslateCounterpart);
+        }
+
+        [Test]
+        public void Execute_MoveFleet_OrdersOneTransitAndPublishesOnce()
+        {
+            Fleet fleet = CreateFleet("moving", _ownerID, _origin, out _);
+            List<GameResult> results = new();
+            _session.Pipeline.ResultsResolved += results.AddRange;
+
+            PlayerRequestOutcome move = _executor.Execute(
+                _ownerID,
+                new MoveRequest
+                {
+                    ItemIDs = new[] { fleet.InstanceID },
+                    DestinationID = _destination.InstanceID,
+                }
+            );
+
+            Assert.IsTrue(move.Accepted);
+            Assert.AreSame(_destination, fleet.GetParent());
+            Assert.IsNotNull(fleet.Movement);
+            Assert.AreSame(fleet, results.OfType<GameObjectEnrouteResult>().Single().GameObject);
+        }
+
+        [Test]
+        public void Execute_MergeFleets_MovesShipsAndRemovesEmptySource()
+        {
+            Fleet source = CreateFleet("source", _ownerID, _origin, out CapitalShip ship);
+            Fleet destination = CreateFleet("receiving-fleet", _ownerID, _origin, out _);
+
+            PlayerRequestOutcome merge = _executor.Execute(
+                _ownerID,
+                new MoveRequest
+                {
+                    ItemIDs = new[] { source.InstanceID },
+                    DestinationID = destination.InstanceID,
+                }
+            );
+
+            Assert.IsTrue(merge.Accepted);
+            Assert.AreSame(destination, ship.GetParent());
+            Assert.IsNull(source.GetParent());
+        }
+
+        [Test]
+        public void Execute_MoveFleetsWithForeignMember_RejectsWholeGroup()
+        {
+            Fleet first = CreateFleet("first", _ownerID, _origin, out _);
+            Fleet foreign = CreateFleet("foreign", _opponentID, _opponentPlanet, out _);
+            List<GameResult> results = new();
+            _session.Pipeline.ResultsResolved += results.AddRange;
+
+            PlayerRequestOutcome move = _executor.Execute(
+                _ownerID,
+                new MoveRequest
+                {
+                    ItemIDs = new[] { first.InstanceID, foreign.InstanceID },
+                    DestinationID = _destination.InstanceID,
+                }
+            );
+
+            Assert.IsFalse(move.Accepted);
+            Assert.AreSame(_origin, first.GetParent());
+            Assert.AreSame(_opponentPlanet, foreign.GetParent());
+            Assert.IsEmpty(results);
+        }
+
+        [Test]
         public async Task ExecuteAsync_SuspendedTick_DefersLocalMutationUntilBoundaryAsync()
         {
             _game.SetGameSpeed(TickSpeed.Fast);
@@ -248,7 +340,7 @@ namespace Rebellion.Tests.PlayerRequests
                 _ownerID,
                 new RenameRequest { EntityID = ship.InstanceID, Name = "Manual" }
             );
-            _session.GetService<NamingCommands>().ProcessFaction(_actor);
+            _session.GetService<ShipNamingAutomation>().AssignShipNames(_actor);
 
             Assert.IsTrue(result.Accepted);
             Assert.IsTrue(ship.HasAssignedName);
@@ -409,6 +501,8 @@ namespace Rebellion.Tests.PlayerRequests
         {
             Fleet source = CreateFleet("source", _ownerID, _origin, out CapitalShip ship);
 
+            List<GameResult> published = new();
+            _session.Pipeline.ResultsResolved += published.AddRange;
             PlayerRequestOutcome result = _executor.Execute(
                 _ownerID,
                 new CreateFleetRequest { ItemIDs = new[] { ship.InstanceID } }
@@ -416,6 +510,7 @@ namespace Rebellion.Tests.PlayerRequests
 
             Assert.IsTrue(result.Accepted);
             Assert.AreEqual(result.CreatedEntityID, ship.GetParent().InstanceID);
+            Assert.AreSame(ship.GetParent(), published.OfType<FleetFormedResult>().Single().Fleet);
             Assert.AreSame(_origin, ship.GetParent().GetParent());
             Assert.IsNull(source.GetParent());
         }

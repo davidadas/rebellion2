@@ -83,7 +83,7 @@ namespace Rebellion.Gameplay
         /// <param name="count">The number of copies to queue.</param>
         /// <param name="ownerInstanceId">The faction requesting the order.</param>
         /// <returns>True when the complete order can be queued.</returns>
-        public bool CanStartManufacturing(
+        public bool CanQueueOrReplaceProduction(
             Planet producer,
             IManufacturable template,
             ISceneNode destination,
@@ -94,7 +94,7 @@ namespace Rebellion.Gameplay
             producer = ResolveRegisteredPlanet(producer);
             destination = ResolveRegisteredNode(destination);
             if (
-                !CanAcceptManufacturingOrder(
+                !HasOrderCapacity(
                     producer,
                     template,
                     destination,
@@ -110,7 +110,9 @@ namespace Rebellion.Gameplay
                 faction,
                 template,
                 count,
-                GetMaintenanceRefund(producer, template)
+                ManufacturingRules.GetMaintenanceTotal(
+                    ManufacturingRules.GetConflictingProject(producer, template)
+                )
             );
         }
 
@@ -170,7 +172,7 @@ namespace Rebellion.Gameplay
                 faction,
                 template,
                 count,
-                GetReplacementMaintenanceRefund(activeItems)
+                ManufacturingRules.GetMaintenanceTotal(activeItems)
             );
         }
 
@@ -231,44 +233,6 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Returns maintenance released when the active lane is replaced.
-        /// </summary>
-        /// <param name="items">The unfinished items removed from the lane.</param>
-        /// <returns>The non-negative maintenance released by removing the items.</returns>
-        private static int GetReplacementMaintenanceRefund(
-            IReadOnlyCollection<IManufacturable> items
-        )
-        {
-            return items?.Sum(item => Math.Max(0, item?.GetMaintenanceCost() ?? 0)) ?? 0;
-        }
-
-        /// <summary>
-        /// Returns maintenance reserved by the active lane when the requested template would replace it.
-        /// </summary>
-        /// <param name="producer">The producer.</param>
-        /// <param name="template">The template.</param>
-        /// <returns>The requested maintenance refund.</returns>
-        private static int GetMaintenanceRefund(Planet producer, IManufacturable template)
-        {
-            if (
-                producer
-                    ?.GetManufacturingQueue()
-                    .TryGetValue(
-                        template.GetManufacturingType(),
-                        out List<IManufacturable> activeProject
-                    ) != true
-                || activeProject == null
-                || activeProject.Count == 0
-                || activeProject.All(item => item.GetTypeID() == template.GetTypeID())
-            )
-            {
-                return 0;
-            }
-
-            return activeProject.Sum(item => Math.Max(0, item.GetMaintenanceCost()));
-        }
-
-        /// <summary>
         /// Determines whether a producer and destination can structurally accept a manufacturing order.
         /// </summary>
         /// <param name="producer">The planet performing the manufacturing.</param>
@@ -280,7 +244,7 @@ namespace Rebellion.Gameplay
         /// <param name="removedItems">Additional units assumed to be removed before construction.</param>
         /// <param name="game">The campaign evaluating the destination blockade.</param>
         /// <returns>True when the order is structurally valid without considering maintenance.</returns>
-        public static bool CanAcceptManufacturingOrder(
+        internal static bool HasOrderCapacity(
             Planet producer,
             IManufacturable template,
             ISceneNode destination,
@@ -291,19 +255,32 @@ namespace Rebellion.Gameplay
             GameRoot game = null
         )
         {
-            IReadOnlyCollection<IManufacturable> released = removedItems;
-            if (replacedOrder != null)
-                released =
-                    removedItems == null
-                        ? new[] { replacedOrder }
-                        : removedItems.Append(replacedOrder).Distinct().ToArray();
-            return HasValidManufacturingOrderContext(
+            if (
+                !HasValidManufacturingOrderContext(
                     producer,
                     template,
                     destination,
                     count,
                     ownerInstanceId
-                ) && HasDestinationCapacity(game, producer, destination, template, count, released);
+                )
+            )
+                return false;
+
+            IReadOnlyCollection<IManufacturable> released =
+                ManufacturingRules.GetConflictingProject(producer, template);
+            if (replacedOrder != null || removedItems != null)
+            {
+                // A planning request can also name items already in the lane being canceled.
+                var unique = new HashSet<IManufacturable>(
+                    released ?? Array.Empty<IManufacturable>()
+                );
+                if (replacedOrder != null)
+                    unique.Add(replacedOrder);
+                if (removedItems != null)
+                    unique.UnionWith(removedItems);
+                released = unique;
+            }
+            return HasDestinationCapacity(game, producer, destination, template, count, released);
         }
 
         /// <summary>

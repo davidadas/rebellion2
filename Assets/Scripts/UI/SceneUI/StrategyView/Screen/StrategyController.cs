@@ -13,6 +13,7 @@ using Rebellion.Game.Results;
 using Rebellion.Game.UIState;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
+using Rebellion.Modding;
 using Rebellion.Multiplayer;
 using Rebellion.SceneGraph;
 using Rebellion.Tactical;
@@ -111,6 +112,7 @@ public sealed class StrategyController
     private ITacticalCombatPresentationDriver activeTacticalDriver;
     private bool tacticalCombatStarting;
     private TacticalCombatFactory.EncounterRoster tacticalArtworkRoster;
+    private Func<Task<SpaceCombatResult>> launchProvidedBattle;
     private string tacticalUnavailableReason;
     private TacticalCombatSession attemptedRestoredBattle;
     private IDisposable tacticalShortcutSuppression;
@@ -772,7 +774,7 @@ public sealed class StrategyController
             () =>
                 session
                     .GetService<FogOfWarQueries>()
-                    .BuildKnownOfficerRoster(uiContext.GetPlayerFactionInstanceID())
+                    .GetOwnedOfficerSnapshots(uiContext.GetPlayerFactionInstanceID())
         );
         advisorReportWindowController = new AdvisorReportWindowController(
             () => uiContext,
@@ -820,10 +822,10 @@ public sealed class StrategyController
             _appInputController.OptionsMenuRequested += HandleToggleOptions;
         WireStrategyInputActions();
         battleAlertWindowController = new BattleAlertWindowController(
-            () => session.GetService<SpaceCombatCommands>().HasPendingDecision,
+            () => session.GetService<IPendingCombatQueries>().HasPendingDecision,
             () =>
                 session
-                    .GetService<SpaceCombatCommands>()
+                    .GetService<IPendingCombatQueries>()
                     .TryGetPendingCombat(out PendingCombatResult pending)
                     ? pending
                     : null,
@@ -1212,6 +1214,13 @@ public sealed class StrategyController
         if (gameManager == null || !contentReady || runtime?.GetActiveGameSession() != session)
             return;
 
+        if (session.Encounters.IsPending)
+        {
+            if (Input.GetKeyDown(KeyCode.Escape))
+                session.Encounters.Cancel();
+            return;
+        }
+
         TryPresentNetworkTacticalCombat();
         if (tacticalCombatController == null && !tacticalCombatStarting)
         {
@@ -1280,7 +1289,7 @@ public sealed class StrategyController
         if (battleAlertWindowController.SyncPendingCombatWindow())
         {
             dirty = true;
-            if (session.GetService<SpaceCombatCommands>().HasPendingDecision)
+            if (session.GetService<IPendingCombatQueries>().HasPendingDecision)
                 PauseForGameplayOption(UserGameplayOption.PauseWhenSpaceBattleBegins);
         }
 
@@ -1310,7 +1319,7 @@ public sealed class StrategyController
     {
         if (
             !session
-                .GetService<SpaceCombatCommands>()
+                .GetService<IPendingCombatQueries>()
                 .TryGetPendingCombat(out PendingCombatResult pending)
         )
             return null;
@@ -4312,6 +4321,13 @@ public sealed class StrategyController
             || !tacticalArtworkRoster.Units.SequenceEqual(roster.Units)
         )
         {
+            launchProvidedBattle = SpaceCombatProviderAdapter.Select(session, roster);
+            if (launchProvidedBattle != null)
+            {
+                tacticalArtworkRoster = roster;
+                tacticalUnavailableReason = null;
+                return (true, null);
+            }
             var missing = TacticalCombatRenderer.FindMissingParticipantArtwork(
                 roster.Units.Select(unit => unit.Source),
                 _appBootstrap.GetContentModelCache(),
@@ -4352,6 +4368,26 @@ public sealed class StrategyController
         {
             if (battle?.WasRestored != true)
             {
+                if (launchProvidedBattle != null)
+                {
+                    SpaceCombatResult result = await launchProvidedBattle();
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (this == null)
+                        return;
+                    if (result == null)
+                    {
+                        launchProvidedBattle = null;
+                        tacticalUnavailableReason = "The combat provider returned no valid result.";
+                        battleAlertWindowController.ShowTacticalLaunchFailure(
+                            origin,
+                            tacticalUnavailableReason
+                        );
+                    }
+                    else
+                        battleAlertWindowController.ShowTacticalResult(origin, result);
+                    MarkDirty();
+                    return;
+                }
                 await TacticalCombatRenderer.PreloadParticipantArtworkAsync(
                     entryRoster.Units.Select(unit => unit.Source),
                     _appBootstrap.GetContentModelCache(),

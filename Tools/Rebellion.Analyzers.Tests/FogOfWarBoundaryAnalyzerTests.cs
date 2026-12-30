@@ -77,8 +77,9 @@ namespace Rebellion.Analyzers.Tests
             {
                 public class MissionQueries
                 {
-                    public double GetMissionOdds(object context, Func<string, Planet> getObservedPlanet = null,
+                    public double GetDisplayedMissionOdds(object context, Func<string, Planet> getObservedPlanet = null,
                         bool includePersonnelLoss = true) => 0;
+                    public double GetMissionOdds(object context, Func<object[]> observedDetectorSource) => 0;
                     public double GetOperationalMissionOdds(object context) => 0;
                     public double GetOperationalMissionOdds(object context, Func<object[]> observedDetectorSource) => 0;
                     public double GetObjectiveSuccessProbability(Mission mission, object participants) => 0;
@@ -134,17 +135,18 @@ namespace Rebellion.Analyzers.Tests
         [TestCase(
             "mission.GetObjectiveSuccessProbability(request, game, id == null ? null : known);"
         )]
-        [TestCase("queries.GetMissionOdds(request, includePersonnelLoss: false);")]
-        [TestCase("queries?.GetMissionOdds(request, getObservedPlanet: null!);")]
+        [TestCase("queries.GetDisplayedMissionOdds(request, includePersonnelLoss: false);")]
+        [TestCase("queries?.GetDisplayedMissionOdds(request, getObservedPlanet: null!);")]
+        [TestCase("queries.GetMissionOdds(request, null!);")]
         [TestCase("queries.GetOperationalMissionOdds(request);")]
         [TestCase("queries.GetOperationalMissionOdds(request, default);")]
         [TestCase("queries.GetObjectiveSuccessProbability(mission, request);")]
         [TestCase("Func<object, double> estimate = queries.GetOperationalMissionOdds;")]
         [TestCase(
-            "queries.GetMissionOdds(request, x => game.GetSceneNodeByInstanceID<Planet>(x));"
+            "queries.GetDisplayedMissionOdds(request, x => game.GetSceneNodeByInstanceID<Planet>(x));"
         )]
         [TestCase(
-            "Func<string, Planet> get = game.GetSceneNodeByInstanceID<Planet>; queries.GetMissionOdds(request, get);"
+            "Func<string, Planet> get = game.GetSceneNodeByInstanceID<Planet>; queries.GetDisplayedMissionOdds(request, get);"
         )]
         [TestCase(
             "var live = game.GetSceneNodeByInstanceID<Planet>(id); mission.GetObjectiveSuccessProbability(request, game, live);"
@@ -174,10 +176,11 @@ namespace Rebellion.Analyzers.Tests
                 var registered = ReferenceEquals(game.GetSceneNodeByInstanceID<Planet>(id), known);
                 var name = nameof(game.Galaxy);
                 var tick = game.CurrentTick;
-                queries.GetMissionOdds(includePersonnelLoss: false, getObservedPlanet: lookup, context: request);
+                queries.GetDisplayedMissionOdds(includePersonnelLoss: false, getObservedPlanet: lookup, context: request);
                 mission.GetObjectiveSuccessProbability(request, game, known);
+                queries.GetMissionOdds(request, () => known.GetChildren());
                 queries.GetOperationalMissionOdds(request, () => known.GetChildren());
-                new GameRoot().GetMissionOdds();
+                new GameRoot().GetDisplayedMissionOdds();
                 """,
                 path
             );
@@ -189,7 +192,9 @@ namespace Rebellion.Analyzers.Tests
         [TestCase("Assets/Scripts/UIHelpers/Other.cs")]
         public async Task Discovery_OutsidePlayerFacingLayers_AllowsLiveReadsAsync(string path)
         {
-            Assert.IsEmpty(await AnalyzeAsync("queries.GetMissionOdds(game.Galaxy);", path));
+            Assert.IsEmpty(
+                await AnalyzeAsync("queries.GetDisplayedMissionOdds(game.Galaxy);", path)
+            );
         }
 
         /// <summary>
@@ -208,7 +213,7 @@ namespace Rebellion.Analyzers.Tests
                 using Rebellion.Game.Missions;
                 using Rebellion.Game.Factions;
                 using Rebellion.Gameplay;
-                class GameRoot { public void GetMissionOdds() { } }
+                class GameRoot { public void GetDisplayedMissionOdds() { } }
                 class Consumer
                 {
                     void Run(Root game, Faction faction, Planet known, Mission mission, MissionQueries queries,

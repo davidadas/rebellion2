@@ -47,7 +47,7 @@ namespace Rebellion.Tests.Gameplay
         [TestCase(0, false)]
         [TestCase(1, false)]
         [TestCase(2, true)]
-        public void TryRequestMove_FleetWithDisabledDrives_RequiresEveryReadyShipToTravel(
+        public void TryMoveUnits_FleetWithDisabledDrives_RequiresEveryReadyShipToTravel(
             int workingDrives,
             bool accepted
         )
@@ -82,7 +82,7 @@ namespace Rebellion.Tests.Gameplay
                     out _
                 )
             );
-            Assert.AreEqual(accepted, movement.TryRequestMove(selection, destination, "empire"));
+            Assert.AreEqual(accepted, movement.TryMoveUnits(selection, destination, "empire"));
             Assert.AreEqual(accepted, fleet.Movement != null);
             Assert.AreSame(accepted ? destination : origin, fleet.GetParent());
         }
@@ -106,7 +106,7 @@ namespace Rebellion.Tests.Gameplay
             if (backupDamaged)
                 ship.Components.GetDrive(1).CurrentHealth = 0;
 
-            Assert.AreEqual(expected, MovementQueries.CanTravelBetweenPlanets(ship));
+            Assert.AreEqual(expected, MovementRules.CanTravelBetweenPlanets(ship));
         }
 
         [TestCase(null)]
@@ -288,7 +288,7 @@ namespace Rebellion.Tests.Gameplay
 
         [TestCase(false)]
         [TestCase(true)]
-        public void TryRequestMove_DamagedHyperdrive_RequiresBackupAndUsesItsRating(bool moveFleet)
+        public void TryMoveUnits_DamagedHyperdrive_RequiresBackupAndUsesItsRating(bool moveFleet)
         {
             (
                 GameRoot game,
@@ -310,7 +310,7 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.IsFalse(queries.TryGetTransitTicks(new[] { unit }, destination, out _));
             CaptureWarnings(() =>
-                Assert.IsFalse(movement.TryRequestMove(selection, destination, "empire"))
+                Assert.IsFalse(movement.TryMoveUnits(selection, destination, "empire"))
             );
             Assert.IsNull(unit.Movement);
             Assert.AreSame(origin, unit.GetParentOfType<Planet>());
@@ -325,12 +325,12 @@ namespace Rebellion.Tests.Gameplay
             );
             Assert.Greater(backupTicks, primaryTicks);
             ship.Hyperdrives[0].CurrentHealth = 0;
-            Assert.IsTrue(movement.TryRequestMove(selection, destination, "empire"));
+            Assert.IsTrue(movement.TryMoveUnits(selection, destination, "empire"));
             Assert.AreEqual(backupTicks, unit.Movement.TransitTicks);
         }
 
         [Test]
-        public void TryRequestMove_FleetWithDisabledDrives_RejectsInterplanetaryTravel()
+        public void TryMoveUnits_FleetWithDisabledDrives_RejectsInterplanetaryTravel()
         {
             (
                 GameRoot game,
@@ -352,10 +352,10 @@ namespace Rebellion.Tests.Gameplay
             Fleet[] selection = { fleet };
             MovementQueries queries = new(game);
 
-            Assert.IsFalse(MovementQueries.CanTravelBetweenPlanets(fleet));
+            Assert.IsFalse(MovementRules.CanTravelBetweenPlanets(fleet));
             Assert.IsFalse(queries.TryGetTransitTicks(selection, destination, out _));
             CaptureWarnings(() =>
-                Assert.IsFalse(movement.TryRequestMove(selection, destination, "empire"))
+                Assert.IsFalse(movement.TryMoveUnits(selection, destination, "empire"))
             );
             Assert.IsNull(fleet.Movement);
             Assert.AreSame(origin, fleet.GetParentOfType<Planet>());
@@ -365,9 +365,9 @@ namespace Rebellion.Tests.Gameplay
             );
 
             damagedShip.Hyperdrives[1].CurrentHealth = null;
-            Assert.IsTrue(MovementQueries.CanTravelBetweenPlanets(fleet));
+            Assert.IsTrue(MovementRules.CanTravelBetweenPlanets(fleet));
             Assert.IsTrue(queries.TryGetTransitTicks(selection, destination, out int backupTicks));
-            Assert.IsTrue(movement.TryRequestMove(selection, destination, "empire"));
+            Assert.IsTrue(movement.TryMoveUnits(selection, destination, "empire"));
             Assert.AreEqual(backupTicks, fleet.Movement.TransitTicks);
             CollectionAssert.AreEquivalent(
                 new[] { damagedShip, otherShip },
@@ -377,7 +377,7 @@ namespace Rebellion.Tests.Gameplay
 
         [TestCase(false)]
         [TestCase(true)]
-        public void TryRequestMove_StationWithoutHyperdrive_RejectsDeparture(bool moveFleet)
+        public void TryMoveUnits_StationWithoutHyperdrive_RejectsDeparture(bool moveFleet)
         {
             (
                 GameRoot game,
@@ -401,12 +401,12 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsFalse(queries.TryGetTransitTicks(new[] { unit }, destination, out _));
             CaptureWarnings(() =>
                 Assert.IsFalse(
-                    movement.TryRequestMove(new ISceneNode[] { unit }, destination, "empire")
+                    movement.TryMoveUnits(new ISceneNode[] { unit }, destination, "empire")
                 )
             );
             CaptureWarnings(() =>
                 Assert.IsFalse(
-                    movement.TrySetFleetWaypointRoute(
+                    movement.TrySetFleetWaypoints(
                         new ISceneNode[] { unit },
                         new[] { destination.InstanceID },
                         "empire"
@@ -418,7 +418,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TryRequestMove_StationWithoutHyperdrive_AllowsLocalFleetTransfer()
+        public void TryMoveUnits_StationWithoutHyperdrive_AllowsLocalFleetTransfer()
         {
             (GameRoot game, Planet origin, _, _, Fleet source, MovementCommands movement) =
                 BuildWaypointScene();
@@ -433,14 +433,14 @@ namespace Rebellion.Tests.Gameplay
             game.AttachNode(destination, origin);
 
             Assert.IsTrue(
-                movement.TryRequestMove(new ISceneNode[] { station }, destination, "empire")
+                movement.TryMoveUnits(new ISceneNode[] { station }, destination, "empire")
             );
             Assert.AreSame(destination, station.GetParent());
             Assert.IsNull(station.Movement);
         }
 
         [Test]
-        public void TryRequestMove_DeliveredStation_CannotLeaveDestination()
+        public void TryMoveUnits_DeliveredStation_CannotLeaveDestination()
         {
             (GameRoot game, Planet origin, Planet destination, _, _, MovementCommands movement) =
                 BuildWaypointScene();
@@ -464,14 +464,14 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreSame(destination, station.GetParentOfType<Planet>());
             CaptureWarnings(() =>
                 Assert.IsFalse(
-                    movement.TryRequestMove(new ISceneNode[] { station }, origin, "empire")
+                    movement.TryMoveUnits(new ISceneNode[] { station }, origin, "empire")
                 )
             );
             Assert.AreSame(destination, station.GetParentOfType<Planet>());
         }
 
         [Test]
-        public void TryRequestMove_StarfighterWithStoredDriveDamage_UsesAuthoredPrimary()
+        public void TryMoveUnits_StarfighterWithStoredDriveDamage_UsesAuthoredPrimary()
         {
             (GameRoot game, Planet origin, Planet destination, _, _, MovementCommands movement) =
                 BuildWaypointScene();
@@ -486,7 +486,7 @@ namespace Rebellion.Tests.Gameplay
 
             fighter.GetHyperdrive(0).CurrentHealth = 0;
             fighter.GetHyperdrive(1).CurrentHealth = 0;
-            Assert.IsTrue(movement.TryRequestMove(selection, destination, "empire"));
+            Assert.IsTrue(movement.TryMoveUnits(selection, destination, "empire"));
             Assert.AreEqual(primaryTicks, fighter.Movement.TransitTicks);
         }
 
@@ -782,9 +782,7 @@ namespace Rebellion.Tests.Gameplay
 
         [TestCase(false)]
         [TestCase(true)]
-        public void TrySetFleetWaypointRoute_CapitalShipInTransit_LogsRejectionReason(
-            bool useSnapshot
-        )
+        public void TrySetFleetWaypoints_CapitalShipInTransit_LogsRejectionReason(bool useSnapshot)
         {
             (_, _, Planet destination, _, Fleet fleet, MovementCommands movement) =
                 BuildWaypointScene();
@@ -795,7 +793,7 @@ namespace Rebellion.Tests.Gameplay
 
             List<string> warnings = CaptureWarnings(() =>
                 Assert.IsFalse(
-                    movement.TrySetFleetWaypointRoute(
+                    movement.TrySetFleetWaypoints(
                         new[] { selection },
                         new[] { destination.InstanceID },
                         "empire"
@@ -812,7 +810,7 @@ namespace Rebellion.Tests.Gameplay
 
         [TestCase(false)]
         [TestCase(true)]
-        public void TrySetFleetWaypointRoute_MovingFleetWithStaleWaypoint_DoesNotLogShipRejection(
+        public void TrySetFleetWaypoints_MovingFleetWithStaleWaypoint_DoesNotLogShipRejection(
             bool useSnapshot
         )
         {
@@ -825,7 +823,7 @@ namespace Rebellion.Tests.Gameplay
                 MovementCommands movement
             ) = BuildWaypointScene();
             Assert.IsTrue(
-                movement.TryRequestMove(new ISceneNode[] { fleet }, firstDestination, "empire")
+                movement.TryMoveUnits(new ISceneNode[] { fleet }, firstDestination, "empire")
             );
             MovementState transit = fleet.Movement;
             ISceneNode selection = useSnapshot ? fleet.CreateCopy() : fleet;
@@ -833,7 +831,7 @@ namespace Rebellion.Tests.Gameplay
 
             List<string> warnings = CaptureWarnings(() =>
                 Assert.IsFalse(
-                    movement.TrySetFleetWaypointRoute(
+                    movement.TrySetFleetWaypoints(
                         new[] { selection },
                         new[] { secondDestination.InstanceID },
                         "empire"
@@ -974,7 +972,7 @@ namespace Rebellion.Tests.Gameplay
             string groupID = scene.officer.Movement.MovementGroupID;
             IMovable transport = moveFleet ? fleet : carrier;
             Assert.IsTrue(
-                scene.movement.TryRequestMove(
+                scene.movement.TryMoveUnits(
                     new ISceneNode[] { transport },
                     finalDestination,
                     "empire"
@@ -1286,10 +1284,7 @@ namespace Rebellion.Tests.Gameplay
         [TestCase(true, false)]
         [TestCase(false, true)]
         [TestCase(true, true)]
-        public void TryRequestMove_UnavailableMove_LogsRejectionReason(
-            bool selection,
-            bool inTransit
-        )
+        public void TryMoveUnits_UnavailableMove_LogsRejectionReason(bool selection, bool inTransit)
         {
             (_, _, Planet destination, Officer officer, MovementCommands movement) = BuildScene();
             destination.OwnerInstanceID = "rebels";
@@ -1299,11 +1294,7 @@ namespace Rebellion.Tests.Gameplay
             List<string> warnings = CaptureWarnings(() =>
                 Assert.IsFalse(
                     selection
-                        ? movement.TryRequestMove(
-                            new ISceneNode[] { officer },
-                            destination,
-                            "empire"
-                        )
+                        ? movement.TryMoveUnits(new ISceneNode[] { officer }, destination, "empire")
                         : movement.TryRequestMove(officer, destination)
                 )
             );
@@ -1659,7 +1650,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TryRequestMove_Selection_PublishesImmediatelyWithoutQueuingAgain()
+        public void TryMoveUnits_Selection_PublishesImmediatelyWithoutQueuingAgain()
         {
             (
                 GameRoot game,
@@ -1671,7 +1662,7 @@ namespace Rebellion.Tests.Gameplay
             List<GameResult> published = new List<GameResult>();
             movement.ResultsProduced += results => published.AddRange(results);
 
-            bool accepted = movement.TryRequestMove(
+            bool accepted = movement.TryMoveUnits(
                 new ISceneNode[] { officer },
                 destination,
                 officer.OwnerInstanceID
@@ -1687,7 +1678,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TryRequestMove_ListenerThrows_RetainsAcceptedMovement()
+        public void TryMoveUnits_ListenerThrows_RetainsAcceptedMovement()
         {
             (
                 GameRoot game,
@@ -1700,7 +1691,7 @@ namespace Rebellion.Tests.Gameplay
                 throw new InvalidOperationException("listener failure");
 
             InvalidOperationException exception = Assert.Throws<InvalidOperationException>(() =>
-                movement.TryRequestMove(
+                movement.TryMoveUnits(
                     new ISceneNode[] { officer },
                     destination,
                     officer.OwnerInstanceID
@@ -1713,7 +1704,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TryRequestMove_WrongControllingFaction_RejectsWithoutPublication()
+        public void TryMoveUnits_WrongControllingFaction_RejectsWithoutPublication()
         {
             (
                 GameRoot game,
@@ -1725,7 +1716,7 @@ namespace Rebellion.Tests.Gameplay
             int publications = 0;
             movement.ResultsProduced += _ => publications++;
 
-            bool accepted = movement.TryRequestMove(
+            bool accepted = movement.TryMoveUnits(
                 new ISceneNode[] { officer },
                 destination,
                 "other"
@@ -1784,7 +1775,6 @@ namespace Rebellion.Tests.Gameplay
             MovementCommands movement = new MovementCommands(
                 game,
                 new FogOfWarCommands(game),
-                new FleetCommands(game),
                 new FogOfWarQueries(game),
                 new MovementQueries(game)
             );
@@ -1832,7 +1822,6 @@ namespace Rebellion.Tests.Gameplay
             MovementCommands movement = new MovementCommands(
                 game,
                 new FogOfWarCommands(game),
-                new FleetCommands(game),
                 new FogOfWarQueries(game),
                 new MovementQueries(game)
             );
@@ -1898,7 +1887,6 @@ namespace Rebellion.Tests.Gameplay
             MovementCommands movement = new MovementCommands(
                 game,
                 new FogOfWarCommands(game),
-                new FleetCommands(game),
                 new FogOfWarQueries(game),
                 new MovementQueries(game)
             );
@@ -1966,7 +1954,6 @@ namespace Rebellion.Tests.Gameplay
             MovementCommands movement = new MovementCommands(
                 game,
                 new FogOfWarCommands(game),
-                new FleetCommands(game),
                 new FogOfWarQueries(game),
                 new MovementQueries(game)
             );
@@ -1988,7 +1975,6 @@ namespace Rebellion.Tests.Gameplay
                 new MovementCommands(
                     null,
                     new FogOfWarCommands(dependencyGame),
-                    new FleetCommands(dependencyGame),
                     new FogOfWarQueries(null),
                     new MovementQueries(null)
                 )
@@ -2006,31 +1992,12 @@ namespace Rebellion.Tests.Gameplay
                 new MovementCommands(
                     game,
                     null,
-                    new FleetCommands(game),
                     new FogOfWarQueries(game),
                     new MovementQueries(game)
                 )
             );
 
             Assert.AreEqual("fogOfWar", exception.ParamName);
-        }
-
-        [Test]
-        public void Constructor_WithNullFleetSystem_ThrowsArgumentNullException()
-        {
-            GameRoot game = TestGame.Create(TestConfig.Create());
-
-            ArgumentNullException exception = Assert.Throws<ArgumentNullException>(() =>
-                new MovementCommands(
-                    game,
-                    new FogOfWarCommands(game),
-                    null,
-                    new FogOfWarQueries(game),
-                    new MovementQueries(game)
-                )
-            );
-
-            Assert.AreEqual("fleetSystem", exception.ParamName);
         }
 
         [Test]
@@ -2151,7 +2118,6 @@ namespace Rebellion.Tests.Gameplay
             MovementCommands movement = new MovementCommands(
                 game,
                 new FogOfWarCommands(game),
-                new FleetCommands(game),
                 new FogOfWarQueries(game),
                 new MovementQueries(game)
             );
@@ -2204,7 +2170,6 @@ namespace Rebellion.Tests.Gameplay
             MovementCommands movement = new MovementCommands(
                 game,
                 new FogOfWarCommands(game),
-                new FleetCommands(game),
                 new FogOfWarQueries(game),
                 new MovementQueries(game)
             );
@@ -2887,7 +2852,6 @@ namespace Rebellion.Tests.Gameplay
             MovementCommands movement = new MovementCommands(
                 game,
                 new FogOfWarCommands(game),
-                new FleetCommands(game),
                 new FogOfWarQueries(game),
                 new MovementQueries(game)
             );
@@ -3113,13 +3077,11 @@ namespace Rebellion.Tests.Gameplay
             MovementCommands movement = new MovementCommands(
                 game,
                 new FogOfWarCommands(game),
-                new FleetCommands(game),
                 new FogOfWarQueries(game),
                 new MovementQueries(game)
             );
             ManufacturingCommands mfg = new ManufacturingCommands(
                 game,
-                new FleetCommands(game),
                 new ManufacturingQueries(game)
             );
             mfg.Enqueue(planet, fighter, destFleet);
@@ -3185,7 +3147,6 @@ namespace Rebellion.Tests.Gameplay
             MovementCommands movement = new MovementCommands(
                 game,
                 new FogOfWarCommands(game),
-                new FleetCommands(game),
                 new FogOfWarQueries(game),
                 new MovementQueries(game)
             );
@@ -3254,7 +3215,6 @@ namespace Rebellion.Tests.Gameplay
             MovementCommands movement = new MovementCommands(
                 game,
                 new FogOfWarCommands(game),
-                new FleetCommands(game),
                 new FogOfWarQueries(game),
                 new MovementQueries(game)
             );
@@ -3312,7 +3272,6 @@ namespace Rebellion.Tests.Gameplay
             MovementCommands movement = new MovementCommands(
                 game,
                 new FogOfWarCommands(game),
-                new FleetCommands(game),
                 new FogOfWarQueries(game),
                 new MovementQueries(game)
             );
@@ -3401,7 +3360,6 @@ namespace Rebellion.Tests.Gameplay
             MovementCommands movement = new MovementCommands(
                 game,
                 new FogOfWarCommands(game),
-                new FleetCommands(game),
                 new FogOfWarQueries(game),
                 new MovementQueries(game)
             );
@@ -3446,7 +3404,6 @@ namespace Rebellion.Tests.Gameplay
             MovementCommands movement = new MovementCommands(
                 game,
                 new FogOfWarCommands(game),
-                new FleetCommands(game),
                 new FogOfWarQueries(game),
                 new MovementQueries(game)
             );
@@ -3509,7 +3466,6 @@ namespace Rebellion.Tests.Gameplay
             MovementCommands movement = new MovementCommands(
                 game,
                 new FogOfWarCommands(game),
-                new FleetCommands(game),
                 new FogOfWarQueries(game),
                 new MovementQueries(game)
             );
@@ -3560,7 +3516,6 @@ namespace Rebellion.Tests.Gameplay
             MovementCommands movement = new MovementCommands(
                 game,
                 new FogOfWarCommands(game),
-                new FleetCommands(game),
                 new FogOfWarQueries(game),
                 new MovementQueries(game)
             );
@@ -3927,7 +3882,6 @@ namespace Rebellion.Tests.Gameplay
             MovementCommands movement = new MovementCommands(
                 game,
                 new FogOfWarCommands(game),
-                new FleetCommands(game),
                 new FogOfWarQueries(game),
                 new MovementQueries(game),
                 new FixedRNG()
@@ -4367,7 +4321,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TryRequestMove_RegimentToShipAboveNeutralUncolonizedPlanet_DoesNotClaimPlanet()
+        public void TryMoveUnits_RegimentToShipAboveNeutralUncolonizedPlanet_DoesNotClaimPlanet()
         {
             (
                 GameRoot game,
@@ -4396,7 +4350,7 @@ namespace Rebellion.Tests.Gameplay
             IReadOnlyList<GameResult> results = null;
             movement.ResultsProduced += producedResults => results = producedResults;
 
-            bool moved = movement.TryRequestMove(new ISceneNode[] { regiment }, ship, "empire");
+            bool moved = movement.TryMoveUnits(new ISceneNode[] { regiment }, ship, "empire");
 
             Assert.IsTrue(moved);
             Assert.AreSame(ship, regiment.GetParent());
@@ -6124,7 +6078,6 @@ namespace Rebellion.Tests.Gameplay
             MovementCommands movement = new MovementCommands(
                 game,
                 new FogOfWarCommands(game),
-                new FleetCommands(game),
                 new FogOfWarQueries(game),
                 new MovementQueries(game)
             );
@@ -6287,7 +6240,6 @@ namespace Rebellion.Tests.Gameplay
             MovementCommands movement = new MovementCommands(
                 game,
                 new FogOfWarCommands(game),
-                new FleetCommands(game),
                 new FogOfWarQueries(game),
                 new MovementQueries(game)
             );
@@ -6352,7 +6304,6 @@ namespace Rebellion.Tests.Gameplay
             MovementCommands movement = new MovementCommands(
                 game,
                 new FogOfWarCommands(game),
-                new FleetCommands(game),
                 new FogOfWarQueries(game),
                 new MovementQueries(game)
             );
@@ -6428,7 +6379,6 @@ namespace Rebellion.Tests.Gameplay
             MovementCommands movement = new MovementCommands(
                 game,
                 new FogOfWarCommands(game),
-                new FleetCommands(game),
                 new FogOfWarQueries(game),
                 new MovementQueries(game)
             );
@@ -6497,7 +6447,6 @@ namespace Rebellion.Tests.Gameplay
             MovementCommands movement = new MovementCommands(
                 game,
                 new FogOfWarCommands(game),
-                new FleetCommands(game),
                 new FogOfWarQueries(game),
                 new MovementQueries(game)
             );
@@ -6563,7 +6512,6 @@ namespace Rebellion.Tests.Gameplay
             MovementCommands movement = new MovementCommands(
                 game,
                 new FogOfWarCommands(game),
-                new FleetCommands(game),
                 new FogOfWarQueries(game),
                 new MovementQueries(game)
             );
@@ -6642,7 +6590,6 @@ namespace Rebellion.Tests.Gameplay
             MovementCommands movement = new MovementCommands(
                 game,
                 new FogOfWarCommands(game),
-                new FleetCommands(game),
                 new FogOfWarQueries(game),
                 new MovementQueries(game)
             );
@@ -6866,7 +6813,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TrySetFleetWaypointRoute_MultipleDestinations_ContinuesRouteAfterArrival()
+        public void TrySetFleetWaypoints_MultipleDestinations_ContinuesRouteAfterArrival()
         {
             (
                 GameRoot game,
@@ -6877,7 +6824,7 @@ namespace Rebellion.Tests.Gameplay
                 MovementCommands movement
             ) = BuildWaypointScene();
 
-            bool routeSet = movement.TrySetFleetWaypointRoute(
+            bool routeSet = movement.TrySetFleetWaypoints(
                 new ISceneNode[] { fleet },
                 new[] { firstDestination.InstanceID, secondDestination.InstanceID },
                 "empire"
@@ -6920,7 +6867,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TrySetFleetWaypointRoute_FleetAlreadyMoving_QueuesContinuation()
+        public void TrySetFleetWaypoints_FleetAlreadyMoving_QueuesContinuation()
         {
             (
                 _,
@@ -6930,7 +6877,7 @@ namespace Rebellion.Tests.Gameplay
                 Fleet fleet,
                 MovementCommands movement
             ) = BuildWaypointScene();
-            bool moved = movement.TryRequestMove(
+            bool moved = movement.TryMoveUnits(
                 new ISceneNode[] { fleet },
                 firstDestination,
                 "empire"
@@ -6938,7 +6885,7 @@ namespace Rebellion.Tests.Gameplay
 
             bool routeSet = false;
             List<string> warnings = CaptureWarnings(() =>
-                routeSet = movement.TrySetFleetWaypointRoute(
+                routeSet = movement.TrySetFleetWaypoints(
                     new ISceneNode[] { fleet },
                     new[] { secondDestination.InstanceID },
                     "empire"
@@ -6955,12 +6902,12 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TrySetFleetWaypointRoute_OpposingFleet_ReturnsFalse()
+        public void TrySetFleetWaypoints_OpposingFleet_ReturnsFalse()
         {
             (_, Planet origin, Planet firstDestination, _, Fleet fleet, MovementCommands movement) =
                 BuildWaypointScene();
 
-            bool routeSet = movement.TrySetFleetWaypointRoute(
+            bool routeSet = movement.TrySetFleetWaypoints(
                 new ISceneNode[] { fleet },
                 new[] { firstDestination.InstanceID },
                 "rebels"
@@ -6973,7 +6920,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TrySetFleetWaypointRoute_CapitalShip_CreatesFleetAndCompletesRoute()
+        public void TrySetFleetWaypoints_CapitalShip_CreatesFleetAndCompletesRoute()
         {
             (
                 GameRoot game,
@@ -6985,7 +6932,7 @@ namespace Rebellion.Tests.Gameplay
             ) = BuildWaypointScene();
             CapitalShip ship = sourceFleet.GetChildren<CapitalShip>().Single();
 
-            bool routeSet = movement.TrySetFleetWaypointRoute(
+            bool routeSet = movement.TrySetFleetWaypoints(
                 new ISceneNode[] { ship },
                 new[] { firstDestination.InstanceID, secondDestination.InstanceID },
                 "empire"
@@ -7024,7 +6971,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TrySetFleetWaypointRoute_CapitalShipArrivesAtIntermediateWaypoint_CapturesIntelligence()
+        public void TrySetFleetWaypoints_CapitalShipArrivesAtIntermediateWaypoint_CapturesIntelligence()
         {
             (
                 GameRoot game,
@@ -7040,7 +6987,7 @@ namespace Rebellion.Tests.Gameplay
             game.AttachNode(defendingRegiment, firstDestination);
             CapitalShip ship = sourceFleet.GetChildren<CapitalShip>().Single();
 
-            bool routeSet = movement.TrySetFleetWaypointRoute(
+            bool routeSet = movement.TrySetFleetWaypoints(
                 new ISceneNode[] { ship },
                 new[] { firstDestination.InstanceID, secondDestination.InstanceID },
                 "empire"
@@ -7063,7 +7010,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TrySetFleetWaypointRoute_CapitalShipUnderConstruction_PreservesRouteUntilComplete()
+        public void TrySetFleetWaypoints_CapitalShipUnderConstruction_PreservesRouteUntilComplete()
         {
             (
                 _,
@@ -7076,7 +7023,7 @@ namespace Rebellion.Tests.Gameplay
             CapitalShip ship = sourceFleet.GetChildren<CapitalShip>().Single();
             ship.ManufacturingStatus = ManufacturingStatus.Building;
 
-            bool routeSet = movement.TrySetFleetWaypointRoute(
+            bool routeSet = movement.TrySetFleetWaypoints(
                 new ISceneNode[] { ship },
                 new[] { firstDestination.InstanceID, secondDestination.InstanceID },
                 "empire"
@@ -7102,7 +7049,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void ClearFleetWaypoints_ActiveRoute_PreservesCurrentMovementAndStopsContinuation()
+        public void TryClearFleetWaypoints_ActiveRoute_PreservesCurrentMovementAndStopsContinuation()
         {
             (
                 GameRoot game,
@@ -7112,14 +7059,14 @@ namespace Rebellion.Tests.Gameplay
                 Fleet fleet,
                 MovementCommands movement
             ) = BuildWaypointScene();
-            movement.TrySetFleetWaypointRoute(
+            movement.TrySetFleetWaypoints(
                 new ISceneNode[] { fleet },
                 new[] { firstDestination.InstanceID, secondDestination.InstanceID },
                 "empire"
             );
             MovementState activeMovement = fleet.Movement;
 
-            bool cleared = movement.ClearFleetWaypoints(new ISceneNode[] { fleet }, "empire");
+            bool cleared = movement.TryClearFleetWaypoints(new ISceneNode[] { fleet }, "empire");
 
             Assert.IsTrue(cleared);
             Assert.AreSame(activeMovement, fleet.Movement);
@@ -7135,7 +7082,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TryRequestMove_FleetWithQueuedWaypoints_ReplacesRoute()
+        public void TryMoveUnits_FleetWithQueuedWaypoints_ReplacesRoute()
         {
             (
                 GameRoot game,
@@ -7145,7 +7092,7 @@ namespace Rebellion.Tests.Gameplay
                 Fleet fleet,
                 MovementCommands movement
             ) = BuildWaypointScene();
-            movement.TrySetFleetWaypointRoute(
+            movement.TrySetFleetWaypoints(
                 new ISceneNode[] { fleet },
                 new[] { firstDestination.InstanceID, secondDestination.InstanceID },
                 "empire"
@@ -7153,7 +7100,7 @@ namespace Rebellion.Tests.Gameplay
             TestMovement.AdvanceTo(fleet.Movement, fleet.Movement.TransitTicks - 1);
             new MovementTickProcessor(movement).ProcessTick(game);
 
-            bool moved = movement.TryRequestMove(new ISceneNode[] { fleet }, origin, "empire");
+            bool moved = movement.TryMoveUnits(new ISceneNode[] { fleet }, origin, "empire");
 
             Assert.IsTrue(moved);
             Assert.IsNotNull(fleet.Movement);
@@ -7162,7 +7109,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TryRequestMove_GroupUnderConstructionExceedsCapacity_NoneRetarget()
+        public void TryMoveUnits_GroupUnderConstructionExceedsCapacity_NoneRetarget()
         {
             (
                 GameRoot game,
@@ -7198,7 +7145,7 @@ namespace Rebellion.Tests.Gameplay
             IReadOnlyList<GameResult> results = null;
             movement.ResultsProduced += producedResults => results = producedResults;
 
-            bool moved = movement.TryRequestMove(
+            bool moved = movement.TryMoveUnits(
                 new ISceneNode[] { firstStarfighter, secondStarfighter },
                 destinationFleet,
                 "empire"
@@ -7212,7 +7159,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TryRequestMove_StarfighterToEnemyBlockadedPlanet_ReturnsFalse()
+        public void TryMoveUnits_StarfighterToEnemyBlockadedPlanet_ReturnsFalse()
         {
             (
                 GameRoot game,
@@ -7226,7 +7173,7 @@ namespace Rebellion.Tests.Gameplay
             game.AttachNode(starfighter, origin);
             AddBlockadingFleet(game, destination);
 
-            bool moved = movement.TryRequestMove(
+            bool moved = movement.TryMoveUnits(
                 new ISceneNode[] { starfighter },
                 destination,
                 "empire"
@@ -7238,7 +7185,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TryRequestMove_StarfighterToEnemyUnblockadedPlanet_ReturnsFalse()
+        public void TryMoveUnits_StarfighterToEnemyUnblockadedPlanet_ReturnsFalse()
         {
             (
                 GameRoot game,
@@ -7252,7 +7199,7 @@ namespace Rebellion.Tests.Gameplay
             starfighter.ManufacturingStatus = ManufacturingStatus.Complete;
             game.AttachNode(starfighter, origin);
 
-            bool moved = movement.TryRequestMove(
+            bool moved = movement.TryMoveUnits(
                 new ISceneNode[] { starfighter },
                 destination,
                 "empire"
@@ -7264,7 +7211,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TryRequestMove_RegimentToEnemyBlockadedPlanet_ReturnsFalse()
+        public void TryMoveUnits_RegimentToEnemyBlockadedPlanet_ReturnsFalse()
         {
             (
                 GameRoot game,
@@ -7278,7 +7225,7 @@ namespace Rebellion.Tests.Gameplay
             game.AttachNode(regiment, origin);
             AddBlockadingFleet(game, destination);
 
-            bool moved = movement.TryRequestMove(
+            bool moved = movement.TryMoveUnits(
                 new ISceneNode[] { regiment },
                 destination,
                 "empire"
@@ -7290,7 +7237,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TryRequestMove_RegimentToShip_ReturnsGarrisonChange()
+        public void TryMoveUnits_RegimentToShip_ReturnsGarrisonChange()
         {
             (GameRoot game, Planet origin, Planet _, Officer _, MovementCommands movement) =
                 BuildScene();
@@ -7315,7 +7262,7 @@ namespace Rebellion.Tests.Gameplay
             IReadOnlyList<GameResult> results = null;
             movement.ResultsProduced += producedResults => results = producedResults;
 
-            bool moved = movement.TryRequestMove(new ISceneNode[] { regiment }, ship, "empire");
+            bool moved = movement.TryMoveUnits(new ISceneNode[] { regiment }, ship, "empire");
 
             Assert.IsTrue(moved);
             PlanetGarrisonChangedResult result = results
@@ -7331,7 +7278,7 @@ namespace Rebellion.Tests.Gameplay
 
         [TestCase(false)]
         [TestCase(true)]
-        public void TryRequestMove_RegimentBoardingInboundShip_WaitsForArrival(bool fleetTravels)
+        public void TryMoveUnits_RegimentBoardingInboundShip_WaitsForArrival(bool fleetTravels)
         {
             var (game, origin, destination, _, movement) = BuildScene();
             Regiment regiment = EntityFactory.CreateRegiment("garrison", "empire");
@@ -7368,7 +7315,7 @@ namespace Rebellion.Tests.Gameplay
             List<IMovable> group = new() { regiment };
             ISceneNode[] selection = { regiment };
             Assert.IsFalse(queries.CanMoveGroup(group, ship));
-            Assert.IsFalse(movement.TryRequestMove(selection, ship, "empire"));
+            Assert.IsFalse(movement.TryMoveUnits(selection, ship, "empire"));
             Assert.AreSame(destination, regiment.GetParent());
             Assert.IsNull(((IMovable)regiment).GetTransitMovement());
 
@@ -7377,12 +7324,12 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.IsNull(((IMovable)ship).GetTransitMovement());
             Assert.IsTrue(queries.CanMoveGroup(group, ship));
-            Assert.IsTrue(movement.TryRequestMove(selection, ship, "empire"));
+            Assert.IsTrue(movement.TryMoveUnits(selection, ship, "empire"));
             Assert.AreSame(ship, regiment.GetParent());
         }
 
         [Test]
-        public void TryRequestMove_FleetToFleet_MovesShipsAndRemovesSourceFleet()
+        public void TryMoveUnits_FleetToFleet_MovesShipsAndRemovesSourceFleet()
         {
             (GameRoot game, Planet origin, Planet _, Officer _, MovementCommands movement) =
                 BuildScene();
@@ -7395,7 +7342,7 @@ namespace Rebellion.Tests.Gameplay
             game.AttachNode(firstShip, sourceFleet);
             game.AttachNode(secondShip, sourceFleet);
 
-            bool moved = movement.TryRequestMove(
+            bool moved = movement.TryMoveUnits(
                 new ISceneNode[] { sourceFleet },
                 destinationFleet,
                 "empire"
@@ -7408,7 +7355,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TryRequestMove_FleetWithOnlyShipsUnderConstruction_RetargetsDelivery()
+        public void TryMoveUnits_FleetWithOnlyShipsUnderConstruction_RetargetsDelivery()
         {
             (
                 GameRoot game,
@@ -7427,7 +7374,7 @@ namespace Rebellion.Tests.Gameplay
             };
             game.AttachNode(ship, fleet);
 
-            bool moved = movement.TryRequestMove(new ISceneNode[] { fleet }, destination, "empire");
+            bool moved = movement.TryMoveUnits(new ISceneNode[] { fleet }, destination, "empire");
 
             Assert.IsTrue(moved);
             Assert.AreSame(destination, fleet.GetParent());
@@ -7436,7 +7383,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TryRequestMove_CapitalShipToFleet_RemovesEmptySourceFleet()
+        public void TryMoveUnits_CapitalShipToFleet_RemovesEmptySourceFleet()
         {
             (GameRoot game, Planet origin, Planet _, Officer _, MovementCommands movement) =
                 BuildScene();
@@ -7447,7 +7394,7 @@ namespace Rebellion.Tests.Gameplay
             CapitalShip ship = CreateMovableCapitalShip("ship");
             game.AttachNode(ship, sourceFleet);
 
-            bool moved = movement.TryRequestMove(
+            bool moved = movement.TryMoveUnits(
                 new ISceneNode[] { ship },
                 destinationFleet,
                 "empire"
@@ -7460,7 +7407,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TryRequestMove_ShipWithRankedOfficerToOccupiedCommand_ResignsRelocatedOfficer()
+        public void TryMoveUnits_ShipWithRankedOfficerToOccupiedCommand_ResignsRelocatedOfficer()
         {
             (GameRoot game, Planet origin, Planet _, Officer _, MovementCommands movement) =
                 BuildScene();
@@ -7479,7 +7426,7 @@ namespace Rebellion.Tests.Gameplay
             game.AttachNode(relocated, sourceShip);
             game.AttachNode(incumbent, destinationShip);
 
-            bool moved = movement.TryRequestMove(
+            bool moved = movement.TryMoveUnits(
                 new ISceneNode[] { sourceShip },
                 destinationFleet,
                 "empire"
@@ -7492,7 +7439,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TryRequestMove_CapitalShipUnderConstruction_RetargetsDelivery()
+        public void TryMoveUnits_CapitalShipUnderConstruction_RetargetsDelivery()
         {
             (GameRoot game, Planet origin, Planet _, Officer _, MovementCommands movement) =
                 BuildScene();
@@ -7510,7 +7457,7 @@ namespace Rebellion.Tests.Gameplay
             IReadOnlyList<GameResult> results = null;
             movement.ResultsProduced += producedResults => results = producedResults;
 
-            bool moved = movement.TryRequestMove(
+            bool moved = movement.TryMoveUnits(
                 new ISceneNode[] { ship },
                 destinationFleet,
                 "empire"
@@ -7524,7 +7471,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TryRequestMove_CapitalShipInMovingFleet_PreservesSourceGraph()
+        public void TryMoveUnits_CapitalShipInMovingFleet_PreservesSourceGraph()
         {
             (GameRoot game, Planet origin, Planet _, Officer _, MovementCommands movement) =
                 BuildScene();
@@ -7536,7 +7483,7 @@ namespace Rebellion.Tests.Gameplay
             game.AttachNode(ship, sourceFleet);
             sourceFleet.Movement = TestMovement.Create();
 
-            bool moved = movement.TryRequestMove(
+            bool moved = movement.TryMoveUnits(
                 new ISceneNode[] { ship },
                 destinationFleet,
                 "empire"
@@ -7551,7 +7498,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TryRequestMove_CapitalShipToPlanet_CreatesDestinationFleet()
+        public void TryMoveUnits_CapitalShipToPlanet_CreatesDestinationFleet()
         {
             (
                 GameRoot game,
@@ -7565,7 +7512,7 @@ namespace Rebellion.Tests.Gameplay
             CapitalShip ship = CreateMovableCapitalShip("ship");
             game.AttachNode(ship, sourceFleet);
 
-            bool moved = movement.TryRequestMove(new ISceneNode[] { ship }, destination, "empire");
+            bool moved = movement.TryMoveUnits(new ISceneNode[] { ship }, destination, "empire");
 
             Assert.IsTrue(moved);
             Assert.AreEqual(1, destination.GetChildren<Fleet>().Count);
@@ -7575,7 +7522,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TryRequestMove_SnapshotPlanet_CreatesFleetOnLiveDestination()
+        public void TryMoveUnits_SnapshotPlanet_CreatesFleetOnLiveDestination()
         {
             (
                 GameRoot game,
@@ -7590,7 +7537,7 @@ namespace Rebellion.Tests.Gameplay
             game.AttachNode(ship, sourceFleet);
             Planet snapshot = new Planet { InstanceID = destination.InstanceID };
 
-            bool moved = movement.TryRequestMove(new ISceneNode[] { ship }, snapshot, "empire");
+            bool moved = movement.TryMoveUnits(new ISceneNode[] { ship }, snapshot, "empire");
 
             Assert.IsTrue(moved);
             Assert.AreSame(destination, ship.GetParentOfType<Planet>());
@@ -7598,7 +7545,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TryRequestMove_MultipleCapitalShipsToPlanet_CreatesOneDestinationFleet()
+        public void TryMoveUnits_MultipleCapitalShipsToPlanet_CreatesOneDestinationFleet()
         {
             (
                 GameRoot game,
@@ -7614,7 +7561,7 @@ namespace Rebellion.Tests.Gameplay
             game.AttachNode(firstShip, sourceFleet);
             game.AttachNode(secondShip, sourceFleet);
 
-            bool moved = movement.TryRequestMove(
+            bool moved = movement.TryMoveUnits(
                 new ISceneNode[] { firstShip, secondShip },
                 destination,
                 "empire"
@@ -7631,7 +7578,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TryRequestMove_MixedSpeedCapitalShipsToPlanet_UsesGroupTransitTime()
+        public void TryMoveUnits_MixedSpeedCapitalShipsToPlanet_UsesGroupTransitTime()
         {
             GameConfig config = new GameConfig
             {
@@ -7671,7 +7618,7 @@ namespace Rebellion.Tests.Gameplay
                 )
             );
 
-            bool moved = movement.TryRequestMove(
+            bool moved = movement.TryMoveUnits(
                 new ISceneNode[] { fastShip, slowShip },
                 destination,
                 "empire"
@@ -7689,7 +7636,7 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
-        public void TryRequestMove_CapitalShipsAtDifferentPlanets_PreservesSourceFleets()
+        public void TryMoveUnits_CapitalShipsAtDifferentPlanets_PreservesSourceFleets()
         {
             (
                 GameRoot game,
@@ -7707,7 +7654,7 @@ namespace Rebellion.Tests.Gameplay
             game.AttachNode(originShip, originFleet);
             game.AttachNode(destinationShip, destinationFleet);
 
-            bool moved = movement.TryRequestMove(
+            bool moved = movement.TryMoveUnits(
                 new ISceneNode[] { originShip, destinationShip },
                 origin,
                 "empire"
@@ -8033,7 +7980,6 @@ namespace Rebellion.Tests.Gameplay
             MovementCommands movement = new MovementCommands(
                 game,
                 new FogOfWarCommands(game),
-                new FleetCommands(game),
                 new FogOfWarQueries(game),
                 new MovementQueries(game)
             );
@@ -8105,7 +8051,6 @@ namespace Rebellion.Tests.Gameplay
             MovementCommands movement = new MovementCommands(
                 game,
                 new FogOfWarCommands(game),
-                new FleetCommands(game),
                 new FogOfWarQueries(game),
                 new MovementQueries(game)
             );
@@ -8222,7 +8167,6 @@ namespace Rebellion.Tests.Gameplay
             MovementCommands movement = new MovementCommands(
                 game,
                 new FogOfWarCommands(game),
-                new FleetCommands(game),
                 new FogOfWarQueries(game),
                 new MovementQueries(game)
             );
@@ -8321,7 +8265,6 @@ namespace Rebellion.Tests.Gameplay
             MovementCommands movement = new MovementCommands(
                 game,
                 new FogOfWarCommands(game),
-                new FleetCommands(game),
                 new FogOfWarQueries(game),
                 new MovementQueries(game),
                 new FixedRNG()
@@ -8511,7 +8454,6 @@ namespace Rebellion.Tests.Gameplay
             MovementCommands movement = new MovementCommands(
                 game,
                 new FogOfWarCommands(game),
-                new FleetCommands(game),
                 new FogOfWarQueries(game),
                 new MovementQueries(game),
                 rng
@@ -8614,7 +8556,7 @@ namespace Rebellion.Tests.Gameplay
         {
             PlanetSector sector = planet.GetParentOfType<PlanetSector>();
             game.CurrentTick = tick;
-            new FogOfWarCommands(game).ObservePlanet(faction, planet);
+            new FogOfWarCommands(game).TryRecordPlanetSnapshot(faction, planet);
         }
 
         /// <summary>

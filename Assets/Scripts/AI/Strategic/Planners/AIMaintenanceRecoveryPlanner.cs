@@ -90,7 +90,7 @@ namespace Rebellion.AI.Planners
                             ? context.StrategicPlan.GetDefenseStrength(defense)
                             : context.StrategicPlan.AssemblyFleetCombatStrength
                     );
-                SpaceCombatCommandModifiers command = SpaceCombatCommands.GetCommandModifiers(
+                SpaceCombatCommandModifiers command = SpaceCombatLeadership.GetCommandModifiers(
                     new[] { fleet },
                     null,
                     context.Faction.InstanceID

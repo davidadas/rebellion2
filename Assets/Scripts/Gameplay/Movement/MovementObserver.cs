@@ -105,7 +105,7 @@ namespace Rebellion.Gameplay
 
                 var displaced = ship.GetChildren<IMovable>(includeDisabled: true)
                     .Where(unit =>
-                        MovementQueries.GetMovementControlOwner(unit) != ship.OwnerInstanceID
+                        MovementRules.GetMovementControlOwner(unit) != ship.OwnerInstanceID
                     )
                     .ToList();
                 // A passenger cannot leave a moving carrier before it completes its leg.
@@ -113,7 +113,7 @@ namespace Rebellion.Gameplay
                     foreach (IMovable unit in displaced)
                         if (unit.IsAtAssignedContainer() && unit is Officer or Starfighter)
                             unit.Movement = journey.CreateCopy();
-                _commands.DivertInboundOfficers(origin, reactions, displaced);
+                _commands.Recovery.DivertInboundOfficers(origin, reactions, displaced);
                 foreach (IMovable unit in displaced)
                 {
                     if (unit.GetParent() != ship || unit is Officer { IsKilled: true })
@@ -285,7 +285,7 @@ namespace Rebellion.Gameplay
                     continue;
 
                 if (planet.IsDestroyed)
-                    _commands.DivertInboundOfficers(planet, reactions);
+                    _commands.Recovery.DivertInboundOfficers(planet, reactions);
 
                 var affected =
                     (result as PlanetOwnershipChangedResult)?.HeadquartersAtChange
@@ -372,7 +372,7 @@ namespace Rebellion.Gameplay
                         && !headquarters.Movement.IsComplete() =>
                     _queries.FindHeadquartersDiversion(headquarters, planet),
                 Building => null,
-                Starfighter or Regiment => _queries.FindInboundDiversion(unit, planet),
+                Starfighter or Regiment => _queries.Destinations.FindInboundDiversion(unit, planet),
                 _ => _queries.FindSafeRelocationDestinations(unit, planet).FirstOrDefault(),
             };
             if (
@@ -461,7 +461,11 @@ namespace Rebellion.Gameplay
 
             // Recover the whole group before calculating its shared arrival time.
             foreach ((Fleet fleet, Planet origin) in withdrawals)
-                _commands.RetargetInTransitJoiners(fleet, origin, fleet.GetParentOfType<Planet>());
+                _commands.Transit.RetargetInTransitJoiners(
+                    fleet,
+                    origin,
+                    fleet.GetParentOfType<Planet>()
+                );
 
             return reactions;
         }
@@ -486,15 +490,15 @@ namespace Rebellion.Gameplay
             {
                 Planet origin = wreck.Key.Origin;
                 ContainerNode destination =
-                    MovementQueries.FindRecoveryShip(origin, wreck.Key.OwnerInstanceID)
-                    ?? _queries.FindRemoteOfficerRecovery(
+                    MovementDestinations.FindRecoveryShip(origin, wreck.Key.OwnerInstanceID)
+                    ?? _queries.Destinations.FindRemoteOfficerRecovery(
                         wreck.Key.OwnerInstanceID,
                         origin,
                         planets.Value
                     );
                 if (destination == null)
                 {
-                    _commands.SettleStrandedOfficers(
+                    _commands.Recovery.SettleStrandedOfficers(
                         wreck.ToList(),
                         origin,
                         results,
@@ -504,11 +508,11 @@ namespace Rebellion.Gameplay
                     continue;
                 }
 
-                _commands.RecoverOfficers(
+                _commands.Recovery.RecoverOfficers(
                     wreck.ToList(),
                     origin,
                     destination,
-                    MovementQueries.RequireDestinationPlanet(destination) != origin,
+                    MovementRules.RequireDestinationPlanet(destination) != origin,
                     results
                 );
             }
@@ -601,7 +605,7 @@ namespace Rebellion.Gameplay
                 .ToList();
 
             if (origin != null && survivors.Any(unit => unit is Officer { Movement: not null }))
-                _commands.DivertInboundOfficers(origin, results, survivors, liveFleet);
+                _commands.Recovery.DivertInboundOfficers(origin, results, survivors, liveFleet);
 
             foreach (IMovable occupant in survivors)
             {
@@ -617,11 +621,16 @@ namespace Rebellion.Gameplay
                 {
                     if (recoveries.ContainsKey(officer))
                         continue;
-                    _commands.ResolveOfficerShipLoss(officer, origin, destruction.Reason, results);
+                    _commands.Recovery.ResolveOfficerShipLoss(
+                        officer,
+                        origin,
+                        destruction.Reason,
+                        results
+                    );
                     // Survivors leave their fleet at the wreck, even if it later picks them up.
-                    _commands.ResignRelocatedOfficer(officer, previousFleet, results);
+                    _commands.Transit.ResignRelocatedOfficer(officer, previousFleet, results);
                     if (officer.IsKilled || origin.OwnerInstanceID == officer.OwnerInstanceID)
-                        _commands.RestoreOccupant(officer, origin);
+                        _commands.Recovery.RestoreOccupant(officer, origin);
                     else
                         recoveries.Add(officer, origin);
                     continue;
@@ -682,15 +691,15 @@ namespace Rebellion.Gameplay
             ContainerNode destination;
             if (occupant is Starfighter or Regiment && !occupant.IsAtAssignedContainer())
             {
-                destination = _queries.FindInboundDiversion(occupant, origin, fleet);
+                destination = _queries.Destinations.FindInboundDiversion(occupant, origin, fleet);
             }
             else
             {
-                destination = MovementQueries.FindFleetRecoveryCarrier(occupant, fleet);
+                destination = MovementDestinations.FindFleetRecoveryCarrier(occupant, fleet);
                 if (destination == null && occupant is Starfighter { Hyperdrive: <= 0 })
                 {
                     FreeFleetRecoveryCapacity(fleet, origin, results);
-                    destination = MovementQueries.FindFleetRecoveryCarrier(occupant, fleet);
+                    destination = MovementDestinations.FindFleetRecoveryCarrier(occupant, fleet);
                 }
 
                 destination ??= _queries
@@ -700,12 +709,12 @@ namespace Rebellion.Gameplay
             bool remainsWithFleet =
                 destination is CapitalShip && destination.GetParentOfType<Fleet>() == fleet;
             if (!remainsWithFleet && occupant is Officer passenger)
-                _commands.ResignRelocatedOfficer(passenger, fleet, results);
+                _commands.Transit.ResignRelocatedOfficer(passenger, fleet, results);
 
             if (destination == null)
             {
                 if (occupant is Officer officer)
-                    _commands.SettleStrandedOfficers(
+                    _commands.Recovery.SettleStrandedOfficers(
                         new[] { officer },
                         origin,
                         results,
@@ -722,7 +731,7 @@ namespace Rebellion.Gameplay
                 return;
             }
 
-            _commands.RestoreOccupant((ISceneNode)occupant, destination);
+            _commands.Recovery.RestoreOccupant((ISceneNode)occupant, destination);
             if (
                 occupant is IManufacturable
                 {
@@ -734,11 +743,8 @@ namespace Rebellion.Gameplay
                 return;
             }
 
-            if (
-                !remainsWithFleet
-                && MovementQueries.RequireDestinationPlanet(destination) != origin
-            )
-                _commands.StartTransit(occupant, origin, destination, results);
+            if (!remainsWithFleet && MovementRules.RequireDestinationPlanet(destination) != origin)
+                _commands.Transit.StartTransit(occupant, origin, destination, results);
         }
 
         /// <summary>
@@ -774,7 +780,7 @@ namespace Rebellion.Gameplay
             )
             {
                 _game.MoveNode(mobileFighter, fleetDestination);
-                _commands.StartTransit(mobileFighter, origin, fleetDestination, results);
+                _commands.Transit.StartTransit(mobileFighter, origin, fleetDestination, results);
                 return;
             }
 

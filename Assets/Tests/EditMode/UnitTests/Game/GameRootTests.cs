@@ -247,12 +247,14 @@ namespace Rebellion.Tests.Game
                 second,
                 TestGameData.Create(second.Config)
             );
-            Fleet firstFleet = firstSession
-                .GetService<FleetCommands>()
-                .CreateAtPlanet(first.GetSceneNodeByInstanceID<Planet>("planet"), "owner");
-            Fleet secondFleet = secondSession
-                .GetService<FleetCommands>()
-                .CreateAtPlanet(second.GetSceneNodeByInstanceID<Planet>("planet"), "owner");
+            Fleet firstFleet = new FleetComposition(first).CreateAtPlanet(
+                first.GetSceneNodeByInstanceID<Planet>("planet"),
+                "owner"
+            );
+            Fleet secondFleet = new FleetComposition(second).CreateAtPlanet(
+                second.GetSceneNodeByInstanceID<Planet>("planet"),
+                "owner"
+            );
             Message definition = new StatusMessage(MessageType.Advice, "Advice", "Body");
             secondSession
                 .GetService<MessageCommands>()
@@ -324,7 +326,7 @@ namespace Rebellion.Tests.Game
         public void DeleteNode_AssignedTrainer_DoesNotRestartRemovedScanner()
         {
             Officer officer = CreateAssignedTrainer();
-            using JediCommands commands = new(_game, new FixedRNG());
+            JediCommands commands = new(_game, new FixedRNG());
 
             _game.DeleteNode(officer);
 
@@ -337,7 +339,7 @@ namespace Rebellion.Tests.Game
         public void DetachNode_AssignedTrainer_DoesNotRestartRemovedScanner()
         {
             Officer officer = CreateAssignedTrainer();
-            using JediCommands commands = new(_game, new FixedRNG());
+            JediCommands commands = new(_game, new FixedRNG());
 
             _game.DetachNode(officer);
 

@@ -34,7 +34,7 @@ namespace Rebellion.Tests.AI.Scorers
                 order
             )[1];
             Assert.IsTrue(
-                context.Manufacturing.CancelManufacturing(order, context.Faction.InstanceID)
+                context.Manufacturing.TryCancelManufacturing(order, context.Faction.InstanceID)
             );
             context.Game.Config.AI.Selection.ProductionUtility.CompletionTime.Weight = 0;
             context.Game.Config.AI.Selection.ProductionUtility.InterruptionCost.Weight = 0;

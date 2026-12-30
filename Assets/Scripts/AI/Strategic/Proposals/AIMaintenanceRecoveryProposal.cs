@@ -114,7 +114,7 @@ namespace Rebellion.AI.Proposals
                 }
 
                 if (
-                    context.Maintenance.TryScrap(
+                    context.Maintenance.TryScrapUnits(
                         new[] { candidate.Unit },
                         context.Faction.InstanceID
                     )

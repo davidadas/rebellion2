@@ -717,23 +717,16 @@ namespace Rebellion.Tests.AI.Helpers
             IRandomNumberProvider provider = random ?? new StubRNG();
             FogOfWarCommands fog = new FogOfWarCommands(game);
             FogOfWarQueries fogQueries = new FogOfWarQueries(game);
-            FleetCommands fleetSystem = new FleetCommands(game);
             HeadquartersQueries headquartersQueries = new HeadquartersQueries(game);
             MovementQueries movementQueries = new MovementQueries(game);
             movementQueries.SetCompletedBuildingMovementPolicy(headquartersQueries.CanMove);
             MovementCommands movementSystem =
-                movement
-                ?? new MovementCommands(game, fog, fleetSystem, fogQueries, movementQueries);
+                movement ?? new MovementCommands(game, fog, fogQueries, movementQueries);
             MissionCommands missionSystem =
                 missions ?? TestSystems.CreateMissionCommands(game, provider, movementSystem);
             ManufacturingCommands manufacturingSystem =
                 manufacturing
-                ?? new ManufacturingCommands(
-                    game,
-                    fleetSystem,
-                    new ManufacturingQueries(game),
-                    movementSystem
-                );
+                ?? new ManufacturingCommands(game, new ManufacturingQueries(game), movementSystem);
             PlanetaryControlCommands planetaryControl = new PlanetaryControlCommands(
                 game,
                 new PlanetaryControlQueries(game),

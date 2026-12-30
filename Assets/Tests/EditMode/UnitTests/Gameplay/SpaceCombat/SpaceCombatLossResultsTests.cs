@@ -16,7 +16,7 @@ namespace Rebellion.Tests.Gameplay
         /// <param name="events">The campaign events carrying accepted destruction results.</param>
         /// <param name="unit">The battle participant being evaluated or updated.</param>
         private static void RecordDestruction(List<GameResult> events, ISceneNode unit) =>
-            events.Add(SpaceCombatCommands.CreateCombatDestructionResult(unit, null, 0));
+            events.Add(SpaceCombatLossApplier.CreateCombatDestructionResult(unit, null, 0));
 
         /// <summary>
         /// Reads one owner's losses from the settled destruction results.

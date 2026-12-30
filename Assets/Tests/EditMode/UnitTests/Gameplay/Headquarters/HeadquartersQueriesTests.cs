@@ -11,12 +11,12 @@ namespace Rebellion.Tests.Gameplay
     public class HeadquartersQueriesTests
     {
         [Test]
-        public void CanRelocate_FriendlyDestination_LeavesHeadquartersUnchanged()
+        public void CanRelocateHeadquarters_FriendlyDestination_LeavesHeadquartersUnchanged()
         {
             (GameRoot game, Faction faction, Planet origin, Planet destination, Building hq) =
                 CreateGame(isMobile: true);
 
-            bool allowed = new HeadquartersQueries(game).CanRelocate(hq, destination);
+            bool allowed = new HeadquartersQueries(game).CanRelocateHeadquarters(hq, destination);
 
             Assert.IsTrue(allowed);
             Assert.IsNull(hq.Movement);
@@ -30,7 +30,7 @@ namespace Rebellion.Tests.Gameplay
         [TestCase("destroyed")]
         [TestCase("uncolonized")]
         [TestCase("full")]
-        public void CanRelocate_IneligibleDestination_ReturnsFalse(string reason)
+        public void CanRelocateHeadquarters_IneligibleDestination_ReturnsFalse(string reason)
         {
             (GameRoot game, _, Planet origin, Planet destination, Building hq) = CreateGame(
                 isMobile: true
@@ -54,40 +54,45 @@ namespace Rebellion.Tests.Gameplay
                     break;
             }
 
-            bool allowed = new HeadquartersQueries(game).CanRelocate(hq, destination);
+            bool allowed = new HeadquartersQueries(game).CanRelocateHeadquarters(hq, destination);
 
             Assert.IsFalse(allowed);
             Assert.IsNull(hq.Movement);
         }
 
         [Test]
-        public void CanRelocate_StaleDestinationSnapshot_UsesCurrentOwnership()
+        public void CanRelocateHeadquarters_StaleDestinationSnapshot_UsesCurrentOwnership()
         {
             (GameRoot game, _, _, Planet destination, Building hq) = CreateGame(isMobile: true);
             Planet destinationSnapshot = (Planet)destination.CreateCopy();
             destination.OwnerInstanceID = "enemy";
 
-            Assert.IsFalse(new HeadquartersQueries(game).CanRelocate(hq, destinationSnapshot));
+            Assert.IsFalse(
+                new HeadquartersQueries(game).CanRelocateHeadquarters(hq, destinationSnapshot)
+            );
         }
 
         [Test]
-        public void CanRelocate_OriginSnapshot_ReturnsFalse()
+        public void CanRelocateHeadquarters_OriginSnapshot_ReturnsFalse()
         {
             (GameRoot game, _, Planet origin, _, Building hq) = CreateGame(isMobile: true);
             origin.EnergyCapacity = 2;
 
             Assert.IsFalse(
-                new HeadquartersQueries(game).CanRelocate(hq, (Planet)origin.CreateCopy())
+                new HeadquartersQueries(game).CanRelocateHeadquarters(
+                    hq,
+                    (Planet)origin.CreateCopy()
+                )
             );
         }
 
         [Test]
-        public void CanRelocate_HeadquartersInTransit_ReturnsFalse()
+        public void CanRelocateHeadquarters_HeadquartersInTransit_ReturnsFalse()
         {
             (GameRoot game, _, _, Planet destination, Building hq) = CreateGame(isMobile: true);
             hq.Movement = TestMovement.Create();
 
-            Assert.IsFalse(new HeadquartersQueries(game).CanRelocate(hq, destination));
+            Assert.IsFalse(new HeadquartersQueries(game).CanRelocateHeadquarters(hq, destination));
         }
 
         /// <summary>

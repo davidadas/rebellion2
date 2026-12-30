@@ -89,7 +89,7 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="factionInstanceId">The faction identifier.</param>
         /// <returns>The registered faction, or null when the identifier is absent or unknown.</returns>
-        public Faction GetFaction(string factionInstanceId)
+        internal Faction GetFaction(string factionInstanceId)
         {
             return string.IsNullOrEmpty(factionInstanceId)
                 ? null

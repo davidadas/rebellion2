@@ -50,6 +50,29 @@ namespace Rebellion.Tests.Gameplay.Scripting
         }
 
         [Test]
+        public void TryExecuteActions_PresentationActions_PublishesOneOrderedBatch()
+        {
+            GameActionCommands commands = new(_game, _game.Random);
+            List<IReadOnlyList<GameResult>> batches = new();
+            commands.ResultsProduced += batches.Add;
+            PlayVideoAction[] actions =
+            {
+                new() { Path = "first.mp4" },
+                new() { Path = "second.mp4" },
+            };
+
+            Assert.IsTrue(commands.TryExecuteActions(actions, null));
+
+            CollectionAssert.AreEqual(
+                actions.Select(action => action.Path),
+                batches
+                    .Single()
+                    .OfType<VideoPlaybackRequestedResult>()
+                    .Select(result => result.Path)
+            );
+        }
+
+        [Test]
         public void Execute_ImmediateCondition_SeesInitializedOfficer()
         {
             GameRoot game = BuildGame(out _, out _);
@@ -1910,7 +1933,6 @@ namespace Rebellion.Tests.Gameplay.Scripting
             MovementCommands movement = new(
                 game,
                 new FogOfWarCommands(game),
-                new FleetCommands(game),
                 new FogOfWarQueries(game),
                 new MovementQueries(game)
             );
@@ -1927,7 +1949,7 @@ namespace Rebellion.Tests.Gameplay.Scripting
                 planetaryControlCommands: null,
                 duelCommands: null,
                 messageCommands: null,
-                missionResolver: TestSystems.GetMissionResolver(missions),
+                missionParticipants: TestSystems.GetMissionParticipants(missions),
                 blockadeTransitionResolver: null
             );
         }

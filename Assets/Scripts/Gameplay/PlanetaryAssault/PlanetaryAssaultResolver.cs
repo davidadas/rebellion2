@@ -72,6 +72,82 @@ namespace Rebellion.Gameplay
                 out int allocatedEnergyDamage
             );
 
+            return BuildResult(
+                attackers,
+                defenders,
+                destroyedAttackers,
+                destroyedDefenders,
+                destroyedBuildings,
+                energyCapacityDamage,
+                allocatedEnergyDamage
+            );
+        }
+
+        /// <summary>
+        /// Validates each loss against the live landing force before any campaign mutation.
+        /// </summary>
+        /// <param name="fleets">Validated attacking fleets.</param>
+        /// <param name="planet">The planet under attack.</param>
+        /// <param name="attackerIDs">Destroyed attackers.</param>
+        /// <param name="defenderIDs">Destroyed defenders.</param>
+        /// <returns>The resolved landing, or null on invalid or repeated IDs.</returns>
+        internal PlanetaryAssaultResult ResolveCasualties(
+            List<Fleet> fleets,
+            Planet planet,
+            IReadOnlyList<string> attackerIDs,
+            IReadOnlyList<string> defenderIDs
+        )
+        {
+            var attackers = SnapshotAttackers(fleets);
+            var defenders = GetActiveDefenders(planet, planet.OwnerInstanceID);
+            var attackerLosses = attackerIDs.ToHashSet(StringComparer.Ordinal);
+            var defenderLosses = defenderIDs.ToHashSet(StringComparer.Ordinal);
+            var lostAttackers = attackers
+                .Select(unit => unit.Regiment)
+                .Where(unit => attackerLosses.Contains(unit.InstanceID))
+                .ToList();
+            var lostDefenders = defenders
+                .Where(unit => defenderLosses.Contains(unit.InstanceID))
+                .ToList();
+            if (
+                attackerLosses.Count != attackerIDs.Count
+                || defenderLosses.Count != defenderIDs.Count
+                || lostAttackers.Count != attackerIDs.Count
+                || lostDefenders.Count != defenderIDs.Count
+            )
+                return null;
+            return BuildResult(
+                attackers,
+                defenders,
+                lostAttackers,
+                lostDefenders,
+                new List<Building>(),
+                0,
+                0
+            );
+        }
+
+        /// <summary>
+        /// Determines victory and landing order from the surviving regiments.
+        /// </summary>
+        /// <param name="attackers">Initial landing force.</param>
+        /// <param name="defenders">Initial garrison.</param>
+        /// <param name="destroyedAttackers">Attacker casualties.</param>
+        /// <param name="destroyedDefenders">Defender casualties.</param>
+        /// <param name="destroyedBuildings">Collateral building losses.</param>
+        /// <param name="energyCapacityDamage">Lost energy capacity.</param>
+        /// <param name="allocatedEnergyDamage">Lost allocated energy.</param>
+        /// <returns>The complete landing result before campaign effects.</returns>
+        private PlanetaryAssaultResult BuildResult(
+            List<AssaultTroop> attackers,
+            List<Regiment> defenders,
+            List<Regiment> destroyedAttackers,
+            List<Regiment> destroyedDefenders,
+            List<Building> destroyedBuildings,
+            int energyCapacityDamage,
+            int allocatedEnergyDamage
+        )
+        {
             List<AssaultTroop> survivingAttackers = GetSurvivingAttackers(
                 attackers,
                 destroyedAttackers
@@ -503,7 +579,7 @@ namespace Rebellion.Gameplay
         /// <param name="fleets">The fleets supplying assault troops.</param>
         /// <param name="projected">Whether unfinished and travelling reinforcements are included.</param>
         /// <returns>The selected regiments paired with their carrier ships.</returns>
-        private static List<AssaultTroop> SnapshotAttackers(
+        internal static List<AssaultTroop> SnapshotAttackers(
             IEnumerable<Fleet> fleets,
             bool projected = false
         )
@@ -530,7 +606,7 @@ namespace Rebellion.Gameplay
         /// <param name="planet">The planet containing the defenders.</param>
         /// <param name="defenderId">The defending faction instance ID.</param>
         /// <returns>The active defending regiments.</returns>
-        private static List<Regiment> GetActiveDefenders(Planet planet, string defenderId)
+        internal static List<Regiment> GetActiveDefenders(Planet planet, string defenderId)
         {
             return planet
                 .GetStationedUnits<Regiment>()

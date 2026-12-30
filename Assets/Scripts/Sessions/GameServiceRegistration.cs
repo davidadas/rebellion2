@@ -26,7 +26,7 @@ namespace Rebellion.Sessions
             typeof(RecoveryObserver),
             typeof(HeadquartersObserver),
             typeof(MissionObserver),
-            typeof(JediCommands),
+            typeof(JediObserver),
             typeof(CaptiveObserver),
             typeof(VictoryObserver),
             typeof(PlanetaryControlObserver),
@@ -84,6 +84,7 @@ namespace Rebellion.Sessions
                 );
             });
 
+            services.AddSingleton<FactionQueries>();
             services.AddSingleton<MessageCommands>();
             services.AddSingleton<FogOfWarRecorder>();
             services.AddSingleton<FogOfWarCommands>(locator => new FogOfWarCommands(
@@ -94,12 +95,13 @@ namespace Rebellion.Sessions
             services.AddSingleton<FleetCommands>();
             services.AddSingleton<PersonnelQueries>();
             services.AddSingleton<PersonnelCommands>();
+            services.AddSingleton<JediCommands>();
             services.AddSingleton<DuelCommands>(locator => new DuelCommands(
                 locator.GetService<GameRoot>(),
                 locator.GetService<IRandomNumberProvider>(),
                 encounter =>
                     locator
-                        .GetService<GameEventCommands>()
+                        .GetService<GameEventProcessor>()
                         .ProcessTriggeredEvents(new[] { encounter }),
                 locator.GetService<JediCommands>()
             ));
@@ -114,42 +116,45 @@ namespace Rebellion.Sessions
             services.AddSingleton<ManufacturingQueries>();
             services.AddSingleton<ManufacturingCommands>();
             services.AddSingleton<ResourceProductionQueries>();
-            services.AddSingleton<NamingCommands>();
+            services.AddSingleton<ShipNamingAutomation>();
             services.AddSingleton<CaptiveCommands>();
-            services.AddSingleton<AdvisorAutomationCommands>(locator =>
+            services.AddSingleton<AdvisorCommands>(locator =>
             {
                 GameDataCatalog catalog = locator.GetService<GameDataCatalog>();
-                return new AdvisorAutomationCommands(
+                return new AdvisorCommands(
                     locator.GetService<GameRoot>(),
                     catalog.Buildings,
                     catalog.Regiments,
-                    locator.GetService<ManufacturingCommands>()
+                    locator.GetService<ManufacturingCommands>(),
+                    locator.GetService<ShipNamingAutomation>()
                 );
             });
             services.AddSingleton<MaintenanceCommands>();
-            services.AddSingleton<SmugglingCommands>();
+            services.AddSingleton<SmugglingTracker>();
             services.AddSingleton<PlanetaryControlQueries>();
             services.AddSingleton<PlanetaryControlCommands>();
+            services.AddSingleton<GarrisonRules>();
+            services.AddSingleton<GarrisonWarnings>();
             services.AddSingleton<UprisingResolver>();
+            services.AddSingleton<UprisingTimers>();
+            services.AddSingleton<UprisingIncidents>();
+            services.AddSingleton<UprisingLifecycle>();
             services.AddSingleton<MissionQueries>();
             services.AddSingleton<MissionBetrayalResolver>();
-            services.AddSingleton<MissionResolver>(locator => new MissionResolver(
-                locator.GetService<GameRoot>(),
-                locator.GetService<IRandomNumberProvider>(),
-                locator.GetService<MovementCommands>(),
-                locator.GetService<UprisingResolver>(),
-                locator.GetService<MissionQueries>(),
-                locator.GetService<DuelCommands>(),
-                locator.GetService<MissionBetrayalResolver>(),
-                locator.GetService<PersonnelCommands>(),
-                locator.GetService<JediCommands>()
-            ));
+            services.AddSingleton<MissionCasualties>();
+            services.AddSingleton<MissionTravel>();
+            services.AddSingleton<MissionEncounterResolver>();
             services.AddSingleton<MissionCommands>(locator => new MissionCommands(
                 locator.GetService<GameRoot>(),
+                locator.GetService<IRandomNumberProvider>(),
                 locator.GetService<MissionQueries>(),
-                locator.GetService<MissionResolver>(),
-                locator.GetService<PersonnelCommands>()
+                locator.GetService<PersonnelCommands>(),
+                locator.GetService<UprisingLifecycle>(),
+                locator.GetService<MissionEncounterResolver>(),
+                locator.GetService<MissionTravel>(),
+                locator.GetService<MissionCasualties>()
             ));
+            services.AddSingleton<MissionParticipants>();
             services.AddSingleton<SpaceCombatQueries>();
             services.AddSingleton<TacticalCombatFactory>(locator => new TacticalCombatFactory(
                 locator.GetService<GameRoot>(),
@@ -160,10 +165,7 @@ namespace Rebellion.Sessions
                 TacticalCombatPlanner.Attach,
                 starfighterTypes: locator.GetService<GameDataCatalog>().Starfighters
             ));
-            services.AddSingleton<SpaceCombatAftermath>(locator => new SpaceCombatAftermath(
-                locator.GetService<GameRoot>(),
-                locator.GetService<PersonnelCommands>()
-            ));
+            services.AddSingleton<SpaceCombatAftermath>();
             services.AddSingleton<SpaceCombatCommands>(locator => new SpaceCombatCommands(
                 locator.GetService<GameRoot>(),
                 locator.GetService<MovementCommands>(),
@@ -173,6 +175,9 @@ namespace Rebellion.Sessions
                 locator.GetService<GameDataCatalog>().Starfighters,
                 locator.GetService<SpaceCombatAftermath>()
             ));
+            services.AddSingleton<IPendingCombatQueries>(locator =>
+                locator.GetService<SpaceCombatCommands>()
+            );
             services.AddSingleton<BombardmentQueries>();
             services.AddSingleton<BombardmentCommands>();
             services.AddSingleton<PlanetaryAssaultQueries>();
@@ -204,11 +209,11 @@ namespace Rebellion.Sessions
                 locator.GetService<PlanetaryControlCommands>(),
                 locator.GetService<DuelCommands>(),
                 locator.GetService<MessageCommands>(),
-                locator.GetService<MissionResolver>(),
+                locator.GetService<MissionParticipants>(),
                 locator.GetService<BlockadeTransitionResolver>()
             ));
 
-            services.AddSingleton<GameEventCommands>();
+            services.AddSingleton<GameEventProcessor>();
 
             return services.BuildServiceLocator();
         }

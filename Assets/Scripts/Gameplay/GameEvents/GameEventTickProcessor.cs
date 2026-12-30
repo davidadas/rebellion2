@@ -10,15 +10,15 @@ namespace Rebellion.Gameplay.GameEvents
     /// </summary>
     internal sealed class GameEventTickProcessor : ITickProcessor
     {
-        private readonly GameEventCommands _commands;
+        private readonly GameEventProcessor _events;
 
         /// <summary>
         /// Creates scheduled game-event tick processing.
         /// </summary>
-        /// <param name="commands">The game-event operations for the active game.</param>
-        public GameEventTickProcessor(GameEventCommands commands)
+        /// <param name="events">The game-event operations for the active game.</param>
+        public GameEventTickProcessor(GameEventProcessor events)
         {
-            _commands = commands ?? throw new ArgumentNullException(nameof(commands));
+            _events = events ?? throw new ArgumentNullException(nameof(events));
         }
 
         /// <summary>
@@ -31,12 +31,12 @@ namespace Rebellion.Gameplay.GameEvents
             if (game == null)
                 throw new ArgumentNullException(nameof(game));
 
-            return _commands.ProcessScheduledEvents(game.GetEventPool());
+            return _events.ProcessScheduledEvents(game.GetEventPool());
         }
 
         /// <summary>
         /// Releases reservations after scheduled events and their reactions have completed.
         /// </summary>
-        internal void ReleaseOfficerReservations() => _commands.ReleaseOfficerReservations();
+        internal void ReleaseOfficerReservations() => _events.ReleaseOfficerReservations();
     }
 }

@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using Rebellion.Game.Galaxy;
 using Rebellion.Game.Units;
 
 namespace Rebellion.Gameplay
@@ -9,6 +11,40 @@ namespace Rebellion.Gameplay
     /// </summary>
     internal static class ManufacturingRules
     {
+        /// <summary>
+        /// Finds the items that will be canceled before a different product starts in this lane.
+        /// </summary>
+        /// <param name="producer">The planet performing the manufacturing.</param>
+        /// <param name="template">The requested product.</param>
+        /// <returns>The items to replace, or null when the order will append to the lane.</returns>
+        internal static List<IManufacturable> GetConflictingProject(
+            Planet producer,
+            IManufacturable template
+        )
+        {
+            producer
+                .GetManufacturingQueue()
+                .TryGetValue(
+                    template.GetManufacturingType(),
+                    out List<IManufacturable> activeProject
+                );
+            return activeProject?.Any(item => item.GetTypeID() != template.GetTypeID()) == true
+                ? activeProject
+                : null;
+        }
+
+        /// <summary>
+        /// Totals non-negative maintenance costs without overflowing.
+        /// </summary>
+        /// <param name="items">The queued items to total.</param>
+        /// <returns>The saturated maintenance total.</returns>
+        internal static int GetMaintenanceTotal(IEnumerable<IManufacturable> items)
+        {
+            long total =
+                items?.Sum(item => (long)Math.Max(0, item?.GetMaintenanceCost() ?? 0)) ?? 0;
+            return total > int.MaxValue ? int.MaxValue : (int)total;
+        }
+
         /// <summary>
         /// Gets the common product identifier from a homogeneous manufacturing lane.
         /// </summary>

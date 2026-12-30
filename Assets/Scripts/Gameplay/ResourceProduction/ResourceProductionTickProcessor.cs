@@ -16,16 +16,16 @@ namespace Rebellion.Gameplay
     {
         private const int _percentScale = 100;
 
-        private readonly SmugglingCommands _smugglingCommands;
+        private readonly SmugglingTracker _smugglingTracker;
 
         /// <summary>
         /// Creates resource-production tick processing.
         /// </summary>
-        /// <param name="smugglingCommands">The smuggling rules applied to completed output.</param>
-        public ResourceProductionTickProcessor(SmugglingCommands smugglingCommands)
+        /// <param name="smugglingTracker">The smuggling rules applied to completed output.</param>
+        public ResourceProductionTickProcessor(SmugglingTracker smugglingTracker)
         {
-            _smugglingCommands =
-                smugglingCommands ?? throw new ArgumentNullException(nameof(smugglingCommands));
+            _smugglingTracker =
+                smugglingTracker ?? throw new ArgumentNullException(nameof(smugglingTracker));
         }
 
         /// <summary>
@@ -35,7 +35,7 @@ namespace Rebellion.Gameplay
         /// <returns>State-change results produced while processing the tick.</returns>
         public IReadOnlyList<GameResult> ProcessTick(GameRoot game)
         {
-            _smugglingCommands.BeginProduction();
+            _smugglingTracker.BeginProduction();
             List<GameResult> results = new List<GameResult>();
 
             foreach (Faction faction in game.GetFactions())
@@ -317,7 +317,7 @@ namespace Rebellion.Gameplay
             if (quantity <= 0)
                 return;
 
-            (Faction beneficiary, int divertedQuantity) = _smugglingCommands.ResolveProductionBatch(
+            (Faction beneficiary, int divertedQuantity) = _smugglingTracker.ResolveProductionBatch(
                 mine,
                 quantity
             );
@@ -345,7 +345,7 @@ namespace Rebellion.Gameplay
             if (quantity <= 0)
                 return;
 
-            (Faction beneficiary, int divertedQuantity) = _smugglingCommands.ResolveProductionBatch(
+            (Faction beneficiary, int divertedQuantity) = _smugglingTracker.ResolveProductionBatch(
                 refinery,
                 quantity
             );
