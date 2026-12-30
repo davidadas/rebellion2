@@ -44,6 +44,58 @@ namespace Rebellion.Tests.Content.Packages
                 Directory.Delete(folder, true);
         }
 
+        [Test]
+        public async Task InstallLocalAsync_GameplayMod_PreservesItsAssemblyAsync()
+        {
+            var pack = TestPackFixture.Install(contentRoot);
+            string archive = Path.Combine(folder, "raid.zip");
+            using (var zip = ZipFile.Open(archive, ZipArchiveMode.Create))
+            {
+                using (
+                    var definition = new StreamWriter(zip.CreateEntry("Mods/raid/pack.xml").Open())
+                )
+                    definition.Write(
+                        $"<ContentPackage Type=\"Mod\"><ID>raid</ID><DisplayName>Raid</DisplayName><Version>1.0.0</Version><BasePackID>{pack.Definition.ID}</BasePackID><BasePackVersion>{pack.Definition.Version}</BasePackVersion></ContentPackage>"
+                    );
+                using var output = new StreamWriter(
+                    zip.CreateEntry("Mods/raid/Assemblies/Raid.dll").Open()
+                );
+                output.Write("test image");
+            }
+            await store.InstallLocalAsync(
+                archive,
+                Array.Empty<string>(),
+                null,
+                CancellationToken.None
+            );
+            string file = Directory
+                .EnumerateFiles(
+                    ContentFileResolver.ResolveModsRootPath(contentRoot),
+                    "Raid.dll",
+                    SearchOption.AllDirectories
+                )
+                .Single();
+            Assert.That(File.ReadAllText(file), Is.EqualTo("test image"));
+        }
+
+        [TestCase("Assemblies/Example.dll")]
+        [TestCase("Content/Assemblies/Example.dll")]
+        [TestCase("Example.dll")]
+        public async Task InstallLocalAsync_DllInsideGamePack_RejectsPackageAsync(string path)
+        {
+            string archive = CreateArchive("Example");
+            using (var zip = ZipFile.Open(archive, ZipArchiveMode.Update))
+                zip.CreateEntry(path);
+            await ExpectFailureAsync<InvalidDataException>(() =>
+                store.InstallLocalAsync(
+                    archive,
+                    Array.Empty<string>(),
+                    null,
+                    CancellationToken.None
+                )
+            );
+        }
+
         [TestCase("Team")]
         [TestCase("Team-With-Hyphens")]
         public async Task InstallLocalAsync_RequestedCommunityRelease_KeepsItsExactIdentityAsync(

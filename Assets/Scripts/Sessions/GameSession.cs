@@ -89,6 +89,21 @@ namespace Rebellion.Gameplay
             GameDataCatalog gameData,
             Func<bool> canExecuteCommands = null
         )
+            : this(game, gameData, canExecuteCommands, null) { }
+
+        /// <summary>
+        /// Captures results settled while the application is still binding the new session.
+        /// </summary>
+        /// <param name="game">The incoming graph.</param>
+        /// <param name="gameData">The campaign catalog.</param>
+        /// <param name="canExecuteCommands">The application admission policy.</param>
+        /// <param name="restored">Optional destination for results produced before observers attach.</param>
+        internal GameSession(
+            GameRoot game,
+            GameDataCatalog gameData,
+            Func<bool> canExecuteCommands,
+            List<GameResult> restored
+        )
         {
             _gameData = gameData ?? throw new ArgumentNullException(nameof(gameData));
             _canExecuteCommands = canExecuteCommands;
@@ -102,7 +117,7 @@ namespace Rebellion.Gameplay
             );
             Tick.CanStartTick = () => IsOperationBoundaryClear;
             Tick.CompletingOperation = SettlePendingGameplayResults;
-            ReplaceGame(game);
+            ReplaceGame(game, restored);
         }
 
         /// <summary>
@@ -192,7 +207,8 @@ namespace Rebellion.Gameplay
         /// Rebuilds components in place, preserving partial initialization on failure.
         /// </summary>
         /// <param name="game">The replacement graph to prepare.</param>
-        internal void ReplaceGame(GameRoot game)
+        /// <param name="restored">Optional destination for results produced before observers attach.</param>
+        internal void ReplaceGame(GameRoot game, List<GameResult> restored = null)
         {
             if (game == null)
                 throw new InvalidOperationException("Cannot manage a null game.");
@@ -209,6 +225,7 @@ namespace Rebellion.Gameplay
             try
             {
                 InitializeComponents();
+                using var capture = restored == null ? null : Results.ObserveAll(restored.AddRange);
                 RebuildDerivedState();
                 SettlePendingGameplayResults();
             }
@@ -531,7 +548,7 @@ namespace Rebellion.Gameplay
         {
             foreach (T template in templates)
             {
-                T copy = (T)template.CreateCopy();
+                T copy = (T)template.CreateCopy(includeModData: false);
                 copy.InstanceID = null;
                 yield return copy;
             }
