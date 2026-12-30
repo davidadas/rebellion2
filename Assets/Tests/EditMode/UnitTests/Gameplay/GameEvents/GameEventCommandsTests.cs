@@ -46,6 +46,77 @@ namespace Rebellion.Tests.Gameplay.GameEvents
         }
 
         [Test]
+        public void ProcessTriggeredEvents_UnselectedArtworkBranch_AllowsOtherUnitActions()
+        {
+            var definition = SerializationHelper.Deserialize<GameEvent>(
+                @"<GameEvent><InstanceID>ownership</InstanceID>
+                <Triggers><UnitOwnershipChanged><Bindings><Bind Argument='Unit' As='$unit'/></Bindings></UnitOwnershipChanged></Triggers>
+                <Actions><If><Conditionals><HasOfficerRank OfficerBinding='$unit' Rank='General'/></Conditionals>
+                <Actions><SetOfficerImages OfficerBinding='$unit'><SmallDisplayImagePath>general</SmallDisplayImagePath></SetOfficerImages></Actions>
+                </If></Actions></GameEvent>"
+            );
+            ((IfAction)definition.Actions.Single()).Else.Add(
+                new SetEventVariableAction { Key = "other", Operand = 1 }
+            );
+            _system.InstallDefinitions(new[] { definition });
+            _system.ProcessTriggeredEvents(
+                new[] { new UnitOwnershipChangedResult { Unit = new Regiment() } }
+            );
+            Assert.AreEqual(1, _game.EventRuntime.GetVariable("other"));
+        }
+
+        [Test]
+        public void ProcessTriggeredEvents_MixedUnitBinding_WaitsForOfficerBeforeChangingArtwork()
+        {
+            var outfit = SerializationHelper.Deserialize<GameEvent>(
+                @"<GameEvent MaximumActivations='1'><InstanceID>outfit</InstanceID>
+                <Triggers><UnitOwnershipChanged><Bindings><Bind Argument='Unit' As='$unit'/></Bindings></UnitOwnershipChanged></Triggers>
+                <Actions><SetOfficerImages OfficerBinding='$unit'><SmallDisplayImagePath>new</SmallDisplayImagePath></SetOfficerImages></Actions></GameEvent>"
+            );
+            outfit.Actions.Insert(0, new SetEventVariableAction { Key = "changed", Operand = 1 });
+            _system.InstallDefinitions(new[] { outfit });
+            _system.ProcessTriggeredEvents(
+                new[] { new UnitOwnershipChangedResult { Unit = new Regiment() } }
+            );
+            Assert.Zero(_game.EventRuntime.GetVariable("changed"));
+            Assert.AreEqual(0, _game.EventRuntime.GetState("outfit").ActivationCount);
+            var officer = EntityFactory.CreateOfficer("officer", "empire");
+            _system.ProcessTriggeredEvents(
+                new[] { new UnitOwnershipChangedResult { Unit = officer } }
+            );
+            Assert.AreEqual(1, _game.EventRuntime.GetVariable("changed"));
+            Assert.AreEqual("new", officer.SmallDisplayImagePath);
+        }
+
+        [TestCase(
+            "<Conditionals><Not><HasOfficerRank OfficerBinding='$rank' Rank='Admiral'/></Not></Conditionals>"
+        )]
+        [TestCase(
+            "<Actions><If><Conditionals><HasOfficerRank OfficerBinding='$missing' Rank='Admiral'/></Conditionals></If></Actions>"
+        )]
+        [TestCase(
+            "<Conditionals><HasOfficerRank OfficerInstanceID='pilot' OfficerBinding='$officer' Rank='Admiral'/></Conditionals>"
+        )]
+        [TestCase("<Conditionals><HasOfficerRank Rank='Admiral'/></Conditionals>")]
+        public void ValidateDefinition_InvalidOfficerRankTarget_RejectsBeforeActivation(string body)
+        {
+            var outfit = SerializationHelper.Deserialize<GameEvent>(
+                @"<GameEvent><InstanceID>outfit</InstanceID>
+                <Triggers><OfficerRankChanged><Bindings><Bind Argument='Rank' As='$rank'/><Bind Argument='Officer' As='$officer'/></Bindings></OfficerRankChanged></Triggers>"
+                    + body
+                    + "</GameEvent>"
+            );
+            StringAssert.Contains(
+                "HasOfficerRank",
+                Assert
+                    .Throws<InvalidOperationException>(() =>
+                        GameEventCommands.ValidateDefinition(outfit)
+                    )
+                    .Message
+            );
+        }
+
+        [Test]
         public void ProcessTriggeredEvents_MissingDiscoverer_PreservesActivationForDiscovery()
         {
             GameEvent outfit = SerializationHelper.Deserialize<GameEvent>(

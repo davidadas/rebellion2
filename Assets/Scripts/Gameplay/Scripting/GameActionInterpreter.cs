@@ -48,7 +48,7 @@ namespace Rebellion.Gameplay.Scripting
         }
 
         /// <summary>
-        /// Executes authored actions in order until a rejected transfer stops the activation.
+        /// Executes authored actions in order until a rejected action stops the activation.
         /// </summary>
         /// <param name="actions">The ordered action definitions.</param>
         /// <param name="context">The shared activation state.</param>
@@ -62,7 +62,28 @@ namespace Rebellion.Gameplay.Scripting
             context.EnterSequence();
             try
             {
-                foreach (GameAction action in actions ?? Enumerable.Empty<GameAction>())
+                // A unit binding can resolve to a non-officer. Check only this selected
+                // sequence, before committing effects or consuming a limited activation.
+                var sequence =
+                    actions as IReadOnlyList<GameAction>
+                    ?? actions?.ToArray()
+                    ?? Array.Empty<GameAction>();
+                if (context.Evaluation != null)
+                    foreach (var step in sequence)
+                        if (
+                            step is SetOfficerImagesAction images
+                            && !string.IsNullOrWhiteSpace(images.OfficerBinding)
+                            && context.Evaluation.TryGetBindingReference(
+                                images.OfficerBinding,
+                                out object target
+                            )
+                            && target is not Officer
+                        )
+                        {
+                            context.StopAfterRejectedAction();
+                            return;
+                        }
+                foreach (GameAction action in sequence)
                 {
                     if (context.StopRequested)
                         break;

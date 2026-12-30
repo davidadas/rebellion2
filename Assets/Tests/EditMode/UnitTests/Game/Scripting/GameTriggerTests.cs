@@ -22,6 +22,51 @@ namespace Rebellion.Tests.Game.Scripting
             );
         }
 
+        [TestCase("1", "true")]
+        [TestCase("0", "false")]
+        [TestCase("True", "true")]
+        [TestCase("False", "false")]
+        public void Deserialize_BooleanFilter_RoundTripsSchemaValue(string input, string expected)
+        {
+            var definition = SerializationHelper.Deserialize<GameEvent>(
+                $"<GameEvent><Triggers><BlockadeChanged IsBlockaded='{input}'/></Triggers></GameEvent>"
+            );
+            Assert.AreEqual(
+                bool.Parse(expected),
+                definition.Triggers.Single().Filters["IsBlockaded"]
+            );
+            StringAssert.Contains(
+                $"IsBlockaded=\"{expected}\"",
+                SerializationHelper.Serialize(definition)
+            );
+        }
+
+        [Test]
+        public void Triggers_AllPublishedFilters_PreserveTypedValuesAfterSerialization()
+        {
+            foreach (var contract in ResultContract.All.Values)
+            {
+                var trigger = new GameTrigger(contract.Name);
+                foreach (var filter in contract.Filters)
+                {
+                    var type = filter.Value.Type;
+                    trigger.Filters.Add(
+                        filter.Key,
+                        type == typeof(string) ? "id & <other>"
+                            : type == typeof(bool) ? false
+                            : type.IsEnum ? Enum.GetValues(type).GetValue(0)
+                            : Activator.CreateInstance(type)
+                    );
+                }
+                var definition = new GameEvent { Triggers = { trigger } };
+                var restored = SerializationHelper
+                    .Deserialize<GameEvent>(SerializationHelper.Serialize(definition))
+                    .Triggers.Single();
+                Assert.AreEqual(trigger.ResultType, restored.ResultType, contract.Name);
+                CollectionAssert.AreEquivalent(trigger.Filters, restored.Filters, contract.Name);
+            }
+        }
+
         [Test]
         public void Triggers_AuthoredContracts_RoundTripConcreteTypesAndBindings()
         {

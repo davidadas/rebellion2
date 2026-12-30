@@ -68,7 +68,11 @@ namespace Rebellion.Game.Scripting
                 throw new InvalidOperationException(
                     $"Unknown filter '{name}' on '{Contract.Name}'."
                 );
-            Filters.Add(name, TypeHelper.ConvertToScalar(value, filter.Type));
+            // XML Schema also accepts numeric booleans. Keep reading legacy True and False.
+            if (filter.Type == typeof(bool) && value.Trim() is "0" or "1")
+                Filters.Add(name, value.Trim() == "1");
+            else
+                Filters.Add(name, TypeHelper.ConvertToScalar(value, filter.Type));
         }
     }
 
@@ -89,6 +93,9 @@ namespace Rebellion.Game.Scripting
 
         public string Name { get; }
         internal Type ResultType { get; }
+        internal bool SupportsParticipants =>
+            ResultType == typeof(MissionStartedResult)
+            || ResultType == typeof(MissionCompletedResult);
         public IReadOnlyDictionary<string, Type> Arguments { get; }
         private readonly Dictionary<string, PropertyInfo> _arguments = new();
         internal Dictionary<string, (Type Type, PropertyInfo Property)> Filters { get; } = new();

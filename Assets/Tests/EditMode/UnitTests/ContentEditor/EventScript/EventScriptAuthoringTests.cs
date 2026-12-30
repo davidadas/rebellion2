@@ -28,6 +28,36 @@ namespace Rebellion.Tests.ContentEditor.EventScript
         }
 
         [Test]
+        public void LoadSchemas_MissingMissionDeclaration_PreservesParticipantsAndBindings()
+        {
+            var document = XDocument.Load(
+                Path.Combine(
+                    TestContent.Pack.ContentRootPath,
+                    "Application",
+                    "Schemas",
+                    "game-events.xsd"
+                )
+            );
+            XNamespace xs = XmlSchema.Namespace;
+            document
+                .Descendants(xs + "element")
+                .Where(e => (string)e.Attribute("name") == "MissionStarted")
+                .Remove();
+            document
+                .Descendants(xs + "complexType")
+                .Where(e => (string)e.Attribute("name") == "MissionStartedTriggerType")
+                .Remove();
+            using var reader = document.CreateReader();
+            var editor = new EventScriptCatalog(GameEventSchema.Load(reader));
+            var triggers = editor.Child(editor.EventType, "Triggers");
+            var mission = editor.Child(triggers.Type, "MissionStarted");
+            CollectionAssert.AreEqual(
+                new[] { "Participants", "Bindings" },
+                editor.Fields(mission.Type).Where(f => !f.IsAttribute).Select(f => f.Name)
+            );
+        }
+
+        [Test]
         public void LoadSchemas_OlderSchema_OffersPublishedResultsAndTypedFilters()
         {
             var document = XDocument.Load(

@@ -163,6 +163,9 @@ namespace Rebellion.Gameplay.GameEvents
                 aliases,
                 $"Event '{gameEvent.InstanceID}'"
             );
+            ValidateRankConditions(gameEvent, gameEvent.Conditionals, aliases);
+            if (gameEvent.Schedule != null)
+                ValidateRankConditions(gameEvent, GetUntil(gameEvent.Schedule), aliases);
             ValidateActions(gameEvent, gameEvent.Actions, aliases);
         }
 
@@ -173,11 +176,11 @@ namespace Rebellion.Gameplay.GameEvents
         /// <param name="trigger">The trigger to validate.</param>
         private static void ValidateTrigger(GameEvent gameEvent, GameTrigger trigger)
         {
-            if (
-                trigger.Participants != null
-                && trigger.ResultType != typeof(MissionStartedResult)
-                && trigger.ResultType != typeof(MissionCompletedResult)
-            )
+            if (trigger?.Contract == null)
+                throw new InvalidOperationException(
+                    $"Event '{gameEvent.InstanceID}' requires a published result."
+                );
+            if (trigger.Participants != null && !trigger.Contract.SupportsParticipants)
                 throw new InvalidOperationException("Participants requires a mission result.");
             ValidateMissionParticipantFilter(gameEvent, trigger.Participants);
         }
@@ -227,6 +230,74 @@ namespace Rebellion.Gameplay.GameEvents
         }
 
         /// <summary>
+        /// Checks the exclusive officer target before an event can activate.
+        /// </summary>
+        /// <param name="gameEvent">Event being validated.</param>
+        /// <param name="operation">Authored action or condition name.</param>
+        /// <param name="id">Literal officer ID.</param>
+        /// <param name="binding">Officer reference.</param>
+        /// <param name="aliases">Available bindings, or null for delayed release conditions.</param>
+        private static void ValidateOfficerTarget(
+            GameEvent gameEvent,
+            string operation,
+            string id,
+            string binding,
+            IReadOnlyDictionary<string, Type> aliases
+        )
+        {
+            if (string.IsNullOrWhiteSpace(id) == string.IsNullOrWhiteSpace(binding))
+                throw new InvalidOperationException(
+                    $"Event '{gameEvent.InstanceID}' {operation} requires exactly one OfficerInstanceID or OfficerBinding."
+                );
+            if (
+                !string.IsNullOrWhiteSpace(binding)
+                && (
+                    aliases == null
+                    || !aliases.TryGetValue(binding, out Type officerType)
+                    || !GameBindingResolver.IsOfficerBinding(officerType)
+                )
+            )
+                throw new InvalidOperationException(
+                    $"Event '{gameEvent.InstanceID}' {operation} requires an officer binding for '{binding}'."
+                );
+        }
+
+        /// <summary>
+        /// Checks rank predicates even in branches that may never run.
+        /// </summary>
+        /// <param name="gameEvent">Event being validated.</param>
+        /// <param name="conditions">Conditions in this scope.</param>
+        /// <param name="aliases">Bindings available when the conditions run.</param>
+        private static void ValidateRankConditions(
+            GameEvent gameEvent,
+            IEnumerable<GameConditional> conditions,
+            IReadOnlyDictionary<string, Type> aliases
+        )
+        {
+            foreach (var condition in conditions ?? Enumerable.Empty<GameConditional>())
+            {
+                if (condition is HasOfficerRankConditional rank)
+                    ValidateOfficerTarget(
+                        gameEvent,
+                        "HasOfficerRank",
+                        rank.OfficerInstanceID,
+                        rank.OfficerBinding,
+                        aliases
+                    );
+                var nested = condition switch
+                {
+                    AllConditional all => all.Conditionals,
+                    AnyConditional any => any.Conditionals,
+                    NotConditional negated => negated.Conditionals,
+                    XorConditional xor => xor.Conditionals,
+                    _ => null,
+                };
+                if (nested != null)
+                    ValidateRankConditions(gameEvent, nested, aliases);
+            }
+        }
+
+        /// <summary>
         /// Validates action-specific contracts throughout one authored action tree.
         /// </summary>
         /// <param name="gameEvent">The event that owns the actions.</param>
@@ -243,23 +314,23 @@ namespace Rebellion.Gameplay.GameEvents
                 switch (action)
                 {
                     case SetOfficerImagesAction images:
-                        if (
-                            string.IsNullOrWhiteSpace(images.OfficerInstanceID)
-                            == string.IsNullOrWhiteSpace(images.OfficerBinding)
-                        )
-                            throw new InvalidOperationException(
-                                $"Event '{gameEvent.InstanceID}' SetOfficerImages requires exactly one OfficerInstanceID or OfficerBinding."
-                            );
-                        if (
-                            !string.IsNullOrWhiteSpace(images.OfficerBinding)
-                            && (
-                                !aliases.TryGetValue(images.OfficerBinding, out Type officerType)
-                                || !GameBindingResolver.IsOfficerBinding(officerType)
-                            )
-                        )
-                            throw new InvalidOperationException(
-                                $"Event '{gameEvent.InstanceID}' SetOfficerImages requires an officer binding for '{images.OfficerBinding}'."
-                            );
+                        ValidateOfficerTarget(
+                            gameEvent,
+                            "SetOfficerImages",
+                            images.OfficerInstanceID,
+                            images.OfficerBinding,
+                            aliases
+                        );
+                        break;
+                    case IfAction branch:
+                        ValidateRankConditions(gameEvent, branch.Conditionals, aliases);
+                        break;
+                    case RollOutcomeAction roll:
+                        foreach (var outcome in roll.Outcomes)
+                            ValidateRankConditions(gameEvent, outcome?.Conditionals, aliases);
+                        break;
+                    case ReserveOfficersAction reservation:
+                        ValidateRankConditions(gameEvent, reservation.Until, null);
                         break;
                     case AddOfficerAction arrival:
                         if (
@@ -274,6 +345,11 @@ namespace Rebellion.Gameplay.GameEvents
                             );
                         break;
                     case SendMessageAction message:
+                        foreach (
+                            var section in message.BodySections
+                                ?? Enumerable.Empty<MessageBodySection>()
+                        )
+                            ValidateRankConditions(gameEvent, section?.Conditionals, aliases);
                         if (
                             string.IsNullOrWhiteSpace(message.RecipientFactionInstanceID)
                             && string.IsNullOrWhiteSpace(message.RecipientFactionBinding)

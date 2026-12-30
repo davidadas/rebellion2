@@ -851,6 +851,10 @@ Supply exactly one of `OfficerInstanceID` for a specific officer or `OfficerBind
 for an officer selected by the event. See [combining command and Force ranks](Triggers.md#combining-command-and-force-ranks)
 for an example that uses the officer from either trigger.
 
+A unit binding may also refer to a regiment or another non-officer. In that case
+the selected action list containing the image change is skipped. Use an `If`
+branch to handle other units separately.
+
 **Optional options**
 
 - `DisplayImagePath` **[Optional]:** The path to the officer's large display image; omission preserves the current path.

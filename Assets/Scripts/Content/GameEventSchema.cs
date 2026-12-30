@@ -59,6 +59,9 @@ public static class GameEventSchema
                     };
                     subscription.Attributes.Add(Filter("SourceEventInstanceID", typeof(string)));
                     schema.Items.Add(subscription);
+                    existing = subscription;
+                }
+                if (!choices.Items.OfType<XmlSchemaElement>().Any(e => e.Name == contract.Name))
                     choices.Items.Add(
                         new XmlSchemaElement
                         {
@@ -66,9 +69,24 @@ public static class GameEventSchema
                             SchemaTypeName = new XmlQualifiedName(typeName),
                         }
                     );
-                    existing = subscription;
-                }
-                var attributes = ((XmlSchemaComplexType)existing).Attributes;
+                var complex = (XmlSchemaComplexType)existing;
+                if (
+                    contract.SupportsParticipants
+                    && complex.Particle is XmlSchemaSequence children
+                    && !children.Items.OfType<XmlSchemaElement>().Any(e => e.Name == "Participants")
+                )
+                    children.Items.Insert(
+                        0,
+                        new XmlSchemaElement
+                        {
+                            Name = "Participants",
+                            SchemaTypeName = new XmlQualifiedName(
+                                "MissionParticipantSelectorsType"
+                            ),
+                            MinOccurs = 0,
+                        }
+                    );
+                var attributes = complex.Attributes;
                 foreach (var filter in contract.Filters)
                     if (!attributes.OfType<XmlSchemaAttribute>().Any(a => a.Name == filter.Key))
                         attributes.Add(Filter(filter.Key, filter.Value.Type));

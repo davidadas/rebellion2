@@ -228,6 +228,7 @@ namespace Rebellion.Gameplay.Scripting
                 or BindingIncludesUnitConditional
                 or RollAgainstPopularSupportConditional
                 or null => false,
+                HasOfficerRankConditional rank => string.IsNullOrWhiteSpace(rank.OfficerBinding),
                 HasParentConditional value => string.IsNullOrEmpty(value.ParentBinding),
                 HasBuildingTypeConditional value => string.IsNullOrEmpty(value.PlanetBinding),
                 IsOwnedConditional value => string.IsNullOrEmpty(value.PlanetBinding),
@@ -705,7 +706,7 @@ namespace Rebellion.Gameplay.Scripting
                 )
             )
             {
-                context.StopAfterRejectedTransfer();
+                context.StopAfterRejectedAction();
                 return;
             }
 
@@ -2069,7 +2070,7 @@ namespace Rebellion.Gameplay.Scripting
                 if (destination == null)
                 {
                     if (tracksParent)
-                        context.StopAfterRejectedTransfer();
+                        context.StopAfterRejectedAction();
                     return;
                 }
                 List<GameResult> results = new();
@@ -2083,7 +2084,7 @@ namespace Rebellion.Gameplay.Scripting
                 if (accepted)
                     context.CommitEffects();
                 else if (tracksParent)
-                    context.StopAfterRejectedTransfer();
+                    context.StopAfterRejectedAction();
                 context.Record(results);
                 return;
             }
@@ -2158,7 +2159,7 @@ namespace Rebellion.Gameplay.Scripting
                 )
             )
             {
-                context.StopAfterRejectedTransfer();
+                context.StopAfterRejectedAction();
                 return;
             }
 
@@ -2184,7 +2185,7 @@ namespace Rebellion.Gameplay.Scripting
                     .Any(candidate => candidate.InstanceID == template.InstanceID)
             )
             {
-                context.StopAfterRejectedTransfer(arrivalRejected: true);
+                context.StopAfterRejectedAction(arrivalRejected: true);
                 return;
             }
 
@@ -2194,7 +2195,7 @@ namespace Rebellion.Gameplay.Scripting
                 .FirstOrDefault(f => f.InstanceID == officer.OwnerInstanceID);
             if (faction == null)
             {
-                context.StopAfterRejectedTransfer(arrivalRejected: true);
+                context.StopAfterRejectedAction(arrivalRejected: true);
                 return;
             }
             bool useHeadquarters = string.IsNullOrEmpty(action.PlanetInstanceID);
@@ -2208,7 +2209,7 @@ namespace Rebellion.Gameplay.Scripting
                     .FirstOrDefault();
             if (planet?.GetOwnerInstanceID() != officer.OwnerInstanceID)
             {
-                context.StopAfterRejectedTransfer(arrivalRejected: true);
+                context.StopAfterRejectedAction(arrivalRejected: true);
                 return;
             }
 

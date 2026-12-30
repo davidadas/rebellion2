@@ -708,7 +708,9 @@ namespace Rebellion.Util.Serialization
                 foreach (var pair in record.Attributes)
                     writer.WriteAttributeString(
                         pair.Key,
-                        TypeHelper.ConvertScalarToString(pair.Value)
+                        pair.Value is bool flag
+                            ? XmlConvert.ToString(flag)
+                            : TypeHelper.ConvertScalarToString(pair.Value)
                     );
 
             for (int index = 0; index < attributes.Count; index++)
