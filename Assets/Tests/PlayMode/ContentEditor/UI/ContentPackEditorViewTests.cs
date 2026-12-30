@@ -17,6 +17,7 @@ namespace Rebellion.Tests.ContentEditor.UI
     [Category("RequiresMedia")]
     public sealed class ContentPackEditorViewTests : ContentEditorViewTestBase
     {
+        private const string _encyclopediaFinder = "Finder window (encyclopedia)";
         private const string _officerFinder = "Finder window (officers)";
 
         [UnityTest]
@@ -267,7 +268,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             var pages = navigation.Find("interfaces").Children;
             Assert.That(
                 pages.Select(page => page.Caption),
-                Does.Contain("Finder window (encyclopedia)")
+                Does.Contain(_encyclopediaFinder)
                     .And.Contain("Galactic information display")
                     .And.Contain("Construction window")
             );
@@ -369,13 +370,20 @@ namespace Rebellion.Tests.ContentEditor.UI
                 yield return null;
                 Assert.That(search.isFocused, Is.True);
 
-                search.text = _officerFinder;
-                for (int frame = 0; frame < 4; frame++)
-                    yield return null;
+                foreach (string caption in new[] { _officerFinder, _encyclopediaFinder })
+                {
+                    search.text = caption;
+                    for (int frame = 0; frame < 4; frame++)
+                        yield return null;
 
-                Assert.That(GetThumbnail(_officerFinder), Is.Not.Null);
-                Assert.That(events.currentSelectedGameObject, Is.SameAs(search.gameObject));
-                Assert.That(search.isFocused, Is.True);
+                    Assert.That(GetThumbnail(caption), Is.Not.Null, caption);
+                    Assert.That(
+                        events.currentSelectedGameObject,
+                        Is.SameAs(search.gameObject),
+                        caption
+                    );
+                    Assert.That(search.isFocused, Is.True, caption);
+                }
             }
             finally
             {

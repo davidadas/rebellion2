@@ -796,7 +796,7 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
                         0,
                         470,
                         331,
-                        true,
+                        activeWindow: false,
                         theme.UseUpperButtonLayout,
                         GetTexture(assets, windowTheme?.OverlayFrameImagePath),
                         GetTexture(assets, windowTheme?.ButtonStripImagePath),
