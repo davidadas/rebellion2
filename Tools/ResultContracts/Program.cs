@@ -19,7 +19,11 @@ var sources = Directory
 foreach (var file in sources)
 {
     var text = File.ReadAllText(file);
-    if (!text.Contains("ScriptResult") && !text.Contains("ScriptField"))
+    if (
+        !text.Contains("ScriptResult")
+        && !text.Contains("ScriptField")
+        && !text.Contains("Qualifies")
+    )
         continue;
     var root = CSharpSyntaxTree.ParseText(text, path: file).GetRoot();
     foreach (var type in root.DescendantNodes().OfType<ClassDeclarationSyntax>())
@@ -30,11 +34,23 @@ foreach (var file in sources)
             var name = Name(attr, 0);
             if (!names.Add(name))
                 throw new InvalidDataException($"Duplicate event {name}");
+            var predicate = attr.ArgumentList!.Arguments.Skip(1).SingleOrDefault();
+            if (
+                predicate != null
+                && (
+                    predicate.NameEquals?.Name.Identifier.ValueText != "Predicate"
+                    || predicate.Expression.Kind()
+                        is not (
+                            SyntaxKind.TrueLiteralExpression
+                            or SyntaxKind.FalseLiteralExpression
+                        )
+                )
+            )
+                throw new InvalidDataException($"Expected a literal Predicate flag on {name}");
             var contract = new Contract(
                 name,
                 id,
-                attr.ArgumentList!.Arguments.Skip(1).SingleOrDefault()?.Expression.ToString()
-                    == "true"
+                predicate?.Expression.IsKind(SyntaxKind.TrueLiteralExpression) == true
             );
             contracts.Add(id, contract);
             foreach (var filter in Attributes(type, "ScriptFilter"))
@@ -47,6 +63,34 @@ foreach (var file in sources)
 
         foreach (var member in type.Members)
         {
+            if (
+                id == "GameTriggerMatcher"
+                && member is MethodDeclarationSyntax methodDeclaration
+                && methodDeclaration.Identifier.ValueText == "Qualifies"
+            )
+            {
+                // Only supply the inputs this rule consumes. Resolve the result by its declared type.
+                var parameters = methodDeclaration
+                    .ParameterList.Parameters.Select(p => p.Type!.ToString())
+                    .ToArray();
+                var ownerType = parameters.Single(contracts.ContainsKey);
+                var target = contracts[ownerType];
+                if (!target.Predicate || target.PredicateArguments != null)
+                    throw new InvalidDataException(
+                        $"Unexpected or duplicate predicate for {ownerType}"
+                    );
+                target.PredicateArguments = string.Join(
+                    ", ",
+                    parameters.Select(parameter =>
+                        parameter == ownerType ? "r"
+                        : parameter == target.Name + "Trigger" ? "f"
+                        : parameter == "GameRoot" ? "game"
+                        : throw new InvalidDataException(
+                            $"Unsupported predicate input {parameter} for {ownerType}"
+                        )
+                    )
+                );
+            }
             foreach (var field in Attributes(member, "ScriptField"))
             {
                 var (owner, fieldType, access) = member switch
@@ -112,6 +156,9 @@ var types = new StringBuilder();
 var choices = new StringBuilder();
 foreach (var c in all)
 {
+    foreach (string reserved in new[] { "SourceEventInstanceID", "Bindings", "ResultType" })
+        if (c.Filters.ContainsKey(reserved))
+            throw new InvalidDataException($"Reserved filter {reserved} on {c.Name}");
     definitions.AppendLine(
         $"[PersistableObject(Name = \"{c.Name}\")] public sealed class {c.Name}Trigger : GameTrigger {{"
     );
@@ -162,7 +209,11 @@ foreach (var c in all)
             );
     }
     if (c.Predicate)
-        matches.Append(" && Qualifies(f, r, game)");
+    {
+        if (c.PredicateArguments == null)
+            throw new InvalidDataException($"Missing predicate for {c.Name}");
+        matches.Append($" && Qualifies({c.PredicateArguments})");
+    }
     matches.AppendLine(",");
     types.AppendLine(
         "    <xs:attribute name=\"SourceEventInstanceID\" type=\"NonBlankStringType\" use=\"optional\"/>"
@@ -222,6 +273,10 @@ namespace Rebellion.Gameplay.Scripting
 var arguments = new StringBuilder();
 foreach (var name in all.SelectMany(c => c.Bindings.Keys).Distinct().Order(StringComparer.Ordinal))
     arguments.AppendLine($"      <xs:enumeration value=\"{name}\"/>");
+
+// Validate both generated syntax trees before writing any part of the contract.
+var subscriptions = Code(definitions.ToString());
+var matcher = Code(runtime);
 if (schema != null)
 {
     var xml = ReplaceSection(
@@ -250,14 +305,24 @@ if (schema != null)
     set.Compile();
     Output(schema, xml);
 }
-Code($"{game}/Scripting/ResultContracts.g.cs", definitions.ToString());
-Code($"{gameplay}/ResultMatchers.g.cs", runtime);
+Output($"{game}/Scripting/ResultContracts.g.cs", subscriptions);
+Output($"{gameplay}/ResultMatchers.g.cs", matcher);
 Console.WriteLine(
     $"{all.Count} result contracts, {all.Sum(c => c.Bindings.Count)} typed arguments."
 );
 
 static IEnumerable<AttributeSyntax> Attributes(MemberDeclarationSyntax member, string name) =>
-    member.AttributeLists.SelectMany(list => list.Attributes).Where(a => a.Name.ToString() == name);
+    member
+        .AttributeLists.SelectMany(list => list.Attributes)
+        .Where(a =>
+        {
+            var identifier = a.Name.GetLastToken().ValueText;
+            if (identifier != name && identifier != name + "Attribute")
+                return false;
+            if (a.ArgumentList?.Arguments.Any(argument => argument.NameColon != null) != false)
+                throw new InvalidDataException($"Expected positional constructor arguments in {a}");
+            return true;
+        });
 
 static ExpressionSyntax Arg(AttributeSyntax attr, int index) =>
     attr.ArgumentList!.Arguments[index].Expression;
@@ -288,17 +353,14 @@ static string ReplaceSection(string text, string section, string replacement)
     return text[..(i + start.Length)] + "\n" + replacement + "\n" + text[j..];
 }
 
-void Code(string file, string source)
+static string Code(string source)
 {
     var tree = CSharpSyntaxTree.ParseText(source);
     if (tree.GetDiagnostics().Any())
         throw new InvalidDataException(string.Join("\n", tree.GetDiagnostics()));
-    Output(
-        file,
-        "// <auto-generated/>\n// Generated by Tools/ResultContracts. Edit the annotated results instead.\n"
-            + tree.GetRoot().NormalizeWhitespace(eol: "\n").ToFullString()
-            + "\n"
-    );
+    return "// <auto-generated/>\n// Generated by Tools/ResultContracts. Edit the annotated results instead.\n"
+        + tree.GetRoot().NormalizeWhitespace(eol: "\n").ToFullString()
+        + "\n";
 }
 
 void Output(string file, string text)
@@ -317,6 +379,7 @@ record Field(string Type, string? Access);
 
 record Contract(string Name, string Result, bool Predicate)
 {
+    public string? PredicateArguments { get; set; }
     public SortedDictionary<string, Field> Bindings { get; } = new(StringComparer.Ordinal);
     public SortedDictionary<string, Field> Filters { get; } = new(StringComparer.Ordinal);
 }

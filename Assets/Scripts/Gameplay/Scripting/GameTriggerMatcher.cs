@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using Rebellion.Game;
 using Rebellion.Game.Galaxy;
-using Rebellion.Game.Missions;
 using Rebellion.Game.Results;
 using Rebellion.Game.Scripting;
 using Rebellion.Game.Units;
@@ -99,27 +98,20 @@ namespace Rebellion.Gameplay.Scripting
         /// <summary>
         /// Evaluates the additional OfficerRankChanged rule after ordinary field comparisons.
         /// </summary>
-        /// <param name="filter">The authored constraints.</param>
         /// <param name="result">The matched result.</param>
-        /// <param name="game">The current campaign.</param>
         /// <returns>Whether the result satisfies the additional predicate.</returns>
-        private static bool Qualifies(
-            OfficerRankChangedTrigger filter,
-            CommandKindChangedResult result,
-            GameRoot game
-        ) => result.Officer != null && result.CommandKind != result.Detail;
+        private static bool Qualifies(CommandKindChangedResult result) =>
+            result.Officer != null && result.CommandKind != result.Detail;
 
         /// <summary>
         /// Evaluates the additional IntelligenceRevealed rule after ordinary field comparisons.
         /// </summary>
         /// <param name="filter">The authored constraints.</param>
         /// <param name="result">The matched result.</param>
-        /// <param name="game">The current campaign.</param>
         /// <returns>Whether the result satisfies the additional predicate.</returns>
         private static bool Qualifies(
             IntelligenceRevealedTrigger filter,
-            IntelligenceRevealedResult result,
-            GameRoot game
+            IntelligenceRevealedResult result
         ) =>
             string.IsNullOrWhiteSpace(filter.ObservationInstanceID)
             || result.Observations?.Any(item =>
@@ -131,25 +123,19 @@ namespace Rebellion.Gameplay.Scripting
         /// </summary>
         /// <param name="filter">The authored constraints.</param>
         /// <param name="result">The matched result.</param>
-        /// <param name="game">The current campaign.</param>
         /// <returns>Whether the result satisfies the additional predicate.</returns>
-        private static bool Qualifies(
-            MissionStartedTrigger filter,
-            MissionStartedResult result,
-            GameRoot game
-        ) => Matches(filter.Participants, result.Participants, result.Location);
+        private static bool Qualifies(MissionStartedTrigger filter, MissionStartedResult result) =>
+            Matches(filter.Participants, result.Participants, result.Location);
 
         /// <summary>
         /// Evaluates the additional MissionCompleted rule after ordinary field comparisons.
         /// </summary>
         /// <param name="filter">The authored constraints.</param>
         /// <param name="result">The matched result.</param>
-        /// <param name="game">The current campaign.</param>
         /// <returns>Whether the result satisfies the additional predicate.</returns>
         private static bool Qualifies(
             MissionCompletedTrigger filter,
-            MissionCompletedResult result,
-            GameRoot game
+            MissionCompletedResult result
         ) => Matches(filter.Participants, result.Participants, result.Location);
 
         /// <summary>

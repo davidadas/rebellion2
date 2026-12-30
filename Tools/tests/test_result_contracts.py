@@ -75,3 +75,55 @@ class ResultContractsTests(unittest.TestCase):
             source.write_text(source.read_text() + '\n[ScriptResult("NewEvent")] class Other : GameResult {}')
             self.assertIn("Duplicate event", generate().stderr)
             self.assertEqual(schema.read_bytes(), original)
+
+    def test_predicate_contracts_cannot_silently_lose_filters(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = pathlib.Path(work)
+            game = root / "Assets/Scripts/Game"
+            scripting = root / "Assets/Scripts/Gameplay/Scripting"
+            (game / "Scripting").mkdir(parents=True)
+            scripting.mkdir(parents=True)
+            source = game / "NewResult.cs"
+            matcher = scripting / "GameTriggerMatcher.cs"
+            matcher.write_text("")
+            output = scripting / "ResultMatchers.g.cs"
+
+            def generate():
+                return subprocess.run(
+                    ["dotnet", str(TOOL / "bin/Debug/net8.0/ResultContracts.dll")],
+                    cwd=root, capture_output=True, text=True,
+                )
+
+            source.write_text("""
+                [ScriptResultAttribute("NewEvent", Predicate = true)]
+                public class DeliveryResult : GameResult
+                {
+                    [ScriptFieldAttribute("Count", "Quantity")]
+                    public int Amount { get; set; }
+                }
+            """)
+            valid = source.read_text()
+            self.assertIn("Missing predicate", generate().stderr)
+            self.assertFalse(output.exists())
+
+            matcher.write_text("""
+                class GameTriggerMatcher {
+                    static bool Qualifies(DeliveryResult delivery) => delivery.Amount > 0;
+                }
+            """)
+            result = generate()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            generated = output.read_bytes()
+            self.assertIn(b"Qualifies(r)", generated)
+            self.assertIn(b"f.Quantity", generated)
+            for before, after, diagnostic in [
+                ("true", "Enabled", "literal Predicate"),
+                ('"Quantity"', '"SourceEventInstanceID"', "Reserved filter"),
+                ('"Count", "Quantity"', 'filter: "Quantity", argument: "Count"', "positional"),
+            ]:
+                with self.subTest(after=after):
+                    source.write_text(valid.replace(before, after))
+                    result = generate()
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(diagnostic, result.stderr)
+                    self.assertEqual(output.read_bytes(), generated)

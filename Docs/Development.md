@@ -84,10 +84,12 @@ Unmarked members stay private to the simulation. Keep the external names stable
 when renaming C# members. Result timing and the meaning of each exported value are
 also part of the modding API.
 
-For a derived value, annotate a static method on `GameTriggerMatcher` that takes
-one result and returns the value. For a rule that needs campaign state, set
-`Predicate = true`, declare extra inputs with `ScriptFilter`, and add a typed
-`Qualifies` overload. See `ForceProgressionResult` for a threshold crossing.
+Use positional constructor arguments for the annotations. For a derived value,
+annotate a static method on `GameTriggerMatcher` that takes one result and returns
+the value. For a custom rule, use the literal `Predicate = true` and add a typed
+`Qualifies` overload. Include the result and only the other inputs the rule needs,
+such as the generated trigger or `GameRoot`. Declare extra filter fields with
+`ScriptFilter`. See `ForceProgressionResult` for a threshold crossing.
 
 From the game repository, run the following with the matching media checkout.
 
