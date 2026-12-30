@@ -22,6 +22,11 @@ public interface IFacilityWindowActions
     void RefreshFacilityState();
 
     /// <summary>
+    /// Plays the standard invalid-order response for a rejected destination.
+    /// </summary>
+    void RejectFacilityOrder();
+
+    /// <summary>
     /// Opens the item currently under construction at its destination.
     /// </summary>
     /// <param name="destinationPlanetId">The containing destination planet identifier.</param>
@@ -76,7 +81,7 @@ public sealed class FacilityWindowController
     private IIdleBarManufacturingTrackingActions idleBarTrackingActions;
     private Action<PointerEventData> moveItemDrag;
     private IStrategyConfirmationActions confirmationActions;
-    private Action<UIWindow, PointerEventData> startItemDrag;
+    private Action<UIWindow, PointerEventData, TargetingRequest> startItemDrag;
 
     /// <summary>
     /// Creates a facility feature controller.
@@ -137,7 +142,7 @@ public sealed class FacilityWindowController
         IFacilityWindowActions windowActions,
         IStrategyConfirmationActions windowConfirmationActions,
         IIdleBarManufacturingTrackingActions trackingActions,
-        Action<UIWindow, PointerEventData> beginItemDrag,
+        Action<UIWindow, PointerEventData, TargetingRequest> beginItemDrag,
         Action<PointerEventData> continueItemDrag,
         Action<PointerEventData> completeItemDrag
     )
@@ -170,8 +175,8 @@ public sealed class FacilityWindowController
         view.BackgroundClicked += HandleBackgroundClicked;
         view.Destroyed += HandleViewDestroyed;
         view.InventoryItemDoubleClicked += HandleInventoryItemDoubleClicked;
-        view.InventoryItemDragged += HandleInventoryItemDragged;
-        view.InventoryItemDragEnded += HandleInventoryItemDragEnded;
+        view.ItemDragged += HandleItemDragged;
+        view.ItemDragEnded += HandleItemDragEnded;
         view.InventoryItemPressed += HandleInventoryItemPressed;
         view.InventoryItemReleased += HandleInventoryItemReleased;
         view.ManufacturingCardPressed += HandleManufacturingCardPressed;
@@ -197,7 +202,9 @@ public sealed class FacilityWindowController
             return false;
 
         BindWindow(view);
-        sessions[view] = new FacilityWindowSession(window, planet, getSelectionModifiers);
+        FacilityWindowSession session = new(window, planet, getSelectionModifiers);
+        sessions[view] = session;
+        RestoreDestinations(session, planet.Planet);
         return true;
     }
 
@@ -279,6 +286,7 @@ public sealed class FacilityWindowController
                 )
                 {
                     session.RefreshManufacturingQueue(producer);
+                    RestoreDestinations(session, producer);
                     RenderWindow(view, window);
                 }
             }
@@ -303,7 +311,36 @@ public sealed class FacilityWindowController
     public void ReconcileWindow(FacilityWindowView view, GalaxyMapPlanet planet)
     {
         if (planet?.Planet != null && TryGetSession(view, out FacilityWindowSession session))
+        {
             session.RebindPlanet(planet);
+            RestoreDestinations(session, planet.Planet);
+        }
+    }
+
+    /// <summary>
+    /// Resolves saved lane targets against the current visible map, including relocated fleets.
+    /// </summary>
+    /// <param name="session">The window receiving the refreshed destinations.</param>
+    /// <param name="producer">The producing system with the latest lane state.</param>
+    private void RestoreDestinations(FacilityWindowSession session, Planet producer)
+    {
+        if (producer.OwnerInstanceID != GetPlayerFactionID())
+            return;
+
+        for (int index = 0; index < FacilityManufacturingLaneCatalog.Count; index++)
+        {
+            FacilityWindowTab tab = FacilityManufacturingLaneCatalog.GetTab(index).Value;
+            ManufacturingType type = FacilityManufacturingLaneCatalog
+                .GetManufacturingType(tab)
+                .Value;
+            string id = producer.GetManufacturingDestinationID(type);
+            ContainerNode target = id == null ? null : findVisibleNode(id) as ContainerNode;
+            Planet system = target as Planet ?? target?.GetParentOfType<Planet>();
+            if (system?.IsDestroyed != false)
+                session.SetDestination(type, producer.InstanceID, null);
+            else
+                session.SetDestination(type, system.InstanceID, target is Planet ? null : id);
+        }
     }
 
     /// <summary>
@@ -498,22 +535,48 @@ public sealed class FacilityWindowController
         )
             return;
 
-        FacilityWindowTab? manufacturingTab = GetContextManufacturingTab(view);
-        if (!manufacturingTab.HasValue)
+        if (
+            !TryGetSession(view, out FacilityWindowSession session)
+            || session.GetContextManufacturingTab() is not FacilityWindowTab tab
+        )
             return;
 
         targetingController.Begin(
-            new TargetingRequest(
-                StrategyWindowTargetingSource.GetPrompt(action),
-                new FacilityDestinationTargetingSource(
-                    context.Window,
-                    view,
-                    manufacturingTab.Value
-                ),
-                this
-            ),
+            CreateDestinationRequest(session, view, tab),
             context.X,
             context.Y
+        );
+    }
+
+    /// <summary>
+    /// Snapshots the same ordered group for the context menu and a pointer drag.
+    /// </summary>
+    /// <param name="session">The facility selection at the start of targeting.</param>
+    /// <param name="view">The originating facility view.</param>
+    /// <param name="pressedTab">The lane under the pointer.</param>
+    /// <returns>A destination command bound to the producer and selected lanes.</returns>
+    private TargetingRequest CreateDestinationRequest(
+        FacilityWindowSession session,
+        FacilityWindowView view,
+        FacilityWindowTab pressedTab
+    )
+    {
+        FacilityWindowTab[] tabs = session
+            .SelectedCards.OrderBy(index => index)
+            .Select(index => FacilityManufacturingLaneCatalog.GetTab(index).Value)
+            .ToArray();
+        if (!tabs.Contains(pressedTab))
+            tabs = new[] { pressedTab };
+
+        return new TargetingRequest(
+            StrategyWindowTargetingSource.GetPrompt(StrategyMenuAction.Destination),
+            new FacilityDestinationTargetingSource(
+                session.Window,
+                view,
+                session.Planet.Planet.InstanceID,
+                tabs
+            ),
+            this
         );
     }
 
@@ -526,6 +589,7 @@ public sealed class FacilityWindowController
     {
         if (
             request?.Source is not FacilityDestinationTargetingSource source
+            || !source.CanDrop()
             || target is not StrategyMissionTarget missionTarget
         )
             return;
@@ -686,7 +750,7 @@ public sealed class FacilityWindowController
     }
 
     /// <summary>
-    /// Creates the current facility drag preview from selected inventory items.
+    /// Creates the current facility drag preview from selected lanes or inventory items.
     /// </summary>
     /// <param name="window">The source facility window.</param>
     /// <param name="sourceX">The pointer's source-space horizontal coordinate.</param>
@@ -701,15 +765,29 @@ public sealed class FacilityWindowController
     )
     {
         preview = null;
-        return window != null
-            && windowManager.TryGetWindowView(window, out FacilityWindowView view)
-            && TryGetSession(view, out FacilityWindowSession session)
-            && view.TryCreateDragPreview(
-                session.GetSelectedBuildingIndexes(),
-                sourceX,
-                sourceY,
-                out preview
+        if (
+            window == null
+            || !windowManager.TryGetWindowView(window, out FacilityWindowView view)
+            || !TryGetSession(view, out FacilityWindowSession session)
+        )
+            return false;
+
+        if (session.ActiveTab == FacilityWindowTab.Manufacturing)
+        {
+            UIContext context = getUIContext();
+            preview = view.CreateManufacturingPreview(
+                session.SelectedCards.Count,
+                FacilityWindowProjector.GetLaneHeader(context, session.Planet.OwnerFactionId, true)
             );
+            return preview != null;
+        }
+
+        return view.TryCreateDragPreview(
+            session.GetSelectedBuildingIndexes(),
+            sourceX,
+            sourceY,
+            out preview
+        );
     }
 
     /// <summary>
@@ -863,56 +941,68 @@ public sealed class FacilityWindowController
         )
             return;
 
-        ManufacturingType? type = FacilityManufacturingLaneCatalog.GetManufacturingType(
-            source.ManufacturingTab
-        );
         string destinationPlanetId = target.Planet.Planet.InstanceID;
-        if (!type.HasValue || string.IsNullOrEmpty(destinationPlanetId))
-            return;
-
-        string destinationItemId = target.Item?.GetInstanceID();
-        ContainerNode destinationItem = findVisibleNode(destinationItemId) as ContainerNode;
-        ContainerNode destination =
-            destinationItem ?? findVisibleNode(destinationPlanetId) as Planet;
-        if (destinationItem == null)
-            destinationItemId = null;
-
-        GameRoot requestGame = getUIContext()?.Game;
         Planet producer = session.Planet?.Planet;
         if (
-            destination == null
-            || producer == null
-            || !(
-                await playerRequests.ExecuteAsync(
-                    new RetargetManufacturingRequest
-                    {
-                        ProducerPlanetID = producer.InstanceID,
-                        DestinationID = destination.InstanceID,
-                        ManufacturingType = type.Value,
-                    }
-                )
-            ).Accepted
+            producer == null
+            || producer.InstanceID != source.ProducerId
+            || producer.OwnerInstanceID != GetPlayerFactionID()
+            || string.IsNullOrEmpty(destinationPlanetId)
         )
+            return;
+
+        ContainerNode destination =
+            findVisibleNode(target.GetMoveDestination()?.GetInstanceID()) as ContainerNode;
+        if (destination == null)
         {
+            actions.RejectFacilityOrder();
+            return;
+        }
+
+        ManufacturingType[] types = source
+            .ManufacturingTabs.Select(tab =>
+                FacilityManufacturingLaneCatalog.GetManufacturingType(tab).Value
+            )
+            .ToArray();
+        GameRoot requestGame = getUIContext()?.Game;
+        PlayerRequestOutcome outcome = await playerRequests.ExecuteAsync(
+            new RetargetManufacturingRequest
+            {
+                ProducerPlanetID = producer.InstanceID,
+                DestinationID = destination.InstanceID,
+                ManufacturingType = types[0],
+                AdditionalTypes = types.Skip(1).ToArray(),
+            }
+        );
+        if (!ReferenceEquals(requestGame, getUIContext()?.Game))
+            return;
+        if (!outcome.Accepted)
+        {
+            actions.RejectFacilityOrder();
             return;
         }
 
         if (
-            source.View == null
-            || !TryGetSession(source.View, out FacilityWindowSession currentSession)
-            || !ReferenceEquals(session, currentSession)
-            || !ReferenceEquals(requestGame, getUIContext()?.Game)
+            source.View != null
+            && TryGetSession(source.View, out FacilityWindowSession currentSession)
+            && ReferenceEquals(session, currentSession)
+            && currentSession.Planet.Planet.InstanceID == source.ProducerId
+            && currentSession.Planet.OwnerFactionId == GetPlayerFactionID()
         )
-            return;
+        {
+            string destinationItemId = destination is Planet ? null : destination.InstanceID;
+            foreach (ManufacturingType type in types)
+            {
+                session.SetDestination(type, destinationPlanetId, destinationItemId);
+                constructionWindowController.UpdateOpenConstructionDestination(
+                    source.Window,
+                    type,
+                    destinationPlanetId,
+                    destinationItemId
+                );
+            }
+        }
 
-        session.SetDestination(type.Value, destinationPlanetId, destinationItemId);
-
-        constructionWindowController.UpdateOpenConstructionDestination(
-            source.Window,
-            type.Value,
-            destinationPlanetId,
-            destinationItemId
-        );
         actions.RefreshFacilityState();
     }
 
@@ -999,22 +1089,9 @@ public sealed class FacilityWindowController
                 type,
                 out IManufacturable current,
                 out Planet destinationPlanet
-            ) || current.GetParent() is not ContainerNode destination
+            ) || current.GetManufacturingDestination() is not ContainerNode destination
         )
-        {
             return false;
-        }
-
-        if (
-            current.ManufacturingDestinationID is string selectedId
-            && findVisibleNode(selectedId) is ContainerNode selected
-            && selected.GetOwnerInstanceID() == current.GetOwnerInstanceID()
-            && (
-                ReferenceEquals(selected, destinationPlanet)
-                || ReferenceEquals(selected, destination.GetParent())
-            )
-        )
-            destination = selected;
 
         destinationPlanetId = destinationPlanet.InstanceID;
         destinationItemId = destination is Planet ? null : destination.InstanceID;
@@ -1135,7 +1212,33 @@ public sealed class FacilityWindowController
         else if (eventData.button == PointerEventData.InputButton.Left)
         {
             session.Window.RequestFocus();
-            session.SelectManufacturingCard(cardIndex);
+            SelectionModifierState modifiers = getSelectionModifiers();
+            // A Ctrl press on an existing selection removes the lane only on click.
+            // A drag must still capture that lane and the rest of the selection.
+            if (session.SelectedCards.Contains(cardIndex))
+                session.ManufacturingClick.Capture(
+                    manufacturingTab,
+                    eventData.pointerId,
+                    modifiers
+                );
+            else
+                session.ManufacturingClick.Cancel();
+            session.SelectManufacturingCardForDrag(cardIndex, modifiers);
+
+            string factionId = GetPlayerFactionID();
+            if (
+                session.SelectedCards.Contains(cardIndex)
+                && !string.IsNullOrEmpty(factionId)
+                && session.Planet.Planet.IsDestroyed == false
+                && session.Planet.Planet.OwnerInstanceID == factionId
+            )
+            {
+                startItemDrag(
+                    session.Window,
+                    eventData,
+                    CreateDestinationRequest(session, view, manufacturingTab.Value)
+                );
+            }
         }
 
         markDirty();
@@ -1153,8 +1256,25 @@ public sealed class FacilityWindowController
         PointerEventData eventData
     )
     {
-        if (eventData.button == PointerEventData.InputButton.Left)
-            TrySelectTarget(view, null);
+        if (eventData.button != PointerEventData.InputButton.Left || TrySelectTarget(view, null))
+            return;
+
+        if (eventData.dragging || !TryGetSession(view, out FacilityWindowSession session))
+            return;
+
+        endItemDrag(eventData);
+        SelectionModifierState? modifiers = session.ManufacturingClick.Complete(
+            FacilityManufacturingLaneCatalog.GetTab(cardIndex),
+            eventData.pointerId
+        );
+        if (
+            modifiers is { MultiSelect: true }
+            || modifiers is { HasAnyModifier: false } && session.SelectedCards.Count > 1
+        )
+        {
+            session.SelectManufacturingCard(cardIndex, modifiers);
+            markDirty();
+        }
     }
 
     /// <summary>
@@ -1202,7 +1322,7 @@ public sealed class FacilityWindowController
                 && session.CanDragSelectedBuildings()
                 && view.InventoryItemContainsDragSource(itemIndex, eventData)
             )
-                startItemDrag(session.Window, eventData);
+                startItemDrag(session.Window, eventData, null);
         }
 
         markDirty();
@@ -1240,22 +1360,22 @@ public sealed class FacilityWindowController
     }
 
     /// <summary>
-    /// Advances an active inventory-item drag.
+    /// Advances an active facility item drag.
     /// </summary>
     /// <param name="view">The source facility view.</param>
     /// <param name="eventData">The pointer event.</param>
-    private void HandleInventoryItemDragged(FacilityWindowView view, PointerEventData eventData)
+    private void HandleItemDragged(FacilityWindowView view, PointerEventData eventData)
     {
         if (eventData?.button == PointerEventData.InputButton.Left)
             moveItemDrag(eventData);
     }
 
     /// <summary>
-    /// Completes an active inventory-item drag.
+    /// Completes an active facility item drag.
     /// </summary>
     /// <param name="view">The source facility view.</param>
     /// <param name="eventData">The pointer event.</param>
-    private void HandleInventoryItemDragEnded(FacilityWindowView view, PointerEventData eventData)
+    private void HandleItemDragEnded(FacilityWindowView view, PointerEventData eventData)
     {
         if (eventData?.button == PointerEventData.InputButton.Left)
             endItemDrag(eventData);
@@ -1342,8 +1462,8 @@ public sealed class FacilityWindowController
         view.BackgroundClicked -= HandleBackgroundClicked;
         view.Destroyed -= HandleViewDestroyed;
         view.InventoryItemDoubleClicked -= HandleInventoryItemDoubleClicked;
-        view.InventoryItemDragged -= HandleInventoryItemDragged;
-        view.InventoryItemDragEnded -= HandleInventoryItemDragEnded;
+        view.ItemDragged -= HandleItemDragged;
+        view.ItemDragEnded -= HandleItemDragEnded;
         view.InventoryItemPressed -= HandleInventoryItemPressed;
         view.InventoryItemReleased -= HandleInventoryItemReleased;
         view.ManufacturingCardPressed -= HandleManufacturingCardPressed;
@@ -1449,31 +1569,74 @@ public sealed class FacilityWindowController
     /// <summary>
     /// Identifies the facility window and lane that began destination targeting.
     /// </summary>
-    private sealed class FacilityDestinationTargetingSource : IStrategyTargetingSource
+    internal sealed class FacilityDestinationTargetingSource : IStrategyTargetingSource
     {
+        private const int _dropThreshold = 3;
+        private PointerEventData pointer;
+        private StrategyPointerPositionResolver resolvePosition;
+        private Vector2Int dragOrigin;
+
         StrategyMenuAction IStrategyTargetingSource.Action => StrategyMenuAction.Destination;
 
         public UIWindow Window { get; }
 
         public FacilityWindowView View { get; }
 
-        public FacilityWindowTab ManufacturingTab { get; }
+        public string ProducerId { get; }
+
+        public IReadOnlyList<FacilityWindowTab> ManufacturingTabs { get; }
 
         /// <summary>
         /// Creates a facility destination targeting source.
         /// </summary>
         /// <param name="window">The source facility window.</param>
         /// <param name="view">The source facility view.</param>
-        /// <param name="manufacturingTab">The manufacturing facility tab.</param>
+        /// <param name="producerId">The planet selected when targeting began.</param>
+        /// <param name="manufacturingTabs">The selected manufacturing lanes.</param>
         public FacilityDestinationTargetingSource(
             UIWindow window,
             FacilityWindowView view,
-            FacilityWindowTab manufacturingTab
+            string producerId,
+            IReadOnlyList<FacilityWindowTab> manufacturingTabs
         )
         {
             Window = window;
             View = view;
-            ManufacturingTab = manufacturingTab;
+            ProducerId = producerId;
+            ManufacturingTabs = manufacturingTabs;
+        }
+
+        /// <summary>
+        /// Captures the first movement in strategy coordinates before window drop dispatch.
+        /// </summary>
+        /// <param name="eventData">The live pointer used for this gesture.</param>
+        /// <param name="resolver">Converts the release position to strategy coordinates.</param>
+        /// <param name="x">First horizontal coordinate.</param>
+        /// <param name="y">First vertical coordinate.</param>
+        internal void BeginDrag(
+            PointerEventData eventData,
+            StrategyPointerPositionResolver resolver,
+            int x,
+            int y
+        )
+        {
+            pointer = eventData;
+            resolvePosition = resolver;
+            dragOrigin = new Vector2Int(x, y);
+        }
+
+        /// <summary>
+        /// Checks the original overview release distance independently on each axis.
+        /// </summary>
+        /// <returns>True for menu targeting or a release beyond the drag origin.</returns>
+        internal bool CanDrop()
+        {
+            return pointer == null
+                || resolvePosition(pointer, pointer.position, out int x, out int y)
+                    && (
+                        Math.Abs(x - dragOrigin.x) > _dropThreshold
+                        || Math.Abs(y - dragOrigin.y) > _dropThreshold
+                    );
         }
     }
 }

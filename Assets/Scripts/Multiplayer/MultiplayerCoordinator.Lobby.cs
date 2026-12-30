@@ -182,24 +182,15 @@ namespace Rebellion.Multiplayer
                 );
                 GameRoot game = await _saveGames.LoadGameDataAsync(entry.FileName);
                 cancellationToken.ThrowIfCancellationRequested();
-                if (
-                    !content.MatchesContentIdentity(game.Summary)
-                    || !content.MatchesContentIdentity(game.Metadata)
-                )
-                    throw new InvalidOperationException(
-                        "The saved state and its content metadata do not match."
-                    );
-                _lobby.SelectSave(
-                    game.Summary,
+                _hostSummary = _lobby.SelectSavedGame(
+                    game,
+                    content,
+                    _contentIdentity,
                     entry.Metadata.SaveDisplayName ?? entry.FileName,
-                    game.Metadata?.MultiplayerCampaign,
                     _backend?.LocalUserID,
                     _admittedGuestUserID
                 );
                 _restoredGame = game;
-                _hostSummary = MultiplayerSnapshotCodec.DeserializeSummary(
-                    MultiplayerSnapshotCodec.SerializeSummary(game.Summary)
-                );
                 _lobbyContent = content;
                 PublishLobby();
                 _ = UpdateHostedListingAsync(cancellationToken);
@@ -268,7 +259,7 @@ namespace Rebellion.Multiplayer
             _hostSummary.GalaxySize = state.galaxySize;
             _hostSummary.VictoryCondition = state.victoryCondition;
             state.simulationBuild = MultiplayerCompatibility.SimulationBuild;
-            state.gameplayContent = GetGameplayContentIdentity(_lobbyContent);
+            state.gameplayContent = _contentIdentity.GetFor(_lobbyContent);
             if (_peer?.IsConnected == true && _lobby.State.guestName != null)
                 QueueSend(
                     new MultiplayerPacket(
@@ -334,7 +325,7 @@ namespace Rebellion.Multiplayer
                         continue;
                     MultiplayerCompatibility.ValidateBuild(_guestLobby.simulationBuild);
                     MultiplayerCompatibility.ValidateContent(
-                        GetGameplayContentIdentity(_lobbyContent),
+                        _contentIdentity.GetFor(_lobbyContent),
                         _guestLobby.gameplayContent
                     );
                     if (_preparedRevision != _guestLobby.settingsRevision)
@@ -346,7 +337,7 @@ namespace Rebellion.Multiplayer
                             {
                                 settingsRevision = _preparedRevision,
                                 simulationBuild = MultiplayerCompatibility.SimulationBuild,
-                                gameplayContent = GetGameplayContentIdentity(_lobbyContent),
+                                gameplayContent = _contentIdentity.GetFor(_lobbyContent),
                             }
                         );
                     }
@@ -397,7 +388,7 @@ namespace Rebellion.Multiplayer
                 case MultiplayerMessageType.LobbyContentReady:
                     MultiplayerCompatibility.ValidateBuild(command.simulationBuild);
                     MultiplayerCompatibility.ValidateContent(
-                        GetGameplayContentIdentity(_lobbyContent),
+                        _contentIdentity.GetFor(_lobbyContent),
                         command.gameplayContent
                     );
                     _lobby.ConfirmContent(command.settingsRevision);

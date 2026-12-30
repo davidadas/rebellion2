@@ -216,14 +216,10 @@ namespace Rebellion.AI
                 {
                     switch (passenger)
                     {
-                        case Officer officer:
+                        case Officer officer when officer.IsAtAssignedContainer():
                             officers.Add(officer);
                             break;
-                        case Regiment
-                        {
-                            ManufacturingStatus: ManufacturingStatus.Complete,
-                            Movement: null
-                        } regiment:
+                        case Regiment regiment when regiment.IsAtAssignedContainer():
                             _regimentCount++;
                             _regimentStrength += regiment.AttackRating;
                             if (active)

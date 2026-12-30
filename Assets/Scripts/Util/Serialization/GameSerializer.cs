@@ -998,7 +998,11 @@ namespace Rebellion.Util.Serialization
             Type keyType = keyValueType[0];
             Type valueType = keyValueType[1];
 
-            IDictionary dictionary = (IDictionary)Activator.CreateInstance(type);
+            // Sorted string keys must retain the same order across player locales.
+            IDictionary dictionary =
+                type == typeof(SortedDictionary<string, string>)
+                    ? new SortedDictionary<string, string>(StringComparer.Ordinal)
+                    : (IDictionary)Activator.CreateInstance(type);
 
             // Self-closing element (e.g. <Snapshots />), consume and return empty.
             if (reader.IsEmptyElement)

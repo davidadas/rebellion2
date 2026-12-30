@@ -657,9 +657,14 @@ namespace Rebellion.Tests.Gameplay
             );
         }
 
-        [Test]
-        public void TransferPlanet_EnemyOfficerWithNoReachableDestination_OfficerCaptured()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void TransferPlanet_EnemyOfficerWithNoReachableDestination_CapturesOnlySurvivors(
+            bool killed
+        )
         {
+            _game.Config.DuelResolution.MinimumInjuryChance = 100;
+            _game.Config.Assassination.KillProbability = killed ? 100 : 0;
             _game.ChangeOwnership(_targetPlanet, "empire");
             _game.ChangeOwnership(_empirePlanet, "rebels");
             Officer officer = EntityFactory.CreateOfficer("o-stranded", "empire");
@@ -667,10 +672,15 @@ namespace Rebellion.Tests.Gameplay
 
             TransferPlanet(_targetPlanet, _rebels);
 
-            Assert.IsTrue(
-                officer.IsCaptured,
-                "Officer with nowhere to evacuate should be captured by the new owner"
-            );
+            Assert.IsTrue(officer.InjuryPoints > 0);
+            Assert.AreEqual(killed, officer.IsKilled);
+            Assert.AreEqual(!killed, officer.IsCaptured);
+            if (killed)
+            {
+                Assert.IsNull(officer.CaptorInstanceID);
+                Assert.AreEqual(0, officer.NextEscapeAttemptTick);
+                return;
+            }
             Assert.AreEqual("rebels", officer.CaptorInstanceID);
             Assert.AreEqual(
                 _targetPlanet,
@@ -1790,7 +1800,12 @@ namespace Rebellion.Tests.Gameplay
         {
             GameResultBus bus = new GameResultBus();
             MovementQueries movementQueries = new MovementQueries(_game);
-            new CaptiveObserver(_game, _movementSystem, movementQueries).Connect(bus);
+            new CaptiveObserver(
+                _game,
+                _movementSystem,
+                movementQueries,
+                new CaptiveCommands(_game, _game.Random, _movementSystem)
+            ).Connect(bus);
             new PlanetaryControlObserver(
                 _game,
                 commands,

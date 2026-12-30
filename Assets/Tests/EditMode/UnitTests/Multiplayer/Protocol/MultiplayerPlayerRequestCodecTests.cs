@@ -13,6 +13,27 @@ namespace Rebellion.Tests.Multiplayer
     public sealed class MultiplayerPlayerRequestCodecTests
     {
         [Test]
+        public void Deserialize_RetargetManufacturing_PreservesAllLanesInOneRequest()
+        {
+            RetargetManufacturingRequest action = new()
+            {
+                ProducerPlanetID = "producer",
+                DestinationID = "target",
+                ManufacturingType = ManufacturingType.Ship,
+                AdditionalTypes = new[] { ManufacturingType.Troop, ManufacturingType.Building },
+            };
+            var restored = (RetargetManufacturingRequest)
+                MultiplayerPlayerRequestCodec.Deserialize(
+                    action.Kind,
+                    MultiplayerPlayerRequestCodec.Serialize(action)
+                );
+            Assert.AreEqual(action.ProducerPlanetID, restored.ProducerPlanetID);
+            Assert.AreEqual(action.DestinationID, restored.DestinationID);
+            Assert.AreEqual(action.ManufacturingType, restored.ManufacturingType);
+            CollectionAssert.AreEqual(action.AdditionalTypes, restored.AdditionalTypes);
+        }
+
+        [Test]
         public void Deserialize_Move_PreservesOrderedSelectionAndDestination()
         {
             MoveRequest action = new()

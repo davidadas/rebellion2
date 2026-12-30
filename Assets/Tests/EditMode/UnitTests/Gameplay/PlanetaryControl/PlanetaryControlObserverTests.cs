@@ -7,8 +7,11 @@ using NUnit.Framework;
 using Rebellion.Game;
 using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
+using Rebellion.Game.GameEvents;
+using Rebellion.Game.Messages;
 using Rebellion.Game.Missions;
 using Rebellion.Game.Results;
+using Rebellion.Game.Scripting;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
 using Rebellion.SceneGraph;
@@ -951,7 +954,8 @@ namespace Rebellion.Tests.Gameplay
             _game.CurrentTick = 50;
             _game.Config.Captive.EscapeAttemptInterval.Minimum = 4;
             _game.Config.Captive.EscapeAttemptInterval.Maximum = 4;
-            AddBlockadingFleet(_empirePlanet, "blockading");
+            _game.ChangeOwnership(_empirePlanet, null);
+            _game.Config.Assassination.KillProbability = 0;
             Officer officer = EntityFactory.CreateOfficer("displaced", _empire.InstanceID);
             _game.ChangeOwnership(_targetPlanet, _empire.InstanceID);
             _game.AttachNode(officer, _targetPlanet);
@@ -1010,6 +1014,1428 @@ namespace Rebellion.Tests.Gameplay
                 regiment,
                 reactions.OfType<EvacuationLossesResult>().Single().LostRegiments.Single()
             );
+        }
+
+        [TestCase(true, 100, 0, true, true)]
+        [TestCase(true, 100, 0, false, true)]
+        [TestCase(true, 100, 100, true, false)]
+        [TestCase(true, 0, 0, true, false)]
+        [TestCase(false, 100, 0, true, false)]
+        public void HandleResults_LastGarrisonRemoved_StationedOfficerFacesRemainingFleet(
+            bool blockaded,
+            int detection,
+            int evasion,
+            bool immediateTransition,
+            bool captured
+        )
+        {
+            PrepareOfficerEvacuation(detection, evasion);
+            _targetPlanet.IsColonized = false;
+            Regiment garrison = EntityFactory.CreateRegiment("garrison", _empire.InstanceID);
+            garrison.ManufacturingStatus = ManufacturingStatus.Complete;
+            _game.AttachNode(garrison, _targetPlanet);
+            Officer officer = StationOfficer("evacuee");
+            if (blockaded)
+                AddBlockadingFleet(_targetPlanet, "blockading");
+
+            using CaptiveObserver captiveObserver = new(
+                _game,
+                _movementSystem,
+                new MovementQueries(_game),
+                new CaptiveCommands(_game, _game.Random, _movementSystem)
+            );
+            GameResultBus bus = new();
+            _observer.Connect(bus);
+            captiveObserver.Connect(bus);
+            if (immediateTransition)
+                _commands.OwnershipChanging += _observer.ObserveOwnershipChange;
+            _game.DeleteNode(garrison);
+
+            List<GameResult> results = bus.Publish(
+                new PlanetGarrisonChangedResult { Planet = _targetPlanet, Tick = _game.CurrentTick }
+            );
+
+            Assert.IsNull(_targetPlanet.OwnerInstanceID);
+            Assert.AreEqual(captured, officer.IsCaptured);
+            Assert.AreEqual(captured ? _rebels.InstanceID : null, officer.CaptorInstanceID);
+            Assert.AreEqual(captured ? 1 : 0, results.OfType<OfficerCaptureStateResult>().Count());
+            if (captured)
+            {
+                Assert.AreEqual(_rebels.InstanceID, officer.GetParent().OwnerInstanceID);
+                Assert.IsNull(officer.Movement);
+            }
+            else
+            {
+                Assert.AreSame(_empirePlanet, officer.GetParent());
+                Assert.IsNotNull(officer.Movement);
+            }
+        }
+
+        [Test]
+        public void HandleResults_OfficersFleeingTogether_DecoyShieldsLeaderThroughArrival()
+        {
+            PrepareOfficerEvacuation();
+            _game.Config.ProbabilityTables.Mission.FleetDecoy = new() { { -1000, 100 } };
+            Officer decoy = StationOfficer("decoy");
+            Officer leader = StationOfficer("leader");
+            leader.IsMain = true;
+            AddBlockadingFleet(_targetPlanet, "departure");
+
+            List<GameResult> results = LosePlanet();
+
+            Assert.IsEmpty(results.OfType<OfficerCaptureStateResult>());
+            Assert.IsNotNull(leader.Movement);
+            Assert.IsNotNull(decoy.Movement);
+            Assert.AreEqual(leader.Movement.MovementGroupID, decoy.Movement.MovementGroupID);
+            Assert.AreEqual(leader.Movement.TransitTicks, decoy.Movement.TransitTicks);
+            Assert.AreEqual(leader.InstanceID, decoy.Movement.RecoveryLeaderInstanceID);
+            Assert.AreEqual(leader.InstanceID, leader.Movement.RecoveryLeaderInstanceID);
+            AddBlockadingFleet(_empirePlanet, "arrival");
+            _game.Config.ProbabilityTables.Mission.FleetDecoy = new() { { -1000, 0 } };
+            foreach (Officer officer in new[] { decoy, leader })
+            {
+                officer.Movement = SerializationHelper.Deserialize<MovementState>(
+                    SerializationHelper.Serialize(officer.Movement)
+                );
+                TestMovement.AdvanceTo(officer.Movement, officer.Movement.TransitTicks - 1);
+            }
+
+            IReadOnlyList<GameResult> arrivals = new MovementTickProcessor(
+                _movementSystem
+            ).ProcessTick(_game);
+
+            Assert.AreEqual(2, arrivals.OfType<OfficerCaptureStateResult>().Count());
+            Assert.IsEmpty(arrivals.OfType<UnitArrivedResult>());
+        }
+
+        [TestCase(false, false, false)]
+        [TestCase(false, false, true)]
+        [TestCase(false, true, false)]
+        [TestCase(true, false, false)]
+        [TestCase(true, false, true)]
+        [TestCase(true, true, false)]
+        public void HandleResults_DecoyDuelsPatrol_OnlyFreeDecoyShieldsLeader(
+            bool arrival,
+            bool captured,
+            bool injured
+        )
+        {
+            PrepareEvacuationDuel(captured);
+            _game.Config.DuelResolution.MinimumInjuryChance = injured ? 100 : 0;
+
+            (Officer leader, Officer decoy) = ResolveDecoyDuel(arrival);
+
+            Assert.AreEqual(injured, decoy.InjuryPoints > 0);
+            Assert.AreEqual(captured, decoy.IsCaptured);
+            Assert.AreEqual(captured, leader.IsCaptured);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void HandleResults_FirstShipWoundsDecoy_SecondShipUsesReducedCombat(bool arrival)
+        {
+            PrepareOfficerEvacuation(detection: 0);
+            _game.Config.ProbabilityTables.Mission.FleetDecoy = new() { { -1000, 0 } };
+            _game.Config.ProbabilityTables.Mission.Evasion = new() { { 0, 0 }, { 40, 100 } };
+            _game.Config.DuelResolution.MinimumInjuryChance = 100;
+            Officer leader = StationOfficer("leader");
+            leader.IsMain = true;
+            Officer decoy = StationOfficer("decoy");
+            decoy.Ratings[SkillRating.Combat] = 40;
+            Planet checkpoint = arrival ? _empirePlanet : _targetPlanet;
+            AddBlockadingFleet(checkpoint, "first");
+            AddBlockadingFleet(checkpoint, "second");
+            List<GameResult> results = arrival ? LosePlanet(leader, decoy) : LosePlanet();
+
+            OfficerInjuredResult[] hits = results
+                .OfType<OfficerInjuredResult>()
+                .Where(hit => hit.Officer == decoy)
+                .ToArray();
+            Assert.AreEqual(2, hits.Length);
+            Assert.Greater(hits[1].PreviousInjuryPoints, 0);
+            Assert.AreEqual(_rebels.InstanceID, decoy.CaptorInstanceID);
+            Assert.AreEqual("second-capital-ship", decoy.GetParent().InstanceID);
+            Assert.IsFalse(leader.IsCaptured);
+        }
+
+        [TestCase(false, false)]
+        [TestCase(true, false)]
+        [TestCase(false, true)]
+        public void HandleResults_PatrolDuel_AdmiralLosesCommandOnlyOnInjury(
+            bool duelInjury,
+            bool eventInjury
+        )
+        {
+            PrepareEvacuationDuel(captured: false);
+            _game.Config.DuelResolution.MinimumInjuryChance = duelInjury ? 100 : 0;
+            StationOfficer("traveler").ForceValue = 100;
+            Officer defender = AddForcePatrol(_targetPlanet);
+            defender.CurrentRank = OfficerRank.Admiral;
+            defender.Ratings[SkillRating.Leadership] = 90;
+            if (eventInjury)
+                _game
+                    .GetEventPool()
+                    .Add(
+                        new GameEvent
+                        {
+                            InstanceID = "patrol-injury",
+                            Triggers = new() { new DuelCompletedTrigger() },
+                            Actions = new()
+                            {
+                                new ApplyOfficerInjuryAction
+                                {
+                                    OfficerInstanceID = defender.InstanceID,
+                                    Amount = 9,
+                                },
+                            },
+                        }
+                    );
+            Fleet fleet = defender.GetParentOfType<Fleet>();
+            fleet.GetChildren<CapitalShip>().Single().Bombardment = 10;
+            int Strength() =>
+                BombardmentQueries.GetBombardmentStrength(
+                    new[] { fleet },
+                    _game.Config.Combat.Bombardment
+                );
+            int commanded = Strength();
+            Assert.Greater(commanded, 10);
+
+            List<GameResult> results = LosePlanet();
+
+            bool wounded = duelInjury || eventInjury;
+            Assert.AreEqual(wounded, defender.InjuryPoints > 0);
+            Assert.AreEqual(wounded ? 10 : commanded, Strength());
+            Assert.AreEqual(wounded ? OfficerRank.None : OfficerRank.Admiral, defender.CurrentRank);
+            Assert.AreEqual(wounded ? 1 : 0, results.OfType<CommandKindChangedResult>().Count());
+            if (wounded)
+            {
+                OfficerCommandingResult change = results.OfType<OfficerCommandingResult>().Single();
+                Assert.AreSame(defender, change.Officer);
+                Assert.AreSame(fleet, change.Context);
+                Assert.IsNull(change.CommandTarget);
+                Assert.AreEqual(eventInjury ? "patrol-injury" : null, change.SourceEventInstanceID);
+            }
+        }
+
+        [TestCase(false, PlanetOwnershipChangeReason.None)]
+        [TestCase(true, PlanetOwnershipChangeReason.None)]
+        [TestCase(false, PlanetOwnershipChangeReason.Assault)]
+        [TestCase(true, PlanetOwnershipChangeReason.Assault)]
+        public void HandleResults_OrbitalCaptureDuringTakeover_PrisonerBoardsCapturingShip(
+            bool duel,
+            PlanetOwnershipChangeReason reason
+        )
+        {
+            PrepareEvacuationDuel(captured: true);
+            Officer officer = StationOfficer("traveler");
+            officer.ForceValue = duel ? 100 : 0;
+            Officer defender = AddForcePatrol(_targetPlanet);
+            using GameSession session = TestGameData.CreateSession(_game);
+            PlanetaryControlCommands control = session.GetService<PlanetaryControlCommands>();
+
+            List<GameResult> results = session.Pipeline.ProcessResults(
+                new[] { control.TransferPlanet(_targetPlanet, _rebels, reason) }
+            );
+
+            var capture = results.OfType<OfficerCaptureStateResult>().Single();
+            Assert.AreEqual(duel, capture.ReportContext is DuelResult);
+            Assert.AreSame(_targetPlanet, capture.ParentAtCapture);
+            Assert.AreSame(defender.GetParent(), officer.GetParent());
+            Assert.AreEqual(_rebels.InstanceID, officer.CaptorInstanceID);
+            Assert.IsNull(officer.Movement);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void HandleResults_PatrolDuel_MovingPatrolPreservesCustodyAndInjuryLocation(
+            bool moveFleet
+        )
+        {
+            PrepareEvacuationDuel(captured: true);
+            _game.Config.DuelResolution.MinimumInjuryChance = 100;
+            Officer traveler = StationOfficer("traveler");
+            traveler.ForceValue = 100;
+            Officer defender = AddForcePatrol(_targetPlanet);
+            CapitalShip ship = defender.GetParentOfType<CapitalShip>();
+            Planet elsewhere = AddEmpirePlanet("elsewhere", 300);
+            _game.ChangeOwnership(elsewhere, _rebels.InstanceID);
+            _game
+                .GetEventPool()
+                .Add(
+                    new GameEvent
+                    {
+                        InstanceID = "recall-patrol",
+                        Triggers = new() { new DuelCompletedTrigger() },
+                        Actions = new()
+                        {
+                            new PlaceUnitsAction
+                            {
+                                UnitInstanceID = moveFleet
+                                    ? ship.GetParent().InstanceID
+                                    : defender.InstanceID,
+                                DestinationInstanceID = elsewhere.InstanceID,
+                            },
+                        },
+                    }
+                );
+            using GameSession session = TestGameData.CreateSession(
+                _game,
+                new MessageDefinition
+                {
+                    ResultType = MessageResultType.OfficerInjured,
+                    MessageType = MessageType.Mission,
+                    Subject = "Injured at {system}",
+                }
+            );
+            PlanetaryControlCommands control = session.GetService<PlanetaryControlCommands>();
+
+            List<GameResult> results = session.Pipeline.ProcessResults(
+                new[] { control.ClearPlanetOwnership(_targetPlanet) }
+            );
+
+            Assert.AreSame(elsewhere, defender.GetParentOfType<Planet>());
+            var report = _rebels.Messages.Values.SelectMany(list => list).Single();
+            Assert.AreEqual(_targetPlanet.InstanceID, report.EventLocationInstanceID);
+            Assert.AreEqual(defender.InstanceID, report.NavigationTargetInstanceID);
+            Assert.IsTrue(traveler.IsCaptured);
+            Assert.AreSame(ship, traveler.GetParent());
+            Assert.AreSame(moveFleet ? elsewhere : _targetPlanet, ship.GetParentOfType<Planet>());
+            var capture = results.OfType<OfficerCaptureStateResult>().Single();
+            Assert.AreSame(_targetPlanet, capture.ParentAtCapture);
+            Assert.AreSame(defender, capture.CapturingUnit);
+            Assert.AreEqual(_rebels.InstanceID, capture.CaptorInstanceID);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void HandleResults_PatrolDuelChangesOrigin_UsesCommittedOwner(bool captured)
+        {
+            PrepareEvacuationDuel(captured);
+            Officer traveler = StationOfficer("traveler");
+            traveler.ForceValue = 100;
+            AddForcePatrol(_targetPlanet);
+            _game
+                .GetEventPool()
+                .Add(
+                    new GameEvent
+                    {
+                        InstanceID = "take-control",
+                        MaximumActivations = 1,
+                        Triggers = new() { new DuelCompletedTrigger() },
+                        Actions = new()
+                        {
+                            new ChangeOwnerAction
+                            {
+                                FactionInstanceID = _rebels.InstanceID,
+                                Planets =
+                                {
+                                    new SelectPlanets { InstanceID = _targetPlanet.InstanceID },
+                                },
+                            },
+                        },
+                    }
+                );
+
+            List<GameResult> results = LosePlanet();
+
+            var changes = results.OfType<PlanetOwnershipChangedResult>().ToList();
+            Assert.AreEqual(2, changes.Count);
+            Assert.AreSame(_empire, changes[0].PreviousOwner);
+            Assert.IsNull(changes[0].NewOwner);
+            Assert.IsNull(changes[1].PreviousOwner);
+            Assert.AreSame(_rebels, changes[1].NewOwner);
+            Assert.AreEqual("take-control", changes[1].SourceEventInstanceID);
+            Assert.AreEqual(_rebels.InstanceID, _targetPlanet.OwnerInstanceID);
+            Assert.AreEqual(captured, traveler.IsCaptured);
+            Assert.AreEqual(
+                captured ? 0 : 1,
+                results.OfType<GameObjectEnrouteResult>().Count(r => r.GameObject == traveler)
+            );
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void HandleResults_PatrolChangesFleet_ReroutesIncomingOfficersAndSplitsCargo(
+            bool transferDefender
+        )
+        {
+            Officer defender = AddForcePatrol(_targetPlanet);
+            defender.CurrentRank = OfficerRank.Admiral;
+            CapitalShip ship = defender.GetParentOfType<CapitalShip>();
+            Fleet fleet = ship.GetParentOfType<Fleet>();
+            ship.StarfighterCapacity = ship.RegimentCapacity = 1;
+            CapitalShip escort = (CapitalShip)ship.CreateCopy(recursive: false);
+            escort.InstanceID = "escort";
+            _game.AttachNode(escort, fleet);
+            Starfighter squadron = new()
+            {
+                InstanceID = "squadron",
+                OwnerInstanceID = _rebels.InstanceID,
+                ManufacturingStatus = ManufacturingStatus.Complete,
+            };
+            Regiment troops = new()
+            {
+                InstanceID = "troops",
+                OwnerInstanceID = _rebels.InstanceID,
+                ManufacturingStatus = ManufacturingStatus.Complete,
+                ManufacturingFactionInstanceIDs = new() { _rebels.InstanceID },
+            };
+            SpecialForces team = new()
+            {
+                InstanceID = "team",
+                OwnerInstanceID = _rebels.InstanceID,
+                ManufacturingStatus = ManufacturingStatus.Complete,
+            };
+            Planet origin = AddEmpirePlanet("origin", 300);
+            _game.ChangeOwnership(origin, _rebels.InstanceID);
+            Officer inbound = EntityFactory.CreateOfficer("inbound", _rebels.InstanceID);
+            inbound.Movement = TestMovement.Create(
+                18,
+                3,
+                previousLocationInstanceID: origin.InstanceID,
+                destinationPlanetInstanceID: _targetPlanet.InstanceID
+            );
+            foreach (IMovable unit in new IMovable[] { squadron, troops, team, inbound })
+                _game.AttachNode(unit, ship);
+
+            ISceneNode[] transfers = transferDefender
+                ? new ISceneNode[] { defender, ship }
+                : new ISceneNode[] { ship };
+            using GameSession session = TestGameData.CreateSession(_game);
+            List<GameResult> results = session.Pipeline.ProcessResults(
+                session
+                    .GetService<PlanetaryControlCommands>()
+                    .ChangeOwnership(_empire, Array.Empty<Planet>(), transfers)
+            );
+
+            Assert.AreSame(fleet, escort.GetParent());
+            Assert.AreSame(escort, squadron.GetParent());
+            Assert.AreSame(transferDefender ? ship : escort, defender.GetParent());
+            Assert.AreEqual(OfficerRank.None, defender.CurrentRank);
+            Assert.AreSame(fleet, results.OfType<OfficerCommandingResult>().Single().Context);
+            Assert.AreSame(origin, inbound.GetParent());
+            Assert.IsNotNull(inbound.Movement);
+            Assert.AreEqual(_empire.InstanceID, team.OwnerInstanceID);
+            Assert.AreSame(ship, team.GetParent());
+            Assert.IsNull(_game.GetSceneNodeByInstanceID<Regiment>(troops.InstanceID));
+            Assert.AreSame(
+                troops,
+                results.OfType<GameObjectDestroyedResult>().Single().DestroyedObject
+            );
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void HandleResults_PatrolChangesSides_PreservesInactiveCrewAndEscort(
+            bool disableShip
+        )
+        {
+            Officer officer = AddForcePatrol(_targetPlanet);
+            CapitalShip ship = officer.GetParentOfType<CapitalShip>();
+            CapitalShip escort = (CapitalShip)ship.CreateCopy(recursive: false);
+            escort.InstanceID = "escort";
+            _game.AttachNode(escort, ship.GetParent());
+            Planet refuge = AddEmpirePlanet("refuge", 300);
+            _game.ChangeOwnership(refuge, _rebels.InstanceID);
+            _game.SetNodeEnabled(escort, false);
+            _game.SetNodeEnabled(officer, false);
+            _game.SetNodeEnabled(ship, !disableShip);
+
+            using GameSession session = TestGameData.CreateSession(_game);
+            session.Pipeline.ProcessResults(
+                session
+                    .GetService<PlanetaryControlCommands>()
+                    .ChangeOwnership(_empire, Array.Empty<Planet>(), new[] { ship })
+            );
+
+            Assert.AreSame(
+                escort,
+                _game.GetSceneNodeByInstanceID<CapitalShip>(
+                    escort.InstanceID,
+                    includeDisabled: true
+                )
+            );
+            Assert.IsFalse(escort.IsEnabled);
+            Assert.IsFalse(officer.IsEnabled);
+            Assert.AreEqual(!disableShip, ship.IsEnabled);
+            Assert.AreSame(refuge, officer.GetParent());
+            _game.SetNodeEnabled(ship, true);
+            _game.SetNodeEnabled(escort, true);
+            _game.SetNodeEnabled(officer, true);
+            Assert.AreEqual(_empire.InstanceID, ship.GetParent().OwnerInstanceID);
+            Assert.AreEqual(_rebels.InstanceID, escort.GetParent().OwnerInstanceID);
+            Assert.DoesNotThrow(() => ship.GetParentOfType<Fleet>().CreateCopy(recursive: true));
+        }
+
+        [TestCase(true, true, false, false)]
+        [TestCase(true, false, false, false)]
+        [TestCase(false, true, false, false)]
+        [TestCase(false, false, false, false)]
+        [TestCase(true, true, true, false)]
+        [TestCase(true, false, true, false)]
+        [TestCase(false, true, true, false)]
+        [TestCase(true, false, true, true)]
+        public void HandleResults_PatrolChangesSides_PreservesValidCustody(
+            bool transferShip,
+            bool transferDefender,
+            bool departFirst,
+            bool disableShip
+        )
+        {
+            PrepareEvacuationDuel(captured: true);
+            Officer traveler = StationOfficer("traveler");
+            traveler.ForceValue = 100;
+            Officer defender = AddForcePatrol(_targetPlanet);
+            CapitalShip ship = defender.GetParentOfType<CapitalShip>();
+            Planet refuge = AddEmpirePlanet("refuge", 300);
+            _game.ChangeOwnership(refuge, _rebels.InstanceID);
+            bool transferTraveler = !transferShip && !transferDefender;
+            ChangeOwnerAction transfer = new()
+            {
+                FactionInstanceID = transferTraveler ? _rebels.InstanceID : _empire.InstanceID,
+            };
+            if (transferShip)
+                transfer.Units.Add(
+                    new SelectCapitalShips
+                    {
+                        InstanceID = ship.InstanceID,
+                        IncludeInactive = disableShip,
+                    }
+                );
+            if (transferDefender || transferTraveler)
+                transfer.Units.Add(
+                    new SelectOfficers
+                    {
+                        InstanceID = transferTraveler ? traveler.InstanceID : defender.InstanceID,
+                    }
+                );
+            GameEvent change = new()
+            {
+                InstanceID = "change-allegiance",
+                Triggers = new() { new DuelCompletedTrigger() },
+            };
+            if (departFirst)
+                change.Actions.Add(
+                    new SendUnitsAction
+                    {
+                        UnitInstanceID = ship.GetParent().InstanceID,
+                        DestinationInstanceID = refuge.InstanceID,
+                    }
+                );
+            if (disableShip)
+                change.Actions.Add(
+                    new SetNodeStateAction
+                    {
+                        InstanceID = ship.InstanceID,
+                        State = SceneNodeState.Inactive,
+                    }
+                );
+            change.Actions.Add(transfer);
+            _game.GetEventPool().Add(change);
+
+            LosePlanet();
+
+            Assert.AreEqual(
+                transferShip ? _empire.InstanceID : _rebels.InstanceID,
+                ship.OwnerInstanceID
+            );
+            Assert.AreEqual(
+                transferDefender ? _empire.InstanceID : _rebels.InstanceID,
+                defender.OwnerInstanceID
+            );
+            Assert.AreEqual(
+                transferTraveler ? _rebels.InstanceID : _empire.InstanceID,
+                traveler.OwnerInstanceID
+            );
+            Assert.AreSame(ship, traveler.GetParent());
+            Assert.AreEqual(traveler.OwnerInstanceID != ship.OwnerInstanceID, traveler.IsCaptured);
+            Assert.AreEqual(
+                traveler.IsCaptured ? ship.OwnerInstanceID : null,
+                traveler.CaptorInstanceID
+            );
+            Assert.AreEqual(
+                defender.OwnerInstanceID == ship.OwnerInstanceID,
+                defender.GetParent() == ship
+            );
+            Assert.AreEqual(ship.OwnerInstanceID, ship.GetParent().OwnerInstanceID);
+            Assert.DoesNotThrow(() => ship.GetParentOfType<Fleet>().CreateCopy(recursive: true));
+            GameRoot restored = SerializationHelper.Deserialize<GameRoot>(
+                SerializationHelper.Serialize(_game)
+            );
+            restored.SetConfig(_game.Config);
+            using GameSession resumed = TestGameData.CreateSession(restored);
+            resumed.Tick.ReconcileLoadedState();
+            CapitalShip restoredShip = restored.GetSceneNodeByInstanceID<CapitalShip>(
+                ship.InstanceID,
+                includeDisabled: true
+            );
+            Assert.AreEqual(!disableShip, restoredShip.IsEnabled);
+            restored.SetNodeEnabled(restoredShip, true);
+            Officer loaded = restored.GetSceneNodeByInstanceID<Officer>(traveler.InstanceID);
+            Assert.AreEqual(ship.InstanceID, loaded.GetParent().InstanceID);
+            Assert.AreEqual(traveler.IsCaptured, loaded.IsCaptured);
+            MovementState journey = loaded.GetParentOfType<Fleet>().Movement;
+            Assert.AreEqual(departFirst, journey != null);
+            if (departFirst && transferDefender != transferShip)
+            {
+                Officer displaced = restored.GetSceneNodeByInstanceID<Officer>(defender.InstanceID);
+                Assert.IsNotNull(displaced.Movement);
+                Assert.AreEqual(journey.TransitTicks, displaced.Movement.TransitTicks);
+                Assert.AreEqual(journey.TicksElapsed, displaced.Movement.TicksElapsed);
+            }
+        }
+
+        [TestCase(false, false)]
+        [TestCase(false, true)]
+        [TestCase(true, false)]
+        [TestCase(true, true)]
+        public void HandleResults_PrisonerTakenByAnotherGuard_UsesTheirShip(
+            bool arrival,
+            bool destroyPatrol
+        )
+        {
+            PrepareEvacuationDuel(captured: true);
+            Officer traveler = StationOfficer("traveler");
+            traveler.ForceValue = 100;
+            Officer patrol = AddForcePatrol(arrival ? _empirePlanet : _targetPlanet);
+            CapitalShip first = patrol.GetParentOfType<CapitalShip>();
+            CapitalShip second = (CapitalShip)first.CreateCopy(recursive: false);
+            second.InstanceID = "guard-ship";
+            _game.AttachNode(second, first.GetParent());
+            Officer guard = EntityFactory.CreateOfficer("guard", _rebels.InstanceID);
+            _game.AttachNode(guard, second);
+            GameEvent change = new()
+            {
+                InstanceID = "change-guard",
+                Triggers = new()
+                {
+                    new DuelCompletedTrigger { FirstOfficerInstanceID = traveler.InstanceID },
+                },
+                Actions = new()
+                {
+                    new SetCaptureStatusAction
+                    {
+                        OfficerInstanceID = traveler.InstanceID,
+                        IsCaptured = false,
+                    },
+                    new SetCaptureStatusAction
+                    {
+                        OfficerInstanceID = traveler.InstanceID,
+                        IsCaptured = true,
+                        CaptorUnitInstanceID = guard.InstanceID,
+                        CanEscape = false,
+                    },
+                },
+            };
+            if (destroyPatrol)
+                change.Actions.Add(
+                    new DestroyUnitsAction
+                    {
+                        Selectors = { new SelectCapitalShips { InstanceID = first.InstanceID } },
+                    }
+                );
+            _game.GetEventPool().Add(change);
+
+            List<GameResult> results = arrival ? LosePlanet(traveler) : LosePlanet();
+
+            CollectionAssert.AreEqual(
+                new[] { true, false, true },
+                results
+                    .OfType<OfficerCaptureStateResult>()
+                    .Where(change => change.TargetOfficer == traveler)
+                    .Select(change => change.IsCaptured)
+            );
+            Assert.IsTrue(traveler.IsCaptured);
+            Assert.IsFalse(traveler.CanEscape);
+            Assert.AreSame(second, traveler.GetParent());
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void HandleResults_SecondDuelDestroysPatrol_BothPrisonersContinue(bool arrival)
+        {
+            PrepareEvacuationDuel(captured: true);
+            Officer leader = StationOfficer("leader");
+            leader.IsMain = true;
+            Officer decoy = StationOfficer("decoy");
+            leader.ForceValue = decoy.ForceValue = 100;
+            Officer defender = AddForcePatrol(arrival ? _empirePlanet : _targetPlanet);
+            CapitalShip ship = defender.GetParentOfType<CapitalShip>();
+            Officer other = EntityFactory.CreateOfficer("other", _rebels.InstanceID);
+            other.ForceValue = 100;
+            _game.AttachNode(other, ship);
+            _game
+                .GetEventPool()
+                .Add(
+                    new GameEvent
+                    {
+                        InstanceID = "destroy-patrol",
+                        Triggers = new()
+                        {
+                            new DuelCompletedTrigger { FirstOfficerInstanceID = leader.InstanceID },
+                        },
+                        Actions = new()
+                        {
+                            new DestroyUnitsAction
+                            {
+                                Selectors =
+                                {
+                                    new SelectCapitalShips { InstanceID = ship.InstanceID },
+                                },
+                            },
+                        },
+                    }
+                );
+
+            Officer[] party = { leader, decoy };
+            List<GameResult> results = arrival ? LosePlanet(party) : LosePlanet();
+            foreach (Officer officer in party)
+            {
+                CollectionAssert.AreEqual(
+                    new[] { true, false },
+                    results
+                        .OfType<OfficerCaptureStateResult>()
+                        .Where(change => change.TargetOfficer == officer)
+                        .Select(change => change.IsCaptured)
+                );
+                Assert.IsFalse(officer.IsCaptured);
+                Assert.AreSame(_empirePlanet, officer.GetParent());
+                if (arrival)
+                    Assert.AreEqual(
+                        1,
+                        results.OfType<UnitArrivedResult>().Count(r => r.Unit == officer)
+                    );
+                else
+                    Assert.AreEqual(leader.InstanceID, officer.Movement.RecoveryLeaderInstanceID);
+            }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void HandleResults_PrisonerFreedDuringDuel_ContinuesEvacuation(bool destroyShip)
+        {
+            PrepareEvacuationDuel(captured: true);
+            Officer traveler = StationOfficer("traveler");
+            traveler.ForceValue = 100;
+            Officer patrol = AddForcePatrol(_targetPlanet);
+            Planet refuge = AddEmpirePlanet("refuge", 300);
+            _game.ChangeOwnership(refuge, _rebels.InstanceID);
+            GameAction action = destroyShip
+                ? new DestroyUnitsAction
+                {
+                    Selectors =
+                    {
+                        new SelectCapitalShips { InstanceID = patrol.GetParent().InstanceID },
+                    },
+                }
+                : new SetCaptureStatusAction
+                {
+                    OfficerInstanceID = traveler.InstanceID,
+                    IsCaptured = false,
+                };
+            _game
+                .GetEventPool()
+                .Add(
+                    new GameEvent
+                    {
+                        InstanceID = "free-traveler",
+                        Triggers = new() { new DuelCompletedTrigger() },
+                        Actions = new() { action },
+                    }
+                );
+
+            List<GameResult> results = LosePlanet();
+
+            CollectionAssert.AreEqual(
+                new[] { true, false },
+                results
+                    .OfType<OfficerCaptureStateResult>()
+                    .Where(change => change.TargetOfficer == traveler)
+                    .Select(change => change.IsCaptured)
+            );
+            Assert.IsFalse(traveler.IsCaptured);
+            Assert.AreEqual(0, traveler.NextEscapeAttemptTick);
+            Assert.AreSame(_empirePlanet, traveler.GetParent());
+            Assert.AreEqual(traveler.InstanceID, traveler.Movement.RecoveryLeaderInstanceID);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void HandleResults_WoundedOfficerLeaves_ReportsDepartureSystem(bool duel)
+        {
+            PrepareEvacuationDuel(captured: false);
+            _game.Config.ProbabilityTables.Mission.Evasion = new() { { -1000, 100 } };
+            _game.Config.DuelResolution.MinimumInjuryChance = 100;
+            Officer traveler = StationOfficer("traveler");
+            traveler.ForceValue = duel ? 100 : 0;
+            AddForcePatrol(_targetPlanet);
+            using GameSession session = TestGameData.CreateSession(
+                _game,
+                new MessageDefinition
+                {
+                    ResultType = MessageResultType.OfficerInjured,
+                    MessageType = MessageType.Mission,
+                    Subject = "Injured at {system}",
+                }
+            );
+            PlanetaryControlCommands control = session.GetService<PlanetaryControlCommands>();
+            session.Pipeline.ProcessResults(new[] { control.ClearPlanetOwnership(_targetPlanet) });
+
+            Assert.AreSame(_empirePlanet, traveler.GetParent());
+            Assert.IsNotNull(traveler.Movement);
+            var message = _empire.Messages.Values.SelectMany(list => list).Single();
+            Assert.AreEqual(_targetPlanet.InstanceID, message.EventLocationInstanceID);
+            Assert.AreEqual("Injured at Target", message.Title);
+            Assert.AreEqual(traveler.InstanceID, message.NavigationTargetInstanceID);
+        }
+
+        [TestCase(0, 1)]
+        [TestCase(10, 0)]
+        public void HandleResults_DecoyHurtInDuelAndInterception_ReportsOnlyNewInjury(
+            int initialInjury,
+            int expectedReports
+        )
+        {
+            PrepareEvacuationDuel(captured: false);
+            _game.Config.DuelResolution.MinimumInjuryChance = 100;
+            _game.Config.ProbabilityTables.Mission.FleetDecoy = new() { { -1000, 0 } };
+            _game.Config.ProbabilityTables.Mission.Foil = new() { { -1000, 0 } };
+            StationOfficer("leader").IsMain = true;
+            Officer decoy = StationOfficer("decoy");
+            decoy.ForceValue = 100;
+            decoy.InjuryPoints = initialInjury;
+            AddForcePatrol(_targetPlanet);
+            using GameSession session = TestGameData.CreateSession(
+                _game,
+                new MessageDefinition
+                {
+                    ResultType = MessageResultType.OfficerInjured,
+                    MessageType = MessageType.Mission,
+                    Subject = "Injured",
+                }
+            );
+            PlanetaryControlCommands control = session.GetService<PlanetaryControlCommands>();
+
+            List<GameResult> results = session.Pipeline.ProcessResults(
+                new[] { control.ClearPlanetOwnership(_targetPlanet) }
+            );
+
+            Assert.AreEqual(
+                2,
+                results.OfType<OfficerInjuredResult>().Count(hit => hit.Officer == decoy)
+            );
+            Assert.AreEqual(
+                expectedReports,
+                _empire
+                    .Messages.Values.SelectMany(list => list)
+                    .Count(message => message.ResultType == MessageResultType.OfficerInjured)
+            );
+        }
+
+        [TestCase(false, "leader")]
+        [TestCase(false, "decoy")]
+        [TestCase(true, "leader")]
+        [TestCase(true, "decoy")]
+        public void HandleResults_DuelTransfersOfficer_RemovesOfficerFromPatrolCheck(
+            bool arrival,
+            string transferred
+        )
+        {
+            PrepareEvacuationDuel(captured: false);
+            ChangeOwnerAction transfer = new()
+            {
+                FactionInstanceID = _rebels.InstanceID,
+                Units = { new SelectOfficers { InstanceID = transferred } },
+            };
+
+            (Officer leader, Officer decoy) = ResolveDecoyDuel(arrival, transfer);
+
+            Officer switched = transferred == "leader" ? leader : decoy;
+            Assert.AreEqual(_rebels.InstanceID, switched.OwnerInstanceID);
+            Assert.IsFalse(switched.IsCaptured);
+            Assert.AreEqual(transferred == "decoy", leader.IsCaptured);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void HandleResults_DuelMovesLeader_PatrolCannotCaptureAtAnotherPlanet(bool arrival)
+        {
+            PrepareEvacuationDuel(captured: false);
+            Planet elsewhere = AddEmpirePlanet("other", 300);
+            AddBlockadingFleet(elsewhere, "other-patrol");
+            PlaceUnitsAction move = new()
+            {
+                UnitInstanceID = "leader",
+                DestinationInstanceID = elsewhere.InstanceID,
+            };
+
+            (Officer leader, _) = ResolveDecoyDuel(arrival, move, diversion: 0);
+
+            Assert.AreSame(elsewhere, leader.GetParent());
+            Assert.IsFalse(leader.IsCaptured);
+            Assert.IsNull(leader.Movement);
+        }
+
+        [TestCase(false, false)]
+        [TestCase(true, false)]
+        [TestCase(false, true)]
+        public void HandleResults_ForceDefenderInOrbit_DuelReplacesOrdinaryCapture(
+            bool captured,
+            bool losesRefuge
+        )
+        {
+            PrepareEvacuationDuel(captured);
+            Officer traveler = StationOfficer("traveler");
+            traveler.ForceValue = 100;
+            Officer defender = AddForcePatrol(_targetPlanet);
+            GameEvent duelEvent = new()
+            {
+                InstanceID = "evacuation-duel",
+                Triggers = new() { new DuelCompletedTrigger() },
+                Actions = new()
+                {
+                    new SetEventVariableAction
+                    {
+                        Key = "duels",
+                        Operation = EventVariableOperation.Add,
+                        Operand = 1,
+                    },
+                },
+            };
+            _game.GetEventPool().Add(duelEvent);
+            if (losesRefuge)
+            {
+                AddNearbyCarrier("fallback", 30, 0, 0);
+                duelEvent.Actions.Add(
+                    new ChangeOwnerAction
+                    {
+                        FactionInstanceID = _rebels.InstanceID,
+                        Planets = { new SelectPlanets { InstanceID = _empirePlanet.InstanceID } },
+                    }
+                );
+            }
+
+            List<GameResult> results = LosePlanet();
+
+            Assert.AreEqual(1, _game.EventRuntime.GetVariable("duels"));
+            Assert.AreEqual(captured, traveler.IsCaptured);
+            Assert.AreEqual(captured ? 1 : 0, results.OfType<OfficerCaptureStateResult>().Count());
+            Assert.AreEqual(!captured, traveler.Movement != null);
+            if (losesRefuge)
+            {
+                Assert.AreEqual(_rebels.InstanceID, _empirePlanet.OwnerInstanceID);
+                Assert.AreEqual("fallback-carrier", traveler.GetParent().InstanceID);
+            }
+            if (captured)
+            {
+                OfficerCaptureStateResult capture = results
+                    .OfType<OfficerCaptureStateResult>()
+                    .Single();
+                DuelResult duel = (DuelResult)capture.ReportContext;
+                Assert.AreSame(traveler, duel.EncounteredOfficer);
+                Assert.AreSame(defender, duel.OpposingOfficer);
+            }
+        }
+
+        [TestCase(false, false)]
+        [TestCase(true, false)]
+        [TestCase(false, true)]
+        public void HandleResults_DisplacedGeneral_ResignsOnceBeforeInterception(
+            bool evades,
+            bool killed
+        )
+        {
+            PrepareOfficerEvacuation(evasion: evades ? 100 : 0);
+            Officer officer = StationOfficer("general");
+            officer.CurrentRank = OfficerRank.General;
+            _game.Config.DuelResolution.MinimumInjuryChance = killed ? 100 : 0;
+            _game.Config.Assassination.KillProbability = killed ? 100 : 0;
+            AddBlockadingFleet(_targetPlanet, "patrol");
+
+            List<GameResult> results = LosePlanet();
+
+            Assert.AreEqual(killed, officer.IsKilled);
+            Assert.AreEqual(!evades && !killed, officer.IsCaptured);
+            Assert.AreEqual(OfficerRank.None, officer.CurrentRank);
+            CommandKindChangedResult rank = results.OfType<CommandKindChangedResult>().Single();
+            Assert.AreEqual((int)OfficerRank.General, rank.Detail);
+            OfficerCommandingResult resignation = results
+                .OfType<OfficerCommandingResult>()
+                .Single();
+            Assert.AreSame(_targetPlanet, resignation.Context);
+            Assert.IsNull(resignation.CommandTarget);
+            Assert.Less(
+                results.IndexOf(resignation),
+                results.FindIndex(result =>
+                    result
+                        is OfficerCaptureStateResult
+                            or OfficerKilledResult
+                            or GameObjectEnrouteResult
+                )
+            );
+        }
+
+        [TestCase(false, 0)]
+        [TestCase(true, 0)]
+        [TestCase(false, 1)]
+        [TestCase(true, 1)]
+        public void HandleResults_LastFriendlyFighterDisplaced_RechecksOrbitBeforeDeparture(
+            bool fighterFirst,
+            int hyperdrive
+        )
+        {
+            PrepareOfficerEvacuation();
+            Officer officer = fighterFirst ? null : StationOfficer("evacuee");
+            Starfighter fighter = EntityFactory.CreateStarfighter("fighter", _empire.InstanceID);
+            fighter.ManufacturingStatus = ManufacturingStatus.Complete;
+            fighter.MaxSquadronSize = 1;
+            fighter.CurrentSquadronSize = 1;
+            fighter.Hyperdrive = hyperdrive;
+            _game.AttachNode(fighter, _targetPlanet);
+            officer ??= StationOfficer("evacuee");
+            AddBlockadingFleet(_targetPlanet, "patrol");
+            Assert.IsFalse(
+                BlockadeQueries.IsBlockadedFor(_game, _targetPlanet, _empire.InstanceID)
+            );
+
+            List<GameResult> results = LosePlanet();
+
+            if (hyperdrive == 0)
+                Assert.AreSame(
+                    fighter,
+                    results.OfType<GameObjectDestroyedResult>().Single().DestroyedObject
+                );
+            else
+            {
+                Assert.AreSame(_empirePlanet, fighter.GetParent());
+                Assert.IsNotNull(fighter.Movement);
+            }
+            Assert.IsTrue(officer.IsCaptured);
+            Assert.IsNull(officer.Movement);
+            Assert.AreEqual(1, results.OfType<OfficerCaptureStateResult>().Count());
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Connect_ContestedOrbitAfterReload_EvacuatesOnceAgainstSurvivingForces(
+            bool enemyWins
+        )
+        {
+            PrepareOfficerEvacuation();
+            Officer officer = StationOfficer("waiting");
+            officer.CurrentRank = OfficerRank.General;
+            (Planet rebelHome, Fleet friendly, _) = AddNearbyCarrier("friendly", 10, 0, 0);
+            _game.MoveNode(friendly, _targetPlanet);
+            _game.ChangeOwnership(rebelHome, _rebels.InstanceID);
+            AddBlockadingFleet(_targetPlanet, "opponent");
+            string withdrawing = enemyWins ? _empire.InstanceID : _rebels.InstanceID;
+            _game.SetFactionController(withdrawing, "player", PlayerControllerType.Human);
+
+            List<GameResult> initial = LosePlanet();
+
+            Assert.IsEmpty(initial.OfType<OfficerCaptureStateResult>());
+            Assert.AreSame(_targetPlanet, officer.GetParent());
+            Assert.IsNull(officer.Movement);
+            Assert.AreEqual(OfficerRank.General, officer.CurrentRank);
+            // Reactivating an unrelated officer here does not give them an evacuation order.
+            Officer visitor = EntityFactory.CreateOfficer("visitor", _empire.InstanceID);
+            _game.SetNodeEnabled(visitor, false);
+            _game.AttachNode(visitor, _targetPlanet);
+            _game.SetNodeEnabled(visitor, true);
+            string saved = SerializationHelper.Serialize(_game);
+            Assert.IsTrue(saved.Contains("PendingEvacuationPlanetInstanceID=\"target\""));
+            GameRoot restored = SerializationHelper.Deserialize<GameRoot>(saved);
+            restored.SetConfig(_game.Config);
+            restored.Random = new FixedRNG();
+            using GameSession session = TestGameData.CreateSession(restored);
+            Planet planet = restored.GetSceneNodeByInstanceID<Planet>(_targetPlanet.InstanceID);
+            Officer waiting = restored.GetSceneNodeByInstanceID<Officer>(officer.InstanceID);
+            List<GameResult> results = new();
+            using IDisposable observed = session.Results.Observe<GameResult>(results.AddRange);
+            session.Tick.ReconcileLoadedState();
+            Assert.IsTrue(session.GetService<SpaceCombatCommands>().HasPendingDecision);
+            Assert.AreSame(planet, waiting.GetParent());
+            Assert.IsNull(waiting.Movement);
+
+            SpaceCombatResult combat = session.Tick.ResolveCombatRetreat(withdrawing);
+
+            Assert.IsNotNull(combat);
+            Assert.IsTrue(session.Tick.IsSettled);
+            Assert.AreEqual(enemyWins, waiting.IsCaptured);
+            Assert.AreEqual(OfficerRank.None, waiting.CurrentRank);
+            Assert.AreEqual(1, results.OfType<OfficerCommandingResult>().Count());
+            Officer other = restored.GetSceneNodeByInstanceID<Officer>(visitor.InstanceID);
+            Assert.AreSame(planet, other.GetParent());
+            Assert.IsFalse(other.IsCaptured);
+            Assert.IsNull(other.Movement);
+            if (!enemyWins)
+                Assert.IsInstanceOf<CapitalShip>(waiting.GetParent());
+            session.Tick.ReconcileLoadedState();
+            Assert.AreEqual(1, results.OfType<OfficerCommandingResult>().Count());
+            Assert.IsNull(waiting.PendingEvacuationPlanetInstanceID);
+            StringAssert.DoesNotContain(
+                "PendingEvacuationPlanetInstanceID",
+                SerializationHelper.Serialize(waiting)
+            );
+        }
+
+        [Test]
+        public void HandleResults_OnlyFriendlyWorldIsBlockaded_InterceptsOnArrival()
+        {
+            PrepareOfficerEvacuation();
+            Officer officer = StationOfficer("officer");
+            AddBlockadingFleet(_empirePlanet, "arrival");
+
+            List<GameResult> results = LosePlanet();
+
+            Assert.IsEmpty(results.OfType<OfficerCaptureStateResult>());
+            Assert.AreSame(_empirePlanet, officer.GetParent());
+            Assert.IsNotNull(officer.Movement);
+            TestMovement.AdvanceTo(officer.Movement, officer.Movement.TransitTicks - 1);
+            IReadOnlyList<GameResult> arrival = new MovementTickProcessor(
+                _movementSystem
+            ).ProcessTick(_game);
+
+            Assert.AreSame(
+                _empirePlanet,
+                arrival.OfType<OfficerCaptureStateResult>().Single().Context
+            );
+            Assert.IsTrue(officer.IsCaptured);
+            Assert.IsNull(officer.Movement);
+        }
+
+        [Test]
+        public void HandleResults_OpenWorldFartherThanFleet_PrefersOpenWorld()
+        {
+            PrepareOfficerEvacuation();
+            AddNearbyCarrier("nearby", 20, 0, 0);
+            Officer officer = StationOfficer("officer");
+
+            LosePlanet();
+
+            Assert.AreSame(_empirePlanet, officer.GetParent());
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void HandleResults_NeutralPlanetWithoutEscape_ResolvesInjuryBeforeCustody(
+            bool killed
+        )
+        {
+            PrepareOfficerEvacuation();
+            _game.ChangeOwnership(_empirePlanet, null);
+            _game.Config.DuelResolution.MinimumInjuryChance = 100;
+            _game.Config.Assassination.KillProbability = killed ? 100 : 0;
+            Officer officer = StationOfficer("stranded");
+            officer.CurrentRank = OfficerRank.General;
+
+            List<GameResult> results = LosePlanet();
+
+            Assert.AreEqual(OfficerRank.None, officer.CurrentRank);
+            Assert.AreEqual(killed, officer.IsKilled);
+            Assert.AreEqual(!killed, officer.IsCaptured);
+            Assert.AreEqual(1, results.OfType<OfficerInjuredResult>().Count());
+            if (killed)
+            {
+                Assert.IsEmpty(results.OfType<OfficerCaptureStateResult>());
+                Assert.IsNull(officer.Movement);
+                return;
+            }
+            Assert.AreEqual(_rebels.InstanceID, officer.CaptorInstanceID);
+            Assert.IsInstanceOf<OffMapLocation>(officer.GetParent());
+            Assert.IsNotNull(officer.Movement);
+            Assert.AreSame(
+                officer,
+                results.OfType<OfficerCaptureStateResult>().Single().TargetOfficer
+            );
+        }
+
+        [Test]
+        public void Connect_DefensiveFireEliminatesFleet_ResumesOnlyOnCompletedBombardment()
+        {
+            PrepareOfficerEvacuation();
+            Officer officer = StationOfficer("waiting");
+            (_, Fleet friendly, CapitalShip ship) = AddNearbyCarrier("friendly", 10, 0, 0);
+            _game.MoveNode(friendly, _targetPlanet);
+            AddBlockadingFleet(_targetPlanet, "opponent");
+            using GameSession session = TestGameData.CreateSession(_game);
+            PlanetaryControlCommands control = session.GetService<PlanetaryControlCommands>();
+            session.Results.Publish(control.ClearPlanetOwnership(_targetPlanet));
+            _game.DeleteNode(friendly);
+            session.Results.Publish(
+                new GameObjectDestroyedResult
+                {
+                    DestroyedObject = ship,
+                    Location = _targetPlanet,
+                    Reason = UnitDestructionReason.Combat,
+                }
+            );
+            session.Results.Publish(new BombardmentResult { Planet = _empirePlanet });
+            Assert.AreEqual(_targetPlanet.InstanceID, officer.PendingEvacuationPlanetInstanceID);
+
+            session.Results.Publish(
+                new BombardmentResult { Planet = _targetPlanet, DestroyedCapitalShips = { ship } }
+            );
+
+            Assert.IsNull(officer.PendingEvacuationPlanetInstanceID);
+            Assert.IsTrue(officer.IsCaptured);
+        }
+
+        [Test]
+        public void Connect_CapturedWhileAwaitingEvacuation_LosesCommandOnce()
+        {
+            PrepareOfficerEvacuation();
+            Officer officer = StationOfficer("waiting");
+            officer.CurrentRank = OfficerRank.General;
+            (_, Fleet friendly, _) = AddNearbyCarrier("friendly", 10, 0, 0);
+            _game.MoveNode(friendly, _targetPlanet);
+            AddBlockadingFleet(_targetPlanet, "opponent");
+            var captor = _game.GetSceneNodeByInstanceID<CapitalShip>("opponent-capital-ship");
+            using GameSession session = TestGameData.CreateSession(_game);
+            List<GameResult> results = new();
+            using IDisposable observation = session.Results.Observe<GameResult>(results.AddRange);
+            PlanetaryControlCommands control = session.GetService<PlanetaryControlCommands>();
+            session.Results.Publish(control.ClearPlanetOwnership(_targetPlanet));
+            Assert.AreEqual(_targetPlanet.InstanceID, officer.PendingEvacuationPlanetInstanceID);
+
+            Assert.IsTrue(
+                session.GetService<CaptiveCommands>().TryCaptureOfficer(officer, _rebels, captor)
+            );
+
+            Assert.IsNull(officer.PendingEvacuationPlanetInstanceID);
+            Assert.AreEqual(OfficerRank.None, officer.CurrentRank);
+            Assert.AreSame(captor, officer.GetParent());
+            var resignation = results.OfType<OfficerCommandingResult>().Single();
+            Assert.AreSame(officer, resignation.Officer);
+            Assert.AreSame(_targetPlanet, resignation.Context);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Connect_LastShipScrappedDuringDecision_ResumesWhenNoBattleRemains(bool reload)
+        {
+            PrepareOfficerEvacuation();
+            Officer officer = StationOfficer("waiting");
+            officer.CurrentRank = OfficerRank.General;
+            (_, Fleet friendly, CapitalShip ship) = AddNearbyCarrier("friendly", 10, 0, 0);
+            _game.MoveNode(friendly, _targetPlanet);
+            AddBlockadingFleet(_targetPlanet, "opponent");
+            _game.SetFactionController(_empire.InstanceID, "player", PlayerControllerType.Human);
+            using GameSession session = TestGameData.CreateSession(_game);
+            session.Tick.ReconcileLoadedState();
+            Assert.IsTrue(session.GetService<SpaceCombatCommands>().HasPendingDecision);
+            PlanetaryControlCommands control = session.GetService<PlanetaryControlCommands>();
+            session.Results.Publish(control.ClearPlanetOwnership(_targetPlanet));
+            Assert.IsTrue(
+                session
+                    .GetService<MaintenanceCommands>()
+                    .TryScrap(new[] { ship }, _empire.InstanceID)
+            );
+            Assert.AreEqual(_targetPlanet.InstanceID, officer.PendingEvacuationPlanetInstanceID);
+            Assert.IsFalse(officer.IsMovable());
+            Assert.IsFalse(
+                session
+                    .GetService<MovementQueries>()
+                    .TryGetSelectionTransitTicks(
+                        new[] { officer },
+                        _empirePlanet,
+                        _empire.InstanceID,
+                        out _
+                    )
+            );
+            Assert.IsFalse(
+                session
+                    .GetService<MovementCommands>()
+                    .TryRequestMove(new[] { officer }, _empirePlanet, _empire.InstanceID)
+            );
+
+            if (reload)
+            {
+                GameRoot restored = SerializationHelper.Deserialize<GameRoot>(
+                    SerializationHelper.Serialize(_game)
+                );
+                restored.SetConfig(_game.Config);
+                restored.Random = new FixedRNG();
+                using GameSession resumed = TestGameData.CreateSession(restored);
+                resumed.Tick.ReconcileLoadedState();
+                officer = restored.GetSceneNodeByInstanceID<Officer>(officer.InstanceID);
+            }
+            else
+                Assert.IsNull(session.Tick.ResolveCombat(autoResolve: true));
+
+            Assert.IsNull(officer.PendingEvacuationPlanetInstanceID);
+            Assert.AreEqual(OfficerRank.None, officer.CurrentRank);
+            Assert.IsTrue(officer.IsCaptured);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Connect_OrbitsSettleTogether_AssignsRollsInSettlementOrderAcrossReload(
+            bool reload
+        )
+        {
+            PrepareOfficerEvacuation(detection: 50);
+            _game.Random = new SequenceRNG(doubleValues: new[] { 0.99, 0.01 });
+            Planet second = AddEmpirePlanet("second", 300);
+            foreach (Planet planet in new[] { _targetPlanet, second })
+            {
+                Officer officer = EntityFactory.CreateOfficer(
+                    planet.InstanceID + "-officer",
+                    _empire.InstanceID
+                );
+                _game.AttachNode(officer, planet);
+                (_, Fleet fleet, _) = AddNearbyCarrier(planet.InstanceID, 10, 0, 0);
+                _game.MoveNode(fleet, planet);
+                AddBlockadingFleet(planet, planet.InstanceID + "-patrol");
+            }
+            using GameSession live = TestGameData.CreateSession(_game);
+            PlanetaryControlCommands control = live.GetService<PlanetaryControlCommands>();
+            live.Results.Publish(control.ClearPlanetOwnership(second));
+            live.Results.Publish(control.ClearPlanetOwnership(_targetPlanet));
+            GameRoot game = reload
+                ? SerializationHelper.Deserialize<GameRoot>(SerializationHelper.Serialize(_game))
+                : _game;
+            if (reload)
+            {
+                game.SetConfig(_game.Config);
+                game.Random = new SequenceRNG(doubleValues: new[] { 0.99, 0.01 });
+            }
+            using GameSession restored = reload ? TestGameData.CreateSession(game) : null;
+            GameSession session = restored ?? live;
+            CapitalShip[] ships = new[] { _targetPlanet, second }
+                .Select(planet =>
+                    game.GetSceneNodeByInstanceID<CapitalShip>(planet.InstanceID + "-carrier")
+                )
+                .ToArray();
+
+            Assert.IsTrue(
+                session.GetService<MaintenanceCommands>().TryScrap(ships, _empire.InstanceID)
+            );
+
+            Officer firstOfficer = game.GetSceneNodeByInstanceID<Officer>(
+                _targetPlanet.InstanceID + "-officer"
+            );
+            Officer secondOfficer = game.GetSceneNodeByInstanceID<Officer>(
+                second.InstanceID + "-officer"
+            );
+            Assert.IsFalse(firstOfficer.IsCaptured);
+            Assert.IsNotNull(firstOfficer.Movement);
+            Assert.IsTrue(secondOfficer.IsCaptured);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Connect_LastFriendlyFleetLost_RechecksAfterTransferOrCompletedBattle(
+            bool capturedFleet
+        )
+        {
+            PrepareOfficerEvacuation();
+            Officer officer = StationOfficer("waiting");
+            (_, Fleet friendly, CapitalShip ship) = AddNearbyCarrier("friendly", 10, 0, 0);
+            _game.MoveNode(friendly, _targetPlanet);
+            AddBlockadingFleet(_targetPlanet, "opponent");
+            using GameSession session = TestGameData.CreateSession(_game);
+            PlanetaryControlCommands control = session.GetService<PlanetaryControlCommands>();
+            session.Results.Publish(control.ClearPlanetOwnership(_targetPlanet));
+            Assert.AreSame(_targetPlanet, officer.GetParent());
+
+            if (capturedFleet)
+            {
+                session.Results.Publish(
+                    control.ChangeOwnership(
+                        _rebels,
+                        Array.Empty<Planet>(),
+                        new ISceneNode[] { friendly, ship }
+                    )
+                );
+            }
+            else
+            {
+                _game.DeleteNode(friendly);
+                session.Results.Publish(
+                    new GameObjectDestroyedResult
+                    {
+                        DestroyedObject = friendly,
+                        Location = _targetPlanet,
+                        Reason = UnitDestructionReason.Combat,
+                    }
+                );
+                // Ship survivors can start their own journey before combat has settled.
+                Officer survivor = EntityFactory.CreateOfficer("survivor", _empire.InstanceID);
+                _game.AttachNode(survivor, _empirePlanet);
+                session.Results.Publish(
+                    new GameObjectEnrouteResult
+                    {
+                        GameObject = survivor,
+                        PreviousPlanet = _targetPlanet,
+                    }
+                );
+                Assert.IsFalse(officer.IsCaptured);
+                Assert.IsNull(officer.Movement);
+                session.Results.Publish(new SpaceCombatResult { Planet = _targetPlanet });
+            }
+            Assert.IsTrue(officer.IsCaptured);
+            Assert.IsNull(officer.PendingEvacuationPlanetInstanceID);
+            Assert.AreEqual(_rebels.InstanceID, officer.GetParent().OwnerInstanceID);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Connect_FleetLeavesBeforeBattle_OnlyDisplacedOfficersDepart(bool recaptured)
+        {
+            PrepareOfficerEvacuation();
+            Officer officer = StationOfficer("waiting");
+            (_, Fleet friendly, _) = AddNearbyCarrier("friendly", 10, 0, 0);
+            _game.MoveNode(friendly, _targetPlanet);
+            AddBlockadingFleet(_targetPlanet, "opponent");
+            using GameSession session = TestGameData.CreateSession(_game);
+            PlanetaryControlCommands control = session.GetService<PlanetaryControlCommands>();
+            session.Results.Publish(control.ClearPlanetOwnership(_targetPlanet));
+            Assert.AreSame(_targetPlanet, officer.GetParent());
+            if (recaptured)
+                session.Results.Publish(control.TransferPlanet(_targetPlanet, _empire));
+            _game.MoveNode(friendly, _empirePlanet);
+
+            List<GameResult> results = session.Results.Publish(
+                new GameObjectEnrouteResult
+                {
+                    GameObject = friendly,
+                    PreviousPlanet = _targetPlanet,
+                }
+            );
+
+            Assert.AreEqual(!recaptured, officer.IsCaptured);
+            Assert.AreEqual(
+                recaptured ? 0 : 1,
+                results.OfType<OfficerCaptureStateResult>().Count()
+            );
+            Assert.IsNull(officer.Movement);
+            if (recaptured)
+                Assert.AreSame(_targetPlanet, officer.GetParent());
+        }
+
+        [Test]
+        public void LastGarrisonRemoved_OfficerAlreadyInTransit_IsNotInterceptedAtDestination()
+        {
+            (Regiment garrison, List<IMovable> inboundUnits) = BuildOuterRimGarrisonRemovalScene(
+                unitsPerType: 1
+            );
+            Officer officer = inboundUnits.OfType<Officer>().Single();
+            AddBlockadingFleet(_targetPlanet, "blockading");
+            _game.Config.ProbabilityTables.Mission.Foil = new Dictionary<int, int>
+            {
+                { -1000, 100 },
+            };
+            _game.Config.ProbabilityTables.Mission.Evasion = new Dictionary<int, int>
+            {
+                { -1000, 0 },
+            };
+
+            RemoveGarrisonAndReconcile(garrison);
+
+            Assert.IsFalse(officer.IsCaptured);
+            Assert.AreSame(_empirePlanet, officer.GetParent());
+            Assert.IsNotNull(officer.Movement);
         }
 
         [Test]
@@ -1634,6 +3060,141 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.AreEqual(60, _targetPlanet.GetPopularSupport(_rebels.InstanceID));
             Assert.AreEqual(20, _empirePlanet.GetPopularSupport(_rebels.InstanceID));
+        }
+
+        /// <summary>
+        /// Sets departure odds without incidental injuries.
+        /// </summary>
+        /// <param name="detection">The chance of detection by each defender.</param>
+        /// <param name="evasion">The chance of escaping after detection.</param>
+        private void PrepareOfficerEvacuation(int detection = 100, int evasion = 0)
+        {
+            _game.ChangeOwnership(_targetPlanet, _empire.InstanceID);
+            _game.Config.ProbabilityTables.Mission.Foil = new() { { -1000, detection } };
+            _game.Config.ProbabilityTables.Mission.Evasion = new() { { -1000, evasion } };
+            _game.Config.DuelResolution.CaptureEvasionInjuryBaseChance = 0;
+            _game.Config.DuelResolution.MinimumInjuryChance = 0;
+            _game.Config.Assassination.KillProbability = 0;
+            _game.Random = new FixedRNG();
+        }
+
+        /// <summary>
+        /// Forces a match with a known capture outcome for the traveling officer.
+        /// </summary>
+        /// <param name="captured">Whether the traveler fails to evade capture.</param>
+        private void PrepareEvacuationDuel(bool captured)
+        {
+            PrepareOfficerEvacuation();
+            _game.Config.Jedi.MissionParticipantEncounterMinimum = 1;
+            _game.Config.Jedi.MissionDefenderEncounterMinimum = 60;
+            _game.Config.Jedi.EncounterProbabilityOffset = -100;
+            _game.Config.DuelResolution.CombatCaptureAvoidance = new()
+            {
+                { -1000, captured ? 0 : 100 },
+            };
+        }
+
+        /// <summary>
+        /// Crews a blockading ship with a defender able to initiate a duel.
+        /// </summary>
+        /// <param name="planet">The system to patrol.</param>
+        /// <returns>The officer aboard the patrol ship.</returns>
+        private Officer AddForcePatrol(Planet planet)
+        {
+            AddBlockadingFleet(planet, "defender");
+            CapitalShip ship = planet.GetChildren<CapitalShip>(recursive: true).Single();
+            Officer defender = EntityFactory.CreateOfficer("defender", _rebels.InstanceID);
+            defender.ForceValue = 100;
+            _game.AttachNode(defender, ship);
+            return defender;
+        }
+
+        /// <summary>
+        /// Runs a two-officer evacuation with a single duel at the selected checkpoint.
+        /// </summary>
+        /// <param name="arrival">Whether the patrol is at the destination.</param>
+        /// <param name="action">Optional action triggered by the duel.</param>
+        /// <param name="diversion">The chance for an eligible decoy to divert the patrol.</param>
+        /// <returns>The leader and decoy after the encounter.</returns>
+        private (Officer leader, Officer decoy) ResolveDecoyDuel(
+            bool arrival,
+            GameAction action = null,
+            int diversion = 100
+        )
+        {
+            _game.Config.ProbabilityTables.Mission.FleetDecoy = new() { { -1000, diversion } };
+            Officer leader = StationOfficer("leader");
+            leader.IsMain = true;
+            Officer decoy = StationOfficer("decoy");
+            decoy.ForceValue = 100;
+            GameEvent duel = new()
+            {
+                InstanceID = "decoy-duel",
+                Triggers = new() { new DuelCompletedTrigger() },
+                Actions = new()
+                {
+                    action
+                        ?? new SetEventVariableAction
+                        {
+                            Key = "duels",
+                            Operation = EventVariableOperation.Add,
+                            Operand = 1,
+                        },
+                },
+            };
+            _game.GetEventPool().Add(duel);
+            if (!arrival)
+                AddForcePatrol(_targetPlanet);
+            using GameSession session = TestGameData.CreateSession(_game);
+            PlanetaryControlCommands control = session.GetService<PlanetaryControlCommands>();
+            session.Pipeline.ProcessResults(new[] { control.ClearPlanetOwnership(_targetPlanet) });
+            if (arrival)
+            {
+                AddForcePatrol(_empirePlanet);
+                foreach (Officer officer in new[] { leader, decoy })
+                    TestMovement.AdvanceTo(officer.Movement, officer.Movement.TransitTicks - 1);
+                session.Pipeline.ProcessResults(
+                    new MovementTickProcessor(session.GetService<MovementCommands>()).ProcessTick(
+                        _game
+                    )
+                );
+            }
+            Assert.AreEqual(1, _game.EventRuntime.GetState(duel.InstanceID).ActivationCount);
+            return (leader, decoy);
+        }
+
+        /// <summary>
+        /// Stations a free officer on the planet about to change control.
+        /// </summary>
+        /// <param name="id">The officer's identifier.</param>
+        /// <returns>The stationed officer.</returns>
+        private Officer StationOfficer(string id)
+        {
+            Officer officer = EntityFactory.CreateOfficer(id, _empire.InstanceID);
+            _game.AttachNode(officer, _targetPlanet);
+            return officer;
+        }
+
+        /// <summary>
+        /// Clears control through the session's immediate and published ownership reactions.
+        /// </summary>
+        /// <param name="arrivals">Officers to advance through a destination encounter, if any.</param>
+        /// <returns>The settled results for the requested checkpoint.</returns>
+        private List<GameResult> LosePlanet(params Officer[] arrivals)
+        {
+            using GameSession session = TestGameData.CreateSession(_game);
+            PlanetaryControlCommands control = session.GetService<PlanetaryControlCommands>();
+            List<GameResult> results = session.Pipeline.ProcessResults(
+                new[] { control.ClearPlanetOwnership(_targetPlanet) }
+            );
+            if (arrivals.Length == 0)
+                return results;
+
+            foreach (Officer officer in arrivals)
+                TestMovement.AdvanceTo(officer.Movement, officer.Movement.TransitTicks - 1);
+            return session.Pipeline.ProcessResults(
+                new MovementTickProcessor(session.GetService<MovementCommands>()).ProcessTick(_game)
+            );
         }
 
         /// <summary>

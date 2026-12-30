@@ -181,9 +181,11 @@ namespace Rebellion.Gameplay
             if (result?.Success != true)
                 return;
 
-            _commands.ObserveEntities(
+            _recorder.RecordAssaultLanding(
                 FindFaction(result.DefenderOwnerInstanceID),
-                result.AttackingFleets.Cast<ISceneNode>().Concat(result.LandedRegiments),
+                result.Planet,
+                result.AttackingFleets,
+                result.LandedRegiments,
                 result.Tick
             );
         }
@@ -417,13 +419,22 @@ namespace Rebellion.Gameplay
                 targetedMission.TargetEntityInstanceID,
                 true
             );
-            if (
-                target?.GetParentOfType<Planet>()?.InstanceID == result.Location.InstanceID
-                && (target is not IMovable movable || movable.GetTransitMovement() == null)
-            )
-                return;
-
             Faction owner = FindFaction(result.Mission.OwnerInstanceID);
+            if (target?.GetParentOfType<Planet>()?.InstanceID == result.Location.InstanceID)
+            {
+                // A later arrival is still possible only while the target is bound for this planet.
+                if (
+                    target is not IMovable movable
+                    || movable.GetTransitMovement() == null
+                    || _queries.HasPendingArrival(
+                        owner,
+                        result.Location,
+                        targetedMission.TargetEntityInstanceID
+                    )
+                )
+                    return;
+            }
+
             _commands.ForgetEntityAt(
                 owner,
                 targetedMission.TargetEntityInstanceID,

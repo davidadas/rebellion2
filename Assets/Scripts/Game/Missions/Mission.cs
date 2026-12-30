@@ -19,6 +19,13 @@ namespace Rebellion.Game.Missions
         /// Gets the instance ID of the entity selected as the mission objective.
         /// </summary>
         string TargetEntityInstanceID { get; }
+
+        /// <summary>
+        /// Checks the actual target once the team can inspect it at the mission planet.
+        /// </summary>
+        /// <param name="game">The current game state.</param>
+        /// <returns>True when the selected entity remains a valid target.</returns>
+        bool HasValidTarget(GameRoot game);
     }
 
     /// <summary>
@@ -208,11 +215,7 @@ namespace Rebellion.Game.Missions
                 foreach (Regiment regiment in _planet.GetAllRegiments())
                 {
                     string owner = regiment.OwnerInstanceID;
-                    if (
-                        regiment.ManufacturingStatus != ManufacturingStatus.Complete
-                        || regiment.Movement != null
-                        || string.IsNullOrEmpty(owner)
-                    )
+                    if (!regiment.IsAtAssignedContainer() || string.IsNullOrEmpty(owner))
                         continue;
                     _garrisonCounts.TryGetValue(owner, out int count);
                     _garrisonCounts[owner] = count + 1;
@@ -480,9 +483,7 @@ namespace Rebellion.Game.Missions
         /// </summary>
         public void IncrementProgress()
         {
-            List<IMissionParticipant> all = GetAllParticipants();
-            bool anyParticipantInTransit = all.Any(participant => participant.Movement != null);
-            if (CurrentProgress < MaxProgress && !anyParticipantInTransit)
+            if (CurrentProgress < MaxProgress && !IsWaitingForParticipants())
                 CurrentProgress++;
         }
 
@@ -561,7 +562,12 @@ namespace Rebellion.Game.Missions
         /// </summary>
         /// <returns>True if any participant has active movement.</returns>
         public bool IsWaitingForParticipants() =>
-            GetAllParticipants().Any(participant => participant.Movement != null);
+            _mainParticipants.Exists(participant =>
+                participant.IsActive() && participant.Movement != null
+            )
+            || _decoyParticipants.Exists(participant =>
+                participant.IsActive() && participant.Movement != null
+            );
 
         /// <summary>
         /// Captures the current required main-participant IDs.
@@ -962,10 +968,10 @@ namespace Rebellion.Game.Missions
             / 100d;
 
         /// <summary>
-        /// Applies the injury and minor-character death checks used after an evasion attempt.
+        /// Applies combat-based injury and minor-officer death checks for encounters and ship losses.
         /// </summary>
-        /// <param name="officer">The officer resolving the evasion encounter.</param>
-        /// <param name="opponent">The entity opposing the evasion attempt.</param>
+        /// <param name="officer">The officer exposed to injury.</param>
+        /// <param name="opponent">The opposing entity, or null for a ship loss.</param>
         /// <param name="planet">The planet where the confrontation occurs.</param>
         /// <param name="game">The current game state.</param>
         /// <param name="provider">RNG provider for injury and death rolls.</param>
@@ -977,7 +983,7 @@ namespace Rebellion.Game.Missions
             Planet planet,
             GameRoot game,
             IRandomNumberProvider provider,
-            List<GameResult> results
+            ICollection<GameResult> results
         )
         {
             int injuryChance = GetEvasionInjuryChance(officer, game.Config);
@@ -988,12 +994,14 @@ namespace Rebellion.Game.Missions
                 game.Config.DuelResolution.InjuryBase
                 + provider.NextInt(0, injuryChance + 1)
                 + provider.NextInt(0, game.Config.DuelResolution.InjurySecondaryRollMaximum + 1);
+            int previousInjury = officer.InjuryPoints;
             officer.ApplyInjury(injury, game.Config.Recovery.MaxInjuryPoints);
             results.Add(
                 new OfficerInjuredResult
                 {
                     Officer = officer,
                     ParentAtInjury = officer.GetParent(),
+                    PreviousInjuryPoints = previousInjury,
                     Severity = injury,
                     Tick = game.CurrentTick,
                 }
@@ -1321,16 +1329,24 @@ namespace Rebellion.Game.Missions
 
         /// <summary>
         /// Returns why the mission's current objective state prevents it from advancing.
-        /// The shared implementation requires every mission to remain attached to a live planet;
-        /// subclasses extend this with mission-specific rules.
+        /// A destroyed planet ends the mission immediately. A team in transit still relies on
+        /// the intelligence used to select its target until it reaches the planet.
         /// </summary>
         /// <param name="game">The current game state.</param>
         /// <returns>The invalidation reason, or null while the mission may advance.</returns>
         protected virtual MissionCompletionReason? GetMissionInvalidationReason(GameRoot game)
         {
-            return GetParent() is Planet { IsDestroyed: false }
-                ? null
-                : MissionCompletionReason.TargetUnavailable;
+            if (GetParent() is not Planet { IsDestroyed: false })
+                return MissionCompletionReason.TargetUnavailable;
+
+            if (
+                this is IEntityTargetingMission targeted
+                && !IsWaitingForParticipants()
+                && !targeted.HasValidTarget(game)
+            )
+                return MissionCompletionReason.TargetUnavailable;
+
+            return null;
         }
 
         /// <summary>

@@ -79,4 +79,42 @@ namespace Rebellion.Game.Units
         /// <returns>True when blockades do not prevent this unit from moving; otherwise false.</returns>
         bool IgnoresBlockade() => false;
     }
+
+    /// <summary>
+    /// Checks physical presence for both concrete units and their shared interfaces.
+    /// </summary>
+    internal static class MovableExtensions
+    {
+        /// <summary>
+        /// Checks whether a reinforcement can be reassigned when its carrier is removed.
+        /// A special forces team must have left training and started its own journey.
+        /// </summary>
+        /// <param name="unit">The unit assigned to the carrier.</param>
+        /// <returns>True if the order or journey can be redirected.</returns>
+        internal static bool CanDivertFromCarrier(this IManufacturable unit) =>
+            unit is SpecialForces ? unit.Movement != null : !unit.IsAtAssignedContainer();
+
+        /// <summary>
+        /// Checks whether a unit and its transport have both arrived.
+        /// </summary>
+        /// <param name="unit">The unit selected for a local action.</param>
+        /// <returns>True when the unit is complete and stationary at the destination.</returns>
+        internal static bool IsPresentAtDestination(this IMovable unit) =>
+            unit.IsAtAssignedContainer() && unit.GetTransitMovement() == null;
+
+        /// <summary>
+        /// Checks arrival at the immediate parent. A passenger travels with its carrier
+        /// once aboard, so only the passenger's own journey prevents boarding.
+        /// </summary>
+        /// <param name="unit">The unit assigned to a ship, fleet or planet.</param>
+        /// <returns>True when the unit is complete and has no outstanding trip to its parent.</returns>
+        internal static bool IsAtAssignedContainer(this IMovable unit)
+        {
+            if (unit == null || unit.Movement != null)
+                return false;
+
+            return unit is not IManufacturable item
+                || item.ManufacturingStatus == ManufacturingStatus.Complete;
+        }
+    }
 }

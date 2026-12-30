@@ -246,6 +246,46 @@ namespace Rebellion.Multiplayer
         }
 
         /// <summary>
+        /// Verifies the saved content and prepares the host snapshot before changing either player's approvals.
+        /// </summary>
+        /// <param name="game">The restored campaign.</param>
+        /// <param name="content">The pack resolved from the save metadata.</param>
+        /// <param name="identity">The session's content admission cache.</param>
+        /// <param name="saveName">The display name for the room.</param>
+        /// <param name="hostUserID">The authenticated host.</param>
+        /// <param name="guestUserID">The admitted guest, if present.</param>
+        /// <returns>The detached settings to publish to the guest.</returns>
+        internal GameSummary SelectSavedGame(
+            GameRoot game,
+            ContentPack content,
+            GameplayContentIdentity identity,
+            string saveName,
+            string hostUserID,
+            string guestUserID
+        )
+        {
+            if (
+                !content.MatchesContentIdentity(game.Summary)
+                || !content.MatchesContentIdentity(game.Metadata)
+            )
+                throw new InvalidOperationException(
+                    "The saved state and its content metadata do not match."
+                );
+            identity.GetFor(content);
+            GameSummary summary = MultiplayerSnapshotCodec.DeserializeSummary(
+                MultiplayerSnapshotCodec.SerializeSummary(game.Summary)
+            );
+            SelectSave(
+                summary,
+                saveName,
+                game.Metadata.MultiplayerCampaign,
+                hostUserID,
+                guestUserID
+            );
+            return summary;
+        }
+
+        /// <summary>
         /// Replaces the selected save and resets the roster's content and ready approvals.
         /// </summary>
         /// <param name="summary">The verified saved-game settings.</param>

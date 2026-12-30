@@ -228,6 +228,111 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Fleet
         }
 
         [Test]
+        public void GetSelectedItems_BothListsHighlighted_UsesExplicitSelection()
+        {
+            Assert.IsEmpty(_session.GetSelectedItems());
+            Assert.IsTrue(_session.SelectItem(_fleet));
+            CollectionAssert.AreEqual(new[] { _fleet }, _session.GetSelectedItems());
+            Assert.IsTrue(_session.SelectTab(FleetWindowTab.Personnel));
+            Assert.IsTrue(_session.SelectItem(_officer));
+            CollectionAssert.AreEqual(new[] { _officer }, _session.GetSelectedItems());
+            Assert.IsTrue(_session.SelectItem(_secondFleet));
+            CollectionAssert.AreEqual(new[] { _secondFleet }, _session.GetSelectedItems());
+            _session.ClearItemSelection();
+            Assert.IsEmpty(_session.GetSelectedItems());
+        }
+
+        [Test]
+        public void GetSelectedItems_ContextCleared_PreservesSelectedOfficer()
+        {
+            _session.SelectItem(_fleet);
+            _session.SelectTab(FleetWindowTab.Personnel);
+            _session.SelectItem(_officer);
+
+            _session.ClearContext();
+
+            Assert.IsEmpty(_session.GetContextItems());
+            CollectionAssert.AreEqual(new[] { _officer }, _session.GetSelectedItems());
+        }
+
+        [Test]
+        public void GetContextItems_ClickedFleetLeft_DoesNotRetargetOtherSelectedRows()
+        {
+            _session.SelectItem(_fleet);
+            _session.SelectItem(_secondFleet, new SelectionModifierState(true, false));
+            CollectionAssert.AreEqual(new[] { _fleet, _secondFleet }, _session.GetContextItems());
+            _planet.RemoveChild(_secondFleet);
+
+            Assert.IsEmpty(_session.GetContextItems());
+            CollectionAssert.AreEqual(new[] { _fleet }, _session.GetSelectedItems());
+            CollectionAssert.AreEqual(new[] { _fleet, _secondFleet }, _session.FleetListItems);
+        }
+
+        [Test]
+        public void GetSelectedItems_LastFleetDeselected_DoesNotOrderDisplayedFleet()
+        {
+            _session.SelectItem(_fleet);
+            _session.SelectItem(_fleet, new SelectionModifierState(true, false));
+
+            Assert.IsEmpty(_session.SelectedFleetListItems);
+            Assert.IsEmpty(_session.GetSelectedItems());
+            Assert.IsFalse(_session.HasExplicitSelection);
+            _session.Reconcile();
+            Assert.IsEmpty(_session.GetSelectedItems());
+        }
+
+        [Test]
+        public void GetSelectedItems_LastClickedFleetRemoved_KeepsOtherSelectedFleet()
+        {
+            _session.SelectItem(_fleet);
+            _session.SelectItem(_secondFleet, new SelectionModifierState(true, false));
+            CollectionAssert.AreEqual(new[] { _fleet, _secondFleet }, _session.GetSelectedItems());
+
+            _planet.RemoveChild(_secondFleet);
+
+            CollectionAssert.AreEqual(new[] { _fleet }, _session.GetSelectedItems());
+        }
+
+        [Test]
+        public void GetSelectedItems_FleetLeftBeforeRedraw_DoesNotOrderItsOfficer()
+        {
+            _session.SelectTab(FleetWindowTab.Personnel);
+            _session.SelectItem(_officer);
+            _planet.RemoveChild(_fleet);
+
+            Assert.IsTrue(_session.HasExplicitSelection);
+            Assert.IsEmpty(_session.GetSelectedItems());
+            Assert.IsEmpty(_session.ResolveCurrentItems(new[] { _officer }, false));
+            Assert.IsEmpty(_session.ResolveCurrentItems(new[] { _fleet }, true));
+        }
+
+        [Test]
+        public void GetSelectedItems_OnlySelectedFleetRemoved_IgnoresAutomaticHighlight()
+        {
+            _session.SelectItem(_secondFleet);
+            _planet.RemoveChild(_secondFleet);
+
+            Assert.IsEmpty(_session.GetSelectedItems());
+            Assert.IsTrue(_session.HasExplicitSelection);
+            _session.Reconcile();
+            Assert.IsFalse(_session.HasExplicitSelection);
+            Assert.AreSame(_fleet, _session.SelectedFleet);
+        }
+
+        [Test]
+        public void GetSelectedItems_ChangePersonnelTab_DoesNotOrderFirstShip()
+        {
+            _session.SelectTab(FleetWindowTab.Personnel);
+            _session.SelectItem(_officer);
+            CollectionAssert.AreEqual(new[] { _officer }, _session.GetSelectedItems());
+
+            _session.SelectTab(FleetWindowTab.CapitalShips);
+
+            Assert.IsEmpty(_session.GetSelectedItems());
+            Assert.IsNotEmpty(_session.SelectedDetailItems);
+        }
+
+        [Test]
         public void SelectTarget_ContainedStarfighter_SelectsFleetTabAndItem()
         {
             bool selected = _session.SelectTarget(_starfighter, FleetWindowTab.Starfighters);
@@ -236,6 +341,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Fleet
             Assert.AreSame(_fleet, _session.SelectedFleet);
             Assert.AreEqual(FleetWindowTab.Starfighters, _session.ActiveTab);
             Assert.AreSame(_starfighter, _session.DetailItems[0]);
+            CollectionAssert.AreEqual(new[] { _starfighter }, _session.GetSelectedItems());
             CollectionAssert.AreEqual(new[] { 0 }, _session.SelectedFleetItems);
             CollectionAssert.AreEqual(new[] { 0 }, _session.SelectedDetailItems);
         }

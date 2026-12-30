@@ -32,6 +32,12 @@ namespace Rebellion.Game.Units
         [PersistableMember(Name = nameof(ResolveEncounterOnArrival))]
         private bool _resolveEncounterOnArrival;
 
+        /// <summary>
+        /// Identifies the officer leading an evacuation or ship recovery party through its arrival encounter.
+        /// </summary>
+        [PersistableAttribute]
+        internal string RecoveryLeaderInstanceID { get; set; }
+
         [PersistableAttribute(Name = nameof(PreviousLocationInstanceID))]
         private string _previousLocationInstanceID;
 
@@ -59,7 +65,8 @@ namespace Rebellion.Game.Units
         public bool IsObservation => _isObservation;
         public string MovementGroupID => _movementGroupID;
         public string SourceEventInstanceID => _sourceEventInstanceID;
-        public bool ResolveEncounterOnArrival => _resolveEncounterOnArrival;
+        public bool ResolveEncounterOnArrival =>
+            _resolveEncounterOnArrival || !string.IsNullOrEmpty(RecoveryLeaderInstanceID);
 
         /// <summary>
         /// Gets the last visited container. Null means unknown; an empty ID means none remains valid.
@@ -203,6 +210,7 @@ namespace Rebellion.Game.Units
                 _movementGroupID = _movementGroupID,
                 _sourceEventInstanceID = _sourceEventInstanceID,
                 _resolveEncounterOnArrival = _resolveEncounterOnArrival,
+                RecoveryLeaderInstanceID = RecoveryLeaderInstanceID,
                 _previousLocationInstanceID = _previousLocationInstanceID,
                 _destinationPlanetInstanceID = _destinationPlanetInstanceID,
                 _nextLeg = _nextLeg?.CreateCopy(),
@@ -223,6 +231,16 @@ namespace Rebellion.Game.Units
         /// </summary>
         /// <returns>True when no continuation remains and the running leg has ended.</returns>
         public bool IsComplete() => _nextLeg == null && _ticksElapsed >= _transitTicks;
+
+        /// <summary>
+        /// Determines whether dated transit intelligence places the unit at its final destination.
+        /// </summary>
+        /// <param name="currentTick">The current simulation tick.</param>
+        /// <returns>True when the known remaining journey has elapsed since observation.</returns>
+        public bool HasObservedArrival(int currentTick) =>
+            _isObservation
+            && _observedAtTick.HasValue
+            && (long)currentTick - _observedAtTick.Value >= Math.Max(0, TicksRemaining());
 
         /// <summary>
         /// Gets the time remaining across the running and planned legs.

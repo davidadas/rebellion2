@@ -6,6 +6,7 @@ using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Results;
 using Rebellion.Game.Units;
+using Rebellion.SceneGraph;
 
 namespace Rebellion.Gameplay
 {
@@ -65,11 +66,13 @@ namespace Rebellion.Gameplay
         /// <param name="capitalShips">The capital ships or their snapshots.</param>
         /// <param name="ownerInstanceId">The faction authorized to form the fleet.</param>
         /// <param name="results">The gameplay operation's result collection, when supplied.</param>
+        /// <param name="transferFrom">For a change of allegiance, the original fleet whose trip the ships must finish.</param>
         /// <returns>The attached fleet, or null when the selection is invalid.</returns>
         internal Fleet CreateFleet(
             IReadOnlyList<CapitalShip> capitalShips,
             string ownerInstanceId,
-            ICollection<GameResult> results
+            ICollection<GameResult> results,
+            Fleet transferFrom = null
         )
         {
             if (
@@ -79,7 +82,10 @@ namespace Rebellion.Gameplay
             )
                 return null;
 
-            List<CapitalShip> ships = ResolveLiveCapitalShips(capitalShips);
+            List<CapitalShip> ships = ResolveLiveCapitalShips(
+                capitalShips,
+                includeDisabled: transferFrom != null
+            );
             if (ships.Count != capitalShips.Count || ships.Distinct().Count() != ships.Count)
                 return null;
 
@@ -98,8 +104,13 @@ namespace Rebellion.Gameplay
                     )
                     || ship.GetParent() is not Fleet sourceFleet
                     || !ReferenceEquals(sourceFleet.GetParentOfType<Planet>(), planet)
-                    || ship.ManufacturingStatus != ManufacturingStatus.Building
-                        && ((IMovable)ship).GetTransitMovement() != null
+                    || (
+                        transferFrom != null
+                            ? sourceFleet != transferFrom
+                                || sourceFleet.OwnerInstanceID == ownerInstanceId
+                            : ship.ManufacturingStatus != ManufacturingStatus.Building
+                                && ((IMovable)ship).GetTransitMovement() != null
+                    )
                 )
                     return null;
 
@@ -115,16 +126,58 @@ namespace Rebellion.Gameplay
                 return null;
 
             Fleet fleet = faction.CreateFleet();
+            fleet.Movement = transferFrom?.Movement?.CreateCopy();
             _game.AttachNode(fleet, planet);
 
             foreach (CapitalShip ship in ships)
+            {
+                if (transferFrom != null)
+                    foreach (
+                        Officer officer in ship.GetEmbarkedUnits<Officer>(includeDisabled: true)
+                    )
+                        PersonnelCommands.RelieveCommand(
+                            officer,
+                            _game.CurrentTick,
+                            results,
+                            transferFrom
+                        );
                 _game.MoveNode(ship, fleet);
+            }
 
             foreach (Fleet sourceFleet in sourceFleets.Distinct())
                 RemoveEmptyFleet(sourceFleet);
 
             results?.Add(new FleetFormedResult { Fleet = fleet, Tick = _game.CurrentTick });
             return fleet;
+        }
+
+        /// <summary>
+        /// Keeps pending ships bound for the same system when their assigned fleets are removed.
+        /// </summary>
+        /// <param name="fleets">The fleets being removed.</param>
+        /// <param name="explicitTargets">Units directly targeted for destruction.</param>
+        internal void RerouteIncomingShips(
+            IEnumerable<Fleet> fleets,
+            ISet<ISceneNode> explicitTargets = null
+        )
+        {
+            var arrivals = fleets
+                .SelectMany(fleet => fleet.GetChildren<CapitalShip>(includeDisabled: true))
+                .Where(ship =>
+                    !ship.IsAtAssignedContainer() && explicitTargets?.Contains(ship) != true
+                )
+                .GroupBy(ship => (Planet: ship.GetParentOfType<Planet>(), ship.OwnerInstanceID));
+
+            foreach (var group in arrivals)
+            {
+                Fleet destination = CreateAtPlanet(group.Key.Planet, group.Key.OwnerInstanceID);
+                foreach (CapitalShip ship in group)
+                {
+                    _game.MoveNode(ship, destination);
+                    if (ship.ManufacturingStatus == ManufacturingStatus.Building)
+                        ((IManufacturable)ship).RecordManufacturingDestination(destination);
+                }
+            }
         }
 
         /// <summary>
@@ -137,9 +190,13 @@ namespace Rebellion.Gameplay
             Fleet liveFleet = string.IsNullOrEmpty(fleet?.InstanceID)
                 ? null
                 : _game.GetSceneNodeByInstanceID<Fleet>(fleet.InstanceID);
-            if (liveFleet?.GetParent() == null || liveFleet.GetChildren<CapitalShip>().Any())
+            if (
+                liveFleet?.GetParent() == null
+                || liveFleet.GetChildren<CapitalShip>(includeDisabled: true).Any()
+            )
                 return false;
 
+            ManufacturingObserver.ResetIdleTargets(_game, liveFleet);
             _game.DetachNode(liveFleet);
             return true;
         }
@@ -148,15 +205,22 @@ namespace Rebellion.Gameplay
         /// Resolves capital-ship snapshots to their registered game nodes.
         /// </summary>
         /// <param name="capitalShips">The capital ships to resolve.</param>
+        /// <param name="includeDisabled">Whether an ownership transfer may select inactive ships.</param>
         /// <returns>The resolved ships, or an empty list when any ship is invalid.</returns>
-        private List<CapitalShip> ResolveLiveCapitalShips(IReadOnlyList<CapitalShip> capitalShips)
+        private List<CapitalShip> ResolveLiveCapitalShips(
+            IReadOnlyList<CapitalShip> capitalShips,
+            bool includeDisabled
+        )
         {
             List<CapitalShip> ships = new List<CapitalShip>(capitalShips.Count);
             foreach (CapitalShip capitalShip in capitalShips)
             {
                 CapitalShip liveShip = string.IsNullOrEmpty(capitalShip?.InstanceID)
                     ? null
-                    : _game.GetSceneNodeByInstanceID<CapitalShip>(capitalShip.InstanceID);
+                    : _game.GetSceneNodeByInstanceID<CapitalShip>(
+                        capitalShip.InstanceID,
+                        includeDisabled
+                    );
                 if (liveShip == null)
                     return new List<CapitalShip>();
 

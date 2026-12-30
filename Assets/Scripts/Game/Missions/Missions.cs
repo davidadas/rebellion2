@@ -115,20 +115,6 @@ namespace Rebellion.Game.Missions
         }
 
         /// <summary>
-        /// Resolves whether abduction can execute after participants arrive.
-        /// </summary>
-        /// <param name="game">The current game state.</param>
-        /// <returns>TargetUnavailable when the target is no longer valid; otherwise null.</returns>
-        protected override MissionCompletionReason? GetMissionInvalidationReason(GameRoot game)
-        {
-            MissionCompletionReason? reason = base.GetMissionInvalidationReason(game);
-            if (reason.HasValue)
-                return reason;
-
-            return HasValidTarget(game) ? null : MissionCompletionReason.TargetUnavailable;
-        }
-
-        /// <summary>
         /// Returns the attacker's raw combat advantage over the abduction target.
         /// </summary>
         /// <param name="agent">The participant attempting the abduction.</param>
@@ -156,7 +142,7 @@ namespace Rebellion.Game.Missions
         /// </summary>
         /// <param name="game">The current game state.</param>
         /// <returns>True when the target is still free at the mission planet.</returns>
-        private bool HasValidTarget(GameRoot game)
+        bool IEntityTargetingMission.HasValidTarget(GameRoot game)
         {
             Officer target = game.GetSceneNodeByInstanceID<Officer>(TargetOfficerInstanceID);
             return target?.IsCaptured == false
@@ -381,20 +367,6 @@ namespace Rebellion.Game.Missions
         }
 
         /// <summary>
-        /// Resolves whether assassination can execute after participants arrive.
-        /// </summary>
-        /// <param name="game">The current game state.</param>
-        /// <returns>TargetUnavailable when the target is no longer valid; otherwise null.</returns>
-        protected override MissionCompletionReason? GetMissionInvalidationReason(GameRoot game)
-        {
-            MissionCompletionReason? reason = base.GetMissionInvalidationReason(game);
-            if (reason.HasValue)
-                return reason;
-
-            return HasValidTarget(game) ? null : MissionCompletionReason.TargetUnavailable;
-        }
-
-        /// <summary>
         /// Returns the attacker's raw combat advantage over the assassination target.
         /// </summary>
         /// <param name="agent">The participant attempting the assassination.</param>
@@ -459,7 +431,7 @@ namespace Rebellion.Game.Missions
         /// </summary>
         /// <param name="game">The current game state.</param>
         /// <returns>True when the target is alive, free, and at the mission planet.</returns>
-        private bool HasValidTarget(GameRoot game)
+        bool IEntityTargetingMission.HasValidTarget(GameRoot game)
         {
             Officer target = game.GetSceneNodeByInstanceID<Officer>(TargetOfficerInstanceID);
             return target?.IsKilled == false
@@ -1264,9 +1236,7 @@ namespace Rebellion.Game.Missions
             bool missionFactionHasTroops = planet
                 .GetAllRegiments()
                 .Any(regiment =>
-                    regiment.OwnerInstanceID == OwnerInstanceID
-                    && regiment.ManufacturingStatus == ManufacturingStatus.Complete
-                    && regiment.Movement == null
+                    regiment.OwnerInstanceID == OwnerInstanceID && regiment.IsAtAssignedContainer()
                 );
             return opposingFactionControlsPlanet || missionFactionHasTroops;
         }
@@ -2305,25 +2275,11 @@ namespace Rebellion.Game.Missions
         }
 
         /// <summary>
-        /// Resolves whether rescue can execute after participants arrive.
-        /// </summary>
-        /// <param name="game">The current game state.</param>
-        /// <returns>TargetUnavailable when the target is no longer valid; otherwise null.</returns>
-        protected override MissionCompletionReason? GetMissionInvalidationReason(GameRoot game)
-        {
-            MissionCompletionReason? reason = base.GetMissionInvalidationReason(game);
-            if (reason.HasValue)
-                return reason;
-
-            return HasValidTarget(game) ? null : MissionCompletionReason.TargetUnavailable;
-        }
-
-        /// <summary>
         /// Returns whether the selected officer can still be rescued.
         /// </summary>
         /// <param name="game">The current game state.</param>
         /// <returns>True when the target remains captured, or is awaiting completed rescue cleanup, at the mission planet.</returns>
-        private bool HasValidTarget(GameRoot game)
+        bool IEntityTargetingMission.HasValidTarget(GameRoot game)
         {
             Officer captive = game.GetSceneNodeByInstanceID<Officer>(TargetOfficerInstanceID);
             if (captive == null || captive.GetParentOfType<Planet>() != GetParent() as Planet)
@@ -2923,20 +2879,6 @@ namespace Rebellion.Game.Missions
         }
 
         /// <summary>
-        /// Resolves whether sabotage can execute after participants arrive.
-        /// </summary>
-        /// <param name="game">The current game state.</param>
-        /// <returns>TargetUnavailable when the target is no longer valid; otherwise null.</returns>
-        protected override MissionCompletionReason? GetMissionInvalidationReason(GameRoot game)
-        {
-            MissionCompletionReason? reason = base.GetMissionInvalidationReason(game);
-            if (reason.HasValue)
-                return reason;
-
-            return HasValidTarget(game) ? null : MissionCompletionReason.TargetUnavailable;
-        }
-
-        /// <summary>
         /// Returns the participant's raw sabotage score from averaged espionage and combat.
         /// </summary>
         /// <param name="agent">The participant whose espionage and combat ratings are evaluated.</param>
@@ -2958,7 +2900,7 @@ namespace Rebellion.Game.Missions
         /// </summary>
         /// <param name="game">The current game state.</param>
         /// <returns>True when the selected target can still be sabotaged.</returns>
-        private bool HasValidTarget(GameRoot game)
+        bool IEntityTargetingMission.HasValidTarget(GameRoot game)
         {
             ISceneNode target = game.GetSceneNodeByInstanceID<ISceneNode>(SabotageTargetInstanceID);
             if (!IsValidTarget(target, OwnerInstanceID))
@@ -3020,8 +2962,7 @@ namespace Rebellion.Game.Missions
             bool garrisonChanged =
                 target is Regiment regiment
                 && regiment.GetParent() == planet
-                && regiment.ManufacturingStatus == ManufacturingStatus.Complete
-                && regiment.Movement == null;
+                && regiment.IsAtAssignedContainer();
             Fleet targetFleet = target is CapitalShip ? target.GetParentOfType<Fleet>() : null;
             game.DeleteNode(target);
             if (targetFleet?.GetChildren<CapitalShip>().Count == 0)

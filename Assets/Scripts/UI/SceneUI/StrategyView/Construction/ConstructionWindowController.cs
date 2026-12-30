@@ -432,7 +432,7 @@ public sealed class ConstructionWindowController
             && sessions.TryGetValue(view, out ConstructionWindowSession session)
         )
         {
-            session.RebindPlanet(planet);
+            session.RebindPlanet(planet, findVisibleNode);
             RefreshSessionItems(session);
         }
     }
@@ -585,9 +585,15 @@ public sealed class ConstructionWindowController
             string playerFactionId = GetPlayerFactionID();
             IManufacturable selected = session.SelectedItem;
             FacilityWindowTab manufacturingTab = session.ManufacturingTab;
+            ISceneNode destination = GetConstructionDestination(session);
+            if (destination == null)
+            {
+                markDirty();
+                return;
+            }
             bool started = await orderController.TrySetConstructionOrderAsync(
                 session.Planet?.Planet,
-                GetConstructionDestination(session),
+                destination,
                 selected,
                 session.BuildCount
             );
@@ -810,11 +816,12 @@ public sealed class ConstructionWindowController
     /// Resolves the destination node for a construction session.
     /// </summary>
     /// <param name="session">The construction session.</param>
-    /// <returns>The configured entity or fallback destination planet.</returns>
+    /// <returns>The configured target, or null if that target is no longer visible.</returns>
     private ISceneNode GetConstructionDestination(ConstructionWindowSession session)
     {
-        ISceneNode item = findVisibleNode(session?.DestinationItemId);
-        return item ?? GetConstructionDestinationPlanet(session);
+        return string.IsNullOrEmpty(session?.DestinationItemId)
+            ? GetConstructionDestinationPlanet(session)
+            : findVisibleNode(session.DestinationItemId);
     }
 
     /// <summary>

@@ -309,7 +309,116 @@ namespace Rebellion.Tests.UI.Input
             Assert.AreEqual(1, source.DragStarts);
             Assert.AreEqual(1, source.DragEnds);
             Assert.AreEqual(1, target.Drops);
+            Assert.IsNotNull(source.DragEndTarget);
             Assert.IsEmpty(source.ClickCounts);
+        }
+
+        [UnityTest]
+        public IEnumerator Process_ImmediateDragWithinOneFrame_PreservesFirstMoveAndDrop()
+        {
+            Button first = CreateButton("First", 30);
+            Button second = CreateButton("Second", 160);
+            var source = first.gameObject.AddComponent<QueuedMouseTestPointer>();
+            source.StartImmediately = true;
+            var target = second.gameObject.AddComponent<QueuedMouseTestPointer>();
+            yield return null;
+
+            Vector2 origin = Position(first);
+            Vector2 initial = origin + Vector2.right;
+            Vector2 release = Position(second);
+            QueueMouse(origin, true);
+            QueueMouse(initial, true);
+            QueueMouse(origin + Vector2.right * 10, true);
+            QueueMouse(release, true);
+            QueueMouse(release, false);
+            ProcessFrame();
+
+            Assert.AreEqual(initial, source.DragOrigin);
+            Assert.AreEqual(3, source.Drags);
+            Assert.AreEqual(1, source.DragEnds);
+            Assert.AreEqual(1, target.Drops);
+        }
+
+        [UnityTest]
+        [Category("RequiresMedia")]
+        public IEnumerator Process_ManufacturingDragWithinOneFrame_PreservesFirstMoveAndDrop()
+        {
+            Button first = CreateButton("First", 30);
+            Button second = CreateButton("Second", 160);
+            var target = second.gameObject.AddComponent<QueuedMouseTestPointer>();
+            var template = AssetDatabase
+                .LoadAssetAtPath<GameObject>("Assets/Prefabs/UI/StrategyView/FacilityWindow.prefab")
+                .GetComponentInChildren<ManufacturingLaneCardView>(true);
+            var card = Object.Instantiate(template, first.transform, false);
+            card.gameObject.SetActive(true);
+            var rect = (RectTransform)card.transform;
+            rect.anchorMin = rect.anchorMax = rect.pivot = Vector2.one * 0.5f;
+            var hit = (RectTransform)card.transform.Find("HitAreaImage");
+            rect.anchoredPosition = -(Vector2)
+                rect.InverseTransformPoint(hit.TransformPoint(hit.rect.center));
+            List<Vector2> moves = new();
+            card.Dragged += (_, data) => moves.Add(data.position);
+            int ends = 0;
+            card.DragEnded += (_, _) => ends++;
+            yield return null;
+
+            Vector2 origin = Position(first);
+            Vector2 initial = origin + Vector2.right;
+            Vector2 release = Position(second);
+            QueueMouse(origin, true);
+            QueueMouse(initial, true);
+            QueueMouse(origin + Vector2.right * 10, true);
+            QueueMouse(release, true);
+            QueueMouse(release, false);
+            ProcessFrame();
+
+            Assert.AreEqual(1, ends);
+            Assert.AreEqual(1, target.Drops);
+            var surface = (RectTransform)new GameObject("Surface", typeof(RectTransform)).transform;
+            surface.SetParent(_root.transform, false);
+            surface.sizeDelta = new Vector2(400, 400);
+            surface.position = origin;
+            surface.localScale = Vector3.one * 3f;
+
+            Vector2Int Project(Vector2 point)
+            {
+                Assert.IsTrue(
+                    UILayout.TryGetSourcePosition(surface, point, null, out Vector2Int result)
+                );
+                return result;
+            }
+
+            Vector2Int press = Project(origin);
+            Assert.AreEqual(press, Project(initial));
+            Vector2Int firstMove = moves.Select(Project).First(point => point != press);
+            Assert.AreEqual(Project(origin + Vector2.right * 10), firstMove);
+            Assert.Greater(Math.Abs(Project(release).x - firstMove.x), 3);
+            Assert.AreEqual(release, moves.Last());
+        }
+
+        [UnityTest]
+        public IEnumerator Process_FocusLostDuringDrag_ClearsDestinationBeforeEndDrag()
+        {
+            Button first = CreateButton("First", 30);
+            Button second = CreateButton("Second", 160);
+            QueuedMouseTestPointer source = first.gameObject.AddComponent<QueuedMouseTestPointer>();
+            QueuedMouseTestPointer target =
+                second.gameObject.AddComponent<QueuedMouseTestPointer>();
+            yield return null;
+
+            QueueMouse(Position(first), true);
+            QueueMouse(Position(second), true);
+            ProcessFrame();
+            Assert.AreEqual(1, source.DragStarts);
+            _events.SetFocus(false);
+            QueueMouse(Position(second), false);
+            ProcessFrame();
+            _events.SetFocus(true);
+            ProcessFrame();
+
+            Assert.AreEqual(1, source.DragEnds);
+            Assert.IsNull(source.DragEndTarget);
+            Assert.AreEqual(0, target.Drops);
         }
 
         [UnityTest]
@@ -1021,6 +1130,7 @@ namespace Rebellion.Tests.UI.Input
         : MonoBehaviour,
             IPointerClickHandler,
             IPointerUpHandler,
+            IInitializePotentialDragHandler,
             IBeginDragHandler,
             IDragHandler,
             IEndDragHandler,
@@ -1034,9 +1144,12 @@ namespace Rebellion.Tests.UI.Input
             new List<PointerEventData.InputButton>();
         public readonly List<Vector2> Scrolls = new List<Vector2>();
         public int Releases;
+        public bool StartImmediately;
+        public Vector2 DragOrigin;
         public int DragStarts;
         public int Drags;
         public int DragEnds;
+        public GameObject DragEndTarget;
         public int Drops;
         public int Submits;
         public int SelectedUpdates;
@@ -1061,11 +1174,22 @@ namespace Rebellion.Tests.UI.Input
         }
 
         /// <summary>
+        /// Models controls that begin dragging on the first movement.
+        /// </summary>
+        /// <param name="eventData">The potential drag.</param>
+        public void OnInitializePotentialDrag(PointerEventData eventData)
+        {
+            if (StartImmediately)
+                eventData.useDragThreshold = false;
+        }
+
+        /// <summary>
         /// Counts drag starts.
         /// </summary>
         /// <param name="eventData">The routed pointer event.</param>
         public void OnBeginDrag(PointerEventData eventData)
         {
+            DragOrigin = eventData.position;
             DragStarts++;
         }
 
@@ -1085,6 +1209,7 @@ namespace Rebellion.Tests.UI.Input
         public void OnEndDrag(PointerEventData eventData)
         {
             DragEnds++;
+            DragEndTarget = eventData.pointerCurrentRaycast.gameObject;
         }
 
         /// <summary>

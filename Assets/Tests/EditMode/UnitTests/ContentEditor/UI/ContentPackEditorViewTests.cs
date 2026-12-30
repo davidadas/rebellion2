@@ -40,6 +40,41 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(recordName.text, Is.EqualTo(firstOfficer.Name));
         }
 
+        [Test]
+        public void RenderProject_RegularOfficer_ShowsRecruitmentControls()
+        {
+            string[] labels = view.GetComponentsInChildren<TMP_Text>()
+                .Select(label => label.text)
+                .ToArray();
+            Assert.That(labels, Does.Contain("Recruitable"));
+            Assert.That(labels, Does.Contain("Recruitable by"));
+        }
+
+        [Test]
+        public void RenderProject_EventOfficer_HidesRecruitmentControls()
+        {
+            SelectEventOfficer();
+
+            string[] labels = view.GetComponentsInChildren<TMP_Text>()
+                .Select(label => label.text)
+                .ToArray();
+            Assert.That(labels, Does.Not.Contain("Recruitable"));
+            Assert.That(labels, Does.Not.Contain("Recruitable by"));
+            Assert.That(labels, Does.Contain("Roster order"));
+        }
+
+        [Test]
+        public void RenderProject_EventOfficer_RetainsSelectionAfterRefresh()
+        {
+            SelectEventOfficer();
+
+            view.RenderProject(project, assets);
+
+            TMP_Text title = view.GetComponentsInChildren<TMP_Text>()
+                .Single(label => label.name == "RecordName");
+            Assert.That(title.text, Is.EqualTo("Field agent"));
+        }
+
         [TestCase("publishing", "PublishingStatus")]
         [TestCase("connection", "ConnectionStatus")]
         [TestCase("creation", "Error")]
@@ -925,6 +960,104 @@ namespace Rebellion.Tests.ContentEditor.UI
 
             Assert.That(closed, Is.True);
             Assert.That(navigated, Is.EqualTo(closes));
+        }
+
+        [Test]
+        public void RenderProject_GameplayMod_ShowsCodeMenuOnlyInProjectWorkspace()
+        {
+            var button = MenuHeading("Code");
+            Assert.IsFalse(button.gameObject.activeSelf);
+            view.ApplySettings(new ContentEditorSettings { CodeNoticeAcknowledged = true });
+            using var mod = CreateGameplayMod();
+            workspace.RenderProject(mod, assets);
+            Assert.IsTrue(button.gameObject.activeSelf);
+            button.onClick.Invoke();
+            Assert.AreEqual(1, view.GetComponentsInChildren<ContextMenuCommandView>().Length);
+            view.SetWorkspaceNavigation(ContentEditorPage.Library);
+            Assert.IsFalse(button.gameObject.activeSelf);
+        }
+
+        [Test]
+        public void RenderProject_FirstCodeClick_ResumesMenuOnlyAfterExplicitAcknowledgement()
+        {
+            using var mod = CreateGameplayMod();
+            workspace.RenderProject(mod, assets);
+            int acknowledgements = 0;
+            view.CodeNoticeAcknowledged += () => acknowledgements++;
+            var code = MenuHeading("Code");
+            code.onClick.Invoke();
+
+            var prompt = view.GetComponentInChildren<ActionDialogView>();
+            Assert.IsTrue(view.TryCancel());
+            Assert.IsTrue(prompt.gameObject.activeSelf);
+            Assert.AreEqual(0, acknowledgements);
+            Assert.IsEmpty(view.GetComponentsInChildren<ContextMenuCommandView>());
+            Assert.IsTrue(
+                prompt
+                    .GetComponentsInChildren<TMP_Text>()
+                    .Any(label =>
+                        label.text.Contains("C# modding is experimental.")
+                        && label.text.Contains("source code")
+                    )
+            );
+
+            Click(prompt, "Confirm");
+            Assert.AreEqual(1, acknowledgements);
+            Assert.AreEqual(1, view.GetComponentsInChildren<ContextMenuCommandView>().Length);
+            Assert.IsTrue(view.TryCancel());
+            code.onClick.Invoke();
+            Assert.IsFalse(prompt.gameObject.activeSelf);
+            Assert.AreEqual(1, view.GetComponentsInChildren<ContextMenuCommandView>().Length);
+        }
+
+        [Test]
+        public void HoverMenu_CrossingCode_WaitsForCommandBeforeShowingNotice()
+        {
+            using var mod = CreateGameplayMod();
+            workspace.RenderProject(mod, assets);
+            MenuHeading("View").onClick.Invoke();
+            view.HoverMenu(MenuHeading("Code"));
+            Assert.IsNull(view.GetComponentInChildren<ActionDialogView>());
+
+            view.GetComponentsInChildren<ContextMenuCommandView>()
+                .Single()
+                .OnPointerClick(
+                    new PointerEventData(EventSystem.current)
+                    {
+                        button = PointerEventData.InputButton.Left,
+                    }
+                );
+            var prompt = view.GetComponentInChildren<ActionDialogView>();
+            Click(prompt, "Confirm");
+            Assert.IsTrue(
+                prompt
+                    .GetComponentsInChildren<TMP_Text>()
+                    .Any(label => label.text == "Create C# project")
+            );
+        }
+
+        [TestCase(EventModifiers.Control)]
+        [TestCase(EventModifiers.Command)]
+        public void HandleKeyboardShortcut_FirstBuild_ResumesOnceAfterConfirmation(
+            EventModifiers modifier
+        )
+        {
+            using var mod = CreateGameplayMod();
+            new ContentEditorCodeProject(mod).Create();
+            workspace.RenderProject(mod, assets);
+            int builds = 0;
+            view.BuildRequested += () => builds++;
+            var key = new Event
+            {
+                type = EventType.KeyDown,
+                keyCode = KeyCode.B,
+                modifiers = modifier,
+            };
+
+            Assert.IsTrue(view.HandleKeyboardShortcut(key));
+            Assert.AreEqual(0, builds);
+            Click(view.GetComponentInChildren<ActionDialogView>(), "Confirm");
+            Assert.AreEqual(1, builds);
         }
 
         [TestCase(false)]
@@ -2755,6 +2888,46 @@ namespace Rebellion.Tests.ContentEditor.UI
                 RenderTexture.active = previous;
                 UnityEngine.Object.DestroyImmediate(texture);
             }
+        }
+
+        /// <summary>
+        /// Creates a working gameplay mod in the fixture's temporary directory.
+        /// </summary>
+        /// <returns>The editable project.</returns>
+        private ContentPackEditorProject CreateGameplayMod() =>
+            ContentPackEditorStorage.CreateInFolder(
+                TestContent.Pack.ContentRootPath,
+                TestContent.Pack.Definition.ID,
+                Path.Combine(folder, "raid"),
+                "raid",
+                "Raid",
+                "1.0.0",
+                asMod: true
+            );
+
+        /// <summary>
+        /// Finds a heading even when its menu is unavailable for the current project.
+        /// </summary>
+        /// <param name="name">The heading to locate.</param>
+        /// <returns>The menu bar button.</returns>
+        private Button MenuHeading(string name) =>
+            view.GetComponentsInChildren<Button>(true)
+                .Single(b => b.name == name && b.transform.parent.name == "MenuBar");
+
+        /// <summary>
+        /// Opens an officer defined inside the fixture's first event.
+        /// </summary>
+        private void SelectEventOfficer()
+        {
+            ContentPackEditorCatalog events = project
+                .GetCatalogs()
+                .First(catalog => catalog.CanAddEvent);
+            XElement action = XElement.Parse(
+                "<AddOfficer><Officer><TypeID>TEST_AGENT</TypeID><InstanceID>AGENT</InstanceID><RosterOrder>31</RosterOrder><DisplayName>Field agent</DisplayName><OwnerInstanceID>FNALL1</OwnerInstanceID></Officer></AddOfficer>"
+            );
+            events.Records.First().Element.Element("Actions").Add(action);
+            view.RenderProject(project, assets);
+            SelectRecord(new ContentPackEditorRecord(events, action.Element("Officer")));
         }
     }
 }

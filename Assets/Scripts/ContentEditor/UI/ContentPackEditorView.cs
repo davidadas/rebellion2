@@ -81,6 +81,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     private CanvasGroup projectInteraction;
     private bool editingProject;
     private bool advancedEditing;
+    private bool codeNoticeAcknowledged;
     private bool packageOperationActive;
 
     [SerializeField]
@@ -112,6 +113,9 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
 
     [SerializeField]
     private Button viewButton;
+
+    [SerializeField]
+    private Button codeButton;
 
     [SerializeField]
     private Button testButton;
@@ -387,6 +391,13 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     internal event Action<bool> EditingModeChanged;
     public event Action<float, float> LayoutChanged;
     public event Action<ContentEditorPlayOptions> PlayRequested;
+
+    internal event Action BuildRequested;
+    internal event Action CodeNoticeAcknowledged;
+    internal event Action CreateCodeRequested;
+    internal event Action CleanCodeRequested;
+    internal event Action<string, bool> OpenCodeRequested;
+
     public event Action<ContentPackEditorMediaType, string, Vector2Int?> PreviewRequested;
     public event Action PreviewCancelled;
     internal event Action<ContentPackEditorRecord> DuplicateRequested;
@@ -570,9 +581,10 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             || newPackButton == null
             || openPackButton == null
             || viewButton == null
+            || codeButton == null
             || testButton == null
             || menuHeadings == null
-            || menuHeadings.Length != 4
+            || menuHeadings.Length != 5
             || menuHeadings.Any(heading => heading == null)
             || appearance == null
             || searchInput == null
@@ -643,7 +655,9 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         thunderstoreConnectionButton.onClick.AddListener(RequestThunderstoreConnection);
         editButton.onClick.AddListener(ShowEditMenu);
         viewButton.onClick.AddListener(ShowViewMenu);
+        codeButton.onClick.AddListener(() => UseCode(ShowCodeMenu));
         testButton.onClick.AddListener(ShowTestMenu);
+        RefreshCodeMenu();
         foreach (MenuBarHeadingView heading in menuHeadings)
             heading.Hovered += HoverMenu;
         newPackButton.onClick.AddListener(ShowNewProjectMenu);
@@ -883,6 +897,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             || menuAnchor != fileButton
                 && menuAnchor != editButton
                 && menuAnchor != viewButton
+                && menuAnchor != codeButton
                 && menuAnchor != testButton
         )
             return;
@@ -892,6 +907,8 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             ShowEditMenu();
         else if (button == viewButton)
             ShowViewMenu();
+        else if (button == codeButton)
+            ShowCodeMenu();
         else if (button == testButton)
             ShowTestMenu();
     }
@@ -1048,6 +1065,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         selectedPage = null;
         textRedoTarget = null;
         project = value;
+        RefreshCodeMenu();
         editingMode.gameObject.SetActive(value.Mod?.ClientOnly != true);
         interfaceThumbnailRevision = value.EditRevision;
         assets = contentAssets;
@@ -1083,7 +1101,8 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                     .SelectMany(catalog =>
                         catalog.Records.Concat(catalog.Records.SelectMany(record => record.Planets))
                     )
-                    .FirstOrDefault(record => record.Key == selectedKey);
+                    .FirstOrDefault(record => record.Key == selectedKey)
+                    ?? navigation.Find(selectedKey)?.Record;
         selected ??= catalogs
             .FirstOrDefault(catalog =>
                 catalog.Name == (value.Mod?.ClientOnly == true ? "Mod settings" : "Officers")
@@ -1147,6 +1166,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// </summary>
     public void RefreshProjectState()
     {
+        RefreshCodeMenu();
         if (project != null)
             projectLabel.text =
                 project.DisplayName
@@ -1824,6 +1844,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         projectLabel.gameObject.SetActive(false);
         publishButton.gameObject.SetActive(false);
         testButton.interactable = false;
+        RefreshCodeMenu();
         projects.SetCurrentProject(null);
         editButton.interactable = false;
         publishButton.interactable = false;
@@ -2157,6 +2178,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <param name="settings">The saved application preferences.</param>
     public void ApplySettings(ContentEditorSettings settings)
     {
+        codeNoticeAcknowledged = settings.CodeNoticeAcknowledged;
         SetColorMode(settings.ColorMode);
         SetEditingMode(settings.AdvancedEditing);
         workbenchLayout.SetZoom(settings.Zoom);
@@ -2244,6 +2266,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         editingMode.gameObject.SetActive(authoring && project?.Mod?.ClientOnly != true);
         editButton.interactable = authoring;
         testButton.interactable = authoring;
+        RefreshCodeMenu();
         foreach (
             (Button button, bool selected) in new[]
             {
@@ -2462,13 +2485,18 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// </summary>
     /// <param name="confirmed">Persists the user's acknowledgement.</param>
     public void ShowAlphaNotice(Action confirmed) =>
-        confirmation.Show(
+        ShowCompatibilityNotice(
             "This editor is in alpha.\n\nProjects may require updates between releases.",
-            "Confirm",
-            confirmed,
-            allowCancel: false,
-            title: "WARNING"
+            confirmed
         );
+
+    /// <summary>
+    /// Requires explicit confirmation before continuing past a compatibility warning.
+    /// </summary>
+    /// <param name="message">The warning to display.</param>
+    /// <param name="confirmed">The operation to resume on confirmation.</param>
+    private void ShowCompatibilityNotice(string message, Action confirmed) =>
+        confirmation.Show(message, "Confirm", confirmed, allowCancel: false, title: "WARNING");
 
     /// <summary>
     /// Displays successful validation or export with reviewable, non-blocking warnings.
@@ -2648,6 +2676,10 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             KeyCode.Z when key.shift => () => RedoRequested?.Invoke(),
             KeyCode.Z => () => UndoRequested?.Invoke(),
             KeyCode.Y => () => RedoRequested?.Invoke(),
+            KeyCode.B
+                when codeButton.gameObject.activeSelf
+                    && new ContentEditorCodeProject(project).Exists => () =>
+                UseCode(() => BuildRequested?.Invoke()),
             KeyCode.S => () => SaveRequested?.Invoke(),
             KeyCode.V when key.shift && project != null => () => ValidateRequested?.Invoke(),
             KeyCode.O => RequestOpenPack,
@@ -2729,6 +2761,139 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                     .ToArray()
             )
         );
+    }
+
+    /// <summary>
+    /// Shows the code menu only for an editable gameplay mod.
+    /// </summary>
+    private void RefreshCodeMenu()
+    {
+        bool visible =
+            editingProject
+            && testButton.interactable
+            && ContentEditorCodeProject.Available(project);
+        var rect = (RectTransform)testButton.transform;
+        var anchor = (RectTransform)codeButton.transform;
+        rect.anchoredPosition =
+            anchor.anchoredPosition
+            + (
+                visible
+                    ? anchor.anchoredPosition
+                        - ((RectTransform)viewButton.transform).anchoredPosition
+                    : Vector2.zero
+            );
+        codeButton.gameObject.SetActive(visible);
+    }
+
+    /// <summary>
+    /// Warns on the first intentional use of C# tools, leaving menu hover navigation uninterrupted.
+    /// </summary>
+    /// <param name="action">The menu or command the author requested.</param>
+    private void UseCode(Action action)
+    {
+        if (codeNoticeAcknowledged)
+        {
+            action();
+            return;
+        }
+
+        menu.Reset();
+        ShowCompatibilityNotice(
+            "C# modding is experimental. The modding API and underlying game code are likely to change between releases."
+                + "\n\nKeep a copy of your source code. Future updates may require you to modify and rebuild your mod.",
+            () =>
+            {
+                codeNoticeAcknowledged = true;
+                CodeNoticeAcknowledged?.Invoke();
+                action();
+            }
+        );
+    }
+
+    /// <summary>
+    /// Offers creation first, then editing and compilation in the shared menu strip.
+    /// </summary>
+    private void ShowCodeMenu()
+    {
+        if (!ContentEditorCodeProject.Available(project))
+            return;
+        var code = new ContentEditorCodeProject(project);
+        if (!code.Exists)
+        {
+            ShowMenu(
+                codeButton,
+                new ContentEditorMenuCommand(
+                    "Create C# project\u2026",
+                    () =>
+                        confirmation.Show(
+                            "Create a C# project in this mod's Source folder? Test and export will build it automatically using the .NET SDK.",
+                            "Create and open",
+                            () => CreateCodeRequested?.Invoke(),
+                            title: "Create C# project"
+                        )
+                )
+            );
+            return;
+        }
+        var apps = ContentEditorIde.Installed();
+        string selected = ContentEditorIde.Preferred(apps);
+        ShowMenu(
+            codeButton,
+            new ContentEditorMenuCommand(
+                "Open in " + selected,
+                () => OpenCodeRequested?.Invoke(null, false)
+            ),
+            new ContentEditorMenuCommand(
+                "Open with",
+                children: apps.Keys.Select(name => new ContentEditorMenuCommand(
+                        name,
+                        () => OpenCodeRequested?.Invoke(name, false),
+                        isChecked: name == selected
+                    ))
+                    .ToArray()
+            ),
+            new ContentEditorMenuCommand(
+                "Open source folder",
+                () => OpenCodeRequested?.Invoke(null, true)
+            ),
+            new ContentEditorMenuCommand(
+                "Build",
+                () => BuildRequested?.Invoke(),
+                shortcut: ShortcutModifier + "+B"
+            ),
+            new ContentEditorMenuCommand(
+                "Clean",
+                () => CleanCodeRequested?.Invoke(),
+                enabled: System.IO.File.Exists(code.Output)
+            )
+        );
+    }
+
+    /// <summary>
+    /// Offers the SDK download only when a code build needs it.
+    /// </summary>
+    internal void ShowMissingSdk() =>
+        confirmation.Show(
+            "Install the .NET SDK to build C# mods. Restart the editor after installation.",
+            "Download SDK",
+            () => Application.OpenURL("https://dotnet.microsoft.com/download"),
+            title: ".NET SDK required"
+        );
+
+    /// <summary>
+    /// Displays compiler messages in the same navigable list used for content errors.
+    /// </summary>
+    /// <param name="issues">The distinct build errors.</param>
+    /// <param name="open">Opens a diagnostic in the selected code editor.</param>
+    internal void RenderBuildErrors(
+        IReadOnlyList<ContentEditorValidationIssue> issues,
+        Action<ContentEditorValidationIssue> open
+    )
+    {
+        RenderStatus(issues.Count == 1 ? "1 build error." : $"{issues.Count} build errors.", true);
+        validationList.Show(issues, open);
+        validationToggleButton.gameObject.SetActive(true);
+        SetValidationIssuesExpanded(true);
     }
 
     /// <summary>
@@ -3436,7 +3601,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// </summary>
     private void UpdateRecordActions()
     {
-        bool recordPage = selectedPage?.MissionID == null;
+        bool recordPage = selectedPage?.MissionID == null && selectedRecord?.IsEventOfficer != true;
         duplicateButton.gameObject.SetActive(recordPage);
         deleteButton.gameObject.SetActive(recordPage);
         duplicateButton.interactable =
@@ -4516,7 +4681,12 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             command is ContentEditorMenuCommand action
             && (action.IsApplicationCommand || TryUseProjects())
         )
-            action.Execute();
+        {
+            if (menuAnchor == codeButton)
+                UseCode(action.Execute);
+            else
+                action.Execute();
+        }
     }
 
     /// <summary>

@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using NUnit.Framework;
 using Rebellion.Game;
 using Rebellion.Multiplayer;
@@ -116,6 +117,52 @@ namespace Rebellion.Tests.Multiplayer
             lobby.SelectSave(CreateSummary(), "Saved campaign");
             lobby.ConfirmContent(revision);
             Assert.That(lobby.State.guestContentReady, Is.False);
+        }
+
+        [Test]
+        public void SelectSavedGame_UnloadedGameplayDll_PreservesReadyRoom()
+        {
+            string root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+            try
+            {
+                var pack = TestPackFixture.Install(Path.Combine(root, "Content"));
+                var lobby = new MultiplayerLobby("Game", "Host", pack.CreateDefaultGameSummary());
+                var identity = new GameplayContentIdentity();
+                string current = identity.GetFor(pack);
+                lobby.Join("Guest");
+                long revision = lobby.State.settingsRevision;
+                lobby.ConfirmContent(revision);
+                lobby.SetReady(MultiplayerRole.Host, true, revision);
+                lobby.SetReady(MultiplayerRole.Guest, true, revision);
+                var candidate = TestPackFixture.WithCodeMod(pack);
+                GameSummary summary = candidate.CreateDefaultGameSummary();
+                var game = new GameRoot
+                {
+                    Summary = summary,
+                    Metadata = new GameMetadata
+                    {
+                        PackID = summary.PackID,
+                        PackVersion = summary.PackVersion,
+                        ScenarioID = summary.ScenarioID,
+                        ModIDs = summary.ModIDs,
+                        ModVersions = summary.ModVersions,
+                        ModCodeHashes = summary.ModCodeHashes,
+                    },
+                };
+
+                var error = Assert.Throws<InvalidOperationException>(() =>
+                    lobby.SelectSavedGame(game, candidate, identity, "Rejected", "host", "guest")
+                );
+                Assert.That(error.Message, Does.Contain("Restart with the selected code mods"));
+                Assert.That(lobby.State.settingsRevision, Is.EqualTo(revision));
+                Assert.That(lobby.State.hasSavedGame, Is.False);
+                Assert.That(lobby.State.CanLaunch, Is.True);
+                Assert.That(identity.GetFor(pack), Is.EqualTo(current));
+            }
+            finally
+            {
+                Directory.Delete(root, true);
+            }
         }
 
         [Test]

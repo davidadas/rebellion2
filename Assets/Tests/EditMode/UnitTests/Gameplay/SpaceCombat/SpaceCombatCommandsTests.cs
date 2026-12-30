@@ -500,9 +500,13 @@ namespace Rebellion.Tests.Gameplay
 
             SpaceCombatCommands manager = MakeSpaceCombat(game);
 
-            TryResolveCombat(manager, empireFleet, allianceFleet, out _);
+            TryResolveCombat(manager, empireFleet, allianceFleet, out List<GameResult> results);
 
             Assert.AreEqual(12, inTransitFighter.CurrentSquadronSize);
+            Assert.IsFalse(
+                GetCombatResult(results)
+                    .AttackingUnits.Any(unit => unit.Unit.InstanceID == inTransitFighter.InstanceID)
+            );
         }
 
         [Test]
@@ -848,6 +852,59 @@ namespace Rebellion.Tests.Gameplay
                     .AttackingUnits.Concat(combatResult.DefendingUnits)
                     .Single(unit => unit.Unit.InstanceID == instanceId);
                 Assert.IsTrue(snapshot.Destroyed);
+            }
+        }
+
+        [Test]
+        public void Resolve_CarrierDestroyedBeforeArrival_RedirectsIncomingTroopsToSurvivor()
+        {
+            GameRoot game = CreateAutomaticCombatGame();
+            game.Random = new SequenceRNG();
+            (Planet planet, _) = CreatePlanet(game, "planet", owner: "alliance");
+            Fleet attackers = CreateFleet(game, "attackers", "empire", planet, 1, 1000, 100, 0);
+            Fleet defenders = CreateFleet(game, "defenders", "alliance", planet, 2, 1, 1, 0);
+            CapitalShip carrier = defenders.GetChildren<CapitalShip>()[0];
+            CapitalShip survivor = defenders.GetChildren<CapitalShip>()[1];
+            carrier.RegimentCapacity = survivor.RegimentCapacity = 1;
+            carrier.WeaponRecharge = 2;
+            survivor.MaxHullStrength = survivor.CurrentHullStrength = 1000000;
+            survivor.SetPrimaryWeapon(HardpointWeaponType.Turbolaser, new[] { 1000, 0, 0, 0, 100 });
+            Regiment regiment = EntityFactory.CreateRegiment("regiment", "alliance");
+            SpecialForces team = new SpecialForces
+            {
+                InstanceID = "team",
+                OwnerInstanceID = "alliance",
+            };
+            IManufacturable[] incoming = { regiment, team };
+            foreach (IManufacturable unit in incoming)
+            {
+                unit.ManufacturingStatus = ManufacturingStatus.Complete;
+                unit.Movement = TestMovement.Create(transitTicks: 5, ticksElapsed: 1);
+                game.AttachNode(unit, carrier);
+            }
+
+            TryResolveCombat(
+                MakeSpaceCombat(game),
+                attackers,
+                defenders,
+                out List<GameResult> results
+            );
+            PublishMovementReactions(game, results);
+
+            Assert.IsTrue(
+                results.OfType<GameObjectDestroyedResult>().Any(e => e.DestroyedObject == carrier)
+            );
+            SpaceCombatResult battle = GetCombatResult(results);
+            foreach (IManufacturable unit in incoming)
+            {
+                Assert.IsFalse(
+                    results.OfType<GameObjectDestroyedResult>().Any(e => e.DestroyedObject == unit)
+                );
+                Assert.IsFalse(
+                    battle.DefendingUnits.Any(entry => entry.Unit.InstanceID == unit.InstanceID)
+                );
+                Assert.AreSame(survivor, unit.GetParent());
+                Assert.IsNotNull(unit.Movement);
             }
         }
 
@@ -4085,11 +4142,88 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsFalse(HasHostileFleets(combatPlanet));
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Resolve_LastShipDestroyed_OnlySurvivorsFaceCapture(bool fatal)
+        {
+            GameConfig config = TestConfig.Create();
+            config.ProbabilityTables.Mission.Foil = new() { { -1000, 100 } };
+            config.ProbabilityTables.Mission.Evasion = new() { { -1000, 0 } };
+            config.DuelResolution.MinimumInjuryChance = 100;
+            config.Assassination.KillProbability = fatal ? 100 : 0;
+            GameRoot game = TestGame.Create(config);
+            game.Random = new SequenceRNG();
+            game.GetFactions().Add(new Faction { InstanceID = "empire" });
+            game.GetFactions().Add(new Faction { InstanceID = "alliance" });
+            PlanetSector sector = new() { InstanceID = "sector" };
+            Planet planet = new() { InstanceID = "battle" };
+            Planet fallback = new()
+            {
+                InstanceID = "fallback",
+                OwnerInstanceID = "alliance",
+                IsColonized = true,
+                PositionX = 100,
+            };
+            game.AttachNode(sector, game.Galaxy);
+            game.AttachNode(planet, sector);
+            game.AttachNode(fallback, sector);
+            Fleet alliance = CreateFleet(
+                game,
+                "alliance-fleet",
+                "alliance",
+                planet,
+                1,
+                1,
+                0,
+                shieldRechargeRate: 0
+            );
+            CapitalShip allianceShip = alliance.GetChildren<CapitalShip>().Single();
+            allianceShip.Hyperdrive = 0;
+            Officer officer = new() { InstanceID = "officer", OwnerInstanceID = "alliance" };
+            game.AttachNode(officer, allianceShip);
+            Fleet empire = CreateFleet(game, "empire-fleet", "empire", planet, 1, 1000, 100);
+
+            TryResolveCombat(MakeSpaceCombat(game), empire, alliance, out List<GameResult> results);
+            Assert.IsTrue(
+                results
+                    .OfType<SpaceCombatResult>()
+                    .SelectMany(result => result.Events)
+                    .OfType<GameObjectDestroyedResult>()
+                    .Any(result => result.DestroyedObject == allianceShip)
+            );
+            List<GameResult> settled = PublishMovementReactions(game, results);
+
+            Assert.AreEqual(fatal, officer.IsKilled);
+            Assert.AreEqual(!fatal, officer.IsCaptured);
+            Assert.IsNull(officer.Movement);
+            Assert.AreEqual(fatal ? 1 : 2, settled.OfType<OfficerInjuredResult>().Count());
+            if (fatal)
+            {
+                Assert.IsEmpty(settled.OfType<OfficerCaptureStateResult>());
+                Assert.AreSame(
+                    officer,
+                    settled.OfType<OfficerKilledResult>().Single().TargetOfficer
+                );
+                return;
+            }
+
+            var capture = settled.OfType<OfficerCaptureStateResult>().Single();
+            Assert.AreSame(officer, capture.TargetOfficer);
+            Assert.AreSame(planet, capture.Context);
+            Assert.IsFalse(
+                settled
+                    .OfType<GameObjectEnrouteResult>()
+                    .Any(result => result.GameObject == officer)
+            );
+        }
+
         [Test]
         public void Resolve_ShipDestroyedWithSurvivingShip_OfficerMovedToSurvivingShip()
         {
             GameRoot game = TestGame.Create(TestConfig.Create());
+            game.Config.ProbabilityTables.Mission.Foil = new() { { -1000, 0 } };
             game.Random = new SequenceRNG();
+            game.Config.Assassination.KillProbability = 0;
             game.GetFactions().Add(new Faction { InstanceID = "empire" });
             game.GetFactions().Add(new Faction { InstanceID = "alliance" });
 
@@ -4164,6 +4298,8 @@ namespace Rebellion.Tests.Gameplay
         public void Resolve_LastShipDestroyed_OfficerEvacuatedToNearestFriendlyPlanet()
         {
             GameRoot game = TestGame.Create(TestConfig.Create());
+            game.Config.ProbabilityTables.Mission.Foil = new() { { -1000, 0 } };
+            game.Config.Assassination.KillProbability = 0;
             game.GetFactions().Add(new Faction { InstanceID = "empire" });
             game.GetFactions().Add(new Faction { InstanceID = "alliance" });
 
@@ -4229,6 +4365,7 @@ namespace Rebellion.Tests.Gameplay
         public void Resolve_LastShipDestroyedWithInactiveOfficer_EvacuatesWithoutActivating()
         {
             GameRoot game = TestGame.Create(TestConfig.Create());
+            game.Config.ProbabilityTables.Mission.Foil = new() { { -1000, 0 } };
             game.GetFactions().Add(new Faction { InstanceID = "empire" });
             game.GetFactions().Add(new Faction { InstanceID = "alliance" });
 
@@ -5104,6 +5241,71 @@ namespace Rebellion.Tests.Gameplay
                 combat
                     .ShipDamage.Single(damage => damage.Ship.OwnerInstanceID == "FNALL1")
                     .HullAfter
+            );
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void CompleteTacticalCombat_DestroyedShipOfficer_OnlySurvivorsFaceCapture(bool fatal)
+        {
+            (GameRoot game, SpaceCombatCommands commands, CapitalShip attacker) =
+                CreateTacticalEncounter();
+            game.Random = new SequenceRNG();
+            game.Config.ProbabilityTables.Mission.Foil = new() { { -1000, 100 } };
+            game.Config.ProbabilityTables.Mission.Evasion = new() { { -1000, 0 } };
+            game.Config.DuelResolution.MinimumInjuryChance = 100;
+            game.Config.Assassination.KillProbability = fatal ? 100 : 0;
+            (Planet recoveryPlanet, _) = CreatePlanet(
+                game,
+                "tactical-alliance-recovery",
+                owner: "FNALL1"
+            );
+            recoveryPlanet.PositionX = 100;
+            CapitalShip enemy = attacker
+                .GetParentOfType<Planet>()
+                .GetChildren<Fleet>()
+                .Single(fleet => fleet.OwnerInstanceID == "FNALL1")
+                .GetChildren<CapitalShip>()
+                .Single();
+            Officer officer = new() { InstanceID = "enemy-officer", OwnerInstanceID = "FNALL1" };
+            game.AttachNode(officer, enemy);
+            TacticalCombatSession battle = commands.BeginTacticalCombat();
+            battle.SetTarget(
+                battle.Groups.Single(group => group.Side == battle.PlayerSide),
+                battle.Units.Single(unit => unit.Side != battle.PlayerSide)
+            );
+            for (int frame = 0; frame < 12000 && !battle.IsComplete; frame++)
+                battle.Advance(50);
+            Assert.IsTrue(battle.IsComplete);
+            Assert.AreEqual(0, officer.InjuryPoints);
+            Assert.IsFalse(officer.IsKilled);
+            Assert.IsFalse(officer.IsCaptured);
+            Assert.AreSame(enemy, officer.GetParent());
+
+            List<GameResult> results = commands.CompleteTacticalCombat(battle);
+            List<GameResult> settled = PublishMovementReactions(game, results);
+
+            Assert.AreEqual(fatal, officer.IsKilled);
+            Assert.AreEqual(!fatal, officer.IsCaptured);
+            Assert.IsNull(officer.Movement);
+            Assert.AreEqual(fatal ? 1 : 2, settled.OfType<OfficerInjuredResult>().Count());
+            if (fatal)
+            {
+                Assert.IsEmpty(settled.OfType<OfficerCaptureStateResult>());
+                Assert.AreSame(
+                    officer,
+                    settled.OfType<OfficerKilledResult>().Single().TargetOfficer
+                );
+                return;
+            }
+
+            var capture = settled.OfType<OfficerCaptureStateResult>().Single();
+            Assert.AreSame(officer, capture.TargetOfficer);
+            Assert.AreSame(attacker.GetParentOfType<Planet>(), capture.Context);
+            Assert.IsFalse(
+                settled
+                    .OfType<GameObjectEnrouteResult>()
+                    .Any(result => result.GameObject == officer)
             );
         }
 
@@ -6039,6 +6241,32 @@ namespace Rebellion.Tests.Gameplay
             );
         }
 
+        [Test]
+        public void CompleteTacticalCombat_FinalComponentRepair_ClearsScheduleAndEmitsRepairResult()
+        {
+            (_, SpaceCombatCommands commands, CapitalShip attacker) = CreateTacticalEncounter();
+            TacticalTestData.DamageComponents(attacker, TacticalShipSystem.Weapons, 0);
+            attacker.Components.GetDrive(0).CurrentHealth = 0;
+            attacker.ScheduleRepair(0, 30);
+            attacker.DamageControl = 0;
+            attacker.ClearPrimaryWeaponDamage();
+            TacticalCombatSession battle = commands.BeginTacticalCombat();
+            CombatUnit repaired = battle.GetUnit(attacker.InstanceID);
+            TacticalCombatDamage.ApplyComponentEvent(repaired, TacticalShipSystem.Hyperdrive, true);
+            battle.Units.Single(unit => unit.Side != battle.PlayerSide).Status =
+                CombatUnitStatus.Destroyed;
+            for (int frame = 0; frame < 6000 && !battle.IsComplete; frame++)
+                battle.Advance(50);
+
+            List<GameResult> results = commands.CompleteTacticalCombat(battle);
+
+            Assert.IsNull(attacker.Components.GetDrive(0).CurrentHealth);
+            Assert.AreEqual(0, attacker.NextRepairTick);
+            Assert.IsTrue(
+                results.OfType<CapitalShipRepairedResult>().Any(repair => repair.Ship == attacker)
+            );
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void CompleteTacticalCombat_UnrecoveredSurvivorAtEnemyPlanet_UsesFriendlyFallback(
@@ -6248,6 +6476,87 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(1000001, battle.GetUnit(first.InstanceID).Index);
             Assert.AreEqual(1000002, battle.GetUnit(second.InstanceID).Index);
             Assert.AreEqual(1000003, battle.GetUnit(fighter.InstanceID).Index);
+            Assert.AreEqual(0, battle.GetUnit(first.InstanceID).PayloadCount);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void BeginTacticalCombat_AssignedOfficer_IncreasesTargetPriorityOnlyAfterArrival(
+            bool traveling
+        )
+        {
+            (GameRoot game, SpaceCombatCommands commands, CapitalShip ship) =
+                CreateTacticalEncounter();
+            CapitalShip empty = (CapitalShip)ship.CreateCopy();
+            empty.InstanceID = "empty";
+            game.AttachNode(empty, ship.GetParent());
+            Officer officer = EntityFactory.CreateOfficer("officer", ship.OwnerInstanceID);
+            if (traveling)
+                officer.Movement = TestMovement.Create(transitTicks: 5, ticksElapsed: 1);
+            game.AttachNode(officer, ship);
+
+            TacticalCombatSession battle = commands.BeginTacticalCombat();
+            CombatSide enemy =
+                battle.GetUnit(ship.InstanceID).Side == CombatSide.Attacker
+                    ? CombatSide.Defender
+                    : CombatSide.Attacker;
+            battle.Targeting.PrepareCandidates(battle.GetSide(enemy));
+            var targets = battle.Targeting.GetCapitalCandidates(enemy);
+            float assignedScore = targets.Single(t => t.Unit.InstanceID == ship.InstanceID).Score;
+            float emptyScore = targets.Single(t => t.Unit.InstanceID == empty.InstanceID).Score;
+
+            if (traveling)
+                Assert.AreEqual(emptyScore, assignedScore);
+            else
+                Assert.Less(assignedScore, emptyScore);
+        }
+
+        [TestCase(ManufacturingStatus.Building, false, 0)]
+        [TestCase(ManufacturingStatus.Delivering, true, 0)]
+        [TestCase(ManufacturingStatus.Complete, true, 0)]
+        [TestCase(ManufacturingStatus.Complete, false, 2)]
+        public void BeginTacticalCombat_AssignedTroops_RegistersOnlyEmbarkedPersonnel(
+            ManufacturingStatus status,
+            bool traveling,
+            int expectedCount
+        )
+        {
+            (GameRoot game, SpaceCombatCommands commands, CapitalShip ship) =
+                CreateTacticalEncounter();
+            ship.RegimentCapacity = 1;
+            IManufacturable[] troops =
+            {
+                EntityFactory.CreateRegiment("regiment", ship.OwnerInstanceID),
+                new SpecialForces { InstanceID = "team", OwnerInstanceID = ship.OwnerInstanceID },
+            };
+            foreach (IManufacturable unit in troops)
+            {
+                unit.ManufacturingStatus = status;
+                if (traveling)
+                    unit.Movement = TestMovement.Create(transitTicks: 5, ticksElapsed: 1);
+                game.AttachNode(unit, ship);
+            }
+            Planet planet = ship.GetParentOfType<Planet>();
+            Fleet nextFleet = CreateFleet(
+                game,
+                "next-fleet",
+                ship.OwnerInstanceID,
+                planet,
+                1,
+                1000,
+                0
+            );
+            CapitalShip next = nextFleet.GetChildren<CapitalShip>().Single();
+            next.TypeID = ship.TypeID;
+
+            TacticalCombatSession battle = commands.BeginTacticalCombat();
+
+            CombatUnit carrier = battle.GetUnit(ship.InstanceID);
+            Assert.AreEqual(
+                carrier.Index + 1 + expectedCount,
+                battle.GetUnit(next.InstanceID).Index
+            );
+            Assert.AreEqual(expectedCount, carrier.PayloadCount);
         }
 
         [Test]
@@ -6272,6 +6581,7 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.AreEqual(2, battle.Units.Single(unit => unit.Side != battle.PlayerSide).Index);
             Assert.AreEqual(1000002, battle.GetUnit(next.InstanceID).Index);
+            Assert.AreEqual(1, battle.GetUnit(attacker.InstanceID).PayloadCount);
         }
 
         [TestCase(false, 1000004, 1000005)]
@@ -6472,6 +6782,13 @@ namespace Rebellion.Tests.Gameplay
                 SpaceCombatAftermath
                     .CaptureLostMilitaryValues(result.Events, "empire", null)
                     .FirstSide
+            );
+            CollectionAssert.AreEqual(
+                new[] { "loss-ledger-regiment-0" },
+                result
+                    .AttackingUnits.Concat(result.DefendingUnits)
+                    .Where(entry => entry.Unit is Regiment)
+                    .Select(entry => entry.Unit.InstanceID)
             );
         }
 
@@ -7854,6 +8171,7 @@ namespace Rebellion.Tests.Gameplay
                 Fleet fleet = CreateFleet(game, "local-fleet", defender, combat, 1, 600, 0);
                 localShip = fleet.GetChildren<CapitalShip>().Single();
                 localShip.TypeID = "ALCS008";
+                localShip.SublightSpeed = 4;
                 localShip.StarfighterCapacity = localBays.Value;
             }
             SpaceCombatCommands manager = CreateTacticalCommands(game, (uint)seed);
