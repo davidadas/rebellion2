@@ -194,11 +194,11 @@ namespace Rebellion.Tests.ContentEditor.EventScript
             Choose("Unit arrives");
             Click("EventInspectorBack");
             Choose("Gameplay triggers", "Add");
-            Choose("Unit is created");
+            Choose("Unit enters production");
             Click("EventInspectorBack");
 
             CollectionAssert.IsSubsetOf(
-                new[] { "Unit arrives", "Unit is created" },
+                new[] { "Unit arrives", "Unit enters production" },
                 Editor.GetComponentsInChildren<SortableRowView>().Select(row => row.Title.text)
             );
         }
