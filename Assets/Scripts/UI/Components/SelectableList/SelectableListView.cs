@@ -21,7 +21,8 @@ public sealed class SelectableListView<TRowView, TRowData>
     private readonly bool viewportOnly;
     private IReadOnlyList<TRowData> viewportRows;
     private Action<TRowView, TRowData, int> viewportRenderRow;
-    private int viewportRowPitch;
+    private ListRowLayout _viewportLayout;
+    private TRowView _pinnedHeader;
     private int firstRowIndex;
     private int renderedRowCount;
     private int renderedWidth;
@@ -85,7 +86,63 @@ public sealed class SelectableListView<TRowView, TRowData>
         Func<TRowData, int, bool> isSelected = null
     )
     {
-        IReadOnlyList<TRowData> safeRows = rows ?? Array.Empty<TRowData>();
+        Render(
+            rows ?? Array.Empty<TRowData>(),
+            new ListRowLayout(contentHeight, rowPitch),
+            scrollStep,
+            resetScroll,
+            renderRow,
+            isSelected
+        );
+    }
+
+    /// <summary>
+    /// Renders rows with individual heights, retaining the top visible item across reflow.
+    /// </summary>
+    /// <param name="rows">The projected rows.</param>
+    /// <param name="scrollStep">The distance moved by one scroll action.</param>
+    /// <param name="resetScroll">Whether to return to the top.</param>
+    /// <param name="rowHeight">Measures the vertical space for one row.</param>
+    /// <param name="renderRow">Applies one projected row to one row view.</param>
+    /// <param name="isSelected">Determines which row should be revealed for navigation.</param>
+    /// <param name="isHeader">Identifies section headers to pin while scrolling a virtualized list.</param>
+    public void Render(
+        IReadOnlyList<TRowData> rows,
+        int scrollStep,
+        bool resetScroll,
+        Func<TRowData, int> rowHeight,
+        Action<TRowView, TRowData, int> renderRow,
+        Func<TRowData, int, bool> isSelected = null,
+        Func<TRowData, bool> isHeader = null
+    )
+    {
+        rows ??= Array.Empty<TRowData>();
+        ListRowLayout geometry = new(
+            rows.Count,
+            index => rowHeight(rows[index]),
+            viewportOnly && isHeader != null ? index => isHeader(rows[index]) : null
+        );
+        Render(rows, geometry, scrollStep, resetScroll, renderRow, isSelected);
+    }
+
+    /// <summary>
+    /// Uses the same geometry for pooling, focus, and scroll position.
+    /// </summary>
+    /// <param name="safeRows">The projected rows.</param>
+    /// <param name="geometry">Positions and heights in content coordinates.</param>
+    /// <param name="scrollStep">The wheel increment.</param>
+    /// <param name="resetScroll">Whether to return to the top.</param>
+    /// <param name="renderRow">Applies the data to a row view.</param>
+    /// <param name="isSelected">Identifies the row to reveal, when requested.</param>
+    private void Render(
+        IReadOnlyList<TRowData> safeRows,
+        ListRowLayout geometry,
+        int scrollStep,
+        bool resetScroll,
+        Action<TRowView, TRowData, int> renderRow,
+        Func<TRowData, int, bool> isSelected
+    )
+    {
         if (viewportOnly)
         {
             TRowView focused = list.GetFocusedRow();
@@ -95,32 +152,79 @@ public sealed class SelectableListView<TRowView, TRowData>
                 list.RemoveFocusedRow(focused);
                 focused = null;
             }
+            float? anchor =
+                resetScroll || isSelected != null ? null : ReflowOffset(safeRows, geometry);
             StopRenderingViewport();
             list.SetContentLayout(
-                contentHeight,
+                geometry.ContentHeight,
                 scrollStep,
                 resetScroll,
                 preserveScrollOffset: isSelected == null
             );
             int selectedIndex = FindSelectedIndex(safeRows, isSelected);
             if (selectedIndex >= 0)
-                scrollArea.RevealContentRect(selectedIndex * rowPitch, rowPitch);
+                RevealRow(geometry, selectedIndex);
+            else if (anchor.HasValue)
+                scrollArea.RevealContentRect(anchor.Value, scrollArea.ViewportHeight);
             viewportRows = safeRows;
             viewportRenderRow = renderRow;
-            viewportRowPitch = rowPitch;
+            _viewportLayout = geometry;
             firstRowIndex = -1;
             scrollArea.ViewportChanged += RefreshViewport;
             RefreshViewport(focused, focusedIndex);
             FocusRow(selectedIndex);
             return;
         }
-        list.Render(safeRows, contentHeight, scrollStep, resetScroll, rowPitch, renderRow);
+        list.SetContentLayout(geometry.ContentHeight, scrollStep, resetScroll);
+        list.RenderRows(safeRows, 0, safeRows.Count, geometry, renderRow);
         int index = FindSelectedIndex(safeRows, isSelected);
         if (index >= 0 && Rows[index].gameObject.activeInHierarchy)
         {
-            scrollArea.RevealContentRect(index * rowPitch, rowPitch);
+            scrollArea.RevealContentRect(geometry.Top(index), geometry.Height(index));
             FocusRow(index);
         }
+    }
+
+    /// <summary>
+    /// Keeps the first visible row at the same fractional offset when its layout changes.
+    /// </summary>
+    /// <param name="rows">The incoming rows.</param>
+    /// <param name="geometry">The new positions and heights.</param>
+    /// <returns>The adjusted offset, or null when the visible row has no new position.</returns>
+    private float? ReflowOffset(IReadOnlyList<TRowData> rows, ListRowLayout geometry)
+    {
+        if (viewportRows == null || viewportRows.Count == 0 || rows.Count == 0)
+            return null;
+        float offset = scrollArea.ContentRoot.anchoredPosition.y;
+        // The next heading can push the current one partway out of the viewport.
+        // Anchor at its actual lower edge so the same part of the row remains exposed.
+        float exposedTop =
+            _pinnedHeader == null
+                ? offset
+                : _viewportLayout.Height(_pinnedHeader.Index)
+                    - ((RectTransform)_pinnedHeader.transform).anchoredPosition.y;
+        int index = _viewportLayout.IndexAt(exposedTop);
+        if (index < 0 || index >= rows.Count || index >= viewportRows.Count)
+            return null;
+        int top = _viewportLayout.Top(index);
+        int height = _viewportLayout.Height(index);
+        int header = geometry.HeaderAt(index, scrollArea.ViewportHeight).Index;
+        float inset =
+            header < 0 ? 0
+            : header == index ? exposedTop - offset
+            : geometry.Height(header);
+        if (
+            geometry.Top(index) == top
+            && geometry.Height(index) == height
+            && Mathf.Approximately(inset, exposedTop - offset)
+        )
+            return null;
+        if (
+            !ReferenceEquals(rows, viewportRows)
+            && !EqualityComparer<TRowData>.Default.Equals(rows[index], viewportRows[index])
+        )
+            return null;
+        return geometry.Top(index) + (exposedTop - top) * geometry.Height(index) / height - inset;
     }
 
     /// <summary>
@@ -151,6 +255,8 @@ public sealed class SelectableListView<TRowView, TRowData>
         scrollArea.ViewportChanged -= RefreshViewport;
         viewportRows = null;
         viewportRenderRow = null;
+        _viewportLayout = default;
+        _pinnedHeader = null;
     }
 
     /// <summary>
@@ -173,33 +279,54 @@ public sealed class SelectableListView<TRowView, TRowData>
             return;
 
         float offset = scrollArea.ContentRoot.anchoredPosition.y;
-        int first = Mathf.Clamp(
-            Mathf.FloorToInt(offset / viewportRowPitch) - 1,
-            0,
-            viewportRows.Count
-        );
+        int topRow = _viewportLayout.IndexAt(offset);
+        int first = Mathf.Clamp(topRow - 1, 0, viewportRows.Count);
+        (int header, int lastTop) = _viewportLayout.HeaderAt(topRow, scrollArea.ViewportHeight);
         int end = Mathf.Clamp(
-            Mathf.CeilToInt((offset + scrollArea.ViewportHeight) / viewportRowPitch) + 1,
+            _viewportLayout.IndexAt(Mathf.CeilToInt(offset + scrollArea.ViewportHeight) - 1) + 2,
             first,
             viewportRows.Count
         );
         int count = end - first;
         int width = Mathf.RoundToInt(scrollArea.ViewportWidth);
-        if (first == firstRowIndex && count == renderedRowCount && width == renderedWidth)
-            return;
+        if (
+            first != firstRowIndex
+            || count != renderedRowCount
+            || width != renderedWidth
+            || header != (_pinnedHeader == null ? -1 : _pinnedHeader.Index)
+        )
+        {
+            firstRowIndex = first;
+            renderedRowCount = count;
+            renderedWidth = width;
+            _pinnedHeader = list.RenderRows(
+                viewportRows,
+                first,
+                count,
+                _viewportLayout,
+                viewportRenderRow,
+                focused,
+                focusedIndex,
+                header
+            );
+            if (_pinnedHeader != null)
+                _pinnedHeader.transform.SetAsLastSibling();
+        }
+        if (_pinnedHeader != null)
+            ((RectTransform)_pinnedHeader.transform).anchoredPosition =
+                Vector2.down * Mathf.Min(offset, lastTop);
+    }
 
-        firstRowIndex = first;
-        renderedRowCount = count;
-        renderedWidth = width;
-        list.RenderRows(
-            viewportRows,
-            first,
-            count,
-            viewportRowPitch,
-            viewportRenderRow,
-            focused,
-            focusedIndex
-        );
+    /// <summary>
+    /// Keeps navigation and explicitly revealed rows clear of their pinned header.
+    /// </summary>
+    /// <param name="geometry">Measured positions of the current rows.</param>
+    /// <param name="index">The row to reveal.</param>
+    private void RevealRow(ListRowLayout geometry, int index)
+    {
+        int header = geometry.HeaderAt(index, scrollArea.ViewportHeight).Index;
+        int inset = header >= 0 && header < index ? geometry.Height(header) : 0;
+        scrollArea.RevealContentRect(geometry.Top(index) - inset, geometry.Height(index) + inset);
     }
 
     /// <summary>
@@ -324,7 +451,7 @@ public sealed class SelectableListView<TRowView, TRowData>
     {
         if (viewportRows == null || index < 0 || index >= viewportRows.Count)
             return null;
-        scrollArea.RevealContentRect(index * viewportRowPitch, viewportRowPitch);
+        RevealRow(_viewportLayout, index);
         int slot = index - firstRowIndex;
         return slot >= 0 && slot < renderedRowCount ? Rows[slot] : null;
     }

@@ -215,6 +215,9 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     private Button[] generationTabs;
 
     [SerializeField]
+    private Button[] _audioTabs;
+
+    [SerializeField]
     private Texture2D checkmark;
 
     [SerializeField]
@@ -349,6 +352,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     public event Action<ContentPackEditorField> ImportRequested;
     internal event Action<ContentPackEditorField> MediaReplacementRequested;
     internal event Action<ContentPackEditorField, int> AudioClipRemovalRequested;
+    internal event Action<ContentEditorAudioClip, ContentEditorAudioAction> AudioActionRequested;
     internal event Action<ContentPackEditorField> OfficerStatusArtworkRequested;
     public event Action<
         ContentPackEditorField,
@@ -438,6 +442,13 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
 
     public ContentEditorColorMode ColorMode => appearance.Mode;
     public bool IsPreviewAudioPlaying => previewAudio && previewAudio.isPlaying;
+    public static IReadOnlyList<string> AudioSections { get; } =
+        new[]
+        {
+            ContentEditorAudioCatalog.Music,
+            ContentEditorAudioCatalog.Effects,
+            ContentEditorAudioCatalog.Voices,
+        };
     public static IReadOnlyList<string> GenerationSections =>
         ContentEditorContentSections.GenerationSections;
 
@@ -640,6 +651,9 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             || generationTabs == null
             || generationTabs.Length != ContentEditorContentSections.GenerationSections.Length
             || generationTabs.Any(button => button == null)
+            || _audioTabs == null
+            || _audioTabs.Length != AudioSections.Count
+            || _audioTabs.Any(button => button == null)
         )
             throw new MissingReferenceException(name + " has incomplete workspace references.");
         initialized = true;
@@ -688,6 +702,11 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             string caption = ContentEditorContentSections.GenerationSections[index];
             generationTabs[index].onClick.AddListener(() => ShowSection(caption));
         }
+        for (int index = 0; index < _audioTabs.Length; index++)
+        {
+            string caption = AudioSections[index];
+            _audioTabs[index].onClick.AddListener(() => ShowSection(caption));
+        }
         form.AddMessageRequested += ShowAddMessageMenu;
         form.AddShipComponentMenuRequested += ShowAddShipComponentMenu;
         form.ArtworkMenuRequested += ShowMenu;
@@ -715,6 +734,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         form.ImportRequested += ImportMedia;
         form.MediaReplacementRequested += RequestMediaReplacement;
         form.AudioClipRemovalRequested += RequestAudioClipRemoval;
+        form.AudioLibrary.Requested += RequestAudioAction;
         form.OfficerStatusArtworkRequested += RequestOfficerStatusArtwork;
         form.ArtworkCutsRequested += RequestArtworkCuts;
         form.ArtworkEffectRequested += RequestArtworkEffect;
@@ -772,7 +792,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             viewportOnly: true
         );
         duplicateButton.interactable = false;
-        resetSectionButton.gameObject.SetActive(false);
+        HideSectionReset();
         deleteButton.interactable = false;
         form.HidePreview();
         tabRoot.gameObject.SetActive(false);
@@ -824,6 +844,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             form.ImportRequested -= ImportMedia;
             form.MediaReplacementRequested -= RequestMediaReplacement;
             form.AudioClipRemovalRequested -= RequestAudioClipRemoval;
+            form.AudioLibrary.Requested -= RequestAudioAction;
             form.OfficerStatusArtworkRequested -= RequestOfficerStatusArtwork;
             form.ArtworkCutsRequested -= RequestArtworkCuts;
             form.ArtworkEffectRequested -= RequestArtworkEffect;
@@ -875,6 +896,8 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// </summary>
     private void LateUpdate()
     {
+        if (previewAudio && previewAudio.clip != null && !previewAudio.isPlaying)
+            StopAudioPreview();
         RenderNextInterfaceThumbnail();
         if (!fieldLayoutDirty || selectedRecord == null)
             return;
@@ -1043,6 +1066,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             project == value
             && (
                 selectedPage?.InterfaceCategory != null
+                || selectedPage?.IsAudio == true
                 || pageKey == ContentEditorContentSections.MapMarkersPageKey
             )
                 ? form.InterfaceScopeKey
@@ -1050,6 +1074,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         string sectorKey = project == value ? mapSector?.Key : null;
         string restoredSection = project == value ? section : "General";
         var componentSelection = form.ComponentSelection;
+        ContentEditorFormView.ScrollPosition scrollPosition = new(form);
         interfaceThumbnails.Clear();
         if (project != value)
         {
@@ -1060,7 +1085,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         }
         StopAudioPreview();
         xml.Clear();
-        form.Clear(preserveMissionSelection: project == value);
+        form.Clear(preserveSelection: project == value);
         selectedRecord = null;
         selectedPage = null;
         textRedoTarget = null;
@@ -1083,15 +1108,22 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         {
             if (restoredScope != null)
                 form.SetInterfaceScope(restoredScope);
-            string missionTab = restoredPage.MissionID == null ? null : restoredSection;
-            SelectRecord(restoredPage.Record, restoredPage, tab: missionTab);
-            if (missionTab == null)
-                RestoreSection();
+            string restoredTab =
+                restoredPage.MissionID != null
+                || restoredPage.IsAudio
+                    && restoredPage.Fields.Any(field =>
+                        ContentEditorAudioCatalog.Section(field) == restoredSection
+                    )
+                    ? restoredSection
+                    : null;
+            SelectRecord(restoredPage.Record, restoredPage, tab: restoredTab);
+            RestoreInspector(selectSection: restoredTab == null && !restoredPage.IsAudio);
             return;
         }
         if (restoredPage?.Catalog?.IsMap == true && restoredPage.Record == null)
         {
             SelectRecord(restoredPage.Catalog.DocumentRecord, restoredPage);
+            RestoreInspector(selectSection: false);
             return;
         }
         ContentPackEditorRecord selected =
@@ -1133,7 +1165,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                         .FirstOrDefault(record => record.Key == sectorKey);
             ShowRecord(selected, null, sector);
             if (selected.Key == selectedKey)
-                RestoreSection();
+                RestoreInspector(selectSection: true);
         }
         else
         {
@@ -1142,7 +1174,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             map.gameObject.SetActive(false);
             form.gameObject.SetActive(false);
             tabRoot.gameObject.SetActive(false);
-            resetSectionButton.gameObject.SetActive(false);
+            HideSectionReset();
             xml.Hide();
             duplicateButton.interactable = false;
             deleteButton.interactable = false;
@@ -1151,13 +1183,23 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             RenderRecords();
         }
 
-        void RestoreSection()
+        void RestoreInspector(bool selectSection)
         {
-            if (restoredSection == "General")
-                return;
-            if (restoredSection == ContentEditorContentSections.ComponentsSection)
-                form.RestoreComponentSelection(componentSelection);
-            ShowSection(restoredSection);
+            if (selectSection && restoredSection != "General")
+            {
+                if (restoredSection == ContentEditorContentSections.ComponentsSection)
+                    form.RestoreComponentSelection(componentSelection);
+                ShowSection(restoredSection);
+            }
+            if (
+                selectedKey != null
+                && selectedRecord?.Key == selectedKey
+                && selectedPage?.Key == pageKey
+                && mapSector?.Key == sectorKey
+                && section == restoredSection
+                && (restoredScope == null || form.InterfaceScopeKey == restoredScope)
+            )
+                scrollPosition.Restore(form);
         }
     }
 
@@ -1170,10 +1212,20 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         if (project != null)
             projectLabel.text =
                 project.DisplayName
-                + (project.Mod == null ? "  /  Game pack" : "  /  Mod")
+                + (
+                    project.Mod == null ? "  /  Game pack"
+                    : project.Mod.ClientOnly ? "  /  Visuals and audio mod"
+                    : "  /  Mod"
+                )
                 + (project.IsDirty ? "  /  Unsaved changes" : "");
         if (selectedRecord == null)
             return;
+        if (selectedPage?.IsAudio == true)
+        {
+            recordTitle.text = selectedPage.Caption;
+            recordSubtitle.text = string.Empty;
+            return;
+        }
         recordTitle.text =
             selectedRecord.Kind == "GameGenerationConfig"
                 ? "Starting setup"
@@ -1381,7 +1433,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             .GetComponent<ContentEditorColorBinding>()
             .SetRole(isError ? ContentEditorColorRole.Error : ContentEditorColorRole.Success);
         notice.SetActive(true);
-        if (isError && correction != null)
+        if (correction != null)
         {
             noticeLinkAction = correction;
             noticeLinkButton.GetComponent<HelpTooltipView>()?.Configure(actionLabel);
@@ -1514,6 +1566,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         noticeLinkAction = null;
         noticeLinkButton.gameObject.SetActive(false);
         validationList.Hide();
+        form.AudioLibrary.ClearValidationError();
         validationToggleButton.gameObject.SetActive(false);
     }
 
@@ -1858,7 +1911,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         map.gameObject.SetActive(false);
         form.gameObject.SetActive(false);
         tabRoot.gameObject.SetActive(false);
-        resetSectionButton.gameObject.SetActive(false);
+        HideSectionReset();
         xml.Hide();
         duplicateButton.interactable = deleteButton.interactable = false;
         recordTitle.text = "Create or open a project";
@@ -2226,12 +2279,24 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     }
 
     /// <summary>
-    /// Enables the shared creation menu when the active mode offers an available destination.
+    /// Places the sidebar controls using only the space required by the current project.
     /// </summary>
-    private void UpdateCreationActions() =>
-        addUnitButton.gameObject.SetActive(
-            navigation.GetCreationCatalogs(advancedEditing).Count > 0
+    private void UpdateCreationActions()
+    {
+        bool canCreate = navigation.GetCreationCatalogs(advancedEditing).Count > 0;
+        addUnitButton.gameObject.SetActive(canCreate);
+        int top = project.Mod?.ClientOnly == true ? 0 : 42;
+        UILayout.SetTopStretchRect(
+            (RectTransform)searchInput.transform,
+            0,
+            top,
+            canCreate ? 90 : 18,
+            34
         );
+        ((RectTransform)expandAllButton.transform).anchoredPosition = new Vector2(0, -top - 42);
+        ((RectTransform)collapseAllButton.transform).anchoredPosition = new Vector2(4, -top - 42);
+        ((RectTransform)recordScroll.transform).offsetMax = new Vector2(0, -top - 76);
+    }
 
     /// <summary>
     /// Publishes explicit layout edits without treating a window resize as a preference change.
@@ -2261,6 +2326,8 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     {
         menu.TryCancel();
         bool authoring = page == ContentEditorPage.Projects && editingProject;
+        if (!authoring && projectWorkspace.activeSelf)
+            StopAudioPreview();
         projectLabel.gameObject.SetActive(authoring);
         publishButton.gameObject.SetActive(authoring);
         editingMode.gameObject.SetActive(authoring && project?.Mod?.ClientOnly != true);
@@ -2356,12 +2423,11 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         float zoom = workbenchLayout.Zoom;
         if (projectsPage == null)
             return;
-        float width = Mathf.Min(1120, Mathf.Max(1, available.width - 56) / zoom);
-        float height = Mathf.Max(1, available.height - 64) / zoom;
+        Vector2 size = ContentEditorWorkbenchLayout.PageSize(available, zoom);
         RectTransform page = (RectTransform)projectsPage.transform;
         page.localScale = Vector3.one * zoom;
-        page.sizeDelta = new Vector2(width + 16, height);
-        projectHub.sizeDelta = new Vector2(width, Mathf.Max(480, height));
+        page.sizeDelta = new Vector2(size.x + 16, size.y);
+        projectHub.sizeDelta = new Vector2(size.x, Mathf.Max(480, size.y));
         projectsPage.SetContentHeight(projectHub.sizeDelta.y);
         projects.SetViewport(projectHub.sizeDelta);
     }
@@ -2497,6 +2563,33 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// <param name="confirmed">The operation to resume on confirmation.</param>
     private void ShowCompatibilityNotice(string message, Action confirmed) =>
         confirmation.Show(message, "Confirm", confirmed, allowCancel: false, title: "WARNING");
+
+    /// <summary>
+    /// Returns to the project and leaves the successful release or its warnings accessible from the notice.
+    /// </summary>
+    /// <param name="message">The package and version accepted by the publisher.</param>
+    /// <param name="openPage">Opens the published release.</param>
+    /// <param name="warnings">Non-blocking validation warnings from the uploaded archive.</param>
+    internal void ShowPublishedRelease(
+        string message,
+        Action openPage,
+        IReadOnlyList<string> warnings
+    )
+    {
+        publishing.Hide();
+        if (warnings.Count == 0)
+            RenderStatus(message, false, openPage, "View release");
+        else
+        {
+            string count = warnings.Count == 1 ? "1 warning" : $"{warnings.Count} warnings";
+            RenderStatus(
+                $"{message} {count}.",
+                false,
+                () => ShowValidationWarning(warnings, 0),
+                "Review warnings"
+            );
+        }
+    }
 
     /// <summary>
     /// Displays successful validation or export with reviewable, non-blocking warnings.
@@ -3063,7 +3156,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         map.gameObject.SetActive(isMap && !advanced);
         tabRoot.gameObject.SetActive(record != null);
         form.gameObject.SetActive(record != null && !advanced);
-        resetSectionButton.gameObject.SetActive(false);
+        HideSectionReset();
         UpdateRecordActions();
         if (record == null)
         {
@@ -3128,8 +3221,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             SetEditingMode(advanced: true);
             RenderRecords(revealSelection: false);
         }
-        if (name != "Audio")
-            StopAudioPreview();
+        StopAudioPreview();
         SectionRequested?.Invoke(name);
     }
 
@@ -3329,6 +3421,20 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     {
         if (selectedRecord == null)
             return;
+        if (selectedPage?.IsAudio == true)
+        {
+            foreach (Transform tab in tabRoot)
+                tab.gameObject.SetActive(false);
+            HashSet<string> available = selectedPage
+                .Fields.Select(ContentEditorAudioCatalog.Section)
+                .ToHashSet();
+            for (int i = 0; i < _audioTabs.Length; i++)
+                _audioTabs[i].gameObject.SetActive(available.Contains(AudioSections[i]));
+            ArrangeInspectorTabs(_audioTabs, AudioSections.ToArray());
+            return;
+        }
+        foreach (Button tab in _audioTabs)
+            tab.gameObject.SetActive(false);
         if (selectedRecord.Kind == nameof(GameEvent))
         {
             foreach (Transform tab in tabRoot)
@@ -3379,7 +3485,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                 )
         );
         audioTab.gameObject.SetActive(
-            selectedRecord.Kind != "PlanetSectors"
+            selectedRecord.Kind is not ("PlanetSectors" or "ContentPack" or nameof(FactionTheme))
                 && fields.Any(field => field.MediaType == ContentPackEditorMediaType.Audio)
         );
         modelTab.gameObject.SetActive(
@@ -3539,8 +3645,12 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             );
             tabs[i].transform.Find("Selection").gameObject.SetActive(section == names[i]);
         }
-        inspectorTop = 102 + UILayout.ArrangeWrappingRow(layout, tabRoot.rect.width, 34, 6);
-        tabRoot.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, inspectorTop - 102);
+        int top = selectedPage?.IsAudio == true ? 48 : 88;
+        int height = Mathf.CeilToInt(
+            UILayout.ArrangeWrappingRow(layout, tabRoot.rect.width, 34, 6)
+        );
+        UILayout.SetTopStretchRect(tabRoot, 0, top, 0, height);
+        inspectorTop = top + height + 14;
         xml.SetHeaderOffset(inspectorTop);
     }
 
@@ -3558,6 +3668,9 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                 or "Encyclopedia"
                 or "Artwork"
                 or "Audio"
+                or ContentEditorAudioCatalog.Music
+                or ContentEditorAudioCatalog.Effects
+                or ContentEditorAudioCatalog.Voices
                 or "Colors"
                 or "Ship names"
                 or "Messages";
@@ -3601,7 +3714,10 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// </summary>
     private void UpdateRecordActions()
     {
-        bool recordPage = selectedPage?.MissionID == null && selectedRecord?.IsEventOfficer != true;
+        bool recordPage =
+            selectedPage?.IsAudio != true
+            && selectedPage?.MissionID == null
+            && selectedRecord?.IsEventOfficer != true;
         duplicateButton.gameObject.SetActive(recordPage);
         deleteButton.gameObject.SetActive(recordPage);
         duplicateButton.interactable =
@@ -3830,7 +3946,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         form.HidePreview();
         map.gameObject.SetActive(false);
         form.gameObject.SetActive(false);
-        resetSectionButton.gameObject.SetActive(false);
+        HideSectionReset();
         RenderTabSelection();
         eventEditor?.Show(
             project,
@@ -4132,12 +4248,79 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// </summary>
     public void StopAudioPreview()
     {
+        if (form && form.AudioLibrary)
+            form.AudioLibrary.SetPreview(null);
         if (previewAudio != null)
         {
             previewAudio.Stop();
             previewAudio.clip = null;
         }
         PreviewCancelled?.Invoke();
+    }
+
+    /// <summary>
+    /// Highlights the recording while it loads and plays.
+    /// </summary>
+    /// <param name="clip">The row that initiated playback.</param>
+    internal void ShowAudioPreview(ContentEditorAudioClip clip) =>
+        form.AudioLibrary.SetPreview(clip);
+
+    /// <summary>
+    /// Brings the edited recording into view after reloading the project.
+    /// </summary>
+    /// <param name="clip">The cue selected before opening the file picker.</param>
+    /// <param name="appended">Whether a new slot was added to the end of the list.</param>
+    internal void ShowEditedAudioClip(ContentEditorAudioClip clip, bool appended) =>
+        form.AudioLibrary.Reveal(
+            clip.Field,
+            null,
+            appended ? clip.Field.Values.Count - 1 : clip.Index,
+            clip.Field.IsMediaDirectory ? clip.Address : null
+        );
+
+    /// <summary>
+    /// Sends list removal through the workspace and file operations through the media controller.
+    /// </summary>
+    /// <param name="clip">The recording in the selected row.</param>
+    /// <param name="action">The requested transport or editing operation.</param>
+    private void RequestAudioAction(ContentEditorAudioClip clip, ContentEditorAudioAction action)
+    {
+        if (action == ContentEditorAudioAction.Stop)
+            StopAudioPreview();
+        else if (
+            action is ContentEditorAudioAction.ResetList or ContentEditorAudioAction.RestoreOptions
+        )
+        {
+            if (!CommitFields())
+                return;
+            bool offerFile = action == ContentEditorAudioAction.RestoreOptions;
+            confirmation.Show(
+                offerFile
+                    ? $"What would you like to restore for “{clip.Cue}”?"
+                    : $"Reset the entire list for “{clip.ListName}”?",
+                "Reset list",
+                () => SectionInheritanceResetRequested?.Invoke(new[] { clip.Field }),
+                secondaryText: offerFile ? "Restore file" : null,
+                secondary: offerFile
+                    ? () => AudioActionRequested?.Invoke(clip, ContentEditorAudioAction.Restore)
+                    : null,
+                noteText: offerFile
+                    ? "Reset list restores all assignments, including hidden ones. Restore file affects every use of this recording. You can undo either change."
+                    : "This restores the whole list, including any hidden entries. You can undo this change.",
+                focusCancel: true,
+                plainText: true
+            );
+        }
+        else if (action == ContentEditorAudioAction.Remove)
+        {
+            if (!CommitFields())
+                return;
+            RequestAudioClipRemoval(clip.Field, clip.Index);
+            RefreshInspector();
+            UpdateResetSectionPresentation();
+        }
+        else
+            AudioActionRequested?.Invoke(clip, action);
     }
 
     /// <summary>
@@ -4848,15 +5031,20 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// </summary>
     /// <param name="field">The current project field to reveal.</param>
     /// <param name="validationError">The current-value failure to display beside the field.</param>
-    internal void ShowField(ContentPackEditorField field, string validationError)
+    /// <param name="mediaAddress">The particular recording reported by the validator.</param>
+    internal void ShowField(
+        ContentPackEditorField field,
+        string validationError,
+        string mediaAddress = null
+    )
     {
-        if (!TryLeaveInspector(() => ShowField(field, validationError)))
+        if (!TryLeaveInspector(() => ShowField(field, validationError, mediaAddress)))
             return;
         bool wasNavigatingValidationIssue = navigatingValidationIssue;
         navigatingValidationIssue = true;
         try
         {
-            NavigateToField(field, validationError);
+            NavigateToField(field, validationError, mediaAddress);
         }
         finally
         {
@@ -4869,7 +5057,12 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     /// </summary>
     /// <param name="field">The current project field to reveal.</param>
     /// <param name="validationError">The current-value failure to display beside the field.</param>
-    private void NavigateToField(ContentPackEditorField field, string validationError)
+    /// <param name="mediaAddress">The particular recording reported by the validator.</param>
+    private void NavigateToField(
+        ContentPackEditorField field,
+        string validationError,
+        string mediaAddress
+    )
     {
         searchInput.SetTextWithoutNotify(string.Empty);
         if (field.Record.Kind == nameof(Officer) && field.MemberName == nameof(Officer.CurrentRank))
@@ -4879,7 +5072,10 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         }
         navigation.Render(catalogs, project.Mod?.ClientOnly == true);
         ContentEditorTreeNode page = navigation.FindFieldPage(field);
-        if (page?.Key == ContentEditorContentSections.MapMarkersPageKey)
+        if (
+            page?.Key == ContentEditorContentSections.MapMarkersPageKey
+            || page?.IsAudio == true && field.Record.Kind == nameof(FactionTheme)
+        )
             form.SetInterfaceScope(field.Record.Key);
         else if (
             field.Record.Kind == nameof(FactionTheme)
@@ -4913,7 +5109,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             return;
         string targetSection = FieldSection(field, page, record);
         ShowSection(targetSection);
-        if (targetSection != "Advanced" && !form.FocusField(field, validationError))
+        if (targetSection != "Advanced" && !form.FocusField(field, validationError, mediaAddress))
             ShowSection("Advanced");
         if (section != "Advanced")
             return;
@@ -4942,6 +5138,8 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         ContentPackEditorRecord record
     )
     {
+        if (page?.IsAudio == true)
+            return ContentEditorAudioCatalog.Section(field);
         if (page?.Key.StartsWith("factions/", StringComparison.Ordinal) == true)
             return ContentEditorContentSections.FactionSection(
                 field,
@@ -5290,6 +5488,15 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         FieldValidationRequested?.Invoke(field);
 
     /// <summary>
+    /// Returns the full header width to the title when no reset action is shown.
+    /// </summary>
+    private void HideSectionReset()
+    {
+        resetSectionButton.gameObject.SetActive(false);
+        recordTitle.margin = Vector4.zero;
+    }
+
+    /// <summary>
     /// Shows the section reset only while the active inspector tab owns local overrides.
     /// </summary>
     private void UpdateResetSectionPresentation()
@@ -5299,10 +5506,12 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             && section != "Advanced"
             && form.gameObject.activeSelf
             && form.GetOverriddenFields().Count > 0;
-        resetSectionButton.gameObject.SetActive(canReset);
-        resetSectionButton.interactable = canReset;
         if (!canReset)
+        {
+            HideSectionReset();
             return;
+        }
+        resetSectionButton.gameObject.SetActive(true);
         string scope = section switch
         {
             "General" => "settings",
@@ -5311,10 +5520,18 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             _ => section.ToLowerInvariant(),
         };
         TMP_Text label = resetSectionButton.GetComponentInChildren<TMP_Text>();
-        label.text = $"Reset {scope}";
-        ((RectTransform)resetSectionButton.transform).SetSizeWithCurrentAnchors(
-            RectTransform.Axis.Horizontal,
-            Mathf.Max(124, Mathf.Ceil(label.GetPreferredValues(label.text).x) + 16)
+        label.text = form.AudioLibrary.gameObject.activeSelf
+            ? $"Reset all {scope}"
+            : $"Reset {scope}";
+        bool audio = selectedPage?.IsAudio == true;
+        int width = Mathf.Max(124, Mathf.CeilToInt(label.GetPreferredValues(label.text).x) + 16);
+        recordTitle.margin = new Vector4(0, 0, audio ? width + 8 : 0, 0);
+        UILayout.SetTopRightRect(
+            (RectTransform)resetSectionButton.transform,
+            audio ? 0 : 220,
+            audio ? 2 : 36,
+            width,
+            32
         );
     }
 
@@ -5326,8 +5543,26 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         if (!CommitFields())
             return;
         IReadOnlyList<ContentPackEditorField> fields = form.GetOverriddenFields();
-        if (fields.Count > 0)
+        if (fields.Count == 0)
+            return;
+        int hidden = form.AudioLibrary.CountHiddenChanges(fields);
+        if (hidden == 0)
+        {
             SectionInheritanceResetRequested?.Invoke(fields);
+            return;
+        }
+        string message =
+            hidden == 1
+                ? "1 edited setting is partly or completely hidden by your filters."
+                : $"{hidden} edited settings are partly or completely hidden by your filters.";
+        confirmation.Show(
+            $"Reset all {section.ToLowerInvariant()} settings to their inherited values?",
+            "Reset all",
+            () => SectionInheritanceResetRequested?.Invoke(fields),
+            noteText: message + " You can undo this change.",
+            focusCancel: true,
+            plainText: true
+        );
     }
 }
 

@@ -222,6 +222,59 @@ namespace Rebellion.Tests.ContentEditor
         }
 
         [Test]
+        public async Task ConvertToModAsync_ApplicationSound_PreservesItsPlaybackAddressAsync()
+        {
+            using var project = CreateLoadableProject();
+            const string address = ApplicationSounds.ChatReceived + ".wav";
+            string recording = Path.Combine(project.PackRootPath, address);
+            Directory.CreateDirectory(Path.GetDirectoryName(recording));
+            File.Copy(Path.Combine(contentRoot, "Application", "Audio", "tone.wav"), recording);
+            string destination = Path.Combine(contentRoot, "converted");
+
+            await ContentPackEditorExporter.ConvertToModAsync(project, destination);
+
+            using var converted = ContentPackEditorStorage.OpenFolder(contentRoot, destination);
+            Assert.That(
+                converted.CreateResolver().ResolveFile(ApplicationSounds.ChatReceived, ".wav"),
+                Is.EqualTo(
+                    Path.Combine(
+                        destination,
+                        "Content",
+                        address.Replace('/', Path.DirectorySeparatorChar)
+                    )
+                )
+            );
+        }
+
+        [TestCase("Pack/Application/Audio/tone")]
+        [TestCase("Pack/./Application/Audio/tone")]
+        [TestCase("Pack/Audio/../Application/Audio/tone.wav")]
+        public async Task ConvertToModAsync_PackAudioInsideApplicationFolder_KeepsThePackAddressAsync(
+            string address
+        )
+        {
+            using var project = CreateLoadableProject();
+            string folder = Path.Combine(project.PackRootPath, "Application", "Audio");
+            Directory.CreateDirectory(folder);
+            File.Copy(
+                Path.Combine(contentRoot, "Application", "Audio", "tone.wav"),
+                Path.Combine(folder, "tone.wav")
+            );
+            var manifest = project.Documents.Single(document =>
+                document.Address == "Pack/pack.xml"
+            );
+            XElement draft = XElement.Parse(manifest.Text);
+            draft.SetElementValue("MainMenuMusicPath", address);
+            project.SetDocumentText(manifest, draft.ToString());
+            string destination = Path.Combine(contentRoot, "converted");
+
+            await ContentPackEditorExporter.ConvertToModAsync(project, destination);
+
+            using var converted = ContentPackEditorStorage.OpenFolder(contentRoot, destination);
+            Assert.That(converted.CreateResolver().ResolveFile(address, ".wav"), Is.Not.Null);
+        }
+
+        [Test]
         public async Task WriteArchiveAsync_InvalidRawCost_DoesNotReplaceAnExistingArchiveAsync()
         {
             ContentPackEditorProject project = CreateLoadableProject();

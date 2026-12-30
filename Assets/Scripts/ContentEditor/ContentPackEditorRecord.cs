@@ -47,9 +47,21 @@ public sealed class ContentPackEditorRecord
         + "#"
         + (
             IsEventOfficer ? EventOfficerKey
+            : Kind == nameof(FactionTheme) ? FactionThemeKey
             : ContentPackEditorCatalog.GetIdentityValues(Element).Any() ? ID
             : Kind + "[" + Element.ElementsBeforeSelf(Element.Name).Count() + "]"
         );
+
+    // A theme file can contain several factions in any order.
+    private string FactionThemeKey
+    {
+        get
+        {
+            string id = (string)Element.Element(nameof(FactionTheme.FactionInstanceID));
+            return "FactionTheme/"
+                + (FactionThemes.IsNeutral(id) ? "DEFAULT" : Uri.EscapeDataString(id));
+        }
+    }
 
     // Mutually exclusive actions can introduce the same officer at different destinations.
     private string EventOfficerKey =>
@@ -297,8 +309,80 @@ public sealed class ContentPackEditorRecord
                     )
             )
             .ToArray();
+        if (
+            Kind == nameof(FactionTheme)
+            && Element.Element(nameof(FactionTheme.StrategyMusic)) is { } music
+        )
+            fields = fields.Concat(MissingStrategyPlaylists(music)).ToArray();
+        if (Kind == nameof(FactionTheme) && document?.GameplayThemes != null)
+            fields = fields
+                .Where(field => !field.IsTacticalCue)
+                .Concat(CombatRecordings(document.GameplayThemes))
+                .ToArray();
         fieldRevision = revision;
         return fields;
+    }
+
+    /// <summary>
+    /// Presents each absent situation in a configured soundtrack as an empty, editable
+    /// playlist. A legacy single-track member already supplies its corresponding situation.
+    /// </summary>
+    /// <param name="music">The effective strategy music settings after inheritance.</param>
+    /// <returns>Missing assignments that attach to the theme on the first edit.</returns>
+    private IEnumerable<ContentPackEditorField> MissingStrategyPlaylists(XElement music)
+    {
+        Type type = typeof(StrategyMusicTheme);
+        string[] playlists =
+        {
+            nameof(StrategyMusicTheme.NeutralTrackPaths),
+            nameof(StrategyMusicTheme.StrongAdvantageTrackPaths),
+            nameof(StrategyMusicTheme.AdvantageTrackPaths),
+            nameof(StrategyMusicTheme.DisadvantageTrackPaths),
+        };
+        IEnumerable<string> present = music
+            .Elements()
+            .Select(child => SerializationMetadata.GetMemberIdentity(type, child.Name.LocalName));
+        foreach (string member in playlists.Except(present, StringComparer.Ordinal))
+        {
+            XElement list = new(member);
+            yield return new ContentPackEditorField(
+                this,
+                list,
+                ContentPackEditorField.FormatName(member),
+                attach: () =>
+                {
+                    if (list.Parent == null)
+                        music.Add(list);
+                },
+                valueTypeOverride: typeof(List<string>),
+                groupOverride: nameof(FactionTheme.StrategyMusic),
+                itemNameOverride: SerializationMetadata.GetCollectionItemName(type, member)
+                    ?? SerializationMetadata.GetElementName(typeof(string)),
+                parentOverride: music
+            );
+        }
+    }
+
+    /// <summary>
+    /// Exposes the scheduled combat recordings under the corresponding presentation theme.
+    /// </summary>
+    /// <param name="themes">The effective themes without client-only overlays.</param>
+    /// <returns>Fixed variant lists owned by this faction or the shared theme.</returns>
+    private IEnumerable<ContentPackEditorField> CombatRecordings(XElement themes)
+    {
+        XElement combat = ContentXmlOverrides
+            .FindEquivalent(Element, themes)
+            ?.Element(nameof(FactionTheme.SpaceCombat));
+        if (combat == null)
+            yield break;
+        foreach (
+            XElement paths in combat
+                .Elements()
+                .Where(bank => bank.Name.LocalName is "SoundEffects" or "VoiceSet")
+                .Elements("Cue")
+                .Elements("Paths")
+        )
+            yield return ContentPackEditorField.CombatCue(this, paths);
     }
 
     /// <summary>

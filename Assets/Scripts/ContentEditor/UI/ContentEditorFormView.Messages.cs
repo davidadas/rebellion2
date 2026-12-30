@@ -34,9 +34,60 @@ public sealed partial class ContentEditorFormView
 
     private SelectableListView<ContentEditorMessageRowView, XElement> messageList;
     private MessagesWindowTheme messageTheme;
+    private ContentPackEditorDocument _messageDocument;
     private bool IsFactionMessages =>
         section == "Messages"
         && selectedPage?.Key.StartsWith("factions/", StringComparison.Ordinal) == true;
+
+    /// <summary>
+    /// The position in the faction's category list. Titles can repeat and history replaces XML nodes.
+    /// </summary>
+    private (string Category, int Index, int Count)? MessageSelection =>
+        IsFactionMessages && MessageCategory(selectedCollection) is string category
+            ? (
+                category,
+                selectedCollection.ElementsBeforeSelf("Message").Count(),
+                selectedCollection.Parent.Elements("Message").Count()
+            )
+            : null;
+
+    /// <summary>
+    /// Identifies the list that owns a starting message, if it is still attached.
+    /// </summary>
+    /// <param name="message">The selected or candidate message.</param>
+    /// <returns>The containing dictionary key, or null for a missing or detached message.</returns>
+    private static string MessageCategory(XElement message) =>
+        message?.Ancestors("Entry").FirstOrDefault()?.Element("Key")?.Value;
+
+    /// <summary>
+    /// Rebinds an edited message by position if its siblings are unchanged. After a reorder
+    /// or deletion, look for the original message in its category.
+    /// </summary>
+    /// <param name="reloaded">Whether the document was replaced from disk.</param>
+    /// <returns>The current message node, or null if the old selection was removed.</returns>
+    private XElement FindRestoredMessage(bool reloaded)
+    {
+        if (MessageSelection is not { } previous)
+            return null;
+        XElement[] messages = collectionItems
+            .Where(message => MessageCategory(message) == previous.Category)
+            .ToArray();
+        if (!reloaded)
+        {
+            if (HasSameHistoryPosition(selectedCollection, previous.Index, messages))
+                return messages[previous.Index];
+            XElement unchanged = messages.FirstOrDefault(message =>
+                XNode.DeepEquals(message, selectedCollection)
+            );
+            if (unchanged != null)
+                return unchanged;
+        }
+        XElement saved = reloaded
+            ? _messageDocument.FindSavedElement(selectedCollection)
+            : selectedCollection;
+        return FindReloadedEntry(selectedCollection, saved, messages, "Type", "Title")
+            ?? FindReloadedEntry(selectedCollection, saved, messages, "Type", "Title", "Body");
+    }
 
     /// <summary>
     /// Connects the message browser to the shared list and existing edit commands.
@@ -161,8 +212,7 @@ public sealed partial class ContentEditorFormView
             visible.Length == collectionItems.Length
                 ? collectionItems.Length + (collectionItems.Length == 1 ? " message" : " messages")
                 : visible.Length + " of " + collectionItems.Length + " messages";
-        messageListScroll.SetContentHeight(visible.Length * 92, resetScroll);
-        int width = Mathf.FloorToInt(messageListScroll.ScrollArea.ViewportWidth);
+        int width = Mathf.FloorToInt(messageListScroll.AvailableWidth);
         messageList.Render(
             visible,
             visible.Length * 92,
@@ -214,10 +264,28 @@ public sealed partial class ContentEditorFormView
             .Where(message => message != null)
             .Distinct()
             .ToArray();
-        if (!collectionItems.Contains(selectedCollection))
-            selectedCollection =
-                collectionItems.FirstOrDefault(MatchesMessageSearch)
-                ?? collectionItems.FirstOrDefault();
+        ContentPackEditorDocument document = selectedPage
+            .Fields.FirstOrDefault(field => field.Container?.Name == "Message")
+            ?.Document;
+        // An empty selection in an already bound browser is waiting for the user's choice.
+        if (
+            _messageDocument == null
+            || selectedCollection != null && !collectionItems.Contains(selectedCollection)
+        )
+        {
+            bool reloaded = _messageDocument != null && _messageDocument != document;
+            selectedCollection = FindRestoredMessage(reloaded);
+            if (!reloaded)
+                selectedCollection ??= collectionItems.FirstOrDefault(MatchesMessageSearch);
+            if (selectedCollection == null || !MatchesMessageSearch(selectedCollection))
+            {
+                messageSearch.SetTextWithoutNotify(string.Empty);
+                if (!reloaded)
+                    selectedCollection ??= collectionItems.FirstOrDefault();
+            }
+        }
+        _messageDocument = document;
+        _inspectedEntry = MessageSelection;
         Rect available = ((RectTransform)fieldScroll.transform).rect;
         bool columns = available.width >= 760;
         int browserWidth = columns
@@ -261,7 +329,9 @@ public sealed partial class ContentEditorFormView
         if (selectedCollection == null)
         {
             y += PlaceLabel(
-                "Add a starting message to begin.",
+                collectionItems.Length == 0
+                    ? "Add a starting message to begin."
+                    : "Select a message to edit.",
                 label,
                 left + 4,
                 y,

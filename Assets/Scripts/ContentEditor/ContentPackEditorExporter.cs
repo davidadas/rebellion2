@@ -91,6 +91,7 @@ internal static class ContentPackEditorExporter
             WriteConvertedCampaign(campaignPath, ContentPackLoader.ReadModPackManifest(baseline));
             string content = Path.Combine(modRoot, "Content");
             Directory.CreateDirectory(content);
+            MoveApplicationAudio(project, original, packSnapshot, content);
             Directory.Move(packSnapshot, Path.Combine(content, "Pack"));
             using ContentPackEditorProject converted = ContentPackEditorStorage.OpenFolder(
                 project.ContentRootPath,
@@ -108,6 +109,52 @@ internal static class ContentPackEditorExporter
         finally
         {
             Directory.Delete(staging, true);
+        }
+    }
+
+    /// <summary>
+    /// Preserves application-scoped sound replacements when a pack becomes a mod.
+    /// Keeps the staged pack copy too when a field also uses its Pack/Application address.
+    /// </summary>
+    /// <param name="project">The source pack and its effective documents.</param>
+    /// <param name="resolver">The original pack's media layers.</param>
+    /// <param name="snapshot">The staged game pack.</param>
+    /// <param name="content">The mod's Content folder.</param>
+    private static void MoveApplicationAudio(
+        ContentPackEditorProject project,
+        ContentFileResolver resolver,
+        string snapshot,
+        string content
+    )
+    {
+        string folder = Path.Combine(snapshot, "Application");
+        if (!Directory.Exists(folder))
+            return;
+        HashSet<string> packFiles = new(project.FilePathComparer);
+        foreach (
+            (ContentPackEditorField field, string address) in project.GetMediaReferences(
+                resolver,
+                ContentPackEditorMediaType.Audio
+            )
+        )
+        {
+            if (!address.Trim().Replace('\\', '/').StartsWith("Pack/", StringComparison.Ordinal))
+                continue;
+            string source = resolver.ResolveFile(address, field.MediaExtensions);
+            if (source != null)
+                packFiles.Add(Path.GetRelativePath(project.PackRootPath, source));
+        }
+        foreach (string file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
+        {
+            if (!ContentFileResolver.IsAudioExtension(Path.GetExtension(file)))
+                continue;
+            string relative = Path.GetRelativePath(snapshot, file);
+            string target = Path.Combine(content, relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(target));
+            if (packFiles.Contains(relative))
+                File.Copy(file, target);
+            else
+                File.Move(file, target);
         }
     }
 

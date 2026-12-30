@@ -2897,6 +2897,62 @@ namespace Rebellion.Tests.Util.Serialization
             Assert.AreEqual(42, ((ReadAliasItem)item.Item).Value);
         }
 
+        [TestCase("StrongAdvantageTrackPath")]
+        [TestCase("AdvantageTrackPath")]
+        [TestCase("DisadvantageTrackPath")]
+        public void Serialize_SingleItemReadAlias_WritesACanonicalPlaylist(string name)
+        {
+            GameSerializer serializer = new(typeof(StrategyMusicTheme));
+            var music = (StrategyMusicTheme)DeserializeFromString(
+                serializer,
+                $"<StrategyMusicTheme><{name}>Pack/one</{name}></StrategyMusicTheme>"
+            );
+
+            XmlDocument document = LoadDocument(SerializeToString(serializer, music));
+
+            Assert.IsNull(document.DocumentElement.SelectSingleNode(name));
+            Assert.AreEqual(
+                "Pack/one",
+                document.DocumentElement.SelectSingleNode(name + "s/Path").InnerText
+            );
+        }
+
+        [Test]
+        public void Deserialize_EmptySingleItemAlias_KeepsThePlaylistUnassigned()
+        {
+            GameSerializer serializer = new(typeof(StrategyMusicTheme));
+            var music = (StrategyMusicTheme)DeserializeFromString(
+                serializer,
+                "<StrategyMusicTheme><AdvantageTrackPath/></StrategyMusicTheme>"
+            );
+
+            Assert.That(music.AdvantageTrackPaths, Is.Empty);
+        }
+
+        [Test]
+        public void Deserialize_AttributesOnSingleItemAlias_RejectsInvalidScalar()
+        {
+            GameSerializer serializer = new(typeof(StrategyMusicTheme));
+            Assert.Throws<InvalidOperationException>(() =>
+                DeserializeFromString(
+                    serializer,
+                    "<StrategyMusicTheme><AdvantageTrackPath Volume='1'>Pack/one</AdvantageTrackPath></StrategyMusicTheme>"
+                )
+            );
+        }
+
+        [Test]
+        public void Deserialize_PlaylistAndSingleItemAlias_RejectsDuplicateMusicAssignments()
+        {
+            GameSerializer serializer = new(typeof(StrategyMusicTheme));
+            Assert.Throws<InvalidOperationException>(() =>
+                DeserializeFromString(
+                    serializer,
+                    "<StrategyMusicTheme><AdvantageTrackPath>Pack/one</AdvantageTrackPath><AdvantageTrackPaths><Path>Pack/two</Path></AdvantageTrackPaths></StrategyMusicTheme>"
+                )
+            );
+        }
+
         [Test]
         public void Serialize_DeserializedAliases_WritesCanonicalNames()
         {

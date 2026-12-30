@@ -223,12 +223,6 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
     internal void Show(ContentPackEditorProject project, ContentEditorPublishingSettings settings)
     {
         BindControls();
-        _release = (
-            project.ID,
-            project.Version,
-            project.BasePackID,
-            project.Mod?.SupportsAllPacks == true
-        );
         _preferredTeam = settings.TeamName;
         RenderConnection(_teams);
         _packageName.SetTextWithoutNotify(settings.PackageName ?? string.Empty);
@@ -237,14 +231,30 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
         _readme.SetTextWithoutNotify(settings.Readme ?? string.Empty);
         _dependencies.Show(settings.GetDependencies());
         _changelog.SetTextWithoutNotify(settings.Changelog ?? string.Empty);
-        _version.SetTextWithoutNotify(_release.Version);
-        _identity.text = project.DisplayName + (project.Mod == null ? " · Game pack" : " · Mod");
+        RefreshRelease(project);
         SetIcon(settings.IconPath, null);
         ShowStatus(string.Empty);
         SetStep(0);
         gameObject.SetActive(true);
         UILayout.FitPanel(_panel);
         transform.SetAsLastSibling();
+    }
+
+    /// <summary>
+    /// Updates the release identity after loading a disk revision, retaining the open listing draft.
+    /// </summary>
+    /// <param name="project">The current project with its resolved compatibility settings.</param>
+    internal void RefreshRelease(ContentPackEditorProject project)
+    {
+        _release = (
+            project.ID,
+            project.Version,
+            project.BasePackID,
+            project.Mod?.SupportsAllPacks == true
+        );
+        _version.SetTextWithoutNotify(_release.Version);
+        _identity.text = project.DisplayName + (project.Mod == null ? " · Game pack" : " · Mod");
+        RenderPreview();
     }
 
     /// <summary>
@@ -530,15 +540,6 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
         _connectionButton.GetComponentInChildren<TMP_Text>().text =
             teams.Length == 0 ? "Connect Thunderstore…" : "Thunderstore connected";
     }
-
-    /// <summary>
-    /// Points the release review toward the package being published.
-    /// </summary>
-    /// <param name="available">Whether the controller has a reviewed package URL.</param>
-    internal void SetPublished(bool available) =>
-        _communityButton.GetComponentInChildren<TMP_Text>().text = available
-            ? "View package page"
-            : "Open Thunderstore";
 
     /// <summary>
     /// Keeps cancellation available while protecting the release fields during a network operation.

@@ -66,7 +66,7 @@ public sealed class ListView<TRowView>
     {
         items ??= Array.Empty<T>();
         SetContentLayout(contentHeight, scrollStep, resetScroll);
-        RenderRows(items, 0, items.Count, rowPitch, render);
+        RenderRows(items, 0, items.Count, new ListRowLayout(contentHeight, rowPitch), render);
     }
 
     /// <summary>
@@ -83,13 +83,11 @@ public sealed class ListView<TRowView>
         bool preserveScrollOffset = false
     )
     {
-        float offset = preserveScrollOffset ? scroll.ContentRoot.anchoredPosition.y : 0f;
         scroll.gameObject.SetActive(true);
         if (layout)
-            layout.SetContentHeight(contentHeight, resetScroll);
-        scroll.SetContentHeight(contentHeight, scrollStep, resetScroll);
-        if (preserveScrollOffset && !resetScroll)
-            scroll.RevealContentRect(offset, scroll.ViewportHeight);
+            layout.SetContentHeight(contentHeight, scrollStep, resetScroll, preserveScrollOffset);
+        else
+            scroll.SetContentHeight(contentHeight, scrollStep, resetScroll, preserveScrollOffset);
     }
 
     /// <summary>
@@ -99,23 +97,30 @@ public sealed class ListView<TRowView>
     /// <param name="items">The complete data set.</param>
     /// <param name="firstIndex">The first source index to render.</param>
     /// <param name="count">The number of rows to render.</param>
-    /// <param name="rowPitch">The distance between row origins.</param>
+    /// <param name="geometry">Row positions and sizes in the full list.</param>
     /// <param name="render">Applies row-specific content and layout.</param>
     /// <param name="focusedRow">The row whose controls retain input focus, if any.</param>
     /// <param name="focusedIndex">The source index for the focused row.</param>
-    internal void RenderRows<T>(
+    /// <param name="headerIndex">The pinned section header, or a negative index for an ordinary list.</param>
+    /// <returns>The view bound to the pinned header, if present.</returns>
+    internal TRowView RenderRows<T>(
         IReadOnlyList<T> items,
         int firstIndex,
         int count,
-        int rowPitch,
+        ListRowLayout geometry,
         Action<TRowView, T, int> render,
         TRowView focusedRow = null,
-        int focusedIndex = -1
+        int focusedIndex = -1,
+        int headerIndex = -1
     )
     {
+        int visibleCount = count;
+        int headerSlot = headerIndex - firstIndex;
+        if (headerIndex >= 0 && headerSlot < 0)
+            headerSlot = count++;
         int focusedSlot = focusedRow == null ? -1 : focusedIndex - firstIndex;
-        if (focusedRow != null && (focusedSlot < 0 || focusedSlot >= count))
-            focusedSlot = count++;
+        if (focusedRow != null && (focusedSlot < 0 || focusedSlot >= visibleCount))
+            focusedSlot = focusedIndex == headerIndex ? headerSlot : count++;
         while (rows.Count < count)
         {
             TRowView row = UnityEngine.Object.Instantiate(template, scroll.ContentRoot);
@@ -132,19 +137,23 @@ public sealed class ListView<TRowView>
         int width = Mathf.RoundToInt(scroll.ViewportWidth);
         for (int slot = 0; slot < count; slot++)
         {
-            int index = slot == focusedSlot ? focusedIndex : firstIndex + slot;
+            int index =
+                slot == headerSlot ? headerIndex
+                : slot == focusedSlot ? focusedIndex
+                : firstIndex + slot;
             TRowView current = rows[slot];
             current.gameObject.SetActive(true);
             UILayout.SetSourceRect(
                 (RectTransform)current.transform,
                 0,
-                index * rowPitch,
+                geometry.Top(index),
                 width,
-                rowPitch
+                geometry.Height(index)
             );
             render(current, items[index], index);
         }
         HideFrom(count);
+        return headerIndex >= 0 ? rows[headerSlot] : null;
     }
 
     /// <summary>

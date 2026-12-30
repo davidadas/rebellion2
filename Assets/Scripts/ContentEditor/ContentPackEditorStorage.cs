@@ -720,7 +720,7 @@ public static class ContentPackEditorStorage
                 path,
                 File.ReadAllText(path)
             );
-            replacement.ReadModDefinition();
+            ContentModDefinition mod = replacement.ReadModDefinition();
             XElement before = XElement.Parse(document.SavedText);
             XElement after = XElement.Parse(replacement.Text);
             foreach (XElement root in new[] { before, after })
@@ -728,11 +728,29 @@ public static class ContentPackEditorStorage
                 root.Elements("DisplayName").Remove();
                 root.Elements("Version").Remove();
             }
-            if (!XNode.DeepEquals(before, after))
-                throw new IOException(
-                    "The mod's package settings changed on disk. Reopen the project to load them."
-                );
-            project.ReloadDocument(document, new[] { replacement });
+            if (XNode.DeepEquals(before, after))
+            {
+                project.ReloadDocument(document, new[] { replacement });
+                return;
+            }
+
+            // Compatibility and dependency changes can select a different inherited catalog.
+            // Resolve it completely before replacing the current manifest or any drafts.
+            ContentFileResolver updated = ContentPackLoader.CreateModFolderResolver(
+                project.ContentRootPath,
+                project.ProjectRootPath,
+                mod,
+                project.Definition.ID,
+                project.Definition.Version
+            );
+            ContentPackDefinition effective = ContentPackLoader.ReadModPackDefinition(updated);
+            List<ContentPackEditorDocument> refreshed = CreateDocuments(
+                updated,
+                effective,
+                project.PackRootPath
+            );
+            refreshed.Add(replacement);
+            project.ReloadDocument(document, refreshed, effective);
             return;
         }
 
@@ -827,7 +845,8 @@ public static class ContentPackEditorStorage
         bool hasInheritedPackDocument = sources.Keys.Any(path =>
             !string.Equals(path, targetPath, StringComparison.OrdinalIgnoreCase)
         );
-        if (System.Xml.Linq.XElement.Parse(sources[sourcePath]).Name.LocalName == "GameConfig")
+        string rootName = XElement.Parse(sources[sourcePath]).Name.LocalName;
+        if (rootName == "GameConfig")
         {
             applicationDefaults = ContentXmlOverrides.Load(resolver, "Application/Rules/game.xml");
             baseline = applicationDefaults;
@@ -842,6 +861,16 @@ public static class ContentPackEditorStorage
                             ? ContentXmlOverrides.Merge(baseline, sources[path])
                         : applicationDefaults == null ? sources[path]
                         : ContentXmlOverrides.MergeRules(applicationDefaults, sources[path]);
+        XElement gameplayThemes = null;
+        if (rootName == nameof(FactionThemes) && isMod && resolver.Mods.Last().ClientOnly)
+        {
+            // Combat schedules variants from gameplay layers. Presentation overlays supply files only.
+            ContentFileResolver gameplay = resolver.ForGameplay();
+            gameplayThemes =
+                gameplay.ResolveFile(address) == null
+                    ? new XElement(nameof(FactionThemes))
+                    : XElement.Parse(ContentXmlOverrides.Load(gameplay, address));
+        }
         return new ContentPackEditorDocument(
             address,
             sourcePath,
@@ -850,7 +879,8 @@ public static class ContentPackEditorStorage
             baseline,
             sources,
             applicationDefaults != null && !hasInheritedPackDocument,
-            applicationDefaults
+            applicationDefaults,
+            gameplayThemes: gameplayThemes
         );
     }
 
@@ -1029,7 +1059,14 @@ public static class ContentPackEditorStorage
             && field.Record.Catalog.Faction != "Shared"
                 ? "Pack/Factions/" + field.Record.Catalog.Faction + "/Assets"
                 : "Pack/Assets";
-        string address = ImportAssetToFolder(project, sourcePath, root ?? folder);
+        string address = ImportAssetToFolder(
+            project,
+            sourcePath,
+            root ?? folder,
+            reservedExtensions: field.MediaType == ContentPackEditorMediaType.Audio
+                ? field.MediaExtensions
+                : null
+        );
         return root == null ? address : address[(root.TrimEnd('/').Length + 1)..];
     }
 
@@ -1535,47 +1572,63 @@ public static class ContentPackEditorStorage
     /// <param name="sourcePath">The selected source file.</param>
     /// <param name="directoryAddress">The pack-scoped destination folder.</param>
     /// <param name="preserveInherited">Whether inherited image names must also remain untouched.</param>
+    /// <param name="reservedExtensions">File formats that share extensionless addresses in this folder.</param>
     /// <returns>The imported content address.</returns>
     private static string ImportAssetToFolder(
         ContentPackEditorProject project,
         string sourcePath,
         string directoryAddress,
-        bool preserveInherited = false
+        bool preserveInherited = false,
+        string[] reservedExtensions = null
     )
     {
         ContentEditorPaths.VerifyWritableLocation(project.ContentRootPath, project.PackRootPath);
         string source = Path.GetFullPath(sourcePath);
         if (!File.Exists(source))
             throw new FileNotFoundException("The selected media file does not exist.", source);
-        if (!directoryAddress.StartsWith("Pack/", StringComparison.Ordinal))
-            throw new ArgumentException("Import requires a folder inside your pack.");
+        string root =
+            directoryAddress.StartsWith("Pack/", StringComparison.Ordinal) ? project.PackRootPath
+            : directoryAddress.StartsWith("Application/", StringComparison.Ordinal)
+            && reservedExtensions != null
+            && ContentFileResolver.IsAudioExtension(Path.GetExtension(source))
+                ? ContentEditorPaths.ApplicationRoot(project)
+            : throw new ArgumentException("Import requires a folder inside your pack.");
         ContentFileResolver resolver = project.CreateResolver();
         resolver.ResolveFile(directoryAddress);
-        string directory = Path.GetFullPath(directoryAddress[5..], project.PackRootPath);
-        ContentEditorPaths.VerifyWritePath(project, directory);
-        Directory.CreateDirectory(directory);
+        string directory = Path.GetFullPath(
+            directoryAddress[(directoryAddress.IndexOf('/') + 1)..],
+            root
+        );
+        if (!ContentEditorPaths.Contains(root, directory))
+            throw new IOException("The recording resolves outside its content folder.");
         string fileName = Path.GetFileName(source);
         string target = Path.Combine(directory, fileName);
+        ContentEditorPaths.VerifyWritePath(project, target);
         int suffix = 2;
-        HashSet<string> reserved = preserveInherited
-            ? resolver
-                .EnumerateFileAddresses(directoryAddress)
-                .Where(address =>
-                    new[] { ".png", ".jpg", ".jpeg" }.Contains(
-                        Path.GetExtension(address),
-                        StringComparer.OrdinalIgnoreCase
+        HashSet<string> reserved =
+            preserveInherited || reservedExtensions != null
+                ? resolver
+                    .EnumerateFileAddresses(directoryAddress)
+                    .Where(address =>
+                        (reservedExtensions ?? new[] { ".png", ".jpg", ".jpeg" }).Contains(
+                            Path.GetExtension(address),
+                            StringComparer.OrdinalIgnoreCase
+                        )
                     )
-                )
-                .Concat(
-                    resolver.PackRootPaths.SelectMany(root =>
-                    {
-                        Dictionary<string, string> aliases = ContentArtworkAliases.Load(root);
-                        return aliases.Keys.Concat(aliases.Values);
-                    })
-                )
-                .SelectMany(address => new[] { address, Path.ChangeExtension(address, null) })
-                .ToHashSet(StringComparer.OrdinalIgnoreCase)
-            : null;
+                    .Concat(
+                        preserveInherited
+                            ? resolver.PackRootPaths.SelectMany(root =>
+                            {
+                                Dictionary<string, string> aliases = ContentArtworkAliases.Load(
+                                    root
+                                );
+                                return aliases.Keys.Concat(aliases.Values);
+                            })
+                            : Enumerable.Empty<string>()
+                    )
+                    .SelectMany(address => new[] { address, Path.ChangeExtension(address, null) })
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase)
+                : null;
         while (
             File.Exists(target)
             || reserved?.Contains(
@@ -1583,14 +1636,18 @@ public static class ContentPackEditorStorage
             ) == true
         )
         {
-            string existing = preserveInherited
-                ? resolver.ResolveFile(
-                    directoryAddress.TrimEnd('/') + "/" + Path.GetFileNameWithoutExtension(target),
-                    ".png",
-                    ".jpg",
-                    ".jpeg"
-                )
-                : target;
+            string existing =
+                preserveInherited
+                    ? resolver.ResolveFile(
+                        directoryAddress.TrimEnd('/')
+                            + "/"
+                            + Path.GetFileNameWithoutExtension(target),
+                        ".png",
+                        ".jpg",
+                        ".jpeg"
+                    )
+                : File.Exists(target) ? target
+                : null;
             if (existing != null)
             {
                 using SHA256 hash = SHA256.Create();

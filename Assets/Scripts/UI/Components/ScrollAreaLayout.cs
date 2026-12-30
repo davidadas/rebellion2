@@ -17,7 +17,6 @@ public sealed class ScrollAreaLayout : MonoBehaviour
 
     [SerializeField, Min(1)]
     private float scrollStep = 38;
-    private float contentHeight;
     private Vector2 viewportInset;
     private Vector2 viewportEndInset;
     private float lastWidth;
@@ -27,6 +26,12 @@ public sealed class ScrollAreaLayout : MonoBehaviour
     public event Action HeightChanged;
 
     public ScrollAreaView ScrollArea => scrollArea;
+
+    /// <summary>
+    /// The current width before optional viewport insets, excluding the scrollbar and gap.
+    /// </summary>
+    public float AvailableWidth =>
+        Mathf.Max(1, ((RectTransform)transform).rect.width - scrollbarWidth - scrollbarGap);
 
     /// <summary>
     /// Associates the responsive layout with an authored scroll control.
@@ -48,7 +53,7 @@ public sealed class ScrollAreaLayout : MonoBehaviour
         Rect rect = ((RectTransform)transform).rect;
         float scrollRight = rect.width - viewportEndInset.x;
         Vector2 viewportSize = new(
-            Mathf.Max(1, scrollRight - viewportInset.x - scrollbarWidth - scrollbarGap),
+            Mathf.Max(1, AvailableWidth - viewportEndInset.x - viewportInset.x),
             Mathf.Max(1, rect.height - viewportInset.y - viewportEndInset.y)
         );
         scrollArea.SetLayout(
@@ -57,7 +62,6 @@ public sealed class ScrollAreaLayout : MonoBehaviour
             new Vector2(scrollRight - scrollbarWidth, viewportInset.y),
             new Vector2(scrollbarWidth, Mathf.Max(24, viewportSize.y))
         );
-        scrollArea.SetContentHeight(contentHeight, scrollStep, false);
         // The caller lays out inset changes immediately. Only pane resizing requests a reflow.
         bool widthChanged = !Mathf.Approximately(lastWidth, rect.width);
         bool heightChanged = !Mathf.Approximately(lastHeight, rect.height);
@@ -92,8 +96,24 @@ public sealed class ScrollAreaLayout : MonoBehaviour
     /// <param name="reset">Whether to return to the top.</param>
     public void SetContentHeight(float height, bool reset = false)
     {
-        contentHeight = height;
-        OnRectTransformDimensionsChange();
-        scrollArea.SetContentHeight(height, scrollStep, reset);
+        SetContentHeight(height, scrollStep, reset, false);
+    }
+
+    /// <summary>
+    /// Applies the list's scroll increment and content extent after sizing the viewport.
+    /// </summary>
+    /// <param name="height">The full scrollable height.</param>
+    /// <param name="step">The wheel increment for the current list.</param>
+    /// <param name="reset">Whether to return to the top.</param>
+    /// <param name="preserveScrollOffset">Whether to retain the offset from the top.</param>
+    internal void SetContentHeight(float height, float step, bool reset, bool preserveScrollOffset)
+    {
+        Rect rect = ((RectTransform)transform).rect;
+        if (
+            !Mathf.Approximately(lastWidth, rect.width)
+            || !Mathf.Approximately(lastHeight, rect.height)
+        )
+            OnRectTransformDimensionsChange();
+        scrollArea.SetContentHeight(height, step, reset, preserveScrollOffset);
     }
 }

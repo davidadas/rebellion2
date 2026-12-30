@@ -63,6 +63,27 @@ namespace Rebellion.Tests.ContentEditor
                             .ToArray()
                     )
                         media.Value = string.Empty;
+                foreach (XElement theme in xml.Descendants("FactionTheme"))
+                {
+                    if (FactionThemes.IsNeutral((string)theme.Element("FactionInstanceID")))
+                        continue;
+                    theme.Add(
+                        XElement.Parse(
+                            "<StrategyMusic>"
+                                + "<NeutralTrackPaths><string>Application/Audio/tone</string></NeutralTrackPaths>"
+                                + "<StrongAdvantageTrackPaths><Path>Application/Audio/tone</Path></StrongAdvantageTrackPaths>"
+                                + "<AdvantageTrackPaths><Path>Application/Audio/tone</Path></AdvantageTrackPaths>"
+                                + "<DisadvantageTrackPaths><Path>Application/Audio/tone</Path></DisadvantageTrackPaths>"
+                                + "<NeutralTracksBetweenStrategicTracks>3</NeutralTracksBetweenStrategicTracks>"
+                                + "<PlanetRatioScale>100</PlanetRatioScale>"
+                                + "<NoOpponentPlanetMultiplier>10</NoOpponentPlanetMultiplier>"
+                                + "<StrongAdvantageMinimumRatio>300</StrongAdvantageMinimumRatio>"
+                                + "<AdvantageMinimumRatio>200</AdvantageMinimumRatio>"
+                                + "<DisadvantageMaximumRatio>50</DisadvantageMaximumRatio>"
+                                + "</StrategyMusic>"
+                        )
+                    );
+                }
                 xml.Save(target);
             }
             string application = Path.Combine(contentRoot, "Application");

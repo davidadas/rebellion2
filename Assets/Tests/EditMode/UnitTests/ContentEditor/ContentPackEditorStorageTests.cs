@@ -1616,6 +1616,170 @@ namespace Rebellion.Tests.ContentEditor
             }
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void ReloadDocument_ThemeWithReplacedRecording_DiscardRestoresOriginalImport(
+            bool saved
+        )
+        {
+            using var project = CreateModWithAdvisor();
+            string path = ReloadThemeAfterReplacement(project, saved);
+
+            project.DiscardChanges();
+
+            Assert.That(File.ReadAllText(path), Is.EqualTo("original"));
+        }
+
+        [Test]
+        public void ReloadDocument_UndoneImportWithoutRedo_RestoresTheSavedRecording()
+        {
+            using var project = CreateModWithAdvisor();
+            var clip = UndoSavedImport(project);
+            string other = Path.Combine(contentRoot, "menu.wav");
+            File.WriteAllText(other, "menu");
+            ContentEditorAudioEdits.Import(project, MenuSelection(project), other, false);
+            Assert.That(project.CanRedo, Is.False);
+
+            ContentPackEditorStorage.ReloadDocument(project, clip.Field.Document);
+
+            Assert.That(File.ReadAllText(AdvisorClip(project).FilePath), Is.EqualTo("saved"));
+            Assert.That(project.Undo(), Is.True);
+            Assert.That(AdvisorClip(project).FilePath, Is.EqualTo(clip.FilePath));
+        }
+
+        [Test]
+        public void ReloadDocument_UndoneImportRestoredExternally_PreservesTheExternalFile()
+        {
+            using var project = CreateModWithAdvisor();
+            var clip = UndoSavedImport(project);
+            File.WriteAllText(clip.FilePath, "external");
+
+            Assert.Throws<IOException>(() =>
+                ContentPackEditorStorage.ReloadDocument(project, clip.Field.Document)
+            );
+
+            Assert.That(File.ReadAllText(clip.FilePath), Is.EqualTo("external"));
+            Assert.That(project.CanRedo, Is.True);
+            File.Delete(clip.FilePath);
+            ContentPackEditorStorage.ReloadDocument(project, clip.Field.Document);
+        }
+
+        [Test]
+        public void ReloadDocument_ThemeWithReplacedRecording_KeepsFileOnlyUndo()
+        {
+            using var project = CreateModWithAdvisor();
+            string path = ReloadThemeAfterReplacement(project, true);
+
+            Assert.That(project.IsDirty, Is.True);
+            Assert.That(project.Undo(), Is.True);
+            Assert.That(File.ReadAllText(path), Is.EqualTo("original"));
+            Assert.That(project.Redo(), Is.True);
+            Assert.That(File.ReadAllText(path), Is.EqualTo("replacement"));
+        }
+
+        [TestCase(false, false)]
+        [TestCase(false, true)]
+        [TestCase(true, false)]
+        [TestCase(true, true)]
+        public void ReloadDocument_ModManifestChanges_PreservesRecordingSavePoint(
+            bool changeCompatibility,
+            bool restoring
+        )
+        {
+            using var project = CreatePinnedVisualMod();
+            string original = Path.Combine(contentRoot, ApplicationSounds.Select + ".wav");
+            Directory.CreateDirectory(Path.GetDirectoryName(original));
+            File.WriteAllText(original, "installed");
+            string recording = Path.Combine(contentRoot, "custom.wav");
+            File.WriteAllText(recording, "custom");
+            ContentEditorAudioEdits.Import(project, MenuSelection(project), recording, false);
+            if (restoring)
+            {
+                ContentPackEditorStorage.Save(project);
+                ContentEditorAudioEdits.Restore(project, MenuSelection(project));
+            }
+
+            var manifest = project.ModManifest;
+            var disk = XElement.Load(manifest.TargetPath);
+            if (changeCompatibility)
+            {
+                disk.Elements("BasePackID").Remove();
+                disk.Elements("BasePackVersion").Remove();
+            }
+            else
+                disk.SetElementValue("Version", "1.1.0");
+            disk.Save(manifest.TargetPath);
+            var conflict = ContentPackEditorFileConflict.FromException(
+                Assert.Throws<IOException>(() => ContentPackEditorStorage.Save(project))
+            );
+            ContentPackEditorStorage.ReloadDocument(project, conflict.Document);
+
+            Assert.That(project.IsDirty, Is.True);
+            project.DiscardChanges();
+            Assert.That(
+                File.ReadAllText(MenuSelection(project).FilePath),
+                Is.EqualTo(restoring ? "custom" : "installed")
+            );
+        }
+
+        [Test]
+        public void ReloadDocument_NewManifestVersion_KeepsIndependentRecordingUndoAndRedo()
+        {
+            using var project = CreatePinnedVisualMod();
+            string recording = Path.Combine(contentRoot, "custom.wav");
+            File.WriteAllText(recording, "custom");
+            ContentEditorAudioEdits.Import(project, MenuSelection(project), recording, false);
+            var manifest = project.ModManifest;
+            var disk = XElement.Load(manifest.TargetPath);
+            disk.SetElementValue("Version", "1.1.0");
+            disk.Save(manifest.TargetPath);
+
+            ContentPackEditorStorage.ReloadDocument(project, manifest);
+
+            Assert.That(project.Undo(), Is.True);
+            Assert.That(MenuSelection(project).FilePath, Is.Null);
+            Assert.That(project.Redo(), Is.True);
+            Assert.That(File.ReadAllText(MenuSelection(project).FilePath), Is.EqualTo("custom"));
+            Assert.That(project.Version, Is.EqualTo("1.1.0"));
+        }
+
+        [Test]
+        public void ReloadDocument_ChangedModCompatibility_PreservesUnsavedMenuLayout()
+        {
+            using var project = CreatePinnedVisualMod();
+            SetExitLayout(project, new XElement("X", 29));
+            var manifest = project.ModManifest;
+            var disk = XElement.Load(manifest.TargetPath);
+            disk.Elements("BasePackID").Remove();
+            disk.Elements("BasePackVersion").Remove();
+            disk.Save(manifest.TargetPath);
+
+            ContentPackEditorStorage.ReloadDocument(project, manifest);
+
+            var layout = project.Documents.Single(document => document.IsModPackOverlay);
+            Assert.That(layout.IsDirty, Is.True);
+            Assert.That(layout.Text, Does.Contain("<X>29</X>"));
+            ContentPackEditorStorage.Save(project);
+            Assert.That(File.ReadAllText(layout.TargetPath), Does.Contain("<X>29</X>"));
+        }
+
+        [Test]
+        public void ReloadDocument_UnavailableModBase_KeepsTheOpenManifest()
+        {
+            using var project = CreatePinnedVisualMod();
+            var manifest = project.ModManifest;
+            var disk = XElement.Load(manifest.TargetPath);
+            disk.SetElementValue("BasePackID", "unavailable-pack");
+            disk.Save(manifest.TargetPath);
+
+            Assert.Throws<ContentPackNotFoundException>(() =>
+                ContentPackEditorStorage.ReloadDocument(project, manifest)
+            );
+
+            Assert.That(project.ModManifest, Is.SameAs(manifest));
+            Assert.That(project.Mod.BasePackID, Is.EqualTo("base-pack"));
+        }
+
         [Test]
         public void ReloadDocument_ExternalEdit_KeepsOtherDocumentsDirty()
         {
@@ -1885,5 +2049,109 @@ namespace Rebellion.Tests.ContentEditor
             using FileStream input = File.OpenRead(path);
             return BitConverter.ToString(hash.ComputeHash(input));
         }
+
+        /// <summary>
+        /// Creates a mod with an unassigned advisor response.
+        /// </summary>
+        /// <returns>The editable presentation project.</returns>
+        private ContentPackEditorProject CreateModWithAdvisor()
+        {
+            WriteFixtureFile(
+                "Data/neutral.xml",
+                "<FactionThemes><FactionTheme><FactionInstanceID>DEFAULT</FactionInstanceID>"
+                    + "<StrategyAdvisor><AudioRoot>Pack/Voices</AudioRoot>"
+                    + "<InvalidOrderRejected><Audio/></InvalidOrderRejected>"
+                    + "</StrategyAdvisor></FactionTheme></FactionThemes>"
+            );
+            return CreatePinnedVisualMod();
+        }
+
+        /// <summary>
+        /// Undoes a saved import before an external edit to the assigned theme.
+        /// </summary>
+        /// <param name="project">The editable mod.</param>
+        /// <returns>The recording referenced by the saved theme.</returns>
+        private ContentEditorAudioClip UndoSavedImport(ContentPackEditorProject project)
+        {
+            string source = Path.Combine(contentRoot, "voice.wav");
+            File.WriteAllText(source, "saved");
+            ContentEditorAudioEdits.Import(project, AdvisorClip(project), source, false);
+            var clip = AdvisorClip(project);
+            ContentPackEditorStorage.Save(project);
+            Assert.That(project.Undo(), Is.True);
+            File.AppendAllText(clip.Field.Document.TargetPath, "<!-- External change -->");
+            return clip;
+        }
+
+        /// <summary>
+        /// Reloads an externally edited theme with a pending recording replacement.
+        /// </summary>
+        /// <param name="project">The mod containing the advisor response.</param>
+        /// <param name="saved">Whether the editor saved the initial assignment.</param>
+        /// <returns>The path of the replaced recording.</returns>
+        private string ReloadThemeAfterReplacement(ContentPackEditorProject project, bool saved)
+        {
+            var source = Path.Combine(contentRoot, "voice.wav");
+            File.WriteAllText(source, "original");
+            ContentEditorAudioEdits.Import(project, AdvisorClip(project), source, false);
+            var clip = AdvisorClip(project);
+            var theme = clip.Field.Document;
+            if (saved)
+                ContentPackEditorStorage.Save(project);
+            else
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(theme.TargetPath));
+                File.WriteAllText(theme.TargetPath, theme.Text);
+            }
+            File.WriteAllText(source, "replacement");
+            ContentEditorAudioEdits.Import(project, clip, source, false);
+            File.AppendAllText(theme.TargetPath, "<!-- External change -->");
+            ContentPackEditorStorage.ReloadDocument(project, theme);
+            return clip.FilePath;
+        }
+
+        /// <summary>
+        /// Resolves the current advisor response after an import.
+        /// </summary>
+        /// <param name="project">The working mod.</param>
+        /// <returns>The advisor response row.</returns>
+        private static ContentEditorAudioClip AdvisorClip(ContentPackEditorProject project)
+        {
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs(), true);
+            return new ContentEditorAudioCatalog(project)
+                .GetClips(navigation.Find("audio/strategy").Fields)
+                .Single(item => item.Field.MemberName == "Audio");
+        }
+
+        /// <summary>
+        /// Resolves the menu selection recording after changes to the project or its manifest.
+        /// </summary>
+        /// <param name="project">The working mod.</param>
+        /// <returns>The current selection sound.</returns>
+        private static ContentEditorAudioClip MenuSelection(ContentPackEditorProject project)
+        {
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs(), true);
+            return new ContentEditorAudioCatalog(project)
+                .GetClips(navigation.Find("audio/main-menu").Fields)
+                .Single(item => item.Address == ApplicationSounds.Select);
+        }
+
+        /// <summary>
+        /// Creates a project with an explicit preview pack and an editable menu override.
+        /// </summary>
+        /// <returns>The newly created visuals and audio mod.</returns>
+        private ContentPackEditorProject CreatePinnedVisualMod() =>
+            ContentPackEditorStorage.CreateInFolder(
+                contentRoot,
+                "base-pack",
+                Path.Combine(contentRoot, "voice-mod"),
+                "voice-mod",
+                "Voice mod",
+                "1.0.0",
+                asMod: true,
+                clientOnly: true
+            );
     }
 }

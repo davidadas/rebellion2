@@ -71,12 +71,9 @@ internal sealed class StrategyMusicController
     /// <returns>The selected next track.</returns>
     private string SelectNextTrack()
     {
-        StrategyMusicTheme theme =
-            getTheme()
-            ?? throw new InvalidOperationException(
-                "The player faction has no strategy music theme."
-            );
-        ValidateTheme(theme);
+        StrategyMusicTheme theme = getTheme();
+        if (StrategyMusicTheme.GetPlaybackError(theme) is string error)
+            throw new InvalidOperationException(error);
         UIStateSection state =
             getUIState()
             ?? throw new InvalidOperationException("Strategy music has no saved interface state.");
@@ -109,18 +106,14 @@ internal sealed class StrategyMusicController
     {
         int planetRatio = GetPlanetRatio(theme);
         if (planetRatio >= theme.StrongAdvantageMinimumRatio)
-            return RequireTrackPath(
-                theme.StrongAdvantageTrackPath,
-                nameof(theme.StrongAdvantageTrackPath)
+            return SelectTrack(
+                theme.StrongAdvantageTrackPaths,
+                nameof(theme.StrongAdvantageTrackPaths)
             );
         if (planetRatio >= theme.AdvantageMinimumRatio)
-            return RequireTrackPath(theme.AdvantageTrackPath, nameof(theme.AdvantageTrackPath));
+            return SelectTrack(theme.AdvantageTrackPaths, nameof(theme.AdvantageTrackPaths));
         if (planetRatio <= theme.DisadvantageMaximumRatio)
-            return RequireTrackPath(
-                theme.DisadvantageTrackPath,
-                nameof(theme.DisadvantageTrackPath)
-            );
-
+            return SelectTrack(theme.DisadvantageTrackPaths, nameof(theme.DisadvantageTrackPaths));
         return SelectNeutralTrack(theme);
     }
 
@@ -152,32 +145,43 @@ internal sealed class StrategyMusicController
     }
 
     /// <summary>
-    /// Selects neutral track.
+    /// Chooses a background track at the existing point in the saved rotation.
     /// </summary>
-    /// <param name="theme">The theme.</param>
-    /// <returns>The selected neutral track.</returns>
-    private string SelectNeutralTrack(StrategyMusicTheme theme)
-    {
-        int trackIndex = getRandomIndex(0, theme.NeutralTrackPaths.Count);
-        if (trackIndex < 0 || trackIndex >= theme.NeutralTrackPaths.Count)
-        {
-            throw new InvalidOperationException(
-                $"Strategy music selected invalid neutral track index {trackIndex}."
-            );
-        }
+    /// <param name="theme">The player's strategy music settings.</param>
+    /// <returns>The selected background track.</returns>
+    private string SelectNeutralTrack(StrategyMusicTheme theme) =>
+        SelectTrack(theme.NeutralTrackPaths, nameof(theme.NeutralTrackPaths), chooseSingle: true);
 
-        return RequireTrackPath(
-            theme.NeutralTrackPaths[trackIndex],
-            $"{nameof(theme.NeutralTrackPaths)}[{trackIndex}]"
-        );
+    /// <summary>
+    /// Selects from a complete situation playlist without advancing the random sequence
+    /// for a single fixed strategic track.
+    /// </summary>
+    /// <param name="paths">The paths for the current situation.</param>
+    /// <param name="member">The setting to report if a path is missing.</param>
+    /// <param name="chooseSingle">Whether to use the background picker even for one entry.</param>
+    /// <returns>The selected resource path.</returns>
+    private string SelectTrack(
+        IReadOnlyList<string> paths,
+        string member,
+        bool chooseSingle = false
+    )
+    {
+        if (paths == null || paths.Count == 0)
+            throw new InvalidOperationException($"Strategy music theme is missing {member}.");
+        int index = paths.Count == 1 && !chooseSingle ? 0 : getRandomIndex(0, paths.Count);
+        if (index < 0 || index >= paths.Count)
+            throw new InvalidOperationException(
+                $"Strategy music selected invalid track index {index} for {member}."
+            );
+        return RequireTrackPath(paths[index], $"{member}[{index}]");
     }
 
     /// <summary>
-    /// Requires track path.
+    /// Checks that the selected entry contains a resource path.
     /// </summary>
-    /// <param name="resourcePath">The resource path.</param>
-    /// <param name="propertyName">The property name.</param>
-    /// <returns>The result of require track path.</returns>
+    /// <param name="resourcePath">The selected path.</param>
+    /// <param name="propertyName">The indexed theme setting.</param>
+    /// <returns>The configured path.</returns>
     private static string RequireTrackPath(string resourcePath, string propertyName)
     {
         if (string.IsNullOrWhiteSpace(resourcePath))
@@ -186,36 +190,5 @@ internal sealed class StrategyMusicController
         }
 
         return resourcePath;
-    }
-
-    /// <summary>
-    /// Validates theme.
-    /// </summary>
-    /// <param name="theme">The theme.</param>
-    private static void ValidateTheme(StrategyMusicTheme theme)
-    {
-        if (theme.NeutralTrackPaths == null || theme.NeutralTrackPaths.Count == 0)
-            throw new InvalidOperationException("Strategy music requires neutral tracks.");
-        if (theme.NeutralTracksBetweenStrategicTracks < 0)
-            throw new InvalidOperationException("Strategy music cadence cannot be negative.");
-        if (theme.PlanetRatioScale <= 0)
-            throw new InvalidOperationException(
-                "Strategy music planet ratio scale must be positive."
-            );
-        if (theme.NoOpponentPlanetMultiplier <= 0)
-        {
-            throw new InvalidOperationException(
-                "Strategy music no-opponent multiplier must be positive."
-            );
-        }
-        if (
-            theme.StrongAdvantageMinimumRatio <= theme.AdvantageMinimumRatio
-            || theme.AdvantageMinimumRatio <= theme.DisadvantageMaximumRatio
-        )
-        {
-            throw new InvalidOperationException(
-                "Strategy music planet ratio thresholds are invalid."
-            );
-        }
     }
 }

@@ -934,9 +934,14 @@ internal static class ContentPackEditorFieldMetadata
             return ContentPackEditorMediaType.Model;
         if (
             field.MemberName
-            is nameof(WeaponBank.FiringSoundPaths)
-                or nameof(ProjectileData.ShieldImpactSoundPaths)
-                or nameof(ProjectileData.HullImpactSoundPaths)
+                is nameof(WeaponBank.FiringSoundPaths)
+                    or nameof(ProjectileData.ShieldImpactSoundPaths)
+                    or nameof(ProjectileData.HullImpactSoundPaths)
+            || field.IsTacticalCue
+            || field.MemberName == "Audio"
+                && field.Group
+                    is nameof(FactionTheme.StrategyAdvisor)
+                        or nameof(FactionTheme.StrategyBriefing)
         )
             return ContentPackEditorMediaType.Audio;
         if (

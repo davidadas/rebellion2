@@ -6,6 +6,7 @@ using System.Reflection;
 using System.Xml;
 using System.Xml.Linq;
 using NUnit.Framework;
+using Rebellion.Game.Messages;
 using Rebellion.Game.ShipComponents;
 using TMPro;
 using UnityEngine;
@@ -73,6 +74,626 @@ namespace Rebellion.Tests.ContentEditor.UI
             TMP_Text title = view.GetComponentsInChildren<TMP_Text>()
                 .Single(label => label.name == "RecordName");
             Assert.That(title.text, Is.EqualTo("Field agent"));
+        }
+
+        [Test]
+        public void RenderProject_ImportedOfficerArtwork_KeepsInspectorScrollPosition()
+        {
+            var (field, _) = ShowArtworkSlot(empty: true);
+            var area = view.GetComponentInChildren<ContentEditorFormView>()
+                .GetComponent<ScrollAreaLayout>()
+                .ScrollArea;
+            area.VerticalNormalizedPosition = 0.5f;
+            float offset = area.ContentRoot.anchoredPosition.y;
+            Assert.That(offset, Is.Positive);
+
+            ImportImage(field);
+
+            Assert.That(area.ContentRoot.anchoredPosition.y, Is.EqualTo(offset).Within(1));
+        }
+
+        [TestCase(1, "InTransitImagePath")]
+        [TestCase(2, "BattleResultInTransitImagePath")]
+        public void RenderProject_ImportingTravelArtwork_KeepsTheSelectedCard(
+            int size,
+            string member
+        )
+        {
+            ShowShipCard(size);
+            var image = VisibleField(member);
+
+            ImportImage(image);
+
+            Assert.That(VisibleField(member).XmlElement, Is.SameAs(image.XmlElement));
+        }
+
+        [Test]
+        public void RenderProject_ImportingFighterSprite_KeepsTheNextImportOnTheSameLevel()
+        {
+            ShowFighterLevels().GetComponentInChildren<TMP_Dropdown>().value = 1;
+            var sprites = VisibleField("SpritePaths");
+            XElement destination = null;
+            view.ImportRequested += field => destination = field.XmlElement;
+
+            ImportImage(sprites);
+            view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Single(row => row.Field?.MemberName == "SpritePaths")
+                .InvokePrimaryMediaAction();
+
+            Assert.That(destination, Is.SameAs(sprites.XmlElement));
+        }
+
+        [Test]
+        public void RenderProject_DiskReloadMovesLevelWithoutChangingCount_TargetsTheSurvivingLevel()
+        {
+            ShowFighterLevels().GetComponentInChildren<TMP_Dropdown>().value = 2;
+            var sprites = VisibleField("SpritePaths");
+            string height = sprites.Container.Element("MaxScreenHeight").Value;
+            var disk = ReplaceMiddleLevel(sprites);
+            ImportImage(sprites);
+
+            ReloadFromDisk(sprites.Document, disk);
+
+            Assert.That(
+                VisibleField("SpritePaths").Container.Element("MaxScreenHeight").Value,
+                Is.EqualTo(height)
+            );
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void RenderProject_HistoryMovesFighterLevel_TargetsTheSurvivingLevel(bool redo)
+        {
+            var picker = ShowFighterLevels().GetComponentInChildren<TMP_Dropdown>();
+            picker.value = 2;
+            var sprites = VisibleField("SpritePaths");
+            string height = sprites.Container.Element("MaxScreenHeight").Value;
+            project.SetDocumentText(sprites.Document, ReplaceMiddleLevel(sprites).ToString());
+            if (redo)
+                Assert.IsTrue(project.Undo());
+            workspace.RenderProject(project, assets);
+            picker.value = redo ? 2 : 1;
+
+            Assert.IsTrue(redo ? project.Redo() : project.Undo());
+            workspace.RenderProject(project, assets);
+
+            Assert.That(
+                VisibleField("SpritePaths").Container.Element("MaxScreenHeight").Value,
+                Is.EqualTo(height)
+            );
+        }
+
+        [Test]
+        public void RenderProject_DiskReloadRemovesSelectedLevel_RequiresAChoiceBeforeImporting()
+        {
+            var picker = ShowFighterLevels().GetComponentInChildren<TMP_Dropdown>();
+            picker.value = 1;
+            var sprites = VisibleField("SpritePaths");
+            var disk = ReplaceMiddleLevel(sprites);
+            ImportImage(sprites);
+
+            ReloadFromDisk(sprites.Document, disk);
+
+            Assert.That(
+                view.GetComponentsInChildren<ContentEditorFieldView>()
+                    .Any(row => row.Field?.MemberName == "SpritePaths"),
+                Is.False
+            );
+            picker.value = 0;
+            Assert.That(VisibleField("SpritePaths").Container.ElementsBeforeSelf(), Is.Empty);
+        }
+
+        [Test]
+        public void RenderProject_NewLevelUsesDiscardedHeight_RequiresAChoice()
+        {
+            var picker = ShowFighterLevels().GetComponentInChildren<TMP_Dropdown>();
+            picker.value = 2;
+            var sprites = VisibleField("SpritePaths");
+            var disk = XDocument.Parse(sprites.Document.Text);
+            var levels = disk.Descendants("Starfighter")
+                .Single(ship => ship.Element("TypeID")?.Value == sprites.Record.ID)
+                .Descendants("LevelOfDetail")
+                .ToArray();
+            var extra = new XElement(levels[1]);
+            extra.Element("MaxScreenHeight").Value = "0.003";
+            levels.Last().AddAfterSelf(extra);
+            project.SetField(VisibleField("MaxScreenHeight"), "0.003");
+            ImportImage(sprites);
+
+            ReloadFromDisk(sprites.Document, disk);
+
+            Assert.That(picker.value, Is.EqualTo(-1));
+        }
+
+        [Test]
+        public void RenderProject_UndoLevelHeightEdit_KeepsTheEditedLevel()
+        {
+            var picker = ShowFighterLevels().GetComponentInChildren<TMP_Dropdown>();
+            picker.value = 2;
+            project.SetField(VisibleField("MaxScreenHeight"), "0.003");
+
+            Assert.IsTrue(project.Undo());
+            workspace.RenderProject(project, assets);
+
+            Assert.That(picker.value, Is.EqualTo(2));
+        }
+
+        [Test]
+        public void RenderProject_UndoAddedLevel_RevealsTheLevelPicker()
+        {
+            var levels = ShowFighterLevels();
+            levels
+                .GetComponentsInChildren<Button>()
+                .Single(button => button.GetComponentInChildren<TMP_Text>()?.text == "Add level")
+                .onClick.Invoke();
+            var area = view.GetComponentInChildren<ContentEditorFormView>()
+                .GetComponent<ScrollAreaLayout>()
+                .ScrollArea;
+            area.VerticalNormalizedPosition = 0;
+            Assert.That(area.ContentRoot.anchoredPosition.y, Is.Positive);
+            Assert.IsTrue(project.Undo());
+
+            workspace.RenderProject(project, assets);
+
+            var picker = view.GetComponentInChildren<CollectionEditorView>()
+                .GetComponentInChildren<TMP_Dropdown>()
+                .GetComponent<RectTransform>();
+            var center = area.ViewportRoot.InverseTransformPoint(
+                picker.TransformPoint(picker.rect.center)
+            );
+            Assert.That(area.ViewportRoot.rect.Contains(center), Is.True);
+        }
+
+        [Test]
+        public void RenderProject_ImportingInterfaceArtwork_KeepsTheSelectedElementAndPanel()
+        {
+            OpenInterface("Messages");
+            var elements = InterfacePicker("InterfaceElement");
+            var panels = InterfacePicker("InterfacePanel");
+            elements.value = elements.options.FindIndex(option => option.text == "Ships arrived");
+            panels.value = panels.options.FindIndex(option => option.text == "Artwork only");
+            var image = VisibleField("ImagePath");
+            Assert.That(image.Container.Element("Key")?.Value, Is.EqualTo("ships_arrived"));
+
+            ImportImage(image);
+
+            Assert.That(panels.captionText.text, Is.EqualTo("Artwork only"));
+            Assert.That(VisibleField("ImagePath").XmlElement, Is.SameAs(image.XmlElement));
+        }
+
+        [Test]
+        public void RenderProject_ImportingMessageIllustration_KeepsTheFilteredMessage()
+        {
+            var title = ShowSecondMessage();
+            MessageSearch().text = "advice";
+
+            ImportImage(VisibleField("DisplayImagePath"));
+
+            Assert.That(MessageSearch().text, Is.EqualTo("advice"));
+            Assert.That(VisibleField("Title").XmlElement, Is.SameAs(title.XmlElement));
+        }
+
+        [Test]
+        public void RenderProject_ImportingAfterValidation_PreservesFieldAlignment()
+        {
+            ShowSecondMessage();
+            var field = VisibleField("DisplayImagePath");
+            view.ShowField(field, "Choose an illustration.");
+            var area = view.GetComponentInChildren<ContentEditorFormView>()
+                .GetComponent<ScrollAreaLayout>()
+                .ScrollArea;
+            float offset = area.ContentRoot.anchoredPosition.y;
+            Assert.That(offset, Is.Positive);
+
+            ImportImage(VisibleField("DisplayImagePath"));
+
+            Assert.That(area.ContentRoot.anchoredPosition.y, Is.EqualTo(offset).Within(1));
+        }
+
+        [Test]
+        public void RenderProject_ImportingMessageIllustration_KeepsTheListScrollPosition()
+        {
+            ((RectTransform)view.transform).sizeDelta = new Vector2(900, 1120);
+            project.AddFactionMessage(StartingMessageTitle(0).Record, MessageType.Advice);
+            workspace.RenderProject(project, assets);
+            ShowSecondMessage();
+            var list = view.GetComponentInChildren<ContentEditorMessageRowView>()
+                .GetComponentInParent<ScrollAreaView>();
+            list.VerticalNormalizedPosition = 0;
+            float scroll = list.ContentRoot.anchoredPosition.y;
+            Assert.That(scroll, Is.Positive);
+
+            ImportImage(VisibleField("DisplayImagePath"));
+
+            Assert.That(list.ContentRoot.anchoredPosition.y, Is.EqualTo(scroll).Within(1));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void RenderProject_DiskReloadDiscardsIllustration_KeepsTheMessageWhenSiblingsChange(
+            bool move
+        )
+        {
+            OpenArtworkMod();
+            var title = ShowSecondMessage();
+            var disk = XDocument.Parse(title.Document.Text);
+            var message = disk.Descendants("Message")
+                .Single(item => item.Element("Title")?.Value == title.Value);
+            var first = message.ElementsBeforeSelf().First();
+            first.SetElementValue("DisplayImagePath", message.Element("DisplayImagePath").Value);
+            if (move)
+            {
+                var list = message.Parent;
+                message.Remove();
+                list.Add(message);
+            }
+            else
+                first.Element("Body").Value += " Updated.";
+            ImportImage(VisibleField("DisplayImagePath"));
+
+            ReloadFromDisk(title.Document, disk);
+
+            Assert.That(
+                VisibleField("DisplayImagePath").Container.Element("Title").Value,
+                Is.EqualTo(title.Value)
+            );
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void RenderProject_DiskReloadLosesMessageIdentity_RequiresAChoice(bool duplicate)
+        {
+            OpenArtworkMod();
+            var title = ShowSecondMessage();
+            var disk = XDocument.Parse(title.Document.Text);
+            var selected = disk.Descendants("Message")
+                .Single(item => item.Element("Title")?.Value == title.Value);
+            if (duplicate)
+                selected.AddAfterSelf(new XElement(selected));
+            else
+                selected.Remove();
+            MessageSearch().text = title.Value;
+            ImportImage(VisibleField("DisplayImagePath"));
+
+            ReloadFromDisk(title.Document, disk);
+
+            Assert.That(view.GetComponentsInChildren<ContentEditorFieldView>(), Is.Empty);
+            var row = view.GetComponentsInChildren<ContentEditorMessageRowView>().First();
+            row.OnPointerDown(new PointerEventData(EventSystem.current));
+            Assert.That(VisibleField("Title").Container, Is.SameAs(row.Message));
+        }
+
+        [Test]
+        public void RenderProject_AnotherMessageUsesDiscardedTitle_RequiresAChoice()
+        {
+            OpenArtworkMod();
+            var title = ShowSecondMessage();
+            var disk = XDocument.Parse(title.Document.Text);
+            disk.Descendants("Message").First().Element("Title").Value = "Revised advice";
+            project.SetField(title, "Revised advice");
+            ImportImage(VisibleField("DisplayImagePath"));
+
+            ReloadFromDisk(title.Document, disk);
+
+            Assert.That(view.GetComponentsInChildren<ContentEditorFieldView>(), Is.Empty);
+        }
+
+        [Test]
+        public void RenderProject_IndependentlyAddedMessagesWithDefaultTitle_RequiresAChoice()
+        {
+            OpenArtworkMod();
+            var title = project.AddFactionMessage(
+                StartingMessageTitle(0).Record,
+                MessageType.Advice
+            );
+            workspace.RenderProject(project, assets);
+            view.ShowField(title, null);
+            var disk = XDocument.Parse(title.Document.Text);
+            disk.Descendants("Message")
+                .Single(message => message.Element("Title")?.Value == title.Value)
+                .Element("Body")
+                .Value = "Other advice";
+            ImportImage(VisibleField("OverlayImagePath"));
+
+            ReloadFromDisk(title.Document, disk);
+
+            Assert.That(view.GetComponentsInChildren<ContentEditorFieldView>(), Is.Empty);
+        }
+
+        [Test]
+        public void RenderProject_UndoMessageImport_KeepsTheSelectedMessage()
+        {
+            var title = ShowSecondMessage();
+            ImportImage(VisibleField("DisplayImagePath"));
+            Assert.IsTrue(project.Undo());
+
+            workspace.RenderProject(project, assets);
+
+            Assert.That(VisibleField("Title").Value, Is.EqualTo(title.Value));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void RenderProject_HistoryChangesBothMessageBodies_KeepsTheSelectedMessage(bool redo)
+        {
+            var title = ShowSecondMessage();
+            var xml = XDocument.Parse(title.Document.Text);
+            var message = xml.Descendants("Message")
+                .Single(item => item.Element("Title")?.Value == title.Value);
+            message.Element("Body").Value += " Revised.";
+            message.ElementsBeforeSelf("Message").First().Element("Body").Value += " Updated.";
+            project.SetDocumentText(title.Document, xml.ToString());
+            if (redo)
+                Assert.IsTrue(project.Undo());
+            workspace.RenderProject(project, assets);
+            view.ShowField(StartingMessageTitle(1), null);
+
+            Assert.IsTrue(redo ? project.Redo() : project.Undo());
+            workspace.RenderProject(project, assets);
+
+            Assert.That(VisibleField("Title").Value, Is.EqualTo(title.Value));
+        }
+
+        [Test]
+        public void RenderProject_UndoMessageRename_RevealsTheSelectedMessage()
+        {
+            var title = ShowSecondMessage();
+            project.SetField(title, "Updated advice");
+            MessageSearch().text = title.Value;
+            Assert.IsTrue(project.Undo());
+
+            workspace.RenderProject(project, assets);
+
+            Assert.That(
+                view.GetComponentsInChildren<ContentEditorMessageRowView>()
+                    .Select(row => row.Message),
+                Does.Contain(VisibleField("Title").Container)
+            );
+        }
+
+        [Test]
+        public void RenderProject_UndoArtworkImport_KeepsTheLargeCard()
+        {
+            ShowShipCard(1);
+            ImportImage(VisibleField("InTransitImagePath"));
+            Assert.IsTrue(project.Undo());
+
+            workspace.RenderProject(project, assets);
+
+            Assert.That(VisibleField("InTransitImagePath").Record, Is.SameAs(FindTestShip()));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void RenderProject_DeletingOnlySearchResult_ShowsTheRemainingMessage(bool redo)
+        {
+            var title = StartingMessageTitle(0);
+            if (redo)
+            {
+                project.RemoveFactionMessage(title);
+                Assert.IsTrue(project.Undo());
+                workspace.RenderProject(project, assets);
+                title = StartingMessageTitle(0);
+            }
+            view.ShowField(title, null);
+            MessageSearch().text = title.Value;
+            if (redo)
+                Assert.IsTrue(project.Redo());
+            else
+                project.RemoveFactionMessage(title);
+
+            workspace.RenderProject(project, assets);
+
+            var row = view.GetComponentsInChildren<ContentEditorMessageRowView>().Single();
+            Assert.That(row.Message, Is.SameAs(VisibleField("Title").Container));
+        }
+
+        [TestCase("Messages", "Fleet icon", "MessageType", "Fleet")]
+        [TestCase("Advisor", "Objective 2", "Condition", "OfficerCaptured")]
+        public void RenderProject_ImportingRepeatedInterfaceArtwork_KeepsTheChosenImage(
+            string category,
+            string option,
+            string member,
+            string value
+        )
+        {
+            OpenInterface(category);
+            var elements = InterfacePicker("InterfaceElement");
+            int index = elements.options.FindIndex(item =>
+                item.text.StartsWith(option, StringComparison.Ordinal)
+            );
+            Assert.That(index, Is.GreaterThanOrEqualTo(0));
+            elements.value = index;
+            var image = VisibleField("ImagePath");
+            Assert.That(image.Container.Element(member)?.Value, Is.EqualTo(value));
+
+            ImportImage(image);
+
+            Assert.That(VisibleField("ImagePath").XmlElement, Is.SameAs(image.XmlElement));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void RenderProject_EarlierObjectiveMovesOrIsRemoved_KeepsTheChosenObjective(
+            bool remove
+        )
+        {
+            OpenInterface("Advisor");
+            var elements = InterfacePicker("InterfaceElement");
+            elements.value = elements.options.FindIndex(option => option.text == "Objective 3");
+            var image = VisibleField("ImagePath");
+            string target = image.Container.Element("TargetInstanceID").Value;
+            var document = image.Record.Catalog.Document;
+            XDocument changed = XDocument.Parse(document.Text);
+            var first = changed.Descendants(nameof(AdvisorObjectiveTheme)).First();
+            var objectives = first.Parent;
+            first.Remove();
+            if (!remove)
+                objectives.Add(first);
+            project.SetField(image, FirstOfficer().GetField("DisplayImagePath").Value);
+            project.SetDocumentText(document, changed.ToString());
+
+            workspace.RenderProject(project, assets);
+
+            Assert.That(
+                VisibleField("ImagePath").Container.Element("TargetInstanceID")?.Value,
+                Is.EqualTo(target)
+            );
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void RenderProject_ChosenObjectiveRemovedOrAmbiguous_RequiresAChoiceBeforeImporting(
+            bool duplicate
+        )
+        {
+            OpenInterface("Advisor");
+            var elements = InterfacePicker("InterfaceElement");
+            elements.value = elements.options.FindIndex(option => option.text == "Objective 3");
+            var document = VisibleField("ImagePath").Record.Catalog.Document;
+            XDocument changed = XDocument.Parse(document.Text);
+            var selected = changed.Descendants(nameof(AdvisorObjectiveTheme)).ElementAt(2);
+            if (duplicate)
+                selected.AddAfterSelf(new XElement(selected));
+            else
+                selected.Remove();
+            project.SetDocumentText(document, changed.ToString());
+
+            workspace.RenderProject(project, assets);
+
+            Assert.That(
+                view.GetComponentsInChildren<ContentEditorFieldView>()
+                    .Any(row => row.Field?.IsMedia == true),
+                Is.False
+            );
+            elements.value = 0;
+            Assert.That(
+                VisibleField("BackgroundImagePath").Container.Name.LocalName,
+                Is.EqualTo("AdvisorReport")
+            );
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void RenderProject_DiskReloadLosesMessageIconIdentity_RequiresAChoice(bool duplicate)
+        {
+            var picker = ReloadFleetIcon(duplicate, previewOnly: true);
+
+            Assert.That(picker.value, Is.EqualTo(-1));
+            Assert.That(picker.placeholder.isActiveAndEnabled, Is.True);
+            Assert.That(view.GetComponentsInChildren<ContentEditorFieldView>(), Is.Empty);
+        }
+
+        [Test]
+        public void RenderProject_NewObjectiveUsesDiscardedTarget_RequiresAChoice()
+        {
+            OpenInterface("Advisor");
+            var picker = InterfacePicker("InterfaceElement");
+            int index = picker.options.FindIndex(option => option.text == "Objective 3");
+            picker.value = index;
+            var document = VisibleField("ImagePath").Document;
+            var disk = XDocument.Parse(document.Text);
+            var draft = new XDocument(disk);
+            var edited = draft.Descendants(nameof(AdvisorObjectiveTheme)).ElementAt(2);
+            edited.SetElementValue(nameof(AdvisorObjectiveTheme.TargetInstanceID), "PIETT");
+            disk.Descendants(nameof(AdvisorObjectiveTheme))
+                .Last()
+                .AddAfterSelf(new XElement(edited));
+            project.SetDocumentText(document, draft.ToString());
+            workspace.RenderProject(project, assets);
+            picker.value = index;
+            ImportImage(VisibleField("ImagePath"));
+
+            ReloadFromDisk(document, disk);
+
+            Assert.That(picker.value, Is.EqualTo(-1));
+        }
+
+        [Test]
+        public void RenderProject_RemovedIcon_KeepsTheOtherWindowControlsAvailable()
+        {
+            var picker = ReloadFleetIcon(duplicate: false);
+            var available = picker.options.Select(option => option.text).ToArray();
+
+            picker.value = 0;
+
+            CollectionAssert.AreEquivalent(picker.options.Select(option => option.text), available);
+        }
+
+        [Test]
+        public void RenderProject_ChoosingLayoutAfterIconRemoval_RestoresPreviewGuides()
+        {
+            var picker = ReloadFleetIcon(duplicate: false);
+
+            picker.value = picker.options.FindIndex(option =>
+                option.text == "Index panel / Tabs / All tab button image"
+            );
+
+            Assert.That(
+                view.GetComponentsInChildren<Toggle>()
+                    .Any(toggle => toggle.name == "ShowGuides" && toggle.interactable),
+                Is.True
+            );
+        }
+
+        [TestCase("Window preview")]
+        [TestCase("Artwork only")]
+        public void RenderProject_RemovedWindowButton_RequiresAChoice(string panel)
+        {
+            OpenInterface("Messages");
+            var picker = InterfacePicker("InterfaceElement");
+            picker.value = picker.options.FindIndex(option => option.text == "Resource button");
+            var panels = InterfacePicker("InterfacePanel");
+            panels.value = panels.options.FindIndex(option => option.text == panel);
+            var image = VisibleField("UpImagePath");
+            var disk = XDocument.Parse(image.Document.Text);
+            disk.Descendants("Messages").Elements("ResourceButton").Single().Remove();
+            ImportImage(image);
+
+            ReloadFromDisk(image.Document, disk);
+
+            Assert.That(view.GetComponentsInChildren<ContentEditorFieldView>(), Is.Empty);
+        }
+
+        [Test]
+        public void RenderProject_DiskReloadThenChoosingSecondDuplicate_KeepsItsUploadTarget()
+        {
+            var picker = ReloadFleetIcon(duplicate: true);
+            picker.value = picker.options.FindLastIndex(item => item.text == "Fleet icon");
+
+            ImportImage(VisibleField("ImagePath"));
+
+            var selected = VisibleField("ImagePath").Container;
+            Assert.That(
+                selected
+                    .ElementsBeforeSelf(selected.Name)
+                    .Count(icon => icon.Element("MessageType")?.Value == "Fleet"),
+                Is.EqualTo(1)
+            );
+        }
+
+        [TestCase("Personnel icon")]
+        [TestCase("Active personnel icon")]
+        public void RenderProject_MapCategoriesReordered_KeepsTheChosenIcon(string caption)
+        {
+            OpenInterface(ContentEditorContentSections.GalacticInformationDisplayCategory);
+            var scope = InterfacePicker("InterfaceScope");
+            scope.value = scope.options.FindIndex(option => option.text == "Alliance");
+            var elements = InterfacePicker("InterfaceElement");
+            elements.value = elements.options.FindIndex(option => option.text == caption);
+            var image = VisibleField("IconImagePath");
+            string path = image.Value;
+            var document = image.Record.Catalog.Document;
+            XDocument changed = XDocument.Parse(document.Text);
+            var first = changed.Descendants(nameof(GalacticInformationCategoryTheme)).First();
+            var categories = first.Parent;
+            first.Remove();
+            categories.Add(first);
+            project.SetDocumentText(document, changed.ToString());
+
+            workspace.RenderProject(project, assets);
+
+            Assert.That(VisibleField("IconImagePath").Value, Is.EqualTo(path));
         }
 
         [TestCase("publishing", "PublishingStatus")]
@@ -1123,6 +1744,31 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
+        public void ShowEditedAudioClip_ReplacingAVisibleWeaponSound_KeepsInspectorScrollPosition()
+        {
+            var form = OpenHardpoints(FindTestShip());
+            var area = form.GetComponent<ScrollAreaLayout>().ScrollArea;
+            var row = form.GetComponentsInChildren<ContentEditorAudioRowView>().First();
+            string source = Path.Combine(folder, "weapon.wav");
+            File.WriteAllText(source, "sample");
+            ContentEditorAudioEdits.Import(project, row.Clip, source, true);
+            form.Refresh();
+            row = form.GetComponentsInChildren<ContentEditorAudioRowView>()
+                .First(item => item.Clip.FilePath != null);
+            var clip = row.Clip;
+            float top = -((RectTransform)row.transform).anchoredPosition.y;
+            area.RevealContentRect(top - area.ViewportHeight / 2, area.ViewportHeight);
+            float offset = area.ContentRoot.anchoredPosition.y;
+            Assert.That(top, Is.GreaterThan(offset));
+            ContentEditorAudioEdits.Import(project, clip, source, false);
+
+            workspace.RenderProject(project, assets);
+            view.ShowEditedAudioClip(clip, false);
+
+            Assert.That(area.ContentRoot.anchoredPosition.y, Is.EqualTo(offset).Within(1));
+        }
+
+        [Test]
         public void RenderProject_HardpointHistory_KeepsTheSelectedMount()
         {
             ContentPackEditorRecord ship = project
@@ -1414,19 +2060,19 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .Single(button => button.GetComponentInChildren<TMP_Text>()?.text == "Audio");
             audio.onClick.Invoke();
 
-            ContentEditorFieldView[] fields =
-                view.GetComponentsInChildren<ContentEditorFieldView>();
-            Assert.AreEqual(
-                Enum.GetValues(typeof(Rebellion.Game.Units.OfficerVoiceLineType)).Length,
-                fields.Length
+            var library = view.GetComponentInChildren<ContentEditorAudioView>();
+            CollectionAssert.AreEquivalent(
+                Enum.GetNames(typeof(Rebellion.Game.Units.OfficerVoiceLineType)),
+                library.Fields.Select(field => field.MemberName)
             );
+            var rows = view.GetComponentsInChildren<ContentEditorAudioRowView>()
+                .Where(row => !row.IsHeading)
+                .ToArray();
+            Assert.IsNotEmpty(rows);
             Assert.IsTrue(
-                fields.All(field =>
-                    field
-                        .GetComponentsInChildren<Button>()
-                        .Any(button =>
-                            button.GetComponentInChildren<TMP_Text>()?.text == "Add clip..."
-                        )
+                rows.All(row =>
+                    row.transform.Find("Replace").GetComponentInChildren<TMP_Text>().text
+                    == "Add clip…"
                 )
             );
         }
@@ -1453,16 +2099,29 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .onClick.Invoke();
             int cancelled = 0;
             view.PreviewCancelled += () => cancelled++;
-            ContentEditorFieldView control = view.GetComponentsInChildren<ContentEditorFieldView>()
-                .Single(item => item.Field.MemberName == "Order");
-
-            control
-                .GetComponentsInChildren<Button>()
-                .Single(button => button.name == "SelectItems")
-                .onClick.Invoke();
-
-            CollectionAssert.AreEqual(new[] { source }, control.Field.Values);
+            var control = view.GetComponentsInChildren<ContentEditorAudioRowView>()
+                .Single(item =>
+                    !item.IsHeading && item.Clip.Field.MemberName == "Order" && item.Clip.Index == 1
+                );
+            control.transform.Find("Remove").GetComponent<Button>().onClick.Invoke();
+            CollectionAssert.AreEqual(new[] { source }, field.Values);
             Assert.AreEqual(1, cancelled);
+        }
+
+        [Test]
+        public void ShowPublishedRelease_UploadSucceeded_ShowsTheProjectNotice()
+        {
+            const string message = "Published team/package v1.0.1.";
+            view.Publishing.Show(project, new ContentEditorPublishingSettings());
+            view.Publishing.SetBusy(true);
+
+            view.ShowPublishedRelease(message, () => { }, Array.Empty<string>());
+            view.Publishing.SetBusy(false);
+
+            Assert.That(view.Publishing.IsOpen, Is.False);
+            var notice = view.GetComponentsInChildren<Transform>()
+                .Single(child => child.name == "Notification");
+            Assert.That(notice.GetComponentInChildren<TMP_Text>().text, Is.EqualTo(message));
         }
 
         [TestCase(false)]
@@ -1712,6 +2371,56 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(view.ModManager.gameObject.activeSelf, Is.False);
             Assert.That(input.gameObject.activeInHierarchy, Is.True);
             Assert.That(input.text, Is.EqualTo("Uncommitted project draft"));
+        }
+
+        [TestCase(true, 1.5f)]
+        [TestCase(true, 1.75f)]
+        [TestCase(false, 1.5f)]
+        [TestCase(false, 1.75f)]
+        public void ZoomContent_NarrowPackagePage_KeepsTheScrollbarOnScreen(
+            bool library,
+            float zoom
+        )
+        {
+            RectTransform root = (RectTransform)view.transform;
+            root.sizeDelta = new Vector2(1610, 895);
+            ContentEditorModEntry[] entries = Enumerable
+                .Range(1, 8)
+                .Select(index => new ContentEditorModEntry(
+                    new ThunderstorePackage
+                    {
+                        name = "Example" + index,
+                        full_name = "Author-Example" + index,
+                        owner = "Author",
+                        versions = new[]
+                        {
+                            new ThunderstorePackageVersion { version_number = "1.0.0" },
+                        },
+                    },
+                    null
+                ))
+                .ToArray();
+            view.SetWorkspaceNavigation(
+                library ? ContentEditorPage.Library : ContentEditorPage.Browse
+            );
+            view.ModManager.Show();
+            view.ModManager.RenderRows(entries, library, entries.Length, true);
+
+            view.ZoomContent(
+                zoom - view.GetComponentInChildren<ContentEditorWorkbenchLayout>(true).Zoom
+            );
+            Canvas.ForceUpdateCanvases();
+
+            ScrollAreaLayout list = view
+                .ModManager.GetComponentsInChildren<ScrollAreaLayout>()
+                .Single(area => area.name == "Packages");
+            RectTransform bar = (RectTransform)list.GetComponentInChildren<Scrollbar>().transform;
+            Vector3[] corners = new Vector3[4];
+            bar.GetWorldCorners(corners);
+            Assert.That(
+                root.InverseTransformPoint(corners[2]).x,
+                Is.LessThanOrEqualTo(root.rect.xMax + 0.01f)
+            );
         }
 
         [Test]
@@ -2801,6 +3510,219 @@ namespace Rebellion.Tests.ContentEditor.UI
             ContentPackEditorField field = officer.GetField(member);
             project.SetField(field, officer.GetField("DisplayImagePath").Value);
             return field;
+        }
+
+        /// <summary>
+        /// Opens a ship's artwork at the specified card size.
+        /// </summary>
+        /// <param name="size">The size button index.</param>
+        private void ShowShipCard(int size)
+        {
+            SelectRecord(FindTestShip());
+            view.GetComponentsInChildren<Button>()
+                .Single(button => button.GetComponentInChildren<TMP_Text>()?.text == "Artwork")
+                .onClick.Invoke();
+            view.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "UnitArtworkSize" + size)
+                .onClick.Invoke();
+        }
+
+        /// <summary>
+        /// Opens a fighter with authored sprite lists in a scrollable model inspector.
+        /// </summary>
+        /// <returns>The level selector.</returns>
+        private CollectionEditorView ShowFighterLevels()
+        {
+            OpenArtworkMod();
+            ((RectTransform)view.transform).sizeDelta = new Vector2(1280, 720);
+            view.ZoomContent(0.5f);
+            var fighter = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .First(record => record.ID == "SFAL01");
+            SelectRecord(fighter);
+            view.GetComponentsInChildren<Button>()
+                .Single(button => button.name == "ModelTab")
+                .onClick.Invoke();
+            return view.GetComponentInChildren<CollectionEditorView>();
+        }
+
+        /// <summary>
+        /// Removes the middle level and adds a more distant one, keeping the number of levels unchanged.
+        /// </summary>
+        /// <param name="sprites">The fighter's current sprite list.</param>
+        /// <returns>The external revision of the fighter catalog.</returns>
+        private static XDocument ReplaceMiddleLevel(ContentPackEditorField sprites)
+        {
+            var disk = XDocument.Parse(sprites.Document.Text);
+            var fighter = disk.Descendants("Starfighter")
+                .Single(item => item.Element("TypeID")?.Value == sprites.Record.ID);
+            var levels = fighter.Descendants("LevelOfDetail").ToArray();
+            var extra = new XElement(levels[1]);
+            extra.Element("MaxScreenHeight").Value = "0.003";
+            levels[1].Remove();
+            levels.Last().AddAfterSelf(extra);
+            return disk;
+        }
+
+        /// <summary>
+        /// Loads a competing revision from the fixture's working folder and rebinds the editor.
+        /// </summary>
+        /// <param name="document">The document being replaced.</param>
+        /// <param name="disk">The new contents of the file.</param>
+        private void ReloadFromDisk(ContentPackEditorDocument document, XDocument disk)
+        {
+            Assert.That(document.TargetPath, Does.StartWith(folder + Path.DirectorySeparatorChar));
+            Directory.CreateDirectory(Path.GetDirectoryName(document.TargetPath));
+            disk.Save(document.TargetPath);
+            ContentPackEditorStorage.ReloadDocument(project, document);
+            workspace.RenderProject(project, assets);
+        }
+
+        /// <summary>
+        /// Reloads a theme after a competing edit removes or duplicates the selected icon.
+        /// </summary>
+        /// <param name="duplicate">Whether the disk revision has two copies instead of none.</param>
+        /// <param name="previewOnly">Whether to leave the picker hidden before loading the disk version.</param>
+        /// <returns>The element picker after the reload.</returns>
+        private TMP_Dropdown ReloadFleetIcon(bool duplicate, bool previewOnly = false)
+        {
+            if (previewOnly)
+                ((RectTransform)view.transform).sizeDelta = new Vector2(900, 900);
+            OpenInterface("Messages");
+            var picker = InterfacePicker("InterfaceElement");
+            picker.value = picker.options.FindIndex(item => item.text == "Fleet icon");
+            var icon = VisibleField("ImagePath");
+            var disk = XDocument.Parse(icon.Document.Text);
+            var selected = disk.Descendants(nameof(MessageWindowIconTheme))
+                .Single(item => item.Element("MessageType")?.Value == "Fleet");
+            if (duplicate)
+                selected.AddAfterSelf(new XElement(selected));
+            else
+                selected.Remove();
+            ImportImage(icon);
+            if (previewOnly)
+            {
+                view.GetComponentsInChildren<Button>()
+                    .Single(button => button.name == "InterfacePane")
+                    .onClick.Invoke();
+                Assert.That(picker.gameObject.activeInHierarchy, Is.False);
+            }
+
+            ReloadFromDisk(icon.Document, disk);
+            return picker;
+        }
+
+        /// <summary>
+        /// Opens a themed interface in the editable mod.
+        /// </summary>
+        /// <param name="category">The window category.</param>
+        private void OpenInterface(string category)
+        {
+            OpenArtworkMod();
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(navigation.Find(ContentEditorContentSections.GetInterfacePageKey(category)));
+        }
+
+        /// <summary>
+        /// Finds an interface toolbar control.
+        /// </summary>
+        /// <param name="name">The control name.</param>
+        /// <returns>The matching dropdown.</returns>
+        private TMP_Dropdown InterfacePicker(string name) =>
+            view.GetComponentsInChildren<TMP_Dropdown>(true)
+                .Single(control => control.name == name);
+
+        /// <summary>
+        /// Finds the active message filter.
+        /// </summary>
+        /// <returns>The message search box.</returns>
+        private TMP_InputField MessageSearch() =>
+            view.GetComponentsInChildren<TMP_InputField>()
+                .Single(input => input.name == "MessageSearch");
+
+        /// <summary>
+        /// Resolves a starting message in the current document revision.
+        /// </summary>
+        /// <param name="index">The message index in the fixture.</param>
+        /// <returns>The current title field.</returns>
+        private ContentPackEditorField StartingMessageTitle(int index)
+        {
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            return navigation
+                .Find("factions/Alliance")
+                .Fields.Where(field =>
+                    field.MemberName == "Title" && field.Container.Name == "Message"
+                )
+                .ElementAt(index);
+        }
+
+        /// <summary>
+        /// Opens the second starting message with an explicit illustration.
+        /// </summary>
+        /// <returns>The selected title field.</returns>
+        private ContentPackEditorField ShowSecondMessage()
+        {
+            var title = StartingMessageTitle(1);
+            var illustration = ContentPackEditorField.CreateOptional(
+                title.Record,
+                title.Container,
+                "DisplayImagePath",
+                typeof(string)
+            );
+            project.SetField(illustration, FirstOfficer().GetField("DisplayImagePath").Value);
+            view.ShowField(title, null);
+            return title;
+        }
+
+        /// <summary>
+        /// Opens a mod with the full set of inherited media controls.
+        /// </summary>
+        private void OpenArtworkMod()
+        {
+            project = ContentPackEditorStorage.CreateInFolder(
+                TestContent.Pack.ContentRootPath,
+                TestContent.Pack.Definition.ID,
+                Path.Combine(folder, "artwork"),
+                "artwork",
+                "Artwork",
+                "1.0.0",
+                asMod: true
+            );
+            workspace.RenderProject(project, assets);
+        }
+
+        /// <summary>
+        /// Reads the current binding after the form has rebuilt its controls.
+        /// </summary>
+        /// <param name="member">The image or list member.</param>
+        /// <returns>The field that would receive the next upload.</returns>
+        private ContentPackEditorField VisibleField(string member) =>
+            view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Single(row => row.Field?.MemberName == member)
+                .Field;
+
+        /// <summary>
+        /// Imports a fixture image and refreshes the project without a file picker.
+        /// </summary>
+        /// <param name="field">The destination currently displayed by the inspector.</param>
+        private void ImportImage(ContentPackEditorField field)
+        {
+            string source = TestContent.Pack.FileResolver.ResolveFile(
+                FirstOfficer().GetField("DisplayImagePath").Value,
+                field.MediaExtensions
+            );
+            using (project.BeginEdit("Import artwork"))
+            {
+                string address = ContentPackEditorStorage.ImportAsset(project, source, field);
+                if (field.IsList)
+                    project.SetFieldValues(field, field.Values.Append(address));
+                else
+                    project.SetField(field, address);
+            }
+            workspace.RenderProject(project, assets);
         }
 
         /// <summary>

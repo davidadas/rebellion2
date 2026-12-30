@@ -10,6 +10,17 @@ namespace Rebellion.Tests.ContentEditor
     public sealed class ContentPackEditorRecordTests
     {
         [Test]
+        public void Key_ReorderedFactionThemes_FollowsTheSameFaction()
+        {
+            const string faction =
+                "<FactionTheme><FactionInstanceID>TEST</FactionInstanceID></FactionTheme>";
+            var before = Create($"<FactionThemes>{faction}<FactionTheme /></FactionThemes>");
+            var after = Create($"<FactionThemes><FactionTheme />{faction}</FactionThemes>");
+
+            Assert.That(after.Records[1].Key, Is.EqualTo(before.Records[0].Key));
+        }
+
+        [Test]
         public void GetFields_StarfighterFormationMetadata_UsesTypedOptionalControls()
         {
             var record = Create(

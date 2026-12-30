@@ -409,6 +409,36 @@ namespace Rebellion.Tests.ContentEditor
             Assert.AreEqual("2", GetStarfighterRecord(reopened).GetField("FormationOrder").Value);
         }
 
+        [TestCase(
+            "NeutralTrackPaths",
+            "<StrategyMusic><NeutralTrackPaths><string>Pack/Audio/first</string></NeutralTrackPaths></StrategyMusic>"
+        )]
+        [TestCase(
+            "Paths",
+            "<SpaceCombat><SoundEffects><Cue Name=\"TargetLocked\"><Paths><Path>Pack/Audio/first</Path></Paths></Cue></SoundEffects></SpaceCombat>"
+        )]
+        public void RemoveAudioClip_LastRequiredEntry_KeepsTheClip(string member, string theme)
+        {
+            WriteFixtureFile(
+                "Data/neutral.xml",
+                "<FactionThemes><FactionTheme><FactionInstanceID>DEFAULT</FactionInstanceID>"
+                    + theme
+                    + "</FactionTheme></FactionThemes>"
+            );
+            using var project = CreateWorkingProject();
+            var field = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .Single(record => record.Kind == nameof(FactionTheme))
+                .GetFields()
+                .Single(item => item.MemberName == member);
+            var clip = new ContentEditorAudioCatalog(project).GetFieldClips(field).Single();
+
+            Assert.That(clip.CanRemove, Is.False);
+            Assert.Throws<ArgumentException>(() => project.RemoveAudioClip(field, 0));
+            CollectionAssert.AreEqual(new[] { "Pack/Audio/first" }, field.Values);
+        }
+
         [Test]
         public void RemoveAudioClip_MultipleMissingFiles_RemovesOnlyTheSelectedEntryAndSupportsUndo()
         {

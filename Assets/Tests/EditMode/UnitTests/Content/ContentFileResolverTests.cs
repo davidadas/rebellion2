@@ -1471,6 +1471,149 @@ namespace Rebellion.Tests.Content
             Assert.IsEmpty(resolver.Mods);
         }
 
+        [TestCase("voice.wav", true)]
+        [TestCase("voice.ogg", true)]
+        [TestCase("voice.mp3", true)]
+        [TestCase("portrait.png", false)]
+        public void DirectoryExists_PackApplicationFolder_OnlyRecognizesRecordings(
+            string file,
+            bool expected
+        )
+        {
+            WriteFile(_packRoot, "Application/Voices/" + file, "content");
+            var resolver = new ContentFileResolver(_contentRoot, _packRoot);
+
+            Assert.That(resolver.DirectoryExists("Application/Voices"), Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void EnumerateFileAddresses_ApplicationFolder_CombinesOnlyPlayablePackOverrides()
+        {
+            WriteFile(_contentRoot, "Application/Voices/card.png", "installed");
+            WriteFile(_packRoot, "Application/Voices/hidden.png", "unavailable");
+            WriteFile(_packRoot, "Application/Voices/shared.wav", "base");
+            string derived = Path.Combine(_root, "Derived");
+            WriteFile(derived, "Application/Voices/shared.wav", "override");
+            WriteFile(derived, "Application/Voices/Other/new.ogg", "derived");
+            var resolver = new ContentFileResolver(
+                _contentRoot,
+                derived,
+                fallbackPackRootPaths: new[] { _packRoot }
+            );
+
+            CollectionAssert.AreEquivalent(
+                new[]
+                {
+                    "Application/Voices/card.png",
+                    "Application/Voices/shared.wav",
+                    "Application/Voices/Other/new.ogg",
+                },
+                resolver.EnumerateFileAddresses("Application/Voices")
+            );
+        }
+
+        [Test]
+        public void ResolveFile_ApplicationSoundInDerivedPack_PrefersItsRecording()
+        {
+            const string address = ApplicationSounds.ChatReceived;
+            WriteFile(_contentRoot, address + ".wav", "application");
+            WriteFile(_packRoot, address + ".wav", "base");
+            string derived = Path.Combine(_root, "Derived");
+            string expected = WriteFile(derived, address + ".wav", "derived");
+            var resolver = new ContentFileResolver(
+                _contentRoot,
+                derived,
+                fallbackPackRootPaths: new[] { _packRoot }
+            );
+
+            Assert.That(
+                resolver.ResolveFile(address, ".wav", ".ogg", ".mp3"),
+                Is.EqualTo(expected)
+            );
+        }
+
+        [Test]
+        public void ResolveFileAfterChange_AddedOverride_PredictsTheSelectedLayerWithoutWriting()
+        {
+            const string address = ApplicationSounds.Select;
+            string current = WriteFile(_contentRoot, address + ".wav", "installed");
+            string proposed = Path.Combine(_packRoot, address + ".ogg");
+            var resolver = new ContentFileResolver(_contentRoot, _packRoot);
+
+            string next = resolver.ResolveFileAfterChange(
+                address,
+                proposed,
+                true,
+                new[] { ".wav", ".ogg" }
+            );
+
+            Assert.That(next, Is.EqualTo(proposed));
+            Assert.That(resolver.ResolveFile(address, ".wav", ".ogg"), Is.EqualTo(current));
+        }
+
+        [Test]
+        public void ResolveFileAfterChange_RemovedPreferredFormat_UsesNextFileInSameLayer()
+        {
+            const string address = ApplicationSounds.Select;
+            string current = WriteFile(_packRoot, address + ".wav", "wave");
+            string alternate = WriteFile(_packRoot, address + ".ogg", "ogg");
+            var resolver = new ContentFileResolver(_contentRoot, _packRoot);
+
+            string next = resolver.ResolveFileAfterChange(
+                address,
+                current,
+                false,
+                new[] { ".wav", ".ogg" }
+            );
+
+            Assert.That(next, Is.EqualTo(alternate));
+            Assert.That(File.Exists(current), Is.True);
+        }
+
+        [Test]
+        public void ResolveFileLayers_SharedRecording_ReturnsApplicationPackAndModInOrder()
+        {
+            const string address = ApplicationSounds.Select + ".wav";
+            string mod = Path.Combine(_root, "Mod", "Content");
+            string application = WriteFile(_contentRoot, address, "application");
+            string pack = WriteFile(_packRoot, address, "pack");
+            string replacement = WriteFile(mod, address, "mod");
+            var resolver = new ContentFileResolver(_contentRoot, _packRoot, new[] { mod });
+
+            CollectionAssert.AreEqual(
+                new[] { application, pack, replacement },
+                resolver.ResolveFileLayers(address)
+            );
+        }
+
+        [Test]
+        public void ResolveFileLayers_MixedAudioFormats_ReturnsThePreferredRecordingInEachLayer()
+        {
+            const string address = ApplicationSounds.Select;
+            string mod = Path.Combine(_root, "Mod", "Content");
+            string application = WriteFile(_contentRoot, address + ".wav", "application");
+            string pack = WriteFile(_packRoot, address + ".ogg", "pack");
+            WriteFile(_packRoot, address + ".mp3", "second format");
+            string replacement = WriteFile(mod, address + ".mp3", "mod");
+            var resolver = new ContentFileResolver(_contentRoot, _packRoot, new[] { mod });
+
+            CollectionAssert.AreEqual(
+                new[] { application, pack, replacement },
+                resolver.ResolveFileLayers(address, ".wav", ".ogg", ".mp3")
+            );
+        }
+
+        [Test]
+        public void ResolveFile_ApplicationImageInPack_KeepsTheInstalledImage()
+        {
+            const string address = "Application/Icons/button";
+            string original = WriteFile(_contentRoot, address + ".png", "application");
+            WriteFile(_packRoot, address + ".png", "pack");
+            var resolver = new ContentFileResolver(_contentRoot, _packRoot);
+
+            Assert.That(resolver.ResolveFile(address, ".png"), Is.EqualTo(original));
+        }
+
         /// <summary>
         /// Installs a compatible mod with the supplied relationship metadata.
         /// </summary>

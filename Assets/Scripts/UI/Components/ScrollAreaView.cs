@@ -47,6 +47,7 @@ public sealed class ScrollAreaView : MonoBehaviour
     private float scrollVelocity;
     private bool hasContentLayout;
     private float requestedContentHeight;
+    private float? _alignedTop;
     private bool updatingScrollbar;
     private RectInt? sourceLayout;
     private RectInt sourceViewportLayout;
@@ -128,6 +129,33 @@ public sealed class ScrollAreaView : MonoBehaviour
         {
             VerifyRequiredReferences();
             SetImmediateNormalizedScrollPosition(value);
+        }
+    }
+
+    /// <summary>
+    /// Saves or restores the top offset and any wheel movement still to be applied.
+    /// Only a position reached by aligning a field may need space below the last row.
+    /// </summary>
+    public (float Offset, float PendingDelta, float? AlignedTop) VerticalScroll
+    {
+        get
+        {
+            VerifyRequiredReferences();
+            float offset = contentRoot.anchoredPosition.y;
+            return (offset, targetScrollOffset - offset, _alignedTop);
+        }
+        set
+        {
+            VerifyRequiredReferences();
+            // A shorter form may no longer contain the field that was pinned to the top.
+            if (value.AlignedTop is float top && top < requestedContentHeight)
+                ReserveAlignmentSpace(top, value.Offset + Mathf.Max(0f, value.PendingDelta));
+            float maximum = GetMaxScrollOffset();
+            float offset = Mathf.Clamp(value.Offset, 0f, maximum);
+            targetScrollOffset = Mathf.Clamp(offset + value.PendingDelta, 0f, maximum);
+            if (Mathf.Approximately(targetScrollOffset, offset))
+                scrollVelocity = 0f;
+            ApplyScrollOffset(offset);
         }
     }
 
@@ -306,6 +334,7 @@ public sealed class ScrollAreaView : MonoBehaviour
         VerifyRequiredReferences();
         ConfigureScrollRectForScrollbarOnly();
         this.scrollStep = scrollStep;
+        _alignedTop = null;
         requestedContentHeight = contentHeight;
         scrollRect.scrollSensitivity = scrollStep;
 
@@ -354,13 +383,13 @@ public sealed class ScrollAreaView : MonoBehaviour
                 targetScrollOffset = Mathf.Clamp(pendingTargetOffset, 0f, GetMaxScrollOffset());
             }
         }
-        else if (!scrollbarVisible)
+        else
         {
             contentRoot.anchoredPosition = Vector2.zero;
             SetScrollbarValue(1f);
             SynchronizeScrollTarget();
+            ViewportChanged?.Invoke();
         }
-        ViewportChanged?.Invoke();
     }
 
     /// <summary>
@@ -401,14 +430,31 @@ public sealed class ScrollAreaView : MonoBehaviour
     public void AlignContentTop(float contentTop)
     {
         VerifyRequiredReferences();
-
         float targetTop = Mathf.Max(0f, contentTop);
-        float requiredHeight = targetTop + GetViewportHeight();
-        if (requiredHeight > GetContentHeight())
-            SetContentHeight(requiredHeight, scrollStep, false, preserveScrollOffset: true);
-
+        ReserveAlignmentSpace(targetTop);
         ApplyScrollOffset(targetTop);
         SynchronizeScrollTarget();
+    }
+
+    /// <summary>
+    /// Extends a short list just enough for a focused row to stay at the top.
+    /// </summary>
+    /// <param name="top">The content offset to expose.</param>
+    /// <param name="visibleTop">The offset that still needs space after scrolling away from the focused row.</param>
+    private void ReserveAlignmentSpace(float top, float? visibleTop = null)
+    {
+        float viewport = GetViewportHeight();
+        float height = GetContentHeight();
+        float bottom = (visibleTop ?? top) + viewport;
+        if (bottom <= height || Mathf.Approximately(bottom, height))
+            return;
+        SetContentHeight(
+            Mathf.Max(top + viewport, bottom),
+            scrollStep,
+            false,
+            preserveScrollOffset: true
+        );
+        _alignedTop = top;
     }
 
     /// <summary>

@@ -28,7 +28,6 @@ public sealed class ContentPackEditorController : MonoBehaviour
     private ContentEditorProjectsController projects;
     private ModPackageStore packageStore;
     private ThunderstorePublisher publisher;
-    private string publishedPackageUrl;
     private ContentAssets assets;
     private ContentAssets applicationAssets;
     private bool quitApproved;
@@ -113,6 +112,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
         view.OpenCodeRequested += OpenCode;
         view.CleanCodeRequested += CleanCode;
         view.PreviewRequested += PreviewMedia;
+        view.AudioActionRequested += EditAudio;
         view.PreviewCancelled += InvalidateMediaPreview;
         Application.wantsToQuit += CanQuit;
         fileDrops = ContentEditorFileDrops.Create(Application.platform);
@@ -343,6 +343,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
             view.OpenCodeRequested -= OpenCode;
             view.CleanCodeRequested -= CleanCode;
             view.PreviewRequested -= PreviewMedia;
+            view.AudioActionRequested -= EditAudio;
             view.PreviewCancelled -= InvalidateMediaPreview;
         }
         workspace?.Dispose();
@@ -429,6 +430,8 @@ public sealed class ContentPackEditorController : MonoBehaviour
             )
             {
                 audioPreviewLoading = false;
+                if (mediaType == ContentPackEditorMediaType.Audio)
+                    view.StopAudioPreview();
                 ReportError(
                     exception,
                     exception is ArgumentException ? "Use Import to choose a content file." : null
@@ -455,6 +458,48 @@ public sealed class ContentPackEditorController : MonoBehaviour
         audioPreviewRequest++;
         previewAudioAddress = null;
         audioPreviewLoading = false;
+    }
+
+    /// <summary>
+    /// Resolves the selected recording, then refreshes content bindings after a file change.
+    /// </summary>
+    /// <param name="clip">The recording in the visible inspector.</param>
+    /// <param name="action">The requested preview or edit.</param>
+    private async void EditAudio(ContentEditorAudioClip clip, ContentEditorAudioAction action)
+    {
+        if (action == ContentEditorAudioAction.Preview)
+        {
+            PreviewMedia(ContentPackEditorMediaType.Audio, clip.Address, null);
+            if (audioPreviewLoading || view.IsPreviewAudioPlaying)
+                view.ShowAudioPreview(clip);
+            return;
+        }
+        await RunOperationAsync(async cancellationToken =>
+        {
+            if (project == null || !view.CommitFields())
+                return;
+            ContentPackEditorProject owner = project;
+            owner.RequireOwnedRecord(clip.Field.Record);
+            if (action == ContentEditorAudioAction.Restore)
+                ContentEditorAudioEdits.Restore(owner, clip);
+            else
+            {
+                bool append = action == ContentEditorAudioAction.Add;
+                string source = await ContentEditorFileDialog.OpenFileAsync(
+                    clip.FilePath != null
+                        ? Path.GetDirectoryName(clip.FilePath)
+                        : owner.PackRootPath,
+                    ContentEditorAudioEdits.Extensions(clip, append),
+                    cancellationToken
+                );
+                if (string.IsNullOrEmpty(source) || project != owner)
+                    return;
+                ContentEditorAudioEdits.Import(owner, clip, source, append);
+            }
+            OpenProject(owner);
+            if (action is ContentEditorAudioAction.Add or ContentEditorAudioAction.Replace)
+                view.ShowEditedAudioClip(clip, action == ContentEditorAudioAction.Add);
+        });
     }
 
     /// <summary>
@@ -2836,6 +2881,8 @@ public sealed class ContentPackEditorController : MonoBehaviour
                         return;
                     ContentPackEditorStorage.ReloadDocument(source, conflict.Document);
                     OpenProject(source);
+                    if (view.Publishing.IsOpen)
+                        view.Publishing.RefreshRelease(source);
                     view.RenderStatus(
                         "Reloaded " + Path.GetFileName(conflict.FilePath) + " from disk.",
                         false
@@ -3039,8 +3086,6 @@ public sealed class ContentPackEditorController : MonoBehaviour
             view.Publishing.Show(project, settings);
             view.Publishing.Dependencies.SetCatalog(packageStore.Catalog.Read());
             view.Publishing.RenderConnection(publisher.Teams);
-            publishedPackageUrl = null;
-            view.Publishing.SetPublished(false);
             RenderPublishingIcon(settings.IconPath);
         });
     }
@@ -3121,8 +3166,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
     /// <summary>
     /// Opens the Rebellion 2 community page without uploading or changing any remote package.
     /// </summary>
-    private void OpenThunderstore() =>
-        Application.OpenURL(publishedPackageUrl ?? ThunderstoreClient.CommunityUrl);
+    private void OpenThunderstore() => Application.OpenURL(ThunderstoreClient.CommunityUrl);
 
     /// <summary>
     /// Retains the listing draft independently of game-definition edits.
@@ -3371,12 +3415,6 @@ public sealed class ContentPackEditorController : MonoBehaviour
                             ReportValidationProgress,
                             cancellationToken
                         );
-                    publishedPackageUrl = ThunderstorePublisher.GetPackageUrl(
-                        settings.TeamName,
-                        settings.PackageName,
-                        project.Version
-                    );
-                    view.Publishing.SetPublished(true);
                     Progress<float> progress = new Progress<float>(value =>
                     {
                         if (this != null)
@@ -3397,15 +3435,9 @@ public sealed class ContentPackEditorController : MonoBehaviour
                     );
                     if (this != null)
                     {
-                        publishedPackageUrl = url;
-                        view.RenderValidationResult(
-                            "Published "
-                                + settings.TeamName
-                                + "/"
-                                + settings.PackageName
-                                + " "
-                                + project.Version
-                                + ".",
+                        view.ShowPublishedRelease(
+                            $"Published {settings.TeamName}/{settings.PackageName} v{project.Version}.",
+                            () => Application.OpenURL(url),
                             warnings
                         );
                     }

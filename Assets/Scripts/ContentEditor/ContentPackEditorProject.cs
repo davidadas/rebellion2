@@ -34,6 +34,7 @@ public sealed class ContentPackEditorProject : IDisposable
     public string PackRootPath { get; }
 
     public string ProjectRootPath { get; }
+    internal StringComparer FilePathComparer { get; }
 
     public ContentModDefinition Mod { get; private set; }
 
@@ -134,7 +135,7 @@ public sealed class ContentPackEditorProject : IDisposable
         else
         {
             var merged = diskDocuments.ToDictionary(item => item.Address, StringComparer.Ordinal);
-            if (ModManifest != null)
+            if (ModManifest != null && !document.IsModManifest)
                 merged.Add(ModManifest.Address, ModManifest);
             foreach (ContentPackEditorDocument pending in documents)
             {
@@ -147,7 +148,7 @@ public sealed class ContentPackEditorProject : IDisposable
             }
             updated = merged.Values.ToList();
         }
-        history.ReloadDocuments(updated, savePoints);
+        history.ReloadDocuments(document, updated, savePoints);
         documents = updated;
         if (document.IsModManifest)
         {
@@ -238,6 +239,15 @@ public sealed class ContentPackEditorProject : IDisposable
     /// <param name="path">The destination inside this project.</param>
     /// <param name="source">The selected source file.</param>
     internal void CopyAsset(string path, string source) => history.CopyFile(this, path, source);
+
+    /// <summary>
+    /// Applies a recording override only to the local revision the author inspected.
+    /// </summary>
+    /// <param name="path">The file in the writable content layer.</param>
+    /// <param name="revision">The displayed content key, or null if the file was absent.</param>
+    /// <param name="source">The selected recording, or null to reveal the inherited file.</param>
+    internal void UpdateRecording(string path, string revision, string source) =>
+        history.UpdateRecording(this, path, revision, source);
 
     /// <summary>
     /// Restores the preceding edit and rebuilds catalog wrappers from the restored documents.
@@ -620,6 +630,36 @@ public sealed class ContentPackEditorProject : IDisposable
     }
 
     /// <summary>
+    /// Replaces one slot or appends a variant without validating unrelated, possibly missing clips.
+    /// </summary>
+    /// <param name="field">The owning audio list.</param>
+    /// <param name="index">The stored position to replace, or the current count to append.</param>
+    /// <param name="value">The new authored reference, relative to the clip root when present.</param>
+    internal void SetAudioClip(ContentPackEditorField field, int index, string value)
+    {
+        RequireOwnedRecord(field.Record);
+        if (
+            !field.IsList
+            || field.IsMediaDirectory
+            || field.MediaType != ContentPackEditorMediaType.Audio
+        )
+            throw new ArgumentException("Choose an audio clip list.", nameof(field));
+        List<string> values = field.Values.ToList();
+        if (index < 0 || index > values.Count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        ValidateFieldValues(field, new[] { value });
+        if (index == values.Count)
+            values.Add(value);
+        else
+            values[index] = value;
+        using (BeginEdit(field.Name))
+        {
+            field.SetListValues(values);
+            LinkRulesOverride(field.Document);
+        }
+    }
+
+    /// <summary>
     /// Removes one existing audio-list entry without requiring other stored clips to resolve.
     /// </summary>
     /// <param name="field">The project-owned audio list.</param>
@@ -635,6 +675,8 @@ public sealed class ContentPackEditorProject : IDisposable
             throw new ArgumentException("Choose an audio clip list.", nameof(field));
         if (index < 0 || index >= field.Values.Count)
             throw new ArgumentOutOfRangeException(nameof(index));
+        if (field.IsOnlyRequiredAudioClip)
+            throw new ArgumentException("Keep at least one clip in this list.");
         using (BeginEdit("Remove audio clip"))
         {
             field.SetListValues(field.Values.Where((_, position) => position != index).ToArray());
@@ -1432,6 +1474,65 @@ public sealed class ContentPackEditorProject : IDisposable
             )
                 collection.Element.Remove();
             collection.Record.Catalog.Commit();
+        }
+    }
+
+    /// <summary>
+    /// Enumerates effective file references in validation order, including the individual
+    /// recordings or images in directory fields. A file may be used by multiple fields.
+    /// </summary>
+    /// <param name="resolver">The project's active media layers.</param>
+    /// <param name="type">Restricts enumeration to one media type when supplied.</param>
+    /// <returns>Each referencing field and the address it requests.</returns>
+    internal IEnumerable<(ContentPackEditorField Field, string Address)> GetMediaReferences(
+        ContentFileResolver resolver,
+        ContentPackEditorMediaType? type = null
+    )
+    {
+        IReadOnlyList<ContentPackEditorCatalog> content = GetCatalogs();
+        if (type == null || type == ContentPackEditorMediaType.Audio)
+        {
+            ContentPackEditorCatalog pack = content.FirstOrDefault(catalog =>
+                catalog.Document.Address == _packDefinitionAddress
+            );
+            if (pack != null)
+                foreach (
+                    ContentPackEditorField field in ContentEditorAudioFiles.ApplicationOverrides(
+                        pack.DocumentRecord,
+                        content,
+                        resolver
+                    )
+                )
+                    yield return (field, field.Value);
+        }
+
+        foreach (
+            ContentPackEditorField field in content
+                .SelectMany(catalog => catalog.Records)
+                .SelectMany(record => new[] { record }.Concat(record.Planets))
+                .OrderBy(record => record.Catalog.Document.IsInherited)
+                .SelectMany(record => record.GetFields())
+                .Where(field =>
+                    field.IsMedia
+                    && !field.IsInactiveAdvisorAssignment
+                    && (type == null || field.MediaType == type)
+                )
+        )
+        foreach (string value in field.Values.Where(value => !string.IsNullOrWhiteSpace(value)))
+        {
+            string address = field.GetMediaAddress(value);
+            IEnumerable<string> addresses = field.IsMediaDirectory
+                ? resolver
+                    .EnumerateFileAddresses(address)
+                    .Where(candidate =>
+                        field.MediaExtensions.Contains(
+                            Path.GetExtension(candidate),
+                            StringComparer.OrdinalIgnoreCase
+                        )
+                    )
+                : new[] { address };
+            foreach (string candidate in addresses)
+                yield return (field, candidate);
         }
     }
 
@@ -2255,6 +2356,7 @@ public sealed class ContentPackEditorProject : IDisposable
     {
         ContentRootPath = resolver.ContentRootPath;
         ProjectRootPath = modRoot == null ? resolver.PackRootPath : Path.GetFullPath(modRoot);
+        FilePathComparer = ContentEditorPaths.GetFilePathComparer(ProjectRootPath);
         PackRootPath =
             mod == null ? ProjectRootPath : Path.Combine(ProjectRootPath, "Content", "Pack");
         Mod = mod;
@@ -2263,7 +2365,7 @@ public sealed class ContentPackEditorProject : IDisposable
         this.documents = documents.ToList();
         if (modManifest != null)
             this.documents.Add(modManifest);
-        history = new ContentPackEditorHistory(this.documents);
+        history = new ContentPackEditorHistory(this.documents, FilePathComparer);
     }
 
     /// <summary>
@@ -2346,7 +2448,7 @@ public sealed class ContentPackEditorProject : IDisposable
         history.Dispose();
         documents = refreshedDocuments.ToList();
         catalogs = null;
-        history = new ContentPackEditorHistory(documents);
+        history = new ContentPackEditorHistory(documents, FilePathComparer);
     }
 
     /// <summary>

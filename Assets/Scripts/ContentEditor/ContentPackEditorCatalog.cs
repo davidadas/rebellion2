@@ -19,6 +19,7 @@ public sealed class ContentPackEditorCatalog
     private readonly string recordName;
 
     public ContentPackEditorDocument Document { get; }
+    internal ContentEditorAudioFiles AudioFiles { get; set; }
     public string Name { get; }
 
     /// <summary>

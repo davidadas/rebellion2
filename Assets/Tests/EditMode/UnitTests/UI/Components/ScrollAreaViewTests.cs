@@ -405,6 +405,50 @@ namespace Rebellion.Tests.UI.Components
             Assert.AreEqual(75f, _contentRoot.anchoredPosition.y, 0.01f);
         }
 
+        [TestCase(1, 120f)]
+        [TestCase(-1, 130f)]
+        public void VerticalScroll_RepositionedContent_PreservesPendingWheelMovement(
+            int direction,
+            float expected
+        )
+        {
+            _scrollArea.SetContentHeight(200, 10, true);
+            _scrollArea.VerticalNormalizedPosition = 0.5f;
+            _scrollArea.RelayScroll(
+                new PointerEventData(null) { scrollDelta = Vector2.up * direction }
+            );
+            var position = _scrollArea.VerticalScroll;
+
+            _scrollArea.SetContentHeight(250, 10, true);
+            _scrollArea.VerticalScroll = (
+                position.Offset + 50,
+                position.PendingDelta,
+                position.AlignedTop
+            );
+            for (int frame = 0; frame < 30; frame++)
+                _scrollArea.AdvanceScroll(0.04f);
+
+            Assert.AreEqual(expected, _contentRoot.anchoredPosition.y, 0.01f);
+        }
+
+        [TestCase(180)]
+        [TestCase(170)]
+        public void VerticalScroll_AlignedRowRemoved_ClampsToRemainingContent(float offset)
+        {
+            _scrollArea.SetContentHeight(200, 10, true);
+            _scrollArea.AlignContentTop(180);
+            _scrollArea.RevealContentRect(offset, _scrollArea.ViewportHeight);
+            var position = _scrollArea.VerticalScroll;
+            _scrollArea.SetContentHeight(200, 10, true);
+            _scrollArea.VerticalScroll = position;
+            position = _scrollArea.VerticalScroll;
+
+            _scrollArea.SetContentHeight(175, 10, true);
+            _scrollArea.VerticalScroll = position;
+
+            Assert.AreEqual(125f, _contentRoot.anchoredPosition.y, 0.01f);
+        }
+
         [Test]
         public void SetContentHeight_PreservingOffsetDuringGrowth_KeepsQueuedWheelMovement()
         {

@@ -14,7 +14,6 @@ using TMPro;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.EventSystems;
-using UnityEngine.Rendering;
 using UnityEngine.TestTools;
 using UnityEngine.UI;
 
@@ -2846,7 +2845,6 @@ namespace Rebellion.Tests.ContentEditor.UI
                 Assert.That(file.xMin - change.xMax, Is.InRange(4, 16));
         }
 
-        [TestCase("Officer", "Audio")]
         [TestCase("Officer", "Encyclopedia")]
         [TestCase("GameGenerationConfig", "Support")]
         [TestCase("Faction", "Ship names")]
@@ -3542,28 +3540,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         [Test]
         public void Render_ShipModel_ShowsBothTacticalBillboardsWithoutAnAssignedGlb()
         {
-            ContentPackEditorRecord station = project
-                .GetCatalogs()
-                .First(catalog => catalog.Name == "Capital ships")
-                .Records.First();
-            ShipModel artwork = TestContent
-                .Pack.GameData.CapitalShips.Single(ship => ship.CanDestroyPlanets)
-                .Model;
-            station.Element.Elements(nameof(CapitalShip.Model)).Remove();
-            station.Element.Add(
-                new XElement(
-                    nameof(CapitalShip.Model),
-                    new XElement(nameof(ShipModel.BillboardImagePath), artwork.BillboardImagePath),
-                    new XElement(
-                        nameof(ShipModel.ConstructionBillboardImagePath),
-                        artwork.ConstructionBillboardImagePath
-                    )
-                )
-            );
-
-            SelectRecord(station);
-            RenderSection(ContentEditorContentSections.ModelSection);
-            Canvas.ForceUpdateCanvases();
+            OpenBillboards();
 
             foreach (
                 string member in new[]
@@ -3591,6 +3568,35 @@ namespace Rebellion.Tests.ContentEditor.UI
                     .Any(dropdown => dropdown.name == "CollectionSelection"),
                 Is.False
             );
+        }
+
+        [Test]
+        public void Render_BillboardAspectChanges_KeepsTheSameDropArea()
+        {
+            OpenBillboards();
+            RawImage backing = BillboardBacking();
+            RectInt before = UILayout.GetSourceRect(backing.rectTransform);
+            var field = view.FindImageDropField(backing.gameObject);
+
+            project.SetField(
+                field,
+                "Pack/Factions/Alliance/Strategy/UI/Combat/tactical-empty-panel"
+            );
+            RenderForm();
+
+            Assert.That(
+                UILayout.GetSourceRect(BillboardBacking().rectTransform),
+                Is.EqualTo(before)
+            );
+
+            RawImage BillboardBacking() =>
+                view.GetComponentsInChildren<RawImage>()
+                    .Single(image =>
+                        image.name.EndsWith(
+                            "Output-BillboardImagePath-Backing",
+                            StringComparison.Ordinal
+                        )
+                    );
         }
 
         [Test]
@@ -3634,6 +3640,36 @@ namespace Rebellion.Tests.ContentEditor.UI
                         );
                 Assert.AreSame(paths, spriteField.Field.XmlElement);
             }
+        }
+
+        [Test]
+        public void Commit_NewShipLevel_KeepsTheEnteredMaximumScreenHeight()
+        {
+            var ship = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .First(record => record.Kind == nameof(Starfighter));
+            ship.Element.Elements(nameof(Starfighter.Model)).Remove();
+            ship.Element.Add(
+                XElement.Parse(
+                    "<Model><LevelOfDetails><LevelOfDetail><Scene>Near</Scene></LevelOfDetail>"
+                        + "<LevelOfDetail /></LevelOfDetails></Model>"
+                )
+            );
+            SelectRecord(ship);
+            RenderSection(ContentEditorContentSections.ModelSection);
+            view.GetComponentInChildren<CollectionEditorView>()
+                .GetComponentInChildren<TMP_Dropdown>()
+                .value = 1;
+            var input = view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Single(row => row.Field?.MemberName == nameof(LevelOfDetail.MaxScreenHeight))
+                .GetComponentInChildren<TMP_InputField>();
+            input.text = "0.003";
+            input.onEndEdit.Invoke(input.text);
+
+            Assert.That(view.Commit(), Is.True);
+
+            Assert.That(ship.ReadShipModel().LevelOfDetails[1].MaxScreenHeight, Is.EqualTo(0.003f));
         }
 
         [Test]
@@ -3714,18 +3750,7 @@ namespace Rebellion.Tests.ContentEditor.UI
 
             ContentEditorShipModelPreview preview =
                 view.GetComponentInChildren<ContentEditorShipModelPreview>(true);
-            using SerializedObject serializedPreview = new(preview);
-            SerializedProperty cameraField = serializedPreview.FindProperty("camera");
-            GameObject rig = new("Model preview rig");
-            rig.transform.SetParent(canvas.transform, false);
-            Camera camera = UnityEngine.Object.Instantiate(
-                (Camera)cameraField.objectReferenceValue,
-                rig.transform
-            );
-            if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
-                camera.gameObject.SetActive(false);
-            cameraField.objectReferenceValue = camera;
-            serializedPreview.ApplyModifiedPropertiesWithoutUndo();
+            Camera camera = view.GetComponentInChildren<Camera>(true);
 
             SelectRecord(ship);
             RenderSection(ContentEditorContentSections.ModelSection);
@@ -4023,6 +4048,48 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .Single(button => button.name == name)
                 .onClick.Invoke();
 
+        [TestCase("Submit")]
+        [TestCase("Double click")]
+        [TestCase("Play")]
+        public void Render_InlineWeaponSoundActivation_RequestsOnePreview(string gesture)
+        {
+            ContentPackEditorRecord ship = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .First(record => record.Kind == "CapitalShip" && record.GetShipHardpoints().Any());
+            SelectRecord(ship);
+            RenderSection(ContentEditorContentSections.ComponentsSection);
+            ContentEditorAudioRowView row =
+                view.GetComponentsInChildren<ContentEditorAudioRowView>().First();
+            string path = Path.Combine(folder, "sample.wav");
+            File.WriteAllText(path, "recording");
+            ContentEditorAudioEdits.Import(project, row.Clip, path, true);
+            view.Refresh();
+            row = view.GetComponentsInChildren<ContentEditorAudioRowView>()
+                .First(item => item.Clip.FilePath != null);
+            int requests = 0;
+            view.AudioLibrary.Requested += (clip, action) =>
+            {
+                if (clip == row.Clip && action == ContentEditorAudioAction.Preview)
+                    requests++;
+            };
+
+            if (gesture == "Submit")
+                row.OnSubmit(new BaseEventData(EventSystem.current));
+            else if (gesture == "Double click")
+                row.OnPointerClick(
+                    new PointerEventData(EventSystem.current)
+                    {
+                        button = PointerEventData.InputButton.Left,
+                        clickCount = 2,
+                    }
+                );
+            else
+                row.transform.Find("Play").GetComponent<Button>().onClick.Invoke();
+
+            Assert.That(requests, Is.EqualTo(1));
+        }
+
         [TestCase(1440, 900)]
         [TestCase(940, 710)]
         [TestCase(640, 650)]
@@ -4070,29 +4137,23 @@ namespace Rebellion.Tests.ContentEditor.UI
             );
             Assert.That(heading.yMax, Is.LessThan(dropdown.yMin));
             Assert.IsNotNull(bankPicker.GetComponentInChildren<HelpTooltipView>());
-            var soundRows = view.GetComponentsInChildren<ContentEditorFieldView>()
-                .Where(row =>
-                    row.Field.MemberName
-                        is nameof(WeaponBank.FiringSoundPaths)
-                            or nameof(ProjectileData.ShieldImpactSoundPaths)
-                            or nameof(ProjectileData.HullImpactSoundPaths)
-                )
-                .ToArray();
-            Assert.That(soundRows, Has.Length.EqualTo(3));
-            foreach (ContentEditorFieldView row in soundRows)
+            var soundRows = view.GetComponentsInChildren<ContentEditorAudioRowView>();
+            CollectionAssert.AreEquivalent(
+                new[]
+                {
+                    nameof(WeaponBank.FiringSoundPaths),
+                    nameof(ProjectileData.ShieldImpactSoundPaths),
+                    nameof(ProjectileData.HullImpactSoundPaths),
+                },
+                soundRows.Select(row => row.Clip.Field.MemberName).Distinct()
+            );
+            foreach (ContentEditorAudioRowView row in soundRows)
             {
-                RectInt controls = UILayout.GetSourceRect((RectTransform)row.transform);
-                TMP_Text caption = row
-                    .transform.parent.GetComponentsInChildren<TMP_Text>()
-                    .Single(label =>
-                        label.transform.parent == row.transform.parent
-                        && label.text == row.Field.Caption
-                        && UILayout.GetSourceRect(label.rectTransform).yMax == controls.yMin
-                    );
                 Assert.IsNotNull(
-                    caption.GetComponentInChildren<HelpTooltipView>(),
-                    row.Field.MemberName
+                    row.GetComponentInChildren<HelpTooltipView>(),
+                    row.Clip.Field.MemberName
                 );
+                Assert.IsNotNull(row.transform.Find("Replace"));
             }
             var color = view.GetComponentInChildren<ContentEditorColorPickerView>();
             Assert.IsNotNull(color.GetComponentInChildren<HelpTooltipView>());
@@ -10712,6 +10773,26 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
+        public void Render_OfficerAudio_KeepsTheRowsInsideTheAudioViewport()
+        {
+            SelectRecord(
+                project.GetCatalogs().First(catalog => catalog.Name == "Officers").Records.First()
+            );
+            RenderSection("Audio");
+            Canvas.ForceUpdateCanvases();
+
+            var scroll = view.GetComponent<ScrollAreaLayout>().ScrollArea;
+            var rows = scroll.ContentRoot.GetComponentsInChildren<ContentEditorAudioRowView>();
+            Assert.That(rows, Is.Not.Empty);
+            foreach (var row in rows)
+            {
+                var rect = (RectTransform)row.transform;
+                Assert.That(rect.parent, Is.SameAs(scroll.ContentRoot));
+                Assert.That(rect.rect.width, Is.EqualTo(scroll.ViewportWidth).Within(1));
+            }
+        }
+
+        [Test]
         public void Render_OfficerAudio_UsesCompactRowsForVoiceFileLists()
         {
             ContentPackEditorRecord unit = project
@@ -10721,30 +10802,22 @@ namespace Rebellion.Tests.ContentEditor.UI
             SelectRecord(unit);
             RenderSection("Audio");
 
-            ContentEditorFieldView[] audio = view.GetComponentsInChildren<ContentEditorFieldView>()
-                .Where(field =>
-                    field.Field.MediaType == ContentPackEditorMediaType.Audio && field.Field.IsList
-                )
+            var audio = view.GetComponentsInChildren<ContentEditorAudioRowView>()
+                .Where(row => !row.IsHeading && row.Clip.IsSlot)
                 .ToArray();
-
             Assert.IsNotEmpty(audio);
             Assert.IsTrue(
-                audio.All(field =>
-                    UILayout.GetSourceRect((RectTransform)field.transform).height <= 64
-                )
+                audio.All(row => UILayout.GetSourceRect((RectTransform)row.transform).height <= 64)
             );
-            Assert.IsTrue(
-                audio.All(field =>
-                    !field.GetComponentInChildren<TMP_InputField>(true).gameObject.activeSelf
-                )
-            );
-            ContentPackEditorField removable = audio[0].Field;
-            Assert.IsNotEmpty(removable.Values);
+            Assert.IsTrue(audio.All(row => row.GetComponentInChildren<TMP_InputField>() == null));
+            ContentPackEditorField removable = audio[0].Clip.Field;
             int before = removable.Values.Count;
-            audio[0]
-                .GetComponentsInChildren<Button>()
-                .Single(button => button.name == "SelectItems")
-                .onClick.Invoke();
+            view.AudioLibrary.Requested += (clip, action) =>
+            {
+                if (action == ContentEditorAudioAction.Remove)
+                    project.RemoveAudioClip(clip.Field, clip.Index);
+            };
+            audio[0].transform.Find("Remove").GetComponent<Button>().onClick.Invoke();
             Assert.AreEqual(before - 1, removable.Values.Count);
         }
 
@@ -10768,31 +10841,31 @@ namespace Rebellion.Tests.ContentEditor.UI
             project.SetDocumentText(catalog.Document, xml.ToString());
             string before = catalog.Document.Text;
             ContentPackEditorField requested = null;
-            view.ImportRequested += field => requested = field;
+            view.AudioLibrary.Requested += (clip, action) =>
+            {
+                Assert.AreEqual(ContentEditorAudioAction.Add, action);
+                requested = clip.Field;
+            };
 
             SelectRecord(unit);
             RenderSection("Audio");
 
-            ContentEditorFieldView[] fields =
-                view.GetComponentsInChildren<ContentEditorFieldView>();
-            Assert.AreEqual(
-                Enum.GetValues(typeof(Rebellion.Game.Units.OfficerVoiceLineType)).Length,
-                fields.Length
+            var search = view.AudioLibrary.GetComponentInChildren<TMP_InputField>();
+            var fields = view.AudioLibrary.Fields;
+            CollectionAssert.AreEquivalent(
+                Enum.GetNames(typeof(OfficerVoiceLineType)),
+                fields.Select(field => field.MemberName)
             );
-            foreach (ContentEditorFieldView field in fields)
+            foreach (var field in fields)
             {
-                Assert.IsFalse(
-                    field.GetComponentInChildren<TMP_InputField>(true).gameObject.activeSelf
-                );
-                Assert.AreEqual(
-                    "No clips",
-                    field.GetComponentInChildren<TMP_Dropdown>().options.Single().text
-                );
-                field
-                    .GetComponentsInChildren<Button>()
-                    .Single(button => button.name == "Import")
-                    .onClick.Invoke();
-                Assert.AreSame(field.Field, requested);
+                search.text = field.Caption;
+                var row = view.GetComponentsInChildren<ContentEditorAudioRowView>()
+                    .Single(item => !item.IsHeading && item.Clip.Field == field);
+                Assert.IsNull(row.GetComponentInChildren<TMP_InputField>());
+                Assert.AreEqual("No clip", row.Clip.FileName);
+                Assert.IsFalse(row.transform.Find("Play").GetComponent<Button>().interactable);
+                row.transform.Find("Replace").GetComponent<Button>().onClick.Invoke();
+                Assert.AreSame(field, requested);
             }
             Assert.AreEqual(before, catalog.Document.Text);
         }
@@ -13532,6 +13605,35 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.AreEqual(previewBounds.width, fieldBounds.width, memberName);
             Assert.GreaterOrEqual(fieldBounds.y, previewBounds.yMax, memberName);
             Assert.AreEqual(1, field.GetComponentsInChildren<Button>().Length, memberName);
+        }
+
+        /// <summary>
+        /// Opens the model settings with separate completed and construction artwork.
+        /// </summary>
+        private void OpenBillboards()
+        {
+            ContentPackEditorRecord station = project
+                .GetCatalogs()
+                .First(catalog => catalog.Name == "Capital ships")
+                .Records.First();
+            ShipModel artwork = TestContent
+                .Pack.GameData.CapitalShips.Single(ship => ship.CanDestroyPlanets)
+                .Model;
+            station.Element.Elements(nameof(CapitalShip.Model)).Remove();
+            station.Element.Add(
+                new XElement(
+                    nameof(CapitalShip.Model),
+                    new XElement(nameof(ShipModel.BillboardImagePath), artwork.BillboardImagePath),
+                    new XElement(
+                        nameof(ShipModel.ConstructionBillboardImagePath),
+                        artwork.ConstructionBillboardImagePath
+                    )
+                )
+            );
+
+            SelectRecord(station);
+            RenderSection(ContentEditorContentSections.ModelSection);
+            Canvas.ForceUpdateCanvases();
         }
 
         /// <summary>
