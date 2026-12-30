@@ -80,28 +80,3 @@ unavailable target fails the mission. If the target or its carrier is still
 inbound and a newer report predicts a later arrival, the faction keeps it.
 Losing the team or the destination planet can still end the mission during
 travel.
-
-## Exposing simulation results to events
-
-The event name is the class name without the final `Result`. For example,
-`ManufacturingIdleResult` becomes `<ManufacturingIdle>`. A result publishes
-a subscription when it declares a binding or filter. Subscriptions also receive
-derived results. Inherited members alone do not publish another subscription.
-
-- `[ScriptArgument]` exposes a property under its C# name for binding.
-- `[ScriptFilter]` allows matching by that name and type. Entity references
-  append `InstanceID`, so `Officer` matches `OfficerInstanceID`.
-- `[ScriptArgument, ScriptFilter]` permits both. Unmarked members stay private to gameplay.
-
-For an existing XML name that differs from the stored property, use a typed,
-read-only projection with `[PersistableIgnore]`. A campaign-dependent filter
-can instead mark a method taking one `GameConfig` and returning the filter value.
-For example, `ForceRankChangedResult.Rank` uses the campaign thresholds while
-the `ForceRank` binding provides the numeric score.
-
-The editor and content loader both use the installed `game-events.xsd`.
-Update the companion media schema alongside published results, arguments and
-filters. Renaming a published result class changes the event XML contract.
-Keep the old XML name readable with `[PersistableReadAlias("OldName", Deprecated = true)]`
-on the result class and a matching XSD choice using the current trigger type.
-Update shipped events to use the current name.
