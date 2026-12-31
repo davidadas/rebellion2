@@ -4811,6 +4811,7 @@ namespace Rebellion.Tests.Gameplay
                     .Messages[MessageType.PopularSupport]
                     .Any(message => message.ResultType == MessageResultType.UprisingStarted)
             );
+            Assert.IsEmpty(opposition.Messages[MessageType.PopularSupport]);
 
             diplomat.Movement = null;
             IReadOnlyList<GameResult> missionResults = new MissionTickProcessor(
