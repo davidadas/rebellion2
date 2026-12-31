@@ -560,10 +560,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
             );
             return;
         }
-        string text =
-            release?.description
-            ?? current?.Description
-            ?? "Select a package to see its description, available versions, and installation options.";
+        string text = release?.description ?? current?.Description ?? string.Empty;
         if (recovery.Requirement != null)
             text +=
                 "\n\nRequired game pack: "
@@ -579,8 +576,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
         List<string> metadata = new();
         Exception error = current == null ? null : compatibilityIssues[current];
         string issue = error?.Message ?? string.Empty;
-        int projectCount = copies.Count(copy => copy.IsDevelopment);
-        bool hasProject = projectCount > 0;
+        bool hasProject = copies.Any(copy => copy.IsDevelopment);
         var installedVersions = copies
             .Where(copy => !copy.IsDevelopment)
             .Select(copy => copy.Version)
@@ -656,10 +652,12 @@ internal sealed class ContentEditorModManagerController : IDisposable
                 ? "Default game pack"
                 : "Set as default"
             : enabled
-                ? "Disable add-on"
-                : hasProject
-                    ? "Use this version"
-                    : "Enable add-on";
+                ? "Disable mod"
+                : current?.IsDevelopment == true
+                    ? "Use project"
+                    : hasProject
+                        ? "Use installed copy"
+                        : "Enable mod";
         bool inUse = current?.Content.Any(content => protectedIDs().Contains(content.ID)) == true;
         if (current?.IsDevelopment == true)
             text =
@@ -684,20 +682,20 @@ internal sealed class ContentEditorModManagerController : IDisposable
         view.RenderDetails(
             listing == null && current == null
                 ? null
-                : new ContentEditorModEntry(listing, current, displayRelease: release),
+                : new ContentEditorModEntry(
+                    listing,
+                    current,
+                    isModEnabled: pack || current == null ? null : enabled,
+                    displayRelease: release
+                ),
             stateText,
             issue,
-            text,
+            text.Trim(),
             string.Join(" · ", metadata),
             releases
                 .Select(choice =>
                     choice.ProjectFolder != null
-                        ? choice.Version
-                            + (
-                                projectCount > 1
-                                    ? $" (Development · {choice.ProjectFolder})"
-                                    : " (Development)"
-                            )
+                        ? $"{choice.ProjectFolder} · Project {choice.Version}"
                     : hasProject && installedVersions.Contains(choice.Version)
                         ? choice.Version + " (Installed)"
                     : choice.Version
@@ -713,7 +711,8 @@ internal sealed class ContentEditorModManagerController : IDisposable
             activateLabel,
             current != null && string.IsNullOrEmpty(issue) && !selected,
             current?.IsDevelopment == false && !inUse,
-            !string.IsNullOrEmpty(listing?.package_url ?? current?.Website)
+            !string.IsNullOrEmpty(listing?.package_url ?? current?.Website),
+            hasProjects: hasProject
         );
     }
 
@@ -1375,7 +1374,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
                     recovery.ShowError(
                         new InvalidOperationException(
                             dependent.Name
-                                + " requires this add-on. Disable the dependent add-on first. If it is the default game pack, choose another pack."
+                                + " requires this mod. Disable the dependent mod first. If it is the default game pack, choose another pack."
                         ),
                         "View " + dependent.Name,
                         () => ShowPackage(dependent)
@@ -1398,7 +1397,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
                     RenderRows();
                     RenderDetails();
                     view.SetStatus(
-                        "Add-on selection saved. The game will use it when content next loads."
+                        "Mod selection saved. The game will use it when content next loads."
                     );
                 },
                 retry,

@@ -3584,8 +3584,8 @@ namespace Rebellion.Tests.ContentEditor.Integration
         }
 
         [TestCase("Campaign or challenge", "New campaign or challenge")]
-        [TestCase("Add-on", "New add-on")]
-        [TestCase("Game universe", "New game universe")]
+        [TestCase("Mod", "New mod")]
+        [TestCase("Game pack", "New game pack")]
         public void ClearProject_SelectingProjectType_OpensTheMatchingForm(
             string projectType,
             string heading
@@ -3653,7 +3653,7 @@ namespace Rebellion.Tests.ContentEditor.Integration
                 .GetComponentsInChildren<Button>()
                 .Select(button => button.GetComponentInChildren<TMP_Text>().text);
             CollectionAssert.AreEqual(
-                new[] { "Campaign or challenge", "Add-on", "Game universe", "Cancel" },
+                new[] { "Campaign or challenge", "Mod", "Game pack", "Cancel" },
                 choices
             );
         }

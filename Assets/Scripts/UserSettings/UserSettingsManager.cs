@@ -390,7 +390,7 @@ public sealed class UserSettingsManager
                     .ToArray();
                 if (enabled && targets.GroupBy(target => target.ID).Any(group => group.Count() > 1))
                     throw new InvalidOperationException(
-                        "These add-ons require different versions of the same game pack. Choose a compatible set for this campaign."
+                        "These mods require different versions of the same game pack. Choose a compatible set for this campaign."
                     );
                 foreach (var target in targets)
                 {
@@ -997,7 +997,7 @@ public sealed class UserSettingsManager
                 )
         )
             throw new InvalidOperationException(
-                "These add-ons require different versions of the same mod. Choose a compatible set for this campaign."
+                "These mods require different versions of the same dependency. Choose a compatible set for this campaign."
             );
         packVersion ??= selection.GetPackVersion(packID);
         IReadOnlyList<string> previous = selection.GetModLoadOrder(packID, packVersion);

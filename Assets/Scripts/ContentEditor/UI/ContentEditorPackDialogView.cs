@@ -295,14 +295,13 @@ public sealed class ContentEditorPackDialogView : MonoBehaviour, ICancelable
     /// <summary>
     /// Enables mod compatibility settings for an add-on.
     /// </summary>
-    private void ChooseAddOn() =>
-        Choose(ProjectGoal.AddOn, "New add-on", "Create add-on", "my-add-on");
+    private void ChooseAddOn() => Choose(ProjectGoal.AddOn, "New mod", "Create mod", "my-mod");
 
     /// <summary>
     /// Starts an independent setting with optional inheritance from an installed pack.
     /// </summary>
     private void ChooseUniverse() =>
-        Choose(ProjectGoal.Universe, "New game universe", "Create universe", "my-universe");
+        Choose(ProjectGoal.Universe, "New game pack", "Create game pack", "my-game-pack");
 
     /// <summary>
     /// Applies the selected goal while keeping any custom destination and draft fields.

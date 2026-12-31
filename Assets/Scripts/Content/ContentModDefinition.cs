@@ -113,7 +113,7 @@ public sealed class ContentModDefinition
     internal ContentModDefinition AsDevelopment(string folder)
     {
         var copy = (ContentModDefinition)MemberwiseClone();
-        copy._displayName += " (Development)";
+        copy._displayName += " (Project)";
         copy.ProjectFolder = folder;
         return copy;
     }

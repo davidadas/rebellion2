@@ -176,6 +176,50 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
+        public void Show_SomePacksReady_DisplaysTheReviewedSubsetAndInstallActionImmediately()
+        {
+            var review = view.ModManager.PackRecovery;
+            ContentEditorPackRecoveryView.Source[] approved = null;
+            review.Show(
+                new[] { Source("Known"), Source("Local"), Source("Missing") },
+                new[] { Package("Known") },
+                null,
+                selected => approved = selected
+            );
+
+            Assert.That(approved, Is.Null);
+            Assert.That(
+                review.GetComponentsInChildren<TMP_Text>().Single(text => text.name == "Pack").text,
+                Is.EqualTo("Known  1.0.0")
+            );
+            Click("Partial");
+            Assert.That(approved.Single().Required.ID, Is.EqualTo("Known"));
+        }
+
+        [Test]
+        public void Show_MissingDistributionDependency_DoesNotOfferPartialInstallation()
+        {
+            var review = view.ModManager.PackRecovery;
+            review.Show(
+                new[] { "Fixture-Known-1.0.0", "Fixture-Missing-1.0.0" }
+                    .Select(reference => new ContentEditorPackRecoveryView.Source
+                    {
+                        PackageReference = reference,
+                    })
+                    .ToArray(),
+                new[] { Package("Known") },
+                null,
+                _ => Assert.Fail("All package dependencies are required.")
+            );
+
+            Click("Ready");
+            Assert.That(
+                review.GetComponentsInChildren<Button>().Any(b => b.name == "Partial"),
+                Is.False
+            );
+        }
+
+        [Test]
         public void Show_PartialSelection_OffersInstallationOnlyWithTheReadyPacksVisible()
         {
             var review = view.ModManager.PackRecovery;

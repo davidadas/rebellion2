@@ -339,7 +339,7 @@ internal sealed class ContentEditorModRecoveryController : IDisposable
             }
             ShowError(
                 exception,
-                "Review game pack and add-ons",
+                "Review game pack and mods",
                 () => navigate(ContentEditorPage.Library)
             );
         }

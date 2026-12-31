@@ -1968,7 +1968,7 @@ public static class ContentPackEditorPrefabBuilder
                 choices,
                 "AddOn",
                 130,
-                "Add-on",
+                "Mod",
                 "Add ships, adjust balance or replace artwork in an existing game."
             )
         );
@@ -1979,7 +1979,7 @@ public static class ContentPackEditorPrefabBuilder
                 choices,
                 "Universe",
                 218,
-                "Game universe",
+                "Game pack",
                 "Create your own factions and rules from scratch or build on a game pack."
             )
         );
@@ -2029,7 +2029,7 @@ public static class ContentPackEditorPrefabBuilder
         Caption(
             libraryNotice,
             "Message",
-            "This add-on won't appear in the Library.",
+            "This mod won't appear in the Library.",
             0,
             0,
             396,
@@ -3910,6 +3910,9 @@ public static class ContentPackEditorPrefabBuilder
             28
         );
         heading.fontStyle = FontStyles.Bold;
+        heading.enableAutoSizing = true;
+        heading.fontSizeMin = 20;
+        heading.fontSizeMax = 28;
         Assign(view, "heading", heading);
         Assign(
             view,
@@ -4032,19 +4035,23 @@ public static class ContentPackEditorPrefabBuilder
             view,
             content,
             "versions",
-            184,
+            400,
             new[] { "Select a release" }
         );
-        Caption(
-            versions.transform,
-            "VersionLabel",
-            "Version",
-            0,
-            -28,
-            184,
-            20,
-            13,
-            ContentEditorColorRole.Muted
+        Assign(
+            view,
+            "versionLabel",
+            Caption(
+                versions.transform,
+                "VersionLabel",
+                "Version",
+                0,
+                -28,
+                400,
+                20,
+                13,
+                ContentEditorColorRole.Muted
+            )
         );
         Button install = ActionButton(view, content, "installButton", "Install", 232, 376, 496);
         ContentEditorAppearance.SetActionStyle(install, true);

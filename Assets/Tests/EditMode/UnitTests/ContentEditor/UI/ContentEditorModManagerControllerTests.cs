@@ -229,7 +229,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .ModManager.GetComponentsInChildren<ContentEditorModCardView>()
                 .Single(c => c.Entry.ID == release.PackageID);
             var picker = ManagerControl<TMP_Dropdown>("versions", includeInactive: true);
-            Assert.That(picker.captionText.text, Does.StartWith(card.Entry.Version));
+            Assert.That(picker.captionText.text, Is.EqualTo($"{card.Entry.Version} (Installed)"));
         }
 
         [Test]
@@ -1124,6 +1124,68 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
+        public async Task Show_DisabledMod_UsesTheMutedStatusColor()
+        {
+            var (root, _, store, release, _) = await CreateDevelopmentCopyAsync();
+            OpenSelectionLibrary(root, store);
+            view.ModManager.SelectPackage(release.PackageID);
+
+            var status = ManagerControl<TMP_Text>("PackageState");
+            var mode =
+                status.GetComponentInParent<ContentEditorAppearance>()?.Mode
+                ?? ContentEditorColorMode.Dark;
+            Assert.That(status.text, Is.EqualTo("Disabled"));
+            Assert.That(
+                status.color,
+                Is.EqualTo(ContentEditorAppearance.ColorFor(mode, ContentEditorColorRole.Muted))
+            );
+        }
+
+        [Test]
+        public async Task Show_InstalledCopyWithoutDescription_HidesTheDescriptionArea()
+        {
+            var (root, _, store, release, _) = await CreateDevelopmentCopyAsync();
+            OpenSelectionLibrary(root, store);
+            view.ModManager.SelectPackage(release.PackageID);
+
+            var details = ManagerControl<ScrollAreaLayout>("PackageDetails", includeInactive: true);
+            Assert.That(details.gameObject.activeSelf, Is.False);
+        }
+
+        [Test]
+        public async Task Show_TwoProjectsAtTheSameVersion_ShowsBothFolderNamesInFull()
+        {
+            var (root, _, store, release, projectRoot) = await CreateDevelopmentCopyAsync();
+            string second = Path.Combine(
+                ContentFileResolver.ResolveProjectsRootPath(root),
+                "example-balanced"
+            );
+            Directory.CreateDirectory(second);
+            File.Copy(Path.Combine(projectRoot, "pack.xml"), Path.Combine(second, "pack.xml"));
+            OpenSelectionLibrary(root, store);
+            view.ModManager.SelectPackage(release.PackageID);
+            var picker = ManagerControl<TMP_Dropdown>("versions");
+            UnityEngine.Canvas.ForceUpdateCanvases();
+
+            Assert.That(
+                picker.options.Select(option => option.text),
+                Is.EqualTo(
+                    new[]
+                    {
+                        "1.0.0 (Installed)",
+                        "example · Project 1.0.0",
+                        "example-balanced · Project 1.0.0",
+                    }
+                )
+            );
+            foreach (var choice in picker.options)
+                Assert.That(
+                    picker.captionText.GetPreferredValues(choice.text).x,
+                    Is.LessThanOrEqualTo(picker.captionText.rectTransform.rect.width)
+                );
+        }
+
+        [Test]
         public async Task Activate_SameReleaseAndProject_SwitchesCopiesOnOneCard()
         {
             var (root, pack, store, release, _) = await CreateDevelopmentCopyAsync();
@@ -1132,14 +1194,17 @@ namespace Rebellion.Tests.ContentEditor.UI
             view.ModManager.SelectPackage(release.PackageID);
             var versions = ManagerControl<TMP_Dropdown>("versions", includeInactive: true);
             var activate = ManagerControl<Button>("activateButton", includeInactive: true);
-            foreach (string source in new[] { "Development", "Installed" })
+            foreach (bool useProject in new[] { true, false })
             {
-                versions.value = versions.options.FindIndex(option =>
-                    option.text == $"1.0.0 ({source})"
-                );
+                string label = useProject ? "example · Project 1.0.0" : "1.0.0 (Installed)";
+                versions.value = versions.options.FindIndex(option => option.text == label);
                 var uninstall = ManagerControl<Button>("uninstallButton", includeInactive: true);
-                Assert.That(uninstall.gameObject.activeSelf, Is.EqualTo(source == "Installed"));
-                Assert.That(versions.captionText.text, Is.EqualTo($"1.0.0 ({source})"));
+                Assert.That(uninstall.gameObject.activeSelf, Is.EqualTo(!useProject));
+                Assert.That(versions.captionText.text, Is.EqualTo(label));
+                Assert.That(
+                    activate.GetComponentInChildren<TMP_Text>().text,
+                    Is.EqualTo(useProject ? "Use project" : "Use installed copy")
+                );
                 Assert.That(activate.interactable, Is.True);
                 activate.onClick.Invoke();
                 await WaitForIdleAsync();
@@ -1154,7 +1219,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                     .Single(item => item.Entry.ID == release.PackageID);
                 Assert.That(
                     card.Entry.Name,
-                    Is.EqualTo(source == "Development" ? "Example (Development)" : "Example")
+                    Is.EqualTo(useProject ? "Example (Project)" : "Example")
                 );
                 Assert.That(selected.Single().DisplayName, Is.EqualTo(card.Entry.Name));
             }
@@ -1570,8 +1635,10 @@ namespace Rebellion.Tests.ContentEditor.UI
             controller.Show();
             view.ModManager.SelectPackage(project.LibraryID);
             var picker = ManagerControl<TMP_Dropdown>("versions", includeInactive: true);
-            picker.value = picker.options.FindIndex(option => option.text == "1.0.0 (Development)");
-            Assert.That(picker.captionText.text, Is.EqualTo("1.0.0 (Development)"));
+            picker.value = picker.options.FindIndex(option =>
+                option.text == "example · Project 1.0.0"
+            );
+            Assert.That(picker.captionText.text, Is.EqualTo("example · Project 1.0.0"));
 
             using var edited = ContentPackEditorStorage.OpenFolder(root, projectRoot);
             edited.SetReleaseVersion(version);
@@ -1581,7 +1648,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             await WaitForIdleAsync();
 
             Assert.That(picker.options.First().text, Is.EqualTo("2.0.0 (Installed)"));
-            Assert.That(picker.captionText.text, Is.EqualTo($"{version} (Development)"));
+            Assert.That(picker.captionText.text, Is.EqualTo($"example · Project {version}"));
         }
 
         [Test]
@@ -2250,10 +2317,6 @@ namespace Rebellion.Tests.ContentEditor.UI
             while (controller.IsBusy)
                 yield return null;
             var review = view.ModManager.PackRecovery;
-            review
-                .GetComponentsInChildren<Button>()
-                .Single(item => item.name == "Ready")
-                .onClick.Invoke();
             review
                 .GetComponentsInChildren<Button>()
                 .Single(item => item.name == "Partial")
@@ -3214,7 +3277,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             OpenSelectionLibrary(root, store, () => Task.FromResult(archive));
             view.ModManager.SelectPackage(release.PackageID);
             var picker = ManagerControl<TMP_Dropdown>("versions", includeInactive: true);
-            picker.value = picker.options.FindIndex(item => item.text == "1.0.0 (Development)");
+            picker.value = picker.options.FindIndex(item => item.text == "example · Project 1.0.0");
             var activate = ManagerControl<Button>("activateButton", includeInactive: true);
             Assert.That(activate.interactable, Is.True);
             Directory.Delete(supplied, true);
@@ -3909,7 +3972,9 @@ namespace Rebellion.Tests.ContentEditor.UI
             controller.Show(true, refresh: false);
             view.ModManager.SelectPackage(dependency.PackageID);
             var versions = ManagerControl<TMP_Dropdown>("versions", includeInactive: true);
-            versions.value = versions.options.FindIndex(t => t.text.Contains("Development"));
+            versions.value = versions.options.FindIndex(t =>
+                t.text.StartsWith("DevDependency · Project", StringComparison.Ordinal)
+            );
             ManagerControl<Button>("activateButton").onClick.Invoke();
             yield return WaitForSelection();
             Assert.That(

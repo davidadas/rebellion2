@@ -161,20 +161,22 @@ public sealed class ContentEditorPackRecoveryView : MonoBehaviour, ICancelable
         if (sources.Any(source => source.Rejected))
             Resolve();
         else
-            Summary(false);
+            Summary();
     }
 
     /// <summary>
     /// Presents the counts and optionally shows the chosen sources for inspection.
     /// </summary>
-    /// <param name="expanded">Whether to show the selected releases.</param>
-    private void Summary(bool expanded)
+    /// <param name="showReady">Whether to show the selected releases. Partial installs default to expanded.</param>
+    private void Summary(bool? showReady = null)
     {
         editing = null;
         var selected = sources.Where(s => s.Selected).ToArray();
         int missing = sources.Length - selected.Length;
         int local = selected.Count(s => s.Archive != null);
         bool distribution = sources[0].PackageReference != null;
+        bool canInstallPart = selected.Length > 0 && missing > 0 && !distribution;
+        bool expanded = showReady ?? canInstallPart;
         string noun = distribution ? "package" : "pack";
         string unit = distribution ? "package" : "game pack";
         heading.text =
@@ -194,9 +196,7 @@ public sealed class ContentEditorPackRecoveryView : MonoBehaviour, ICancelable
             : expanded ? "Install the ready packs now or choose the remaining sources."
             : "Choose a release or a local ZIP for each unresolved pack.";
         cancel.GetComponentInChildren<TMP_Text>().text = "Cancel";
-        partial.gameObject.SetActive(
-            expanded && selected.Length > 0 && missing > 0 && !distribution
-        );
+        partial.gameObject.SetActive(expanded && canInstallPart);
         partial.GetComponentInChildren<TMP_Text>(true).text =
             selected.Length == 1 ? "Install 1 pack" : $"Install {selected.Length} packs";
         install.interactable = true;
@@ -371,7 +371,7 @@ public sealed class ContentEditorPackRecoveryView : MonoBehaviour, ICancelable
     private void Back()
     {
         if (editing != null)
-            Summary(false);
+            Summary();
         else
             Hide();
     }

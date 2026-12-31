@@ -50,6 +50,9 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
     private TMP_Dropdown versions;
 
     [SerializeField]
+    private TMP_Text versionLabel;
+
+    [SerializeField]
     private ScrollAreaLayout packages;
 
     [SerializeField]
@@ -256,6 +259,7 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
             || folderButton == null
             || search == null
             || versions == null
+            || versionLabel == null
             || packages == null
             || rowTemplate == null
             || details == null
@@ -762,6 +766,7 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
     /// <param name="canActivate">Whether the package can be activated.</param>
     /// <param name="canRemove">Whether an installed package can be removed.</param>
     /// <param name="hasListing">Whether a public listing exists.</param>
+    /// <param name="hasProjects">Whether the picker also offers editable copies.</param>
     internal void RenderDetails(
         ContentEditorModEntry entry,
         string stateText,
@@ -775,7 +780,8 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
         string activateLabel,
         bool canActivate,
         bool canRemove,
-        bool hasListing
+        bool hasListing,
+        bool hasProjects = false
     )
     {
         detailContent.SetActive(entry != null);
@@ -799,7 +805,8 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
             .GetComponent<ContentEditorColorBinding>()
             .SetRole(
                 !string.IsNullOrEmpty(compatibilityIssue) ? ContentEditorColorRole.Error
-                : entry?.IsInstalled == true ? ContentEditorColorRole.Success
+                : entry?.IsInstalled == true && entry.IsModEnabled != false
+                    ? ContentEditorColorRole.Success
                 : ContentEditorColorRole.Muted
             );
         iconInitials.text =
@@ -811,6 +818,7 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
         icon.enabled = icon.texture != null;
         iconInitials.gameObject.SetActive(!icon.enabled);
         detailText.text = text;
+        details.gameObject.SetActive(!string.IsNullOrWhiteSpace(text));
         releaseMetadata.text = metadata;
         details.SetContentHeight(detailText.rectTransform.rect.height);
         float width = Mathf.Max(1, details.ScrollArea.ViewportWidth);
@@ -819,6 +827,7 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
         );
         detailText.rectTransform.sizeDelta = new Vector2(width, height);
         details.SetContentHeight(height, true);
+        versionLabel.text = hasProjects ? "Copy to use" : "Version";
         SetChoices(
             versions,
             releases.Count == 0 ? new List<string> { "No online releases" } : releases,
@@ -880,7 +889,9 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
             RectTransform.Axis.Vertical,
             descriptionHeight
         );
-        float contentBottom = descriptionTop + descriptionHeight;
+        float contentBottom = details.gameObject.activeSelf
+            ? descriptionTop + descriptionHeight
+            : descriptionTop - 16;
         bool hasMetadata = !string.IsNullOrEmpty(releaseMetadata.text);
         releaseMetadata.gameObject.SetActive(hasMetadata);
         if (hasMetadata)
@@ -925,16 +936,27 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
         }
         bool installed = activateButton.gameObject.activeSelf;
         bool canInstall = installButton.gameObject.activeSelf;
-        float releaseTop = contentBottom + (canInstall ? 52 : 24);
-        ((RectTransform)activateButton.transform).anchoredPosition = new Vector2(448, -releaseTop);
-        ((RectTransform)versions.transform).anchoredPosition = new Vector2(32, -releaseTop);
-        ((RectTransform)installButton.transform).anchoredPosition = new Vector2(232, -releaseTop);
-        ((RectTransform)installButton.transform).SetSizeWithCurrentAnchors(
-            RectTransform.Axis.Horizontal,
-            installed ? 200 : 496
+        bool twoActions = canInstall && installed;
+        int releaseTop =
+            Mathf.CeilToInt(contentBottom) + (versions.gameObject.activeSelf ? 52 : 24);
+        int actionTop = twoActions ? releaseTop + 60 : releaseTop;
+        UILayout.SetSourceRect(
+            (RectTransform)versions.transform,
+            32,
+            releaseTop,
+            twoActions ? 696 : 400,
+            44
+        );
+        UILayout.SetSourceRect((RectTransform)activateButton.transform, 448, actionTop, 280, 44);
+        UILayout.SetSourceRect(
+            (RectTransform)installButton.transform,
+            twoActions ? 32 : 448,
+            actionTop,
+            twoActions ? 400 : 280,
+            44
         );
         ContentEditorAppearance.SetActionStyle(installButton, !installed);
-        float bottom = canInstall || installed ? releaseTop + 44 : contentBottom;
+        float bottom = canInstall || installed ? actionTop + 44 : contentBottom;
         float linksTop = bottom + 24;
         ((RectTransform)listingButton.transform).anchoredPosition = new Vector2(32, -linksTop);
         ((RectTransform)folderButton.transform).anchoredPosition = new Vector2(
