@@ -11,6 +11,7 @@ using UnityEngine.UI;
 namespace Rebellion.Tests.ContentEditor.UI
 {
     [TestFixture]
+    [Category("RequiresMedia")]
     public sealed class ContentEditorProjectsControllerTests : ContentPackEditorTestBase
     {
         private ContentPackEditorView view;
