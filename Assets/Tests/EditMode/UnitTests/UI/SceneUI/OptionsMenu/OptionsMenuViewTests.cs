@@ -1451,18 +1451,21 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         }
 
         [Test]
-        public void ShowCodeApproval_LongRelease_FitsTheAuthoredDialog()
+        public void ShowCodeApproval_LongModName_FitsTheAuthoredDialog()
         {
+            _root.AddComponent<Canvas>();
             _view.InitializeContent(TestContent.Assets);
             _view.Render(CreateRenderDataForTab(OptionsMenuTab.Mods));
             var dialog = GetField<ConfirmationDialogView>("_confirmDialog");
             var text = dialog.MessageAreaTransform.GetComponent<TextMeshProUGUI>();
             float originalSize = text.fontSize;
             _view.ShowCodeApproval(
-                $"Trust \u201c{new string('W', 31)}\u2026\u201d to run code?\nVersion 123456789012345\u2026 \u00b7 SHA-256 FEDCBA987654",
+                $"\u201c{new string('W', 31)}\u2026\u201d contains executable code.\nDo you want to enable it?",
                 TestContent.Pack.ContentRootPath
             );
+            Canvas.ForceUpdateCanvases();
             text.ForceMeshUpdate();
+            Assert.Greater(text.textInfo.characterCount, 0);
             Assert.IsFalse(text.isTextOverflowing);
             Assert.IsFalse(text.isTextTruncated);
             Assert.IsFalse(text.richText);

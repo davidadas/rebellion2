@@ -1185,9 +1185,9 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
     internal void ShowProgress(string message) => _confirmDialog.ShowProgress(message);
 
     /// <summary>
-    /// Presents the plain-text release identity without focusing the affirmative button.
+    /// Presents the code warning without focusing the affirmative button.
     /// </summary>
-    /// <param name="message">The release and code warning.</param>
+    /// <param name="message">The named mod's code warning.</param>
     /// <param name="contentRoot">The installed game content without mod overrides.</param>
     internal void ShowCodeApproval(string message, string contentRoot)
     {

@@ -1077,6 +1077,25 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         }
 
         [Test]
+        public void HandleModToggle_CodeMod_ShowsTwoLineWarningAtNormalSize()
+        {
+            _windowRoot.AddComponent<Canvas>();
+            OpenCodeMod(out Button toggle, out var dialog);
+            var text = dialog.MessageAreaTransform.GetComponent<TextMeshProUGUI>();
+            float originalSize = text.fontSize;
+            toggle.onClick.Invoke();
+            Canvas.ForceUpdateCanvases();
+            text.ForceMeshUpdate();
+
+            Assert.AreEqual(
+                "\u201cPatrol\u201d contains executable code.\nDo you want to enable it?",
+                text.text
+            );
+            Assert.AreEqual(2, text.textInfo.lineCount);
+            Assert.AreEqual(originalSize, text.fontSize);
+        }
+
+        [Test]
         public void HandleModToggle_CodeMod_DecliningKeepsItDisabledAndApprovalStagesIt()
         {
             OptionsMenuView view = OpenCodeMod(out Button toggle, out var dialog);

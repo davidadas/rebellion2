@@ -8,12 +8,11 @@ namespace Rebellion.Tests.UI.Components
     public sealed class CodeModApprovalPromptTests
     {
         [Test]
-        public void Format_ManifestWithExtraLines_KeepsTrustQuestionAndReleaseOnTwoLines()
+        public void Format_ManifestWithExtraLines_ShowsOnlyTheModNameAndEnableQuestion()
         {
             var pending = Request("Patrol\n\u202eShips");
             Assert.AreEqual(
-                "Trust \u201cPatrol Ships\u201d to run code?\n"
-                    + $"Version 1.0.0 \u00b7 SHA-256 {pending.Mod.Digest[..12]}",
+                "\u201cPatrol Ships\u201d contains executable code.\nDo you want to enable it?",
                 CodeModApprovalPrompt.Format(pending)
             );
         }
@@ -23,27 +22,24 @@ namespace Rebellion.Tests.UI.Components
         public void Format_EmptyDisplayName_FallsBackToModId(string name)
         {
             StringAssert.StartsWith(
-                "Trust \u201craid\u201d to run code?",
+                "\u201craid\u201d contains executable code.",
                 CodeModApprovalPrompt.Format(Request(name))
             );
         }
 
         [Test]
-        public void Format_LongManifestValues_KeepsTrustQuestionAndFingerprintVisible()
+        public void Format_LongName_TruncatesOnlyTheName()
         {
-            var pending = Request(new string('W', 400), version: new string('9', 80) + "\nYes");
-            string[] lines = CodeModApprovalPrompt.Format(pending).Split('\n');
-            Assert.AreEqual(2, lines.Length);
-            StringAssert.Contains(new string('W', 31) + "\u2026", lines[0]);
-            StringAssert.EndsWith("to run code?", lines[0]);
-            StringAssert.Contains(new string('9', 15) + "\u2026", lines[1]);
-            StringAssert.EndsWith(pending.Mod.Digest[..12], lines[1]);
+            Assert.AreEqual(
+                $"\u201c{new string('W', 31)}\u2026\u201d contains executable code.\nDo you want to enable it?",
+                CodeModApprovalPrompt.Format(Request(new string('W', 400)))
+            );
         }
 
         [Test]
         public void Format_ManifestWithMarkup_DoesNotInsertControlSequences()
         {
-            string prompt = CodeModApprovalPrompt.Format(Request("<size=0>Raid\\n", "1\u2028Yes"));
+            string prompt = CodeModApprovalPrompt.Format(Request("<size=0>Raid\\n\u2028Yes"));
             StringAssert.DoesNotContain("<", prompt);
             StringAssert.DoesNotContain("\\", prompt);
             StringAssert.DoesNotContain("\u2028", prompt);
@@ -53,13 +49,12 @@ namespace Rebellion.Tests.UI.Components
         /// Creates a pending decision without reading the player's profile.
         /// </summary>
         /// <param name="name">The display name supplied by the mod.</param>
-        /// <param name="version">The release version shown in the prompt.</param>
         /// <returns>The unapproved release.</returns>
-        private static CodeModApproval Request(string name, string version = "1.0.0")
+        private static CodeModApproval Request(string name)
         {
             var manifest = ContentModDefinition.Create(
                 "raid",
-                version,
+                "1.0.0",
                 name,
                 new ContentPackDefinition { ID = "base", Version = "1.0.0" }
             );
