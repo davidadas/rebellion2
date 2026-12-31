@@ -653,11 +653,11 @@ public sealed class UserSettingsManager
     }
 
     /// <summary>
-    /// Keeps the chosen campaign unless the removed mod supplied its only definition.
+    /// Keeps the chosen campaign if the updated mod selection still supplies it.
     /// </summary>
     /// <param name="contentRoot">The installation containing the game packs and mods.</param>
     /// <param name="selection">The saved selection being updated.</param>
-    /// <param name="packID">The game pack that lost a mod.</param>
+    /// <param name="packID">The game pack whose mod selection changed.</param>
     /// <param name="packVersion">The affected release.</param>
     /// <param name="remaining">The validated pack when changing enabled mods.</param>
     private static void ReconcileActiveScenario(
@@ -844,14 +844,7 @@ public sealed class UserSettingsManager
                     requested,
                     settings.Content.GetPreferredModOrder(packID, packVersion)
                 );
-                settings.Content.SetModLoadOrder(
-                    packID,
-                    requested,
-                    versions,
-                    candidate.Definition.Version,
-                    preferredOrder,
-                    ContentModDefinition.GetProjectFolders(ordered)
-                );
+                ApplyValidatedModOrder(settings.Content, candidate, preferredOrder);
                 return JsonUtility.ToJson(settings, true);
             }
         );
@@ -1112,23 +1105,38 @@ public sealed class UserSettingsManager
                 $"Mod '{unavailable}' is unavailable for the selected game pack."
             );
         CampaignContentValidator.ValidateCampaigns(candidate, cancellationToken);
+        ApplyValidatedModOrder(selection, candidate, preferredOrder);
+        return candidate;
+    }
+
+    /// <summary>
+    /// Records the validated mod selection and a campaign available with that selection.
+    /// </summary>
+    /// <param name="selection">The settings being saved.</param>
+    /// <param name="candidate">The game pack resolved with the new mod order.</param>
+    /// <param name="preferredOrder">The user's priorities, including disabled mods.</param>
+    private static void ApplyValidatedModOrder(
+        UserContentSettings selection,
+        ContentPack candidate,
+        IReadOnlyList<string> preferredOrder
+    )
+    {
+        var mods = candidate.FileResolver.Mods;
         selection.SetModLoadOrder(
-            packID,
-            candidate.FileResolver.Mods.Select(mod => mod.ID),
-            candidate.FileResolver.Mods.Select(mod => mod.Version),
+            candidate.Definition.ID,
+            mods.Select(mod => mod.ID),
+            mods.Select(mod => mod.Version),
             candidate.Definition.Version,
             preferredOrder,
-            ContentModDefinition.GetProjectFolders(candidate.FileResolver.Mods)
+            ContentModDefinition.GetProjectFolders(mods)
         );
-        if (!enabled)
-            ReconcileActiveScenario(
-                contentRoot,
-                selection,
-                packID,
-                candidate.Definition.Version,
-                candidate
-            );
-        return candidate;
+        ReconcileActiveScenario(
+            candidate.ContentRootPath,
+            selection,
+            candidate.Definition.ID,
+            candidate.Definition.Version,
+            candidate
+        );
     }
 
     /// <summary>

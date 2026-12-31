@@ -192,7 +192,11 @@ namespace Rebellion.Tests.ContentEditor
                 "1.1.0",
                 asMod: true
             );
-            AddCampaign(universal ? unrelated : draft, pack, "custom");
+            TestPackFixture.AddCampaign(
+                (universal ? unrelated : draft).PackRootPath,
+                pack,
+                "custom"
+            );
             var selection = new UserContentSettings();
             selection.SetActivePack(id, version, "custom");
             selection.SetModLoadOrder(
@@ -215,9 +219,10 @@ namespace Rebellion.Tests.ContentEditor
                 selection,
                 () =>
                 {
-                    var notices = new List<string>();
                     Assert.That(
-                        OpenSelectedPack(notices).FileResolver.Mods.Select(mod => mod.ID),
+                        TestPackFixture
+                            .RestartWithSelection(pack)
+                            .FileResolver.Mods.Select(mod => mod.ID),
                         Is.EquivalentTo(new[] { "art", "other" })
                     );
                     using var updated = ContentPackEditorStorage.SaveModCompatibility(
@@ -226,8 +231,9 @@ namespace Rebellion.Tests.ContentEditor
                         universal,
                         false
                     );
-                    var remaining = OpenSelectedPack(notices).FileResolver.Mods.Single();
-                    Assert.That(notices, Is.Empty);
+                    var remaining = TestPackFixture
+                        .RestartWithSelection(pack)
+                        .FileResolver.Mods.Single();
                     Assert.That(
                         (remaining.ID, remaining.Version, remaining.ProjectFolder),
                         Is.EqualTo(("other", "1.1.0", "keep"))
@@ -2418,59 +2424,6 @@ namespace Rebellion.Tests.ContentEditor
                     "New pack",
                     "1.0.0"
                 )
-            );
-        }
-
-        /// <summary>
-        /// Adds a selectable campaign to a working mod without changing the pack default.
-        /// </summary>
-        /// <param name="project">The mod providing the campaign.</param>
-        /// <param name="pack">The base game pack.</param>
-        /// <param name="id">The additional campaign ID.</param>
-        private static void AddCampaign(
-            ContentPackEditorProject project,
-            ContentPack pack,
-            string id
-        )
-        {
-            string relative = $"Scenarios/{id}/scenario.xml";
-            string target = Path.Combine(project.PackRootPath, relative);
-            Directory.CreateDirectory(Path.GetDirectoryName(target));
-            ContentDefinitionSerializer.Serialize(
-                target,
-                new ContentScenarioDefinition
-                {
-                    ID = id,
-                    DisplayName = id,
-                    GenerationConfigPath = pack.Scenario.GenerationConfigPath,
-                    DefaultPlayerFactionID = pack.Scenario.DefaultPlayerFactionID,
-                    PlayableFactionIDs = pack.Scenario.PlayableFactionIDs.ToList(),
-                }
-            );
-            File.WriteAllText(
-                Path.Combine(project.PackRootPath, "pack.xml"),
-                $"<ContentPack Inherit='true'><ScenarioPaths><Path>{relative}</Path></ScenarioPaths></ContentPack>"
-            );
-        }
-
-        /// <summary>
-        /// Reopens the startup selection using the saved preferences.
-        /// </summary>
-        /// <param name="notices">Recovery messages from startup.</param>
-        /// <returns>The resolved pack.</returns>
-        private ContentPack OpenSelectedPack(List<string> notices)
-        {
-            var settings = UserSettingsManager.ReadContentSelection();
-            return ContentPackLoader.OpenActive(
-                contentRoot,
-                settings.ActivePackID,
-                settings.ActiveScenarioID,
-                settings.DisabledModIDs,
-                settings.GetModLoadOrder,
-                notices.Add,
-                settings.GetModVersions,
-                settings.GetPackVersion,
-                settings.GetModProjectFolders
             );
         }
 
