@@ -32,7 +32,7 @@ namespace Rebellion.Tests.ContentEditor.EventScript
         }
 
         [Test]
-        public void ScalarFields_DeprecatedTrigger_ExposesFiltersWithoutOfferingLegacyName()
+        public void ScalarFields_DeprecatedAlias_ExposesFiltersWithoutOfferingLegacyName()
         {
             var element = XElement.Parse(
                 "<GameEvent><Triggers><UnitCreated UnitInstanceID='pilot'/></Triggers></GameEvent>"
@@ -88,7 +88,9 @@ namespace Rebellion.Tests.ContentEditor.EventScript
             var triggers = catalog.Child(catalog.EventType, "Triggers");
             foreach (var choice in catalog.Fields(triggers.Type))
             {
-                var type = EventScriptCatalog.TriggerType(choice.Name);
+                var type = SerializationMetadata
+                    .GetTypes(choice.Name)
+                    .Single(typeof(GameTrigger).IsAssignableFrom);
                 foreach (var field in catalog.Fields(choice.Type))
                 {
                     var path = $"{choice.Name}.{field.Name}";

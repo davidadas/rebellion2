@@ -51,6 +51,51 @@ namespace Rebellion.Tests.ContentEditor
         }
 
         [Test]
+        public void GetDeprecatedFieldWarnings_ClassAndMemberAliases_FlagOnlyDeprecatedNames()
+        {
+            var document = new ContentPackEditorDocument(
+                "items.xml",
+                "items.xml",
+                "items.xml",
+                @"<ReadAliasContainer><Items>
+                    <CurrentAliasItem CurrentID='one'><CurrentValue>1</CurrentValue></CurrentAliasItem>
+                    <LegacyAliasItem LegacyID='two'><LegacyValue>2</LegacyValue></LegacyAliasItem>
+                    <DeprecatedAliasItem DeprecatedID='three'><DeprecatedValue>3</DeprecatedValue></DeprecatedAliasItem>
+                </Items></ReadAliasContainer>"
+            );
+
+            var warnings = ContentEditorPackValidator.GetDeprecatedFieldWarnings(null, document);
+            Assert.That(warnings.Count, Is.EqualTo(3));
+            foreach (
+                string name in new[] { "DeprecatedAliasItem", "DeprecatedID", "DeprecatedValue" }
+            )
+            {
+                var warning = warnings.Single(item =>
+                    item.Message.Contains(name + " is deprecated")
+                );
+                Assert.IsFalse(warning.BlocksSave);
+                Assert.That(warning.XmlLocation.HasValue, Is.True);
+            }
+        }
+
+        [Test]
+        public void GetDeprecatedFieldWarnings_EmptyClassAlias_WarnsAtTheAuthoredElement()
+        {
+            var document = new ContentPackEditorDocument(
+                "events.xml",
+                "events.xml",
+                "events.xml",
+                "<GameEvent><Triggers><UnitCreated/><UnitQueuedForProduction/></Triggers></GameEvent>"
+            );
+            var warning = ContentEditorPackValidator
+                .GetDeprecatedFieldWarnings(null, document)
+                .Single();
+
+            Assert.That(warning.Message, Does.Contain("UnitCreated is deprecated"));
+            Assert.That(warning.XmlLocation.Value.Line, Is.EqualTo(3));
+        }
+
+        [Test]
         public void GetFieldErrors_CapitalShipWithoutRoles_PointsToTheRequiredClassification()
         {
             using ContentPackEditorProject project = CreateLoadableProject();

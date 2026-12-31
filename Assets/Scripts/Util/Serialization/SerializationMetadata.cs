@@ -44,15 +44,22 @@ namespace Rebellion.Util.Serialization
             ReflectionHelper.GetPersistableTypes(elementName).ToArray();
 
         /// <summary>
-        /// Checks whether a type accepts the supplied XML name as a deprecated alias.
+        /// Resolves a deprecated class alias to the element name written by the serializer.
         /// </summary>
-        /// <param name="type">The persisted type.</param>
-        /// <param name="name">The XML element name.</param>
-        /// <returns>Whether the alias is marked deprecated.</returns>
-        public static bool IsDeprecatedAlias(Type type, string name) =>
-            ReflectionHelper
+        /// <param name="name">The authored XML element name.</param>
+        /// <returns>The current name, or null for ambiguous or non-deprecated names.</returns>
+        public static string GetDeprecatedAliasReplacement(string name)
+        {
+            var types = ReflectionHelper.GetPersistableTypes(name);
+            if (types.Count != 1)
+                return null;
+            Type type = types[0];
+            return ReflectionHelper
                 .GetReadAliases(type)
-                .Any(alias => alias.Deprecated && alias.Name == name);
+                .Any(alias => alias.Deprecated && alias.Name == name)
+                ? GetElementName(type)
+                : null;
+        }
 
         /// <summary>
         /// Gets the serialized element name of one registered type.

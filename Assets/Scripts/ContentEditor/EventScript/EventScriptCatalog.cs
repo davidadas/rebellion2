@@ -4,7 +4,6 @@ using System.IO;
 using System.Linq;
 using System.Xml;
 using System.Xml.Schema;
-using Rebellion.Game.Scripting;
 using Rebellion.Util.Serialization;
 
 /// <summary>
@@ -13,6 +12,7 @@ using Rebellion.Util.Serialization;
 internal sealed class EventScriptCatalog
 {
     private readonly Dictionary<XmlSchemaType, IReadOnlyList<EventScriptField>> fields = new();
+    private readonly Dictionary<(XmlSchemaType, string), EventScriptField> aliases = new();
 
     internal XmlSchemaType EventType { get; }
 
@@ -62,33 +62,26 @@ internal sealed class EventScriptCatalog
                 result.Add(new EventScriptField(attribute));
         int order = 0;
         ReadChildren(complex.ContentTypeParticle, result, ref order, false);
-        if (complex.Name == "TriggersType")
-            result.RemoveAll(field => DeprecatedTrigger(field.Name) != null);
+
+        // Only hide a read alias if this same slot offers its current declaration.
+        foreach (var field in result.ToArray())
+        {
+            if (field.IsAttribute || field.IsScalar)
+                continue;
+            string name = SerializationMetadata.GetDeprecatedAliasReplacement(field.Name);
+            if (name == null)
+                continue;
+            var current = result.Find(other =>
+                other.Name == name && other.Type == field.Type && other.Order == field.Order
+            );
+            if (current == null)
+                continue;
+            aliases.Add((type, field.Name), current);
+            result.Remove(field);
+        }
         fields[type] = result;
         return result;
     }
-
-    /// <summary>
-    /// Finds the concrete trigger registered for an XML element or its read alias.
-    /// </summary>
-    /// <param name="name">The authored trigger name.</param>
-    /// <returns>The trigger type, or null for unknown names.</returns>
-    internal static Type TriggerType(string name) =>
-        SerializationMetadata
-            .GetTypes(name)
-            .FirstOrDefault(candidate =>
-                !candidate.IsAbstract && typeof(GameTrigger).IsAssignableFrom(candidate)
-            );
-
-    /// <summary>
-    /// Resolves a deprecated trigger name for editing older drafts.
-    /// </summary>
-    /// <param name="name">The authored element name.</param>
-    /// <returns>The underlying trigger type for a deprecated name, otherwise null.</returns>
-    internal static Type DeprecatedTrigger(string name) =>
-        TriggerType(name) is Type type && SerializationMetadata.IsDeprecatedAlias(type, name)
-            ? type
-            : null;
 
     /// <summary>
     /// Looks up a child declaration in its owning type.
@@ -98,10 +91,10 @@ internal sealed class EventScriptCatalog
     /// <returns>The matched declaration, or null.</returns>
     internal EventScriptField Child(XmlSchemaType type, string name)
     {
-        // Existing drafts may use a legacy name omitted from the trigger picker.
-        if (type?.Name == "TriggersType" && name != null && DeprecatedTrigger(name) is Type trigger)
-            name = SerializationMetadata.GetElementName(trigger);
-        return Fields(type).FirstOrDefault(field => !field.IsAttribute && field.Name == name);
+        var children = Fields(type);
+        return aliases.TryGetValue((type, name), out var current)
+            ? current
+            : children.FirstOrDefault(field => !field.IsAttribute && field.Name == name);
     }
 
     /// <summary>

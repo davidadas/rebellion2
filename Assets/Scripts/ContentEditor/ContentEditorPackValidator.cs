@@ -402,8 +402,8 @@ internal static class ContentEditorPackValidator
             foreach (XElement owner in root.DescendantsAndSelf())
             {
                 if (
-                    owner.Parent?.Name == "Triggers"
-                    && EventScriptCatalog.DeprecatedTrigger(owner.Name.LocalName) != null
+                    SerializationMetadata.GetDeprecatedAliasReplacement(owner.Name.LocalName)
+                    != null
                 )
                     warnings.Add(CreateDeprecatedFieldWarning(source, owner.Name.LocalName, owner));
                 Type type = ContentPackEditorFieldSchema.GetRecordType(owner);
