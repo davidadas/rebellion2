@@ -821,7 +821,7 @@ namespace Rebellion.Tests.AI.Proposals
             List<IManufacturable> queue = planet.GetManufacturingQueue()[ManufacturingType.Ship];
             Assert.AreEqual(1, queue.Count);
             Assert.AreEqual(1, queue.OfType<Starfighter>().Count());
-            Assert.AreEqual(1, fleet.GetCurrentStarfighterCount());
+            Assert.AreEqual(1, fleet.GetAssignedStarfighterCount());
         }
 
         [Test]

@@ -269,7 +269,7 @@ namespace Rebellion.Gameplay
                         _captiveCommands.ProcessPendingEscape(passenger, reactions);
                     break;
                 case Fleet fleet:
-                    foreach (Officer passenger in fleet.GetEmbarkedOfficers())
+                    foreach (Officer passenger in fleet.GetOfficers())
                         _captiveCommands.ProcessPendingEscape(passenger, reactions);
                     break;
             }

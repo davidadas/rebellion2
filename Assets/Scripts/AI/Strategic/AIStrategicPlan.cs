@@ -1829,7 +1829,7 @@ namespace Rebellion.AI
                 return true;
 
             List<CapitalShip> remaining = fleet
-                .GetChildren<CapitalShip>()
+                .GetOperationalCapitalShips()
                 .Where(ship =>
                     ship != capitalShip
                     && ship.IsAtAssignedContainer()
@@ -1859,7 +1859,7 @@ namespace Rebellion.AI
                 )
                 .Select(candidate =>
                     candidate
-                        .GetChildren<CapitalShip>()
+                        .GetOperationalCapitalShips()
                         .Where(ship => committedTransfers?.Contains(ship) != true)
                         .Sum(_assessment.GetReadyCapitalShipCombatValue)
                 )

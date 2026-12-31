@@ -2,6 +2,7 @@ using NUnit.Framework;
 using Rebellion.AI;
 using Rebellion.Game;
 using Rebellion.Game.Factions;
+using Rebellion.Game.FogOfWar;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Units;
 using Rebellion.Tests.AI.Helpers;
@@ -328,29 +329,283 @@ namespace Rebellion.Tests.AI.Demands
             Assert.AreEqual(1, context.GetAttackDemand(target).StarfighterCount);
         }
 
+        [TestCase(20, false)]
+        [TestCase(21, true)]
+        public void Generate_AdmiralJoiningSingleInterdictorFleet_ChecksArrivalBeforeLaunch(
+            int officerTicks,
+            bool canLaunch
+        )
+        {
+            GameRoot game = CreateAttackGame(
+                170,
+                out Faction faction,
+                out Fleet attacker,
+                out Planet target,
+                out CapitalShip defender
+            );
+            game.Config.Combat.SpaceCombat.AdmiralLeadershipDivisor = 10;
+            defender.HasGravityWell = true;
+            Officer admiral = EntityFactory.CreateOfficer("admiral", defender.OwnerInstanceID);
+            admiral.CurrentRank = OfficerRank.Admiral;
+            admiral.SetBaseRating(SkillRating.Leadership, 50);
+            admiral.Movement = TestMovement.Create(transitTicks: officerTicks);
+            game.AttachNode(admiral, defender);
+            AITestSceneBuilder.RevealPlanet(game, faction, target);
+
+            AITurnContext context = AITestSceneBuilder.CreateContext(game, faction);
+
+            Assert.AreEqual(
+                canLaunch,
+                context.CanLaunchAttack(
+                    attacker,
+                    context.Assessment.GetKnownPlanet(target.InstanceID)
+                )
+            );
+        }
+
+        [Test]
+        public void Generate_StrongerPlanetaryCommander_ExcludesShipboardBonusFromLaunchCheck()
+        {
+            GameRoot game = CreateAttackGame(
+                103,
+                out Faction faction,
+                out Fleet attacker,
+                out Planet target,
+                out CapitalShip defender
+            );
+            game.Config.Combat.SpaceCombat.CommanderCombatDivisor = 10;
+            defender.HasGravityWell = true;
+            game.AttachNode(
+                AITestSceneBuilder.CreateStarfighter("fighter", defender.OwnerInstanceID),
+                defender
+            );
+            Officer aboard = EntityFactory.CreateOfficer("aboard", defender.OwnerInstanceID);
+            aboard.CurrentRank = OfficerRank.Commander;
+            aboard.SetBaseRating(SkillRating.Combat, 50);
+            game.AttachNode(aboard, defender);
+            Officer local = EntityFactory.CreateOfficer("local", defender.OwnerInstanceID);
+            local.CurrentRank = OfficerRank.Commander;
+            local.SetBaseRating(SkillRating.Combat, 80);
+            game.AttachNode(local, target);
+            AITestSceneBuilder.RevealPlanet(game, faction, target);
+
+            AITurnContext context = AITestSceneBuilder.CreateContext(game, faction);
+
+            Assert.IsTrue(
+                context.CanLaunchAttack(
+                    attacker,
+                    context.Assessment.GetKnownPlanet(target.InstanceID)
+                )
+            );
+        }
+
+        [TestCase(20, false)]
+        [TestCase(21, true)]
+        public void Generate_NewerOfficerReport_UsesOfficerObservationTimeForLaunch(
+            int officerTicks,
+            bool canLaunch
+        )
+        {
+            GameRoot game = CreateAttackGame(
+                170,
+                out Faction faction,
+                out Fleet attacker,
+                out Planet target,
+                out CapitalShip defender
+            );
+            game.Config.Combat.SpaceCombat.AdmiralLeadershipDivisor = 10;
+            game.Config.AI.FleetDeployment.LocalAttackMinimumStrengthPercent = 65;
+            game.Config.AI.FleetDeployment.LocalAttackMaximumIntelAgeTicks = 100;
+            game.CurrentTick = 10;
+            AITestSceneBuilder.RevealPlanet(game, faction, target);
+            game.CurrentTick = 20;
+            Officer admiral = EntityFactory.CreateOfficer("admiral", defender.OwnerInstanceID);
+            admiral.CurrentRank = OfficerRank.Admiral;
+            admiral.SetBaseRating(SkillRating.Leadership, 50);
+            admiral.Movement = TestMovement.Create(transitTicks: officerTicks);
+            game.AttachNode(admiral, defender);
+            new FogOfWarRecorder().RecordIntelligenceSnapshot(
+                faction,
+                target,
+                target.GetParentOfType<PlanetSector>(),
+                game.CurrentTick,
+                PlanetIntelligenceCategory.Officers
+            );
+
+            AITurnContext context = AITestSceneBuilder.CreateContext(game, faction);
+
+            Assert.AreEqual(
+                canLaunch,
+                context.CanLaunchAttack(
+                    attacker,
+                    context.Assessment.GetKnownPlanet(target.InstanceID)
+                )
+            );
+        }
+
+        [TestCase(20, 100)]
+        [TestCase(21, 0)]
+        public void Generate_NewerFleetReport_UsesFleetObservationTime(
+            int fleetTicks,
+            int expectedStrength
+        )
+        {
+            GameRoot game = CreateAttackGame(
+                170,
+                out Faction faction,
+                out Fleet attacker,
+                out Planet target,
+                out CapitalShip defender
+            );
+            game.CurrentTick = 10;
+            AITestSceneBuilder.RevealPlanet(game, faction, target);
+            game.CurrentTick = 20;
+            defender.GetParentOfType<Fleet>().Movement = TestMovement.Create(
+                transitTicks: fleetTicks
+            );
+            new FogOfWarRecorder().RecordIntelligenceSnapshot(
+                faction,
+                target,
+                target.GetParentOfType<PlanetSector>(),
+                game.CurrentTick,
+                PlanetIntelligenceCategory.Fleets
+            );
+
+            AITurnContext context = AITestSceneBuilder.CreateContext(game, faction);
+
+            Assert.AreEqual(
+                expectedStrength,
+                context.GetAttackDemand(target, attacker).OrbitalStrength
+            );
+        }
+
+        [TestCase(false, 19, false)]
+        [TestCase(false, 20, false)]
+        [TestCase(false, 21, true)]
+        [TestCase(true, 19, false)]
+        [TestCase(true, 20, false)]
+        [TestCase(true, 21, true)]
+        public void Generate_LocalAttackWithIncomingInterdictor_ChecksWithdrawalAtArrival(
+            bool travelsWithFleet,
+            int transitTicks,
+            bool canLaunch
+        )
+        {
+            GameRoot game = CreateAttackGame(
+                750,
+                out Faction faction,
+                out Fleet attacker,
+                out Planet target,
+                out CapitalShip interdictor
+            );
+            var deployment = game.Config.AI.FleetDeployment;
+            deployment.MinimumAttackStrength = 1400;
+            deployment.LocalAttackMinimumStrengthPercent = 50;
+            deployment.LocalAttackMaximumIntelAgeTicks = 120;
+            interdictor.HasGravityWell = true;
+            IMovable traveler = travelsWithFleet
+                ? interdictor.GetParentOfType<Fleet>()
+                : interdictor;
+            traveler.Movement = TestMovement.Create(transitTicks: transitTicks);
+            AITestSceneBuilder.RevealPlanet(game, faction, target);
+
+            AITurnContext context = AITestSceneBuilder.CreateContext(game, faction);
+
+            Assert.AreEqual(
+                canLaunch,
+                context.CanLaunchAttack(
+                    attacker,
+                    context.Assessment.GetKnownPlanet(target.InstanceID)
+                )
+            );
+        }
+
+        [TestCase(30, false)]
+        [TestCase(31, true)]
+        public void Generate_SupportBombardmentWithObservedInterdictor_AccountsForIntelAge(
+            int transitTicks,
+            bool expectedOpportunity
+        )
+        {
+            GameRoot game = CreateAttackGame(
+                750,
+                out Faction faction,
+                out Fleet attacker,
+                out Planet target,
+                out CapitalShip interdictor
+            );
+            var deployment = game.Config.AI.FleetDeployment;
+            deployment.LocalAttackMinimumStrengthPercent = 100;
+            deployment.SupportOpportunityMinimumAttackStrengthPercent = 50;
+            deployment.SupportOpportunityMaximumIntelAgeTicks = 60;
+            deployment.SupportOpportunityMaximumTravelTicks = 50;
+            target.SetPopularSupport(faction.InstanceID, 90);
+            target.SetPopularSupport(target.OwnerInstanceID, 10);
+            game.AttachNode(
+                AITestSceneBuilder.CreateRegiment("garrison", target.OwnerInstanceID),
+                target
+            );
+            interdictor.HasGravityWell = true;
+            interdictor.Movement = TestMovement.Create(transitTicks: transitTicks);
+            game.CurrentTick = 10;
+            AITestSceneBuilder.RevealPlanet(game, faction, target);
+            game.CurrentTick = 20;
+
+            AITurnContext context = AITestSceneBuilder.CreateContext(game, faction);
+
+            Assert.AreEqual(
+                expectedOpportunity,
+                context.GetAttackDemand(target, attacker).IsSupportOpportunity
+            );
+        }
+
+        [TestCase(ManufacturingStatus.Building, 100)]
+        [TestCase(ManufacturingStatus.Complete, 0)]
+        public void Generate_InactiveInterdictor_AllowsLocalAttack(
+            ManufacturingStatus status,
+            int hull
+        )
+        {
+            GameRoot game = CreateAttackGame(
+                750,
+                out Faction faction,
+                out Fleet attacker,
+                out Planet target,
+                out CapitalShip interdictor
+            );
+            var deployment = game.Config.AI.FleetDeployment;
+            deployment.MinimumAttackStrength = 1400;
+            deployment.LocalAttackMinimumStrengthPercent = 50;
+            deployment.LocalAttackMaximumIntelAgeTicks = 120;
+            interdictor.HasGravityWell = true;
+            interdictor.ManufacturingStatus = status;
+            interdictor.CurrentHullStrength = hull;
+            AITestSceneBuilder.RevealPlanet(game, faction, target);
+
+            AITurnContext context = AITestSceneBuilder.CreateContext(game, faction);
+
+            Assert.AreEqual(700, context.GetAttackDemand(target, attacker).CombatStrength);
+        }
+
         /// <summary>
-        /// Creates a known defender with one ready ship and one incoming reinforcement.
+        /// Creates two opposing fleets twenty turns apart before any intelligence is recorded.
         /// </summary>
-        /// <param name="inboundTicks">The observed reinforcement travel time.</param>
-        /// <param name="intelAge">Ticks elapsed since observation.</param>
-        /// <param name="observeInbound">Whether the reinforcement is included in intelligence.</param>
-        /// <param name="completed">Whether the reinforcement has completed manufacturing.</param>
-        /// <param name="attacker">The ready attacking fleet, twenty travel ticks away.</param>
-        /// <param name="target">The hostile target.</param>
-        /// <param name="inbound">The incoming capital ship.</param>
-        /// <returns>The assessed turn context.</returns>
-        private static AITurnContext CreateArrivalContext(
-            int inboundTicks,
-            int intelAge,
-            bool observeInbound,
-            bool completed,
+        /// <param name="attackingStrength">The attacking ship's combat strength.</param>
+        /// <param name="faction">The attacking faction.</param>
+        /// <param name="attacker">The attacking fleet with six regiments.</param>
+        /// <param name="target">The enemy planet.</param>
+        /// <param name="ship">The defending ship in orbit.</param>
+        /// <returns>The game ready for the test's observations.</returns>
+        private static GameRoot CreateAttackGame(
+            int attackingStrength,
+            out Faction faction,
             out Fleet attacker,
             out Planet target,
-            out CapitalShip inbound
+            out CapitalShip ship
         )
         {
             GameRoot game = AITestSceneBuilder.CreateFleetPlanningGame(
-                out Faction faction,
+                out faction,
                 out Faction enemy
             );
             game.Config.AI.FleetDeployment.MinimumAttackStrength = 1;
@@ -380,7 +635,7 @@ namespace Rebellion.Tests.AI.Demands
             CapitalShip attackingShip = AITestSceneBuilder.CreateCapitalShip(
                 "attacking-ship",
                 faction.InstanceID,
-                1000,
+                attackingStrength,
                 regimentCapacity: 6
             );
             game.AttachNode(attacker, staging);
@@ -392,13 +647,47 @@ namespace Rebellion.Tests.AI.Demands
                 );
             Fleet defender = EntityFactory.CreateFleet("defender", enemy.InstanceID);
             game.AttachNode(defender, target);
-            game.AttachNode(
-                AITestSceneBuilder.CreateCapitalShip("ready", enemy.InstanceID, 100),
-                defender
+            ship = AITestSceneBuilder.CreateCapitalShip("ready", enemy.InstanceID, 100);
+            game.AttachNode(ship, defender);
+            return game;
+        }
+
+        /// <summary>
+        /// Creates a known defender with one ready ship and one incoming reinforcement.
+        /// </summary>
+        /// <param name="inboundTicks">The observed reinforcement travel time.</param>
+        /// <param name="intelAge">Ticks elapsed since observation.</param>
+        /// <param name="observeInbound">Whether the reinforcement is included in intelligence.</param>
+        /// <param name="completed">Whether the reinforcement has completed manufacturing.</param>
+        /// <param name="attacker">The ready attacking fleet, twenty travel ticks away.</param>
+        /// <param name="target">The hostile target.</param>
+        /// <param name="inbound">The incoming capital ship.</param>
+        /// <returns>The assessed turn context.</returns>
+        private static AITurnContext CreateArrivalContext(
+            int inboundTicks,
+            int intelAge,
+            bool observeInbound,
+            bool completed,
+            out Fleet attacker,
+            out Planet target,
+            out CapitalShip inbound
+        )
+        {
+            GameRoot game = CreateAttackGame(
+                1000,
+                out Faction faction,
+                out attacker,
+                out target,
+                out CapitalShip ship
             );
+            Fleet defender = ship.GetParentOfType<Fleet>();
             if (!observeInbound)
                 AITestSceneBuilder.RevealPlanet(game, faction, target);
-            inbound = AITestSceneBuilder.CreateCapitalShip("inbound", enemy.InstanceID, 1000);
+            inbound = AITestSceneBuilder.CreateCapitalShip(
+                "inbound",
+                defender.OwnerInstanceID,
+                1000
+            );
             inbound.ManufacturingStatus = completed
                 ? ManufacturingStatus.Delivering
                 : ManufacturingStatus.Building;

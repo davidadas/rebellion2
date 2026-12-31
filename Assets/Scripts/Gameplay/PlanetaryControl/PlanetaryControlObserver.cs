@@ -857,7 +857,7 @@ namespace Rebellion.Gameplay
         /// <returns>The officers displaced by this change in surface control.</returns>
         private static List<Officer> GetDisplacedOfficers(PlanetOwnershipChangedResult change) =>
             change
-                .Planet.GetChildren<Officer>()
+                .Planet.GetStationedUnits<Officer>()
                 .Where(officer =>
                     officer.OwnerInstanceID != change.NewOwner?.InstanceID
                     && IsStationedFreeOfficer(officer)
@@ -948,7 +948,7 @@ namespace Rebellion.Gameplay
                     continue;
 
                 List<Officer> ready = planet
-                    .GetChildren<Officer>()
+                    .GetStationedUnits<Officer>()
                     .Where(officer => IsWaitingToDepart(officer, planet))
                     .ToList();
                 foreach (Officer officer in ready)
