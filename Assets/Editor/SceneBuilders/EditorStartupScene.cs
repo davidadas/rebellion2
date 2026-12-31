@@ -24,8 +24,10 @@ public static class EditorStartupScene
     /// </summary>
     private static void OpenBootSceneWhenUntitled()
     {
+        // A quit request clears the transition flag before Play Mode has actually ended.
         if (
-            EditorApplication.isPlayingOrWillChangePlaymode
+            EditorApplication.isPlaying
+            || EditorApplication.isPlayingOrWillChangePlaymode
             || EditorApplication.isCompiling
             || EditorApplication.isUpdating
         )

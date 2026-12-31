@@ -90,8 +90,8 @@ dependencies and asks before launching a test game with new code. XML-only mods 
 
 The game and editor share approvals for each exact mod ID, version and DLL. Startup skips
 unapproved releases and add-ons that require them. Enable the mod again to review changed code.
-Use **Options > Mods > Forget code approvals** to clear remembered choices. Loaded code stays
-active until you quit.
+To disable a code mod, turn it off under **Options > Mods** and select **Apply**. Confirm to
+save and quit. Restart the game to use the new selection.
 
 Multiplayer checks the ordered gameplay DLL
 hashes, mod IDs and mod versions alongside the gameplay content. Keep simulation changes deterministic.

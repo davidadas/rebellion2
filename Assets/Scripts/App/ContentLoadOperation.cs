@@ -49,11 +49,6 @@ internal sealed class ContentLoadOperation
         SaveFileName == null ? null : _previousMenuPack ?? _previousPack;
 
     /// <summary>
-    /// Gets whether this operation replaces application content and therefore requires reconstruction.
-    /// </summary>
-    internal bool RequiresProcessRestart { get; private set; }
-
-    /// <summary>
     /// Whether the selection replaces application services.
     /// </summary>
     internal bool RequiresContentRestart =>
@@ -116,12 +111,14 @@ internal sealed class ContentLoadOperation
     /// <param name="disabledModIDs">The complete pending disabled-mod preference list.</param>
     /// <param name="preferredModOrder">The staged load order for the selected pack.</param>
     /// <param name="packVersion">The selected pack release, or null for the remembered release.</param>
-    /// <returns>A task that completes when replacement content is ready for reconstruction.</returns>
+    /// <param name="restartCodeIdentity">The exact code approved for the next launch, or null for a live reload.</param>
+    /// <returns>A task that completes when the selection has been validated.</returns>
     internal async Task PrepareContentReloadAsync(
         string packID,
         IEnumerable<string> disabledModIDs,
         IReadOnlyList<string> preferredModOrder = null,
-        string packVersion = null
+        string packVersion = null,
+        string restartCodeIdentity = null
     )
     {
         if (string.IsNullOrWhiteSpace(packID))
@@ -149,7 +146,7 @@ internal sealed class ContentLoadOperation
                 return OpenValidatedPack(packID, disabled, order, packVersion);
             })
             .ConfigureAwait(false);
-        AcceptPreparation(candidate, disabled);
+        AcceptPreparation(candidate, disabled, restartCodeIdentity);
     }
 
     /// <summary>
@@ -357,21 +354,27 @@ internal sealed class ContentLoadOperation
     /// </summary>
     /// <param name="candidate">The verified replacement, or null when existing content is sufficient.</param>
     /// <param name="disabledModIDs">The complete preference selection for a replacement.</param>
-    private void AcceptPreparation(ContentPack candidate, string[] disabledModIDs)
+    /// <param name="restartCodeIdentity">The reviewed code identity when saving for a restart.</param>
+    private void AcceptPreparation(
+        ContentPack candidate,
+        string[] disabledModIDs,
+        string restartCodeIdentity = null
+    )
     {
         lock (_stateLock)
         {
             if (_state != LoadState.Preparing)
                 return;
             ContentPack selected = candidate ?? _previousPack;
-            if (CodeMod.Identity(selected.CodeMods) != CodeModRuntime.Identity)
-            {
-                if (!_isContentReload || disabledModIDs == null)
-                    throw new InvalidOperationException(
-                        "Select the required code mods in Options and restart before loading this campaign."
-                    );
-                RequiresProcessRestart = true;
-            }
+            if (
+                CodeMod.Identity(selected.CodeMods)
+                != (restartCodeIdentity ?? CodeModRuntime.Identity)
+            )
+                throw new InvalidOperationException(
+                    _isContentReload && disabledModIDs != null
+                        ? "The selected code changed. Review your mods and apply again."
+                        : "Select the required code mods in Options and restart before loading this campaign."
+                );
             _candidate = candidate;
             _disabledModIDs = disabledModIDs;
             _state = LoadState.Loading;

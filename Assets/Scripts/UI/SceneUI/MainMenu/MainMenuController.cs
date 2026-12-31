@@ -1171,19 +1171,7 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
     {
         if (IsMenuBlocked)
             return;
-        QuitApplication();
-    }
-
-    /// <summary>
-    /// Ends the application when the player exits.
-    /// </summary>
-    private void QuitApplication()
-    {
-#if UNITY_EDITOR
-        UnityEditor.EditorApplication.isPlaying = false;
-#else
-        Application.Quit();
-#endif
+        AppBootstrap.Quit();
     }
 
     /// <summary>

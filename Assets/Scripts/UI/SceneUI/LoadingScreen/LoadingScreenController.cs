@@ -639,13 +639,6 @@ internal sealed class LoadingScreenController : MonoBehaviour
 
         try
         {
-            if (_operation.RequiresProcessRestart)
-            {
-                _operation.Complete(_operation.Pack, _bootstrap.GetUserSettingsManager());
-                _quitOnContinue = true;
-                _view.ShowRestartRequired();
-                yield break;
-            }
             _bootstrap.SuspendForLoad();
         }
         catch (Exception exception)
@@ -786,7 +779,7 @@ internal sealed class LoadingScreenController : MonoBehaviour
 
         if (_quitOnContinue)
         {
-            Application.Quit();
+            AppBootstrap.Quit();
             return;
         }
 

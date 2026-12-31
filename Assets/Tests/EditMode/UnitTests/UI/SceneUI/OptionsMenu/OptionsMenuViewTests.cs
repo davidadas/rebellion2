@@ -1452,19 +1452,23 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         }
 
         [Test]
-        public void Render_RememberedCodeChoices_OffersResetOnlyWhileApprovalsExist()
+        public void ShowCodeApproval_LongRelease_FitsTheAuthoredDialog()
         {
-            int requested = 0;
-            _view.ForgetCodeApprovalsRequested += () => requested++;
-            _view.Render(CreateRenderDataForTab(OptionsMenuTab.Mods, hasCodeApprovals: true));
-            var button = _root
-                .GetComponentsInChildren<Button>(true)
-                .Single(candidate => candidate.name == "ForgetCodeApprovalsButton");
-            Assert.IsTrue(button.gameObject.activeSelf);
-            button.onClick.Invoke();
-            Assert.AreEqual(1, requested);
+            _view.InitializeContent(TestContent.Assets);
             _view.Render(CreateRenderDataForTab(OptionsMenuTab.Mods));
-            Assert.IsFalse(button.gameObject.activeSelf);
+            var dialog = GetField<ConfirmationDialogView>("_confirmDialog");
+            var text = dialog.MessageAreaTransform.GetComponent<TextMeshProUGUI>();
+            float originalSize = text.fontSize;
+            _view.ShowCodeApproval(
+                $"Trust \u201c{new string('W', 31)}\u2026\u201d to run code?\nVersion 123456789012345\u2026 \u00b7 SHA-256 FEDCBA987654",
+                TestContent.Pack.ContentRootPath
+            );
+            text.ForceMeshUpdate();
+            Assert.IsFalse(text.isTextOverflowing);
+            Assert.IsFalse(text.isTextTruncated);
+            Assert.IsFalse(text.richText);
+            _view.HideConfirm();
+            Assert.AreEqual(originalSize, text.fontSize);
         }
 
         [Test]
@@ -2024,7 +2028,6 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         /// <param name="statusMessage">The settings action result.</param>
         /// <param name="statusIsError">Whether the result represents an error.</param>
         /// <param name="inTacticalCombat">Whether a battle owns the Options window.</param>
-        /// <param name="hasCodeApprovals">Whether the player has approvals to clear.</param>
         /// <param name="gameplayStates">Gameplay option values to render.</param>
         /// <returns>The created render data for tab.</returns>
         private static OptionsMenuRenderData CreateRenderDataForTab(
@@ -2039,7 +2042,6 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
             string statusMessage = "",
             bool statusIsError = false,
             bool inTacticalCombat = false,
-            bool hasCodeApprovals = false,
             Dictionary<UserGameplayOption, bool> gameplayStates = null
         )
         {
@@ -2066,8 +2068,7 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
                 showModsTab: showModsTab,
                 statusMessage: statusMessage,
                 statusIsError: statusIsError,
-                inTacticalCombat: inTacticalCombat,
-                hasCodeApprovals: hasCodeApprovals
+                inTacticalCombat: inTacticalCombat
             );
         }
     }

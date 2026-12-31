@@ -77,6 +77,14 @@ public sealed class AppBootstrap : MonoBehaviour
     internal bool IsSceneTransitionInProgress => _sceneLoader?.IsLoading == true;
 
     /// <summary>
+    /// Gets whether an idle main menu can commit a new content selection.
+    /// </summary>
+    internal bool CanReloadContent =>
+        !_sessionManager.HasActiveGame
+        && !LoadingScreenController.IsLoadInProgress
+        && !IsSceneTransitionInProgress;
+
+    /// <summary>
     /// Ensures AppBootstrap exists. Creates a minimal bootstrap when a runtime scene has none.
     /// Only creates the root GameObject - normal Awake() handles initialization.
     /// IMPORTANT: Only call this at runtime scene entry points, not from random systems.
@@ -475,12 +483,7 @@ public sealed class AppBootstrap : MonoBehaviour
         string packVersion = null
     )
     {
-        if (
-            string.IsNullOrWhiteSpace(packID)
-            || _sessionManager.HasActiveGame
-            || LoadingScreenController.IsLoadInProgress
-            || IsSceneTransitionInProgress
-        )
+        if (string.IsNullOrWhiteSpace(packID) || !CanReloadContent)
             return false;
 
         LoadingScreenController.ReloadContent(
@@ -632,6 +635,18 @@ public sealed class AppBootstrap : MonoBehaviour
             _mainMenuContentTask = null;
             _strategyContentTask = null;
         }
+    }
+
+    /// <summary>
+    /// Exits the player, or stops the current Play Mode session in Unity.
+    /// </summary>
+    internal static void Quit()
+    {
+#if UNITY_EDITOR
+        UnityEditor.EditorApplication.isPlaying = false;
+#else
+        Application.Quit();
+#endif
     }
 
     /// <summary>

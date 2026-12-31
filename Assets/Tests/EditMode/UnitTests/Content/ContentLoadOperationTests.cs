@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using System.Xml.Linq;
 using NUnit.Framework;
 using Rebellion.Game;
+using Rebellion.Modding;
 using UnityEngine;
 
 namespace Rebellion.Tests.Content
@@ -185,6 +186,57 @@ namespace Rebellion.Tests.Content
             Assert.IsTrue(operation.RequiresContentRestart);
             Assert.AreEqual("MainMenu", operation.DestinationScene);
             Assert.IsNull(operation.SaveFileName);
+        }
+
+        [Test]
+        public async Task Complete_ReviewedCodeForRestart_SavesOnlyAfterValidationAsync()
+        {
+            string id = CreateMod("patrol");
+            string folder = Path.Combine(_modDirectory, "Assemblies");
+            Directory.CreateDirectory(folder);
+            TestPackFixture.WriteAssembly(Path.Combine(folder, "Mod.dll"), "reviewed");
+            string identity = CodeMod.Identity(OpenModSelection().CodeMods);
+            Assert.IsNotEmpty(identity);
+            var operation = CreateOperation();
+            byte[] before = File.ReadAllBytes(_settingsPath);
+
+            await operation.PrepareContentReloadAsync(
+                _fixturePack.Definition.ID,
+                Array.Empty<string>(),
+                restartCodeIdentity: identity
+            );
+
+            CollectionAssert.AreEqual(before, File.ReadAllBytes(_settingsPath));
+            operation.Complete(operation.Pack, _settings);
+            var saved = CreateSettings(_settingsPath).Settings.Content;
+            CollectionAssert.AreEqual(
+                new[] { id },
+                saved.GetModLoadOrder(_fixturePack.Definition.ID)
+            );
+        }
+
+        [TestCase(null)]
+        [TestCase("")]
+        public void PrepareContentReloadAsync_UnexpectedCode_RejectsTheSelection(string expected)
+        {
+            CreateMod("patrol");
+            string folder = Path.Combine(_modDirectory, "Assemblies");
+            Directory.CreateDirectory(folder);
+            TestPackFixture.WriteAssembly(Path.Combine(folder, "Mod.dll"), "unexpected");
+            byte[] before = File.ReadAllBytes(_settingsPath);
+            var operation = CreateOperation();
+
+            var error = Assert.ThrowsAsync<InvalidOperationException>(() =>
+                operation.PrepareContentReloadAsync(
+                    _fixturePack.Definition.ID,
+                    Array.Empty<string>(),
+                    restartCodeIdentity: expected
+                )
+            );
+
+            StringAssert.Contains("code changed", error.Message);
+            Assert.AreSame(_previous, operation.Pack);
+            CollectionAssert.AreEqual(before, File.ReadAllBytes(_settingsPath));
         }
 
         [Test]

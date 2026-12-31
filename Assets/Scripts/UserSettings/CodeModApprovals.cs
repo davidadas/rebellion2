@@ -13,8 +13,6 @@ internal sealed class CodeModApprovals
     internal static CodeModApprovals Player => new(UserDataPaths.GameRoot);
     private readonly string _path;
 
-    internal bool HasApprovals => Read().Length != 0;
-
     /// <summary>
     /// Captures the first outstanding choice without publishing any part of the selection.
     /// </summary>
@@ -79,9 +77,4 @@ internal sealed class CodeModApprovals
             }
         );
     }
-
-    /// <summary>
-    /// Clears only executable approvals in the shared profile.
-    /// </summary>
-    internal void ForgetAll() => AtomicTextFile.WriteAllText(_path, string.Empty);
 }

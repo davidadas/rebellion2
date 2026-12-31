@@ -46,25 +46,18 @@ namespace Rebellion.Tests.UserSettings
             Assert.IsNotNull(restarted.Pending(new[] { ReadMod(id: "another") }));
             Assert.IsNotNull(restarted.Pending(new[] { ReadMod(version: "2.0.0") }));
             Assert.IsNotNull(restarted.Pending(new[] { ReadMod(bytes: "changed") }));
-            restarted.ForgetAll();
-            Assert.IsNotNull(new CodeModApprovals(_profile).Pending(new[] { mod }));
         }
 
         [Test]
-        public void ForgetAll_MultipleRememberedMods_ClearsOnlyExecutableChoices()
+        public void Pending_DisabledAndReenabledMod_RemembersOnlyApprovedCode()
         {
             var first = ReadMod();
             var second = ReadMod(id: "another");
             _approvals.Remember(first);
-            _approvals.Remember(second);
-            string other = Path.Combine(_profile, "user-settings.json");
-            File.WriteAllText(other, "preserved");
-            Assert.IsTrue(_approvals.HasApprovals);
-            _approvals.ForgetAll();
-            Assert.IsFalse(_approvals.HasApprovals);
-            Assert.IsNotNull(_approvals.Pending(new[] { first }));
-            Assert.IsNotNull(_approvals.Pending(new[] { second }));
-            Assert.AreEqual("preserved", File.ReadAllText(other));
+            Assert.IsNull(_approvals.Pending(Array.Empty<CodeMod>()));
+            var restarted = new CodeModApprovals(_profile);
+            Assert.IsNull(restarted.Pending(new[] { first }));
+            Assert.AreSame(second, restarted.Pending(new[] { first, second }).Mod);
         }
 
         [Test]
@@ -74,7 +67,7 @@ namespace Rebellion.Tests.UserSettings
             var before = _approvals.ReadSnapshot();
             _approvals.Remember(mod);
             var after = _approvals.ReadSnapshot();
-            _approvals.ForgetAll();
+            File.Delete(Path.Combine(_profile, "approved-gameplay-code.txt"));
 
             Assert.IsFalse(before(mod));
             Assert.IsTrue(after(mod));

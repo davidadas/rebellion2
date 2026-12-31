@@ -8,20 +8,14 @@ namespace Rebellion.Tests.UI.Components
     public sealed class CodeModApprovalPromptTests
     {
         [Test]
-        public void Format_ManifestWithExtraLines_ShowsIdentityAndBothActions()
+        public void Format_ManifestWithExtraLines_KeepsTrustQuestionAndReleaseOnTwoLines()
         {
             var pending = Request("Patrol\n\u202eShips");
-            string prompt = CodeModApprovalPrompt.Format(pending, showChoices: true);
-            StringAssert.Contains("Patrol Ships", prompt);
-            StringAssert.Contains("1.0.0", prompt);
-            StringAssert.Contains(pending.Mod.Digest[..12], prompt);
-            StringAssert.Contains(
-                "This mod includes executable code. Only run it if you trust the source.",
-                prompt
+            Assert.AreEqual(
+                "Trust \u201cPatrol Ships\u201d to run code?\n"
+                    + $"Version 1.0.0 \u00b7 SHA-256 {pending.Mod.Digest[..12]}",
+                CodeModApprovalPrompt.Format(pending)
             );
-            StringAssert.Contains("Yes \u2014 Enable and remember this choice.", prompt);
-            StringAssert.Contains("No \u2014 Leave disabled.", prompt);
-            Assert.AreEqual(5, prompt.Split('\n').Length);
         }
 
         [TestCase(null)]
@@ -29,32 +23,30 @@ namespace Rebellion.Tests.UI.Components
         public void Format_EmptyDisplayName_FallsBackToModId(string name)
         {
             StringAssert.StartsWith(
-                "Enable \u201craid\u201d?",
-                CodeModApprovalPrompt.Format(Request(name), showChoices: true)
+                "Trust \u201craid\u201d to run code?",
+                CodeModApprovalPrompt.Format(Request(name))
             );
         }
 
         [Test]
-        public void Format_LongManifestValues_KeepWarningAndActionsVisible()
+        public void Format_LongManifestValues_KeepsTrustQuestionAndFingerprintVisible()
         {
             var pending = Request(new string('W', 400), version: new string('9', 80) + "\nYes");
-            string[] lines = CodeModApprovalPrompt.Format(pending, showChoices: true).Split('\n');
-            Assert.AreEqual(5, lines.Length);
+            string[] lines = CodeModApprovalPrompt.Format(pending).Split('\n');
+            Assert.AreEqual(2, lines.Length);
             StringAssert.Contains(new string('W', 31) + "\u2026", lines[0]);
+            StringAssert.EndsWith("to run code?", lines[0]);
             StringAssert.Contains(new string('9', 15) + "\u2026", lines[1]);
             StringAssert.EndsWith(pending.Mod.Digest[..12], lines[1]);
         }
 
         [Test]
-        public void Format_EditorPrompt_ShowsSameWarningWithoutGameButtonInstructions()
+        public void Format_ManifestWithMarkup_DoesNotInsertControlSequences()
         {
-            var pending = Request("Raid");
-            string game = CodeModApprovalPrompt.Format(pending, showChoices: true);
-            string editor = CodeModApprovalPrompt.Format(pending, showChoices: false);
-
-            Assert.AreEqual(3, editor.Split('\n').Length);
-            StringAssert.StartsWith(editor + "\nYes", game);
-            StringAssert.Contains(pending.Mod.Digest[..12], editor);
+            string prompt = CodeModApprovalPrompt.Format(Request("<size=0>Raid\\n", "1\u2028Yes"));
+            StringAssert.DoesNotContain("<", prompt);
+            StringAssert.DoesNotContain("\\", prompt);
+            StringAssert.DoesNotContain("\u2028", prompt);
         }
 
         /// <summary>

@@ -43,6 +43,8 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         private TaskCompletionSource<bool> _loadCompletion;
         private int _saveRequests;
         private string _testPackDirectoryPath;
+        private string _approvalsPath;
+        private byte[] _previousApprovals;
 
         /// <summary>
         /// Sets up.
@@ -91,6 +93,14 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         [TearDown]
         public void TearDown()
         {
+            if (_approvalsPath != null)
+            {
+                if (_previousApprovals == null)
+                    File.Delete(_approvalsPath);
+                else
+                    File.WriteAllBytes(_approvalsPath, _previousApprovals);
+                _approvalsPath = null;
+            }
             _controller?.Dispose();
             LoadingScreenController loadingController =
                 UnityEngine.Object.FindAnyObjectByType<LoadingScreenController>(
@@ -904,58 +914,72 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         [Test]
         public void HandleModToggle_CodeMod_DecliningKeepsItDisabledAndApprovalStagesIt()
         {
-            const string id = "approval-test";
-            ContentPack pack = _bootstrap.GetContentPack();
-            _testModDirectoryPath = Path.Combine(
-                ContentFileResolver.ResolveModsRootPath(pack.ContentRootPath),
-                id + Guid.NewGuid().ToString("N")
+            OptionsMenuView view = OpenCodeMod(out Button toggle, out var dialog);
+            toggle.onClick.Invoke();
+            Assert.IsTrue(dialog.gameObject.activeSelf);
+            GetField<Button>(dialog, "cancelButton").onClick.Invoke();
+            toggle.onClick.Invoke();
+            Assert.IsTrue(dialog.gameObject.activeSelf);
+            GetField<Button>(dialog, "confirmButton").onClick.Invoke();
+            _controller.RenderWindows();
+            Assert.IsFalse(dialog.gameObject.activeSelf);
+            Assert.IsTrue(GetField<Button>(view, "_applyButton").interactable);
+            toggle.onClick.Invoke();
+            toggle.onClick.Invoke();
+            Assert.IsFalse(dialog.gameObject.activeSelf);
+        }
+
+        [Test]
+        public void HandleApply_ChangedCode_CancelKeepsStagedSelectionWithoutStartingLoad()
+        {
+            OptionsMenuView view = OpenCodeMod(out Button toggle, out var dialog);
+            toggle.onClick.Invoke();
+            GetField<Button>(dialog, "confirmButton").onClick.Invoke();
+            var apply = GetField<Button>(view, "_applyButton");
+            apply.onClick.Invoke();
+
+            Assert.IsTrue(_controller.IsOpen);
+            Assert.IsTrue(dialog.gameObject.activeSelf);
+            StringAssert.Contains(
+                "Save changes and quit?",
+                dialog.MessageAreaTransform.GetComponent<TMP_Text>().text
             );
-            string assemblies = Path.Combine(_testModDirectoryPath, "Assemblies");
-            Directory.CreateDirectory(assemblies);
-            TestPackFixture.WriteAssembly(
-                Path.Combine(assemblies, "Mod.dll"),
-                Guid.NewGuid().ToString("N")
+            Assert.IsFalse(LoadingScreenController.IsLoadInProgress);
+            GetField<Button>(dialog, "cancelButton").onClick.Invoke();
+            Assert.IsFalse(dialog.gameObject.activeSelf);
+            var selection = _bootstrap.GetUserSettingsManager().Settings.Content;
+            Assert.IsEmpty(selection.GetModLoadOrder(_bootstrap.GetContentPack().Definition.ID));
+            apply.onClick.Invoke();
+            Assert.IsTrue(dialog.gameObject.activeSelf);
+            Assert.IsFalse(LoadingScreenController.IsLoadInProgress);
+        }
+
+        [Test]
+        [Timeout(30000)]
+        public async Task HandleApply_CodeReplacedDuringRestartPrompt_LeavesMenuAndSettingsIntactAsync()
+        {
+            OptionsMenuView view = OpenCodeMod(out Button toggle, out var dialog);
+            toggle.onClick.Invoke();
+            Button accept = GetField<Button>(dialog, "confirmButton");
+            accept.onClick.Invoke();
+            GetField<Button>(view, "_applyButton").onClick.Invoke();
+            File.AppendAllText(
+                Path.Combine(_testModDirectoryPath, "Assemblies", "Mod.dll"),
+                "changed"
             );
-            File.WriteAllText(
-                Path.Combine(_testModDirectoryPath, "mod.xml"),
-                $"<ContentModDefinition><ID>{id}</ID><DisplayName>Patrol</DisplayName><Version>1.0.0</Version><BasePackID>{pack.Definition.ID}</BasePackID><BasePackVersion>{pack.Definition.Version}</BasePackVersion></ContentModDefinition>"
+            accept.onClick.Invoke();
+
+            while (dialog.gameObject.activeSelf)
+                await Task.Yield();
+            _controller.RenderWindows();
+            StringAssert.Contains(
+                "code changed",
+                GetField<TextMeshProUGUI>(view, "_settingsStatusTextField").text
             );
-            _bootstrap
-                .GetUserSettingsManager()
-                .Settings.Content.SetModLoadOrder(
-                    pack.Definition.ID,
-                    Array.Empty<string>(),
-                    packVersion: pack.Definition.Version
-                );
-            _controller.Dispose();
-            _controller = CreateController(GetPrefab());
-            OptionsMenuView view = OpenAndRender(OptionsMenuTab.Mods);
-            var dialog = GetField<ConfirmationDialogView>(view, "_confirmDialog");
-            Button toggle = view.GetComponentsInChildren<SortableRowView>()
-                .Single(row => row.ItemID == id)
-                .Trailing.GetComponentInChildren<Button>();
-            string path = Path.Combine(UserDataPaths.GameRoot, "approved-gameplay-code.txt");
-            string previous = File.Exists(path) ? File.ReadAllText(path) : null;
-            try
-            {
-                toggle.onClick.Invoke();
-                Assert.IsTrue(dialog.gameObject.activeSelf);
-                GetField<Button>(dialog, "cancelButton").onClick.Invoke();
-                toggle.onClick.Invoke();
-                Assert.IsTrue(dialog.gameObject.activeSelf);
-                GetField<Button>(dialog, "confirmButton").onClick.Invoke();
-                _controller.RenderWindows();
-                Assert.IsFalse(dialog.gameObject.activeSelf);
-                Assert.IsTrue(GetField<Button>(view, "_applyButton").interactable);
-                Assert.IsTrue(CodeModApprovals.Player.HasApprovals);
-            }
-            finally
-            {
-                if (previous == null)
-                    File.Delete(path);
-                else
-                    File.WriteAllText(path, previous);
-            }
+            var selection = _bootstrap.GetUserSettingsManager().Settings.Content;
+            Assert.IsEmpty(selection.GetModLoadOrder(_bootstrap.GetContentPack().Definition.ID));
+            Assert.IsFalse(LoadingScreenController.IsLoadInProgress);
+            Assert.IsTrue(_controller.IsOpen);
         }
 
         [Test]
@@ -2222,6 +2246,51 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
                 view.GetComponentsInChildren<Button>()
                     .Count(button => button.name.StartsWith("SlotRow", StringComparison.Ordinal))
             );
+        }
+
+        /// <summary>
+        /// Opens Mods with a disabled release that has never been approved.
+        /// </summary>
+        /// <param name="toggle">The test mod's enable button.</param>
+        /// <param name="dialog">The menu's shared confirmation dialog.</param>
+        /// <returns>The displayed Options view.</returns>
+        private OptionsMenuView OpenCodeMod(out Button toggle, out ConfirmationDialogView dialog)
+        {
+            _approvalsPath = Path.Combine(UserDataPaths.GameRoot, "approved-gameplay-code.txt");
+            _previousApprovals = File.Exists(_approvalsPath)
+                ? File.ReadAllBytes(_approvalsPath)
+                : null;
+            const string id = "approval-test";
+            ContentPack pack = _bootstrap.GetContentPack();
+            _testModDirectoryPath = Path.Combine(
+                ContentFileResolver.ResolveModsRootPath(pack.ContentRootPath),
+                id + Guid.NewGuid().ToString("N")
+            );
+            string assemblies = Path.Combine(_testModDirectoryPath, "Assemblies");
+            Directory.CreateDirectory(assemblies);
+            TestPackFixture.WriteAssembly(
+                Path.Combine(assemblies, "Mod.dll"),
+                Guid.NewGuid().ToString("N")
+            );
+            File.WriteAllText(
+                Path.Combine(_testModDirectoryPath, "mod.xml"),
+                $"<ContentModDefinition><ID>{id}</ID><DisplayName>Patrol</DisplayName><Version>1.0.0</Version><BasePackID>{pack.Definition.ID}</BasePackID><BasePackVersion>{pack.Definition.Version}</BasePackVersion></ContentModDefinition>"
+            );
+            _bootstrap
+                .GetUserSettingsManager()
+                .Settings.Content.SetModLoadOrder(
+                    pack.Definition.ID,
+                    Array.Empty<string>(),
+                    packVersion: pack.Definition.Version
+                );
+            _controller.Dispose();
+            _controller = CreateController(GetPrefab());
+            OptionsMenuView view = OpenAndRender(OptionsMenuTab.Mods);
+            dialog = GetField<ConfirmationDialogView>(view, "_confirmDialog");
+            toggle = view.GetComponentsInChildren<SortableRowView>()
+                .Single(row => row.ItemID == id)
+                .Trailing.GetComponentInChildren<Button>();
+            return view;
         }
 
         /// <summary>

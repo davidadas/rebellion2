@@ -6,28 +6,19 @@ using System.Text.RegularExpressions;
 /// </summary>
 public static class CodeModApprovalPrompt
 {
-    public const string Reminder = "This choice is remembered for this version and DLL.";
-
     /// <summary>
     /// Formats the inspected release and the warning as bounded, plain text.
     /// </summary>
     /// <param name="approval">The decision for the inspected release.</param>
-    /// <param name="showChoices">Whether the dialog uses the game's Yes and No buttons.</param>
     /// <returns>The confirmation dialog text.</returns>
-    public static string Format(CodeModApproval approval, bool showChoices)
+    public static string Format(CodeModApproval approval)
     {
         var mod = approval.Mod;
         string name = Label(mod.Manifest.DisplayName, 32);
         if (name.Length == 0)
             name = Label(mod.Manifest.ID, 32);
-        return $"Enable \u201c{name}\u201d?\n"
-            + $"Version {Label(mod.Manifest.Version, 16)} \u00b7 SHA-256 {mod.Digest[..12]}\n"
-            + "This mod includes executable code. Only run it if you trust the source."
-            + (
-                showChoices
-                    ? "\nYes \u2014 Enable and remember this choice.\nNo \u2014 Leave disabled."
-                    : string.Empty
-            );
+        return $"Trust \u201c{name}\u201d to run code?\n"
+            + $"Version {Label(mod.Manifest.Version, 16)} \u00b7 SHA-256 {mod.Digest[..12]}";
     }
 
     /// <summary>
