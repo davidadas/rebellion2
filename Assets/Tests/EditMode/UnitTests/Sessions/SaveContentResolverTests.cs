@@ -97,6 +97,66 @@ namespace Rebellion.Tests.Content
             }
         }
 
+        [TestCase("campaign", "artwork")]
+        [TestCase("campaign", null)]
+        [TestCase(null, "artwork")]
+        public void Open_LocalArtworkSharesSavedModID_RestoresGameplayAndKeepsOtherArtwork(
+            string gameplayFolder,
+            string artworkFolder
+        )
+        {
+            string mods = Path.Combine(_directory, "Mods");
+            string projects = Path.Combine(_directory, "Projects");
+            try
+            {
+                WriteMod(
+                    gameplayFolder == null ? mods : projects,
+                    "raid",
+                    folderName: gameplayFolder
+                );
+                ContentPack campaign = ContentPackLoader.OpenDefaultScenario(
+                    _fixturePack.ContentRootPath,
+                    _fixturePack.Definition.ID,
+                    Array.Empty<string>(),
+                    new[] { "raid" },
+                    appliedModVersions: new[] { "1.0.0" },
+                    modProjectFolders: new[] { gameplayFolder ?? string.Empty }
+                );
+                GameSummary saved = campaign.CreateDefaultGameSummary();
+
+                WriteMod(
+                    artworkFolder == null ? mods : projects,
+                    "raid",
+                    folderName: artworkFolder,
+                    clientOnly: true
+                );
+                WriteMod(projects, "interface", clientOnly: true);
+                ContentPack local = ContentPackLoader.OpenDefaultScenario(
+                    _fixturePack.ContentRootPath,
+                    _fixturePack.Definition.ID,
+                    Array.Empty<string>(),
+                    new[] { "raid", "interface" },
+                    appliedModVersions: new[] { "1.0.0", "1.0.0" },
+                    modProjectFolders: new[] { artworkFolder ?? string.Empty, "interface" }
+                );
+
+                ContentPack restored = SaveContentResolver.Open(local, saved);
+
+                Assert.That(restored.MatchesContentIdentity(saved), Is.True);
+                Assert.That(
+                    restored.FileResolver.Mods.Select(mod => mod.ID),
+                    Is.EqualTo(new[] { "raid", "interface" })
+                );
+            }
+            finally
+            {
+                if (Directory.Exists(mods))
+                    Directory.Delete(mods, true);
+                if (Directory.Exists(projects))
+                    Directory.Delete(projects, true);
+            }
+        }
+
         [Test]
         public void Resolve_MatchingInstalledContent_ReturnsExactSelection()
         {
