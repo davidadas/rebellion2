@@ -1096,6 +1096,48 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         }
 
         [Test]
+        public void HandleModToggle_NewInstallWhileOpen_RequiresExplicitEnablement()
+        {
+            PrepareReleaseMembership(false, additionalRelease: false);
+            var view = OpenAndRender(OptionsMenuTab.Mods);
+            var toggle = view.GetComponentsInChildren<SortableRowView>()
+                .Single(row => row.ItemID == "versioned-selection")
+                .Trailing.GetComponentInChildren<Button>();
+            string added = _testModDirectoryPath + "-new";
+            try
+            {
+                Directory.CreateDirectory(added);
+                File.WriteAllText(
+                    Path.Combine(added, "pack.xml"),
+                    File.ReadAllText(Path.Combine(_testModDirectoryPath, "pack.xml"))
+                        .Replace("versioned-selection", "new-selection")
+                );
+                toggle.onClick.Invoke();
+                _controller.RenderWindows();
+
+                var row = view.GetComponentsInChildren<SortableRowView>()
+                    .Single(item => item.ItemID == "new-selection");
+                AssertToggleState(
+                    row.Trailing.GetComponentInChildren<OptionsToggleRowView>(),
+                    false
+                );
+                row.Trailing.GetComponentInChildren<Button>().onClick.Invoke();
+                _controller.RenderWindows();
+                var enabled = view.GetComponentsInChildren<SortableRowView>()
+                    .Single(item => item.ItemID == "new-selection");
+                AssertToggleState(
+                    enabled.Trailing.GetComponentInChildren<OptionsToggleRowView>(),
+                    true
+                );
+            }
+            finally
+            {
+                if (Directory.Exists(added))
+                    Directory.Delete(added, true);
+            }
+        }
+
+        [Test]
         public void HandleModToggle_CodeMod_DecliningKeepsItDisabledAndApprovalStagesIt()
         {
             OptionsMenuView view = OpenCodeMod(out Button toggle, out var dialog);

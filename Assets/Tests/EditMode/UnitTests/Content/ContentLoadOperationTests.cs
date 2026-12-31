@@ -320,6 +320,96 @@ namespace Rebellion.Tests.Content
             CollectionAssert.AreEqual(before, File.ReadAllBytes(_settingsPath));
         }
 
+        [TestCase(false, false)]
+        [TestCase(false, true)]
+        [TestCase(true, false)]
+        [TestCase(true, true)]
+        public async Task PrepareContentReloadAsync_NewInstallAfterReview_UsesOnlyReviewedModsAsync(
+            bool restarting,
+            bool empty
+        )
+        {
+            if (!empty)
+                CreateMod("patrol");
+            var reviewed = OpenModSelection().FileResolver.Mods;
+            var operation = CreateOperation();
+            CreateMod("unreviewed");
+
+            await operation.PrepareContentReloadAsync(
+                _fixturePack.Definition.ID,
+                Array.Empty<string>(),
+                restartCodeIdentity: restarting ? string.Empty : null,
+                reviewedMods: reviewed
+            );
+            operation.Complete(operation.Pack, _settings);
+
+            var expected = empty ? Array.Empty<string>() : new[] { "patrol" };
+            Assert.That(
+                operation.Pack.FileResolver.Mods.Select(mod => mod.ID),
+                Is.EqualTo(expected)
+            );
+            var saved = _settings.Load().Content;
+            Assert.That(saved.GetModLoadOrder(_fixturePack.Definition.ID), Is.EqualTo(expected));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task Complete_NewMissingDependencyDuringApply_PreservesSelectionAsync(
+            bool restarting
+        )
+        {
+            CreateMod("patrol");
+            var operation = CreateOperation();
+            byte[] before = File.ReadAllBytes(_settingsPath);
+            await operation.PrepareContentReloadAsync(
+                _fixturePack.Definition.ID,
+                Array.Empty<string>(),
+                restartCodeIdentity: restarting ? string.Empty : null
+            );
+
+            string path = ContentPackageManifest.Find(_modDirectory);
+            var manifest = XDocument.Load(path);
+            manifest.Root.Add(
+                new XElement("Requires", new XElement("Mod", new XElement("ID", "radar")))
+            );
+            manifest.Save(path);
+            var error = Assert.Throws<InvalidOperationException>(() =>
+                operation.Complete(operation.Pack, _settings)
+            );
+
+            StringAssert.Contains("radar", error.Message);
+            Assert.IsFalse(operation.HasCommittedContent);
+            Assert.AreEqual("previous", _settings.Settings.Content.ActivePackID);
+            CollectionAssert.AreEqual(before, File.ReadAllBytes(_settingsPath));
+        }
+
+        [Test]
+        public async Task Complete_ModOrderChangedDuringRestart_PreservesSelectionAsync()
+        {
+            CreateMod("first");
+            CreateMod("second");
+            var operation = CreateOperation();
+            byte[] before = File.ReadAllBytes(_settingsPath);
+            await operation.PrepareContentReloadAsync(
+                _fixturePack.Definition.ID,
+                Array.Empty<string>(),
+                new[] { "first", "second" },
+                restartCodeIdentity: string.Empty
+            );
+            Assert.That(operation.Pack.FileResolver.Mods.First().ID, Is.EqualTo("first"));
+            string path = ContentPackageManifest.Find(_modDirectory);
+            var manifest = XDocument.Load(path);
+            manifest.Root.Add(new XElement("LoadBefore", new XElement("ModID", "first")));
+            manifest.Save(path);
+
+            var error = Assert.Throws<InvalidOperationException>(() =>
+                operation.Complete(operation.Pack, _settings)
+            );
+
+            StringAssert.Contains("selected mods changed", error.Message);
+            CollectionAssert.AreEqual(before, File.ReadAllBytes(_settingsPath));
+        }
+
         [Test]
         public async Task Complete_ReviewedReleaseRemoved_RejectsReplacementVersionAsync()
         {
@@ -485,6 +575,30 @@ namespace Rebellion.Tests.Content
                 reloaded.Settings.Content.GetModVersions(_fixturePack.Definition.ID),
                 Is.EqualTo(operation.Pack.FileResolver.Mods.Select(mod => mod.Version))
             );
+        }
+
+        [Test]
+        public async Task Complete_EditorEnablesModDuringReorder_KeepsItsEnabledStateAsync()
+        {
+            string first = CreateMod("first");
+            string second = CreateMod("second");
+            var pack = _fixturePack.Definition;
+            var content = _settings.Settings.Content;
+            content.SetActivePack(pack.ID, pack.Version, _fixturePack.Scenario.ID);
+            content.SetModLoadOrder(pack.ID, Array.Empty<string>(), packVersion: pack.Version);
+            _settings.Save();
+            string[] moved = { second, first };
+            var operation = CreateOperation();
+            await operation.PrepareContentReloadAsync(pack.ID, moved, moved);
+
+            var editor = CreateSettings(_settingsPath);
+            SetSavedMods(editor, second);
+            operation.Complete(operation.Pack, CreateSettings(_settingsPath));
+
+            var saved = CreateSettings(_settingsPath).Settings.Content;
+            Assert.That(saved.GetModLoadOrder(pack.ID, pack.Version), Is.EqualTo(new[] { second }));
+            Assert.That(saved.DisabledModIDs, Does.Not.Contain(second));
+            Assert.That(saved.GetPreferredModOrder(pack.ID, pack.Version), Is.EqualTo(moved));
         }
 
         [Test]

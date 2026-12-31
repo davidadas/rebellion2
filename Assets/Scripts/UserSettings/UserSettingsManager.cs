@@ -145,12 +145,18 @@ public sealed class UserSettingsManager
     /// system is initialized.
     /// </summary>
     /// <returns>The persisted preferences, or new-installation defaults.</returns>
-    public static UserContentSettings ReadContentSelection()
+    public static UserContentSettings ReadContentSelection() => ReadStartupSettings().Content;
+
+    /// <summary>
+    /// Reads one snapshot for both pack resolution and the running game's settings baseline.
+    /// </summary>
+    /// <returns>The startup settings, with no mods enabled if the file cannot be read.</returns>
+    internal static UserSettings ReadStartupSettings()
     {
-        if (TryReadContentSelection(out UserContentSettings selection, out Exception error))
-            return selection;
-        GameLogger.Warning($"Failed to read content settings: {error.Message}");
-        return new UserContentSettings { HasModLoadOrderPreferences = true };
+        var settings = ReadStartupFile(out var error);
+        if (error != null)
+            GameLogger.Warning($"Failed to read content settings: {error.Message}");
+        return settings;
     }
 
     /// <summary>
@@ -164,26 +170,40 @@ public sealed class UserSettingsManager
         out Exception error
     )
     {
+        var settings = ReadStartupFile(out error);
+        selection = error == null ? settings.Content : null;
+        return error == null;
+    }
+
+    /// <summary>
+    /// Reads the settings before runtime services exist, preserving errors for the editor.
+    /// </summary>
+    /// <param name="error">The read or parse failure, or null if the file is readable or absent.</param>
+    /// <returns>The startup settings, defaulting to no mods for a missing or unreadable selection.</returns>
+    private static UserSettings ReadStartupFile(out Exception error)
+    {
+        error = null;
         try
         {
             string path = Path.Combine(UserDataPaths.GameRoot, _settingsFileName);
-            selection = File.Exists(path)
-                ? (
+            if (File.Exists(path))
+            {
+                var settings =
                     DeserializeSettings(AtomicTextFile.ReadAllText(path))
-                    ?? throw new InvalidDataException("The user settings could not be read.")
-                ).Content
-                : null;
-            selection ??= new UserContentSettings { HasModLoadOrderPreferences = true };
-            selection.Normalize();
-            error = null;
-            return true;
+                    ?? throw new InvalidDataException("The user settings could not be read.");
+                settings.Content ??= new UserContentSettings { HasModLoadOrderPreferences = true };
+                settings.Content.Normalize();
+                return settings;
+            }
         }
         catch (Exception exception)
         {
-            selection = null;
             error = exception;
-            return false;
         }
+        return new UserSettings
+        {
+            Content = new UserContentSettings { HasModLoadOrderPreferences = true },
+        };
     }
 
     /// <summary>
@@ -1152,9 +1172,16 @@ public sealed class UserSettingsManager
     /// Loads user settings from disk and applies them to runtime systems.
     /// </summary>
     /// <returns>The loaded user settings.</returns>
-    public UserSettings Load()
+    public UserSettings Load() => Load(null);
+
+    /// <summary>
+    /// Applies the snapshot used to open the pack, or reads the file for a runtime reload.
+    /// </summary>
+    /// <param name="startupSettings">The settings used during initial pack discovery, if available.</param>
+    /// <returns>The applied settings.</returns>
+    internal UserSettings Load(UserSettings startupSettings)
     {
-        Settings = LoadFromDisk();
+        Settings = startupSettings ?? LoadFromDisk();
         RememberContentSelection(Settings.Content);
         Apply();
         return Settings;
@@ -1501,6 +1528,15 @@ public sealed class UserSettingsManager
                     : order
             )
             .ToLookup(order => (order.PackID, Version: order.PackVersion ?? string.Empty));
+        // A startup order is recorded even when the saved selection was implicitly empty.
+        // Do not let that write replace a newer selection for the same release.
+        var latestOrders = latest
+            .ModLoadOrders.Where(order => order != null)
+            .ToLookup(order => (order.PackID, Version: order.PackVersion ?? string.Empty));
+        var active = latestOrders[(current.ActivePackID, current.ActivePackVersion)]
+            .FirstOrDefault();
+        if (active?.ModIDs != null && !SameEnabledMods(original, active))
+            disabled.ExceptWith(active.ModIDs);
         var changedOrderIDs = currentOrders
             .Select(order => order.Key)
             .Union(savedOrders.Select(order => order.Key))
@@ -1509,6 +1545,10 @@ public sealed class UserSettingsManager
                 !SameEnabledMods(
                     currentOrders[id].FirstOrDefault(),
                     savedOrders[id].FirstOrDefault()
+                )
+                && SameEnabledMods(
+                    savedOrders[id].FirstOrDefault(),
+                    latestOrders[id].FirstOrDefault()
                 )
             )
             .ToHashSet();

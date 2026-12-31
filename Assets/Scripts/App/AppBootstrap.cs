@@ -170,12 +170,14 @@ public sealed class AppBootstrap : MonoBehaviour
         _sceneLoader = GetComponent<SceneLoader>();
         if (_sceneLoader == null)
             _sceneLoader = gameObject.AddComponent<SceneLoader>();
+        UserSettings startupSettings = null;
         UserContentSettings startupContent = null;
         ContentPack unfiltered = null;
         if (_contentPack == null)
         {
             // Content is required before the settings system can apply runtime preferences.
-            startupContent = UserSettingsManager.ReadContentSelection();
+            startupSettings = UserSettingsManager.ReadStartupSettings();
+            startupContent = startupSettings.Content;
             _contentPack = ContentPackLoader.OpenActive(
                 ContentPackLoader.ResolveContentRootPath(),
                 startupContent.ActivePackID,
@@ -243,7 +245,7 @@ public sealed class AppBootstrap : MonoBehaviour
             inputManager,
             _analyticsManager
         );
-        _userSettingsManager.Load();
+        _userSettingsManager.Load(startupSettings);
         if (startupContent != null && ContentRecoveryMessage == null)
             RememberStartupModOrder(startupContent);
         else if (
@@ -479,12 +481,14 @@ public sealed class AppBootstrap : MonoBehaviour
     /// <param name="disabledModIDs">The mods excluded from the new selection.</param>
     /// <param name="preferredModOrder">The staged per-pack mod order.</param>
     /// <param name="packVersion">The selected pack release, when specified.</param>
+    /// <param name="reviewedMods">The enabled releases shown in Options, when applying a menu selection.</param>
     /// <returns>True when a main-menu content transition was started.</returns>
     internal bool ReloadContent(
         string packID,
         string[] disabledModIDs,
         IReadOnlyList<string> preferredModOrder = null,
-        string packVersion = null
+        string packVersion = null,
+        IReadOnlyList<ContentModDefinition> reviewedMods = null
     )
     {
         if (string.IsNullOrWhiteSpace(packID) || !CanReloadContent)
@@ -495,7 +499,8 @@ public sealed class AppBootstrap : MonoBehaviour
             packID,
             disabledModIDs,
             preferredModOrder,
-            packVersion
+            packVersion,
+            reviewedMods
         );
         return true;
     }

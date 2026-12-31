@@ -1880,6 +1880,72 @@ namespace Rebellion.Tests.Managers
         }
 
         [Test]
+        public void Load_EditorChangesModsDuringStartup_KeepsThePackSnapshotAndLaterEdit()
+        {
+            WithInstalledSelection(
+                (path, pack) =>
+                {
+                    var game = new UserSettingsManager(null, CreateDisplayManager(), null, path);
+                    var editor = new UserSettingsManager(null, CreateDisplayManager(), null, path);
+                    var id = pack.Definition.ID;
+                    var version = pack.Definition.Version;
+                    var content = new UserContentSettings();
+                    content.SetActivePack(id, version, pack.Scenario.ID);
+                    content.SetModLoadOrder(id, new[] { "patrol" }, new[] { "1.0.0" }, version);
+                    File.WriteAllText(
+                        path,
+                        JsonUtility.ToJson(new UserSettingsModel { Content = content })
+                    );
+                    var startup = UserSettingsManager.ReadStartupSettings();
+                    editor
+                        .Load()
+                        .Content.SetModLoadOrder(id, Array.Empty<string>(), packVersion: version);
+                    editor.Save();
+
+                    game.Load(startup);
+                    Assert.That(
+                        game.Settings.Content.GetModLoadOrder(id),
+                        Is.EqualTo(new[] { "patrol" })
+                    );
+                    game.Save();
+
+                    Assert.That(editor.Load().Content.GetModLoadOrder(id), Is.Empty);
+                }
+            );
+        }
+
+        [Test]
+        public void SaveActiveSettings_FirstStartupOrder_PreservesEditorSelection()
+        {
+            WithSettingsFile(path =>
+            {
+                var game = new UserSettingsManager(null, CreateDisplayManager(), null, path);
+                var editor = new UserSettingsManager(null, CreateDisplayManager(), null, path);
+                var content = game.Load().Content;
+                content.SetActivePack("pack", "1.0.0", "scenario");
+                content.HasModLoadOrderPreferences = true;
+                game.Save();
+                game.Load().Content.SetModLoadOrder("pack", Array.Empty<string>());
+
+                editor
+                    .Load()
+                    .Content.SetModLoadOrder(
+                        "pack",
+                        new[] { "patrol" },
+                        new[] { "2.0.0" },
+                        modProjectFolders: new[] { "draft" }
+                    );
+                editor.Save();
+                game.SaveActiveSettings();
+
+                var saved = editor.Load().Content;
+                Assert.That(saved.GetModLoadOrder("pack"), Is.EqualTo(new[] { "patrol" }));
+                Assert.That(saved.GetModVersions("pack"), Is.EqualTo(new[] { "2.0.0" }));
+                Assert.That(saved.GetModProjectFolders("pack"), Is.EqualTo(new[] { "draft" }));
+            });
+        }
+
+        [Test]
         public void Save_OnlyPriorityChanges_PreservesConcurrentModSelection()
         {
             WithSettingsFile(path =>
