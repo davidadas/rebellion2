@@ -12,6 +12,7 @@ public sealed class UserInputSettings
     public const float MaximumTacticalPanBoost = 4f;
 
     public string BindingOverridesJson;
+    public bool OriginalControls;
     public float TacticalPanSpeed = 1f;
     public float TacticalOrbitSpeed = 1f;
     public float TacticalPanBoost = DefaultTacticalPanBoost;

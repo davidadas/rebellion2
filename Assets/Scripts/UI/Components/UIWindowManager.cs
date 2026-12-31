@@ -374,12 +374,95 @@ public sealed class UIWindowManager : MonoBehaviour, ICancelable
         windows.Remove(window);
         windows.Add(window);
         window.transform.SetAsLastSibling();
+        UIWindow previous = ActiveWindow;
         ActiveWindow = window;
         ApplyActiveState();
+
+        // Background windows still accept clicks. Don't leave keyboard Submit
+        // on the button in the previous window when focus changes by shortcut.
+        EventSystem events = EventSystem.current;
+        GameObject selected = events?.currentSelectedGameObject;
+        if (
+            previous
+            && selected
+            && !events.alreadySelecting
+            && selected.transform.IsChildOf(previous.transform)
+        )
+            events.SetSelectedGameObject(null);
+
         FocusChanged?.Invoke(window);
         if (notifyWindowsChanged)
             WindowsChanged?.Invoke();
         return true;
+    }
+
+    /// <summary>
+    /// Steps through a strategy window's displayed tabs. At an edge the original
+    /// window selects its first tab in either direction.
+    /// </summary>
+    /// <param name="current">The active slot.</param>
+    /// <param name="count">The number of displayed tabs.</param>
+    /// <param name="forward">Whether to visit the next tab.</param>
+    /// <returns>The adjacent slot, or the first slot when there is no neighbor.</returns>
+    internal static int GetAdjacentTabIndex(int current, int count, bool forward)
+    {
+        int adjacent = current + (forward ? 1 : -1);
+        return adjacent >= 0 && adjacent < count ? adjacent : 0;
+    }
+
+    /// <summary>
+    /// Cycles through visible windows in creation order, independent of changes in stacking order.
+    /// </summary>
+    /// <param name="forward">Whether to advance to the next window.</param>
+    internal void CycleFocus(bool forward)
+    {
+        if (HasModalWindow())
+            return;
+        UIWindow[] candidates = windows
+            .Where(window => window && window.CanFocus && window.isActiveAndEnabled)
+            .OrderBy(window => window.Id)
+            .ToArray();
+        if (candidates.Length == 0)
+            return;
+        int current = Array.IndexOf(candidates, ActiveWindow);
+        if (current < 0)
+            current = forward ? -1 : 0;
+        Focus(candidates[(current + (forward ? 1 : -1) + candidates.Length) % candidates.Length]);
+    }
+
+    /// <summary>
+    /// Pages the list under the pointer or the focused window's first scrollable list.
+    /// </summary>
+    /// <param name="down">Whether to move toward the end.</param>
+    internal void ScrollPage(bool down)
+    {
+        if (!ActiveWindow || !CanInteractWithWindow(ActiveWindow))
+            return;
+        ScrollAreaView target = null;
+        foreach (ScrollAreaView area in ActiveWindow.GetComponentsInChildren<ScrollAreaView>())
+        {
+            if (!area.isActiveAndEnabled || area.ContentRoot.rect.height <= area.ViewportHeight)
+                continue;
+            target ??= area;
+            if (
+                RectTransformUtility.RectangleContainsScreenPoint(
+                    area.ViewportRoot,
+                    Input.mousePosition,
+                    area.GetComponentInParent<Canvas>()?.worldCamera
+                )
+            )
+            {
+                target = area;
+                break;
+            }
+        }
+        if (target == null)
+            return;
+        float step =
+            target.ViewportHeight / (target.ContentRoot.rect.height - target.ViewportHeight);
+        target.VerticalNormalizedPosition = Mathf.Clamp01(
+            target.VerticalNormalizedPosition + (down ? -step : step)
+        );
     }
 
     /// <summary>

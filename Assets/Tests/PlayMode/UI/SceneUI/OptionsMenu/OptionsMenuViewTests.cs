@@ -1,8 +1,11 @@
 using System.Collections;
 using NUnit.Framework;
+using TMPro;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.TestTools;
+using UnityEngine.UI;
 
 namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
 {
@@ -31,6 +34,57 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         {
             Object.Destroy(_parent);
             yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator ChangePreset_SubmitAgain_ConfirmsTheNewPreset()
+        {
+            EventSystem events = _parent.AddComponent<EventSystem>();
+            Canvas canvas = _parent.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            OptionsMenuView prefab = AssetDatabase.LoadAssetAtPath<OptionsMenuView>(
+                "Assets/Prefabs/UI/OptionsMenu/OptionsMenu.prefab"
+            );
+            OptionsMenuView view = Object.Instantiate(prefab, canvas.transform);
+            _parent.SetActive(true);
+            view.gameObject.SetActive(true);
+            view.Render(
+                new OptionsMenuRenderData(
+                    0,
+                    0,
+                    OptionsMenuTab.Controls,
+                    string.Empty,
+                    string.Empty,
+                    tacticalStates: null,
+                    volumes: null,
+                    bindings: null,
+                    saveSlots: null,
+                    selectedSlot: -1,
+                    hasActiveGame: false,
+                    canSave: false,
+                    listeningRow: -1,
+                    listeningSecondary: false
+                )
+            );
+            bool accepted = false;
+            view.Controls.PresetRequested += _ => view.ShowConfirm("Replace shortcuts?");
+            view.ConfirmAccepted += () => accepted = true;
+            yield return null;
+
+            TMP_Dropdown preset = view.Controls.GetComponentInChildren<TMP_Dropdown>();
+            preset.Show();
+            yield return null;
+            Toggle[] choices = preset.GetComponentsInChildren<Toggle>();
+            Assert.That(choices, Has.Length.EqualTo(2));
+            choices[1].OnSubmit(new BaseEventData(events));
+            yield return null;
+            ExecuteEvents.Execute(
+                events.currentSelectedGameObject,
+                new BaseEventData(events),
+                ExecuteEvents.submitHandler
+            );
+
+            Assert.IsTrue(accepted);
         }
 
         [Test]

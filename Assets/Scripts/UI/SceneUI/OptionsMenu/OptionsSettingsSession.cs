@@ -69,6 +69,7 @@ internal sealed class OptionsSettingsSession
     private int _snapshotAutosavesToKeep;
     private IdleBarLocation _snapshotIdleBarLocation;
     private GameLaunchSpeed _snapshotGameLaunchSpeed;
+    private bool _snapshotOriginalControls;
     private string _snapshotBindingOverrides = string.Empty;
     private bool _inputDiffersFromSnapshot;
 
@@ -138,8 +139,7 @@ internal sealed class OptionsSettingsSession
     /// </summary>
     internal void Commit()
     {
-        CommitDraftToActiveSettings();
-        _userSettings.Save();
+        _userSettings.SaveOptions(_draft);
         _userSettings.Apply();
         ResetDraftFromActiveSettings();
         RebuildResolutions();
@@ -533,29 +533,23 @@ internal sealed class OptionsSettingsSession
     /// </summary>
     internal void MarkInputChanged()
     {
-        _inputDiffersFromSnapshot =
-            _inputManager.TrySaveBindingOverrides(out string bindingOverrides)
-            && !string.Equals(
-                bindingOverrides,
-                _snapshotBindingOverrides,
-                StringComparison.Ordinal
-            );
+        // The selected preset and its key overrides must be saved or discarded together.
+        if (!_inputManager.TrySaveBindingOverrides(out string bindingOverrides))
+        {
+            Input.OriginalControls = _snapshotOriginalControls;
+            _inputDiffersFromSnapshot = false;
+        }
+        else
+        {
+            _inputDiffersFromSnapshot =
+                Input.OriginalControls != _snapshotOriginalControls
+                || !string.Equals(
+                    bindingOverrides,
+                    _snapshotBindingOverrides,
+                    StringComparison.Ordinal
+                );
+        }
         RefreshDirtyState();
-    }
-
-    /// <summary>
-    /// Copies the staged option categories into the active settings while preserving settings
-    /// owned by other application surfaces.
-    /// </summary>
-    private void CommitDraftToActiveSettings()
-    {
-        UserSettings active = _userSettings.Settings;
-        active.Gameplay = _draft.Gameplay;
-        active.UserInterface = _draft.UserInterface;
-        active.Audio = _draft.Audio;
-        active.Video = _draft.Video;
-        active.Input = _draft.Input;
-        active.Analytics = _draft.Analytics;
     }
 
     /// <summary>
@@ -599,6 +593,7 @@ internal sealed class OptionsSettingsSession
         _snapshotIdleBarLocation = UserInterface.IdleBarLocation;
         _snapshotGameLaunchSpeed = Gameplay.GameLaunchSpeed;
         _snapshotAnalyticsConsent = Analytics.Consent;
+        _snapshotOriginalControls = Input.OriginalControls;
         _snapshotBindingOverrides = _inputManager.TrySaveBindingOverrides(
             out string bindingOverrides
         )

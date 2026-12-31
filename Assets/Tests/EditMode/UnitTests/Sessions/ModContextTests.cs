@@ -75,9 +75,12 @@ namespace Rebellion.Tests.Sessions
             mod = CreateMod(
                 _ => { },
                 unloaded: outgoing =>
+                {
+                    Assert.AreSame(game, outgoing);
                     failure = Assert.Throws<InvalidOperationException>(() =>
                         _ = mod.Queries.Movement
-                    )
+                    );
+                }
             );
             mod.Connect(session, false);
             session.ReplaceGame(TestGame.Create(TestConfig.Create()));

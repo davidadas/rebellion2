@@ -858,40 +858,12 @@ public static class OptionsMenuPrefabBuilder
     )
     {
         const int width = 342;
-        const int viewportTop = _optionsPageTopInset + 26 + 10;
+        const int viewportTop = _optionsPageTopInset + 76;
         const int viewportHeight = _settingsContentHeight - viewportTop;
         OptionsControlsView view = EnableRuntimeComponent(
             page.gameObject.AddComponent<OptionsControlsView>()
         );
-        string[] scopeNames = { "SpaceCombat", "Strategy", "General" };
-        string[] scopeLabels = { "SPACE COMBAT", "STRATEGY", "GENERAL" };
-        Button[] scopeButtons = new Button[scopeLabels.Length];
-        Image[] scopeSurfaces = new Image[scopeLabels.Length];
-        for (int index = 0; index < scopeLabels.Length; index++)
-        {
-            int x = _optionsContentInset + index * 116;
-            scopeButtons[index] = CreateMenuNavigationRow(
-                scopeNames[index] + "ControlsTab",
-                page,
-                scopeLabels[index],
-                x,
-                _optionsPageTopInset,
-                textColor,
-                out TextMeshProUGUI label,
-                out scopeSurfaces[index],
-                TextAlignmentOptions.Midline
-            );
-            label.fontSize = 11;
-            SetSourceRect(
-                (RectTransform)scopeButtons[index].transform,
-                x,
-                _optionsPageTopInset,
-                110,
-                26
-            );
-        }
-        AssignReferenceArray(view, "_scopeButtons", scopeButtons);
-        AssignReferenceArray(view, "_scopeSurfaces", scopeSurfaces);
+        BuildShortcutToolbar(view, page, accent, textColor, textDim);
 
         ScrollAreaView scrollArea = CreateScrollAreaView(
             page,
@@ -917,40 +889,44 @@ public static class OptionsMenuPrefabBuilder
         AssignReference(view, "_scrollArea", scrollArea);
 
         RectTransform header = CreateChildLayer("KeyBindingsHeader", content);
-        SetSourceRect(header, 0, 0, width, 62);
-        CreateControlsText(header, "BindingsHeading", "KEY BINDINGS", accent, 9, 5, 190, 20, 12);
-        CreateControlsText(
-            header,
-            "BindingInstructions",
-            "Choose a key to rebind it. Esc cancels.",
-            textDim,
+        SetSourceRect(header, 0, 0, width, 19);
+        TextMeshProUGUI heading = CreateControlsText(
+            content,
+            "SectionHeading",
+            string.Empty,
+            accent,
             9,
-            29,
-            312,
-            14,
+            0,
+            324,
+            19,
             10
         );
-        Button jumpToCamera = CreateMenuActionButton(
-            header,
-            "JumpToCamera",
-            "Camera settings",
-            225,
-            textColor,
-            107
+        heading.gameObject.SetActive(false);
+        AssignReference(view, "_sectionTemplate", heading);
+        TextMeshProUGUI empty = CreateControlsText(
+            content,
+            "NoShortcuts",
+            "No matching shortcuts",
+            textDim,
+            0,
+            12,
+            width,
+            30,
+            12,
+            TextAlignmentOptions.Midline
         );
-        SetSourceRect((RectTransform)jumpToCamera.transform, 225, 5, 107, 20);
-        AssignReference(view, "_jumpToCamera", jumpToCamera);
+        AssignReference(view, "_empty", empty);
         AssignReference(view, "_bindingsHeader", header);
 
-        CreateControlsText(header, "ActionColumn", "ACTION", textDim, 9, 48, 140, 14, 10);
+        CreateControlsText(header, "ActionColumn", "ACTION", textDim, 9, 3, 140, 14, 10);
         CreateControlsText(
             header,
             "PrimaryColumn",
             "PRIMARY",
             textDim,
-            154,
-            48,
-            75,
+            151,
+            3,
+            81,
             14,
             10,
             TextAlignmentOptions.Midline
@@ -960,9 +936,9 @@ public static class OptionsMenuPrefabBuilder
             "AlternateColumn",
             "ALTERNATE",
             textDim,
-            233,
-            48,
-            75,
+            236,
+            3,
+            81,
             14,
             10,
             TextAlignmentOptions.Midline
@@ -975,7 +951,7 @@ public static class OptionsMenuPrefabBuilder
             0,
             0,
             width,
-            24,
+            21,
             Color.white
         );
         TextMeshProUGUI action = CreateControlsText(
@@ -985,21 +961,136 @@ public static class OptionsMenuPrefabBuilder
             textColor,
             9,
             2,
-            139,
-            20,
-            11
+            138,
+            17,
+            10
         );
         action.enableAutoSizing = true;
         action.fontSizeMin = 9;
-        action.fontSizeMax = 11;
+        action.fontSizeMax = 10;
         action.textWrappingMode = TextWrappingModes.NoWrap;
         action.overflowMode = TextOverflowModes.Ellipsis;
-        BuildBindingKey(row.transform, "Primary", 154, textColor);
-        BuildBindingKey(row.transform, "Alternate", 233, textColor);
-        CreateMenuRestoreButton("Restore", row.transform, 312, 4);
+        BuildBindingKey(row.transform, "Primary", 151, textColor);
+        BuildBindingKey(row.transform, "Alternate", 236, textColor);
+        Button restore = CreateMenuRestoreButton("Restore", row.transform, 321, 2);
+        SetSourceRect((RectTransform)restore.transform, 321, 2, 19, 17);
+        SetSourceRect((RectTransform)restore.transform.Find("Icon"), 4, 3, 11, 11);
         row.gameObject.SetActive(false);
         AssignReference(view, "_bindingRowTemplate", row.rectTransform);
         return view;
+    }
+
+    /// <summary>
+    /// Keeps the cross-tab search and preset separate from the three shortcut categories.
+    /// </summary>
+    /// <param name="view">The Controls page.</param>
+    /// <param name="page">The fixed header parent.</param>
+    /// <param name="accent">The active tab and clear link color.</param>
+    /// <param name="textColor">The main label color.</param>
+    /// <param name="textDim">The secondary label color.</param>
+    private static void BuildShortcutToolbar(
+        OptionsControlsView view,
+        RectTransform page,
+        Color accent,
+        Color textColor,
+        Color textDim
+    )
+    {
+        const int left = _optionsContentInset;
+        const int top = _optionsPageTopInset - 4;
+        const int fieldY = top + 16;
+        const int searchWidth = 202;
+        const int presetX = left + searchWidth + 10;
+        CreateControlsText(page, "SearchLabel", "SEARCH", textDim, left, top, searchWidth, 14, 10);
+        CreateControlsText(page, "PresetLabel", "KEY PRESET", textDim, presetX, top, 130, 14, 10);
+        TMP_Dropdown preset = MenuControlPrefabBuilder.CreateDropdown(
+            page,
+            "KeyPreset",
+            new[] { "Rebellion 2", "Original Rebellion" },
+            new RectInt(presetX, fieldY, 130, 20)
+        );
+        AssignReference(view, "_preset", preset);
+
+        CreateSlicedImage(
+            "SearchBackground",
+            page,
+            _menuBadgeAddress,
+            _badgeBorder,
+            left,
+            fieldY,
+            searchWidth,
+            20,
+            Color.white
+        );
+        TMP_InputField search = CreateTextInputField(
+            "ShortcutSearch",
+            page,
+            "Action or key across all tabs",
+            left,
+            fieldY,
+            searchWidth,
+            20
+        );
+        search.characterLimit = 48;
+        search.textViewport.offsetMin = new Vector2(7, 0);
+        search.textViewport.offsetMax = new Vector2(-38, 0);
+        search.textComponent.fontSize = 10;
+        TextMeshProUGUI placeholder = (TextMeshProUGUI)search.placeholder;
+        placeholder.fontSize = 10;
+        placeholder.color = textDim;
+        Button clear = CreateMenuActionButton(
+            page,
+            "ClearSearch",
+            "Clear",
+            0,
+            accent,
+            34,
+            MenuControlStyle.Flat
+        );
+        SetSourceRect((RectTransform)clear.transform, left + searchWidth - 36, fieldY + 1, 34, 18);
+        clear.targetGraphic.color = Color.clear;
+        clear.targetGraphic.raycastTarget = true;
+        clear.targetGraphic = clear.GetComponentInChildren<TextMeshProUGUI>();
+        ((TextMeshProUGUI)clear.targetGraphic).fontSize = 10;
+        AssignReference(view, "_search", search);
+        AssignReference(view, "_clearSearch", clear);
+
+        string[] names = { "General", "Strategy", "SpaceCombat" };
+        string[] labels = { "General", "Strategy", "Space Combat" };
+        Button[] buttons = new Button[labels.Length];
+        Image[] indicators = new Image[labels.Length];
+        for (int index = 0; index < labels.Length; index++)
+        {
+            Button tab = CreateMenuActionButton(
+                page,
+                names[index] + "ControlsTab",
+                labels[index],
+                0,
+                textColor,
+                114,
+                MenuControlStyle.Flat
+            );
+            SetSourceRect((RectTransform)tab.transform, left + index * 114, fieldY + 26, 114, 24);
+            tab.targetGraphic.color = Color.white;
+            tab.targetGraphic.raycastTarget = true;
+            ApplyMenuFillButtonFeedback(tab);
+            indicators[index] = CreateStyledImage(
+                "Underline",
+                tab.transform,
+                null,
+                Vector4.zero,
+                0,
+                22,
+                114,
+                2,
+                accent,
+                MenuControlStyle.Flat
+            );
+            indicators[index].raycastTarget = false;
+            buttons[index] = tab;
+        }
+        AssignReferenceArray(view, "_scopeButtons", buttons);
+        AssignReferenceArray(view, "_indicators", indicators);
     }
 
     /// <summary>
@@ -1018,8 +1109,8 @@ public static class OptionsMenuPrefabBuilder
             _badgeBorder,
             x,
             2,
-            75,
-            20,
+            81,
+            17,
             Color.white
         );
         background.raycastTarget = true;
@@ -1033,8 +1124,8 @@ public static class OptionsMenuPrefabBuilder
             textColor,
             2,
             0,
-            71,
-            20,
+            77,
+            17,
             10,
             TextAlignmentOptions.Midline
         );
@@ -1061,18 +1152,7 @@ public static class OptionsMenuPrefabBuilder
         Color textDim
     )
     {
-        CreateControlsText(section, "CameraHeading", "CAMERA SETTINGS", accent, 9, 5, 196, 20, 12);
-        Button jumpToBindings = CreateMenuActionButton(
-            section,
-            "JumpToBindings",
-            "Key bindings",
-            225,
-            textColor,
-            107
-        );
-        SetSourceRect((RectTransform)jumpToBindings.transform, 225, 5, 107, 20);
-        AssignReference(view, "_jumpToBindings", jumpToBindings);
-
+        CreateControlsText(section, "CameraHeading", "CAMERA SETTINGS", accent, 9, 0, 324, 19, 10);
         string[] speedLabels = { "Pan speed", "Orbit speed", "Pan & orbit boost", "Zoom speed" };
         NormalizedSliderView[] sliders = new NormalizedSliderView[speedLabels.Length];
         TextMeshProUGUI[] values = new TextMeshProUGUI[speedLabels.Length];
@@ -1080,7 +1160,7 @@ public static class OptionsMenuPrefabBuilder
         for (int index = 0; index < speedLabels.Length; index++)
         {
             int x = 9 + columns[index] * 172;
-            int y = 36 + index / 2 * 47;
+            int y = 24 + index / 2 * 39;
             CreateControlsText(
                 section,
                 $"SpeedLabel{index}",
@@ -1116,7 +1196,7 @@ public static class OptionsMenuPrefabBuilder
         AssignReferenceArray(view, "_speedSliders", sliders);
         AssignReferenceArray(view, "_speedValues", values);
 
-        CreateControlsText(section, "MouseHeading", "MOUSE DIRECTION", accent, 9, 135, 320, 18, 12);
+        CreateControlsText(section, "MouseHeading", "MOUSE DIRECTION", accent, 9, 103, 320, 16, 10);
         string[] inversionLabels =
         {
             "Invert horizontal orbit",
@@ -1131,7 +1211,7 @@ public static class OptionsMenuPrefabBuilder
                 index,
                 inversionLabels[index],
                 9,
-                162 + index * 31
+                120 + index * 22
             );
         AssignReferenceArray(view, "_inversionRows", rows);
         CreateControlsText(
@@ -1140,7 +1220,7 @@ public static class OptionsMenuPrefabBuilder
             "Middle-drag pans  ·  Right-drag orbits  ·  Scroll zooms",
             textDim,
             9,
-            UILayout.GetSourceRect(section).height - 16,
+            UILayout.GetSourceRect(section).height - 24,
             324,
             16,
             10

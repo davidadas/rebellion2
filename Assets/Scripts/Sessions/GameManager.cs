@@ -16,6 +16,7 @@ public sealed class GameManager
     private float _tickProgress;
     private Action<TickSpeed> _requestGameSpeed;
     private bool _coordinatePlayerSpeeds;
+    private TickSpeed _resumeSpeed;
 
     public event Action GameSpeedChanged;
 
@@ -121,6 +122,8 @@ public sealed class GameManager
         selectingPlayer.GameSpeedSelectionRevision = checked(
             selectingPlayer.GameSpeedSelectionRevision + 1
         );
+        if (speed == TickSpeed.Paused && factionID == _getGame().GetPlayerFaction().InstanceID)
+            RememberRunningSpeed(selectingPlayer.RequestedGameSpeed ?? GetGameSpeed());
         selectingPlayer.RequestedGameSpeed = speed;
         TickSpeed slowest = speed;
         foreach (Player player in _getGame().GetPlayers())
@@ -194,11 +197,39 @@ public sealed class GameManager
     }
 
     /// <summary>
+    /// Pauses or resumes at the local player's last running speed.
+    /// </summary>
+    internal void TogglePause() =>
+        SetGameSpeed(
+            GetPlayerRequestedGameSpeed() == TickSpeed.Paused ? _resumeSpeed : TickSpeed.Paused
+        );
+
+    /// <summary>
+    /// Keeps repeated pause requests from overwriting the prior speed.
+    /// </summary>
+    /// <param name="speed">The local selection before pausing.</param>
+    private void RememberRunningSpeed(TickSpeed speed)
+    {
+        if (speed != TickSpeed.Paused)
+            _resumeSpeed = speed;
+    }
+
+    /// <summary>
     /// Requests the adjacent speed from this participant's selection, including while agreement is pending.
     /// </summary>
     /// <param name="faster">Whether to select the next faster speed.</param>
-    public void StepGameSpeed(bool faster) =>
-        SetGameSpeed(GetAdjacentGameSpeed(GetPlayerRequestedGameSpeed(), faster));
+    /// <param name="includePause">Whether stepping may cross the boundary between running and paused.</param>
+    public void StepGameSpeed(bool faster, bool includePause = true)
+    {
+        TickSpeed current = GetPlayerRequestedGameSpeed();
+        TickSpeed next = GetAdjacentGameSpeed(current, faster);
+        if (
+            !includePause
+            && (current == TickSpeed.Paused || next == TickSpeed.Paused || current == next)
+        )
+            return;
+        SetGameSpeed(next);
+    }
 
     /// <summary>
     /// Selects an adjacent supported speed without depending on enum numeric ordering.
@@ -228,6 +259,8 @@ public sealed class GameManager
     internal void ApplyGameSpeed(TickSpeed speed)
     {
         TickSpeed previousSpeed = _getGame().GetGameSpeed();
+        if (!_coordinatePlayerSpeeds && speed == TickSpeed.Paused)
+            RememberRunningSpeed(previousSpeed);
         _getGame().SetGameSpeed(speed);
 
         switch (speed)
@@ -298,6 +331,7 @@ public sealed class GameManager
     public void Reset()
     {
         _tickProgress = 0f;
+        _resumeSpeed = TickSpeed.Medium;
         ApplyGameSpeed(_getGame().GetGameSpeed());
     }
 
