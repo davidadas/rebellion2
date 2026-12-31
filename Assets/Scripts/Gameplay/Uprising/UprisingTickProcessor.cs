@@ -30,10 +30,28 @@ namespace Rebellion.Gameplay
         public IReadOnlyList<GameResult> ProcessTick(GameRoot game)
         {
             List<GameResult> results = new List<GameResult>();
-            foreach (Planet planet in game.GetSceneNodesByType<Planet>())
-                _resolver.ProcessPlanet(planet, results);
-
+            foreach (IReadOnlyList<GameResult> step in ProcessTickIncrementally(game))
+                results.AddRange(step);
             return results;
+        }
+
+        /// <summary>
+        /// Allows control changes from one planet's incidents to settle before the next planet.
+        /// </summary>
+        /// <param name="game">The game state being advanced.</param>
+        /// <returns>Each nonempty uprising batch in planet order.</returns>
+        internal IEnumerable<IReadOnlyList<GameResult>> ProcessTickIncrementally(GameRoot game)
+        {
+            List<GameResult> results = new();
+            foreach (Planet planet in game.GetSceneNodesByType<Planet>())
+            {
+                _resolver.ProcessPlanet(planet, results);
+                if (results.Count == 0)
+                    continue;
+
+                yield return results;
+                results = new();
+            }
         }
     }
 }

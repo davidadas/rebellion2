@@ -581,16 +581,18 @@ internal sealed class StrategyStatusInfoBuilder
         info.Rows.Add(
             new StrategyStatusRow(
                 "Fighter Squadrons:",
-                fleet.GetCurrentStarfighterCount().ToString()
+                fleet.GetAssignedStarfighterCount().ToString()
             )
         );
         info.Rows.Add(
-            new StrategyStatusRow("Trooper Regiments:", fleet.GetCurrentRegimentCount().ToString())
+            new StrategyStatusRow("Trooper Regiments:", fleet.GetAssignedRegimentCount().ToString())
         );
         info.Rows.Add(
             new StrategyStatusRow(
                 "Personnel:",
-                (fleet.GetOfficers().Count() + fleet.GetSpecialForces().Count()).ToString()
+                (
+                    fleet.GetAssignedOfficers().Count() + fleet.GetAssignedSpecialForces().Count()
+                ).ToString()
             )
         );
         info.Rows.Add(new StrategyStatusRow("Damaged Ships:", damagedShips.ToString()));
@@ -655,7 +657,10 @@ internal sealed class StrategyStatusInfoBuilder
             )
         );
         info.Rows.Add(
-            new StrategyStatusRow("Personnel:", capitalShip.GetChildren<Officer>().Count.ToString())
+            new StrategyStatusRow(
+                "Personnel:",
+                capitalShip.GetChildren<IMissionParticipant>().Count.ToString()
+            )
         );
         info.Rows.Add(
             new StrategyStatusRow("Ship Damaged:", capitalShip.NeedsRepair ? "Yes" : "No")
@@ -1161,7 +1166,7 @@ internal sealed class StrategyStatusInfoBuilder
     /// <returns>The assigned officer name, or a not-assigned label.</returns>
     private static string FindFleetOfficerByRank(Fleet fleet, OfficerRank rank)
     {
-        Officer officer = fleet.GetOfficers().FirstOrDefault(o => o.CurrentRank == rank);
+        Officer officer = fleet.GetAssignedOfficers().FirstOrDefault(o => o.CurrentRank == rank);
         return officer?.GetDisplayName() ?? "Not Assigned";
     }
 

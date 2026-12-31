@@ -56,6 +56,19 @@ artwork inside a centered 37 × 37 layout area. A 37 × 37 icon fills the area
 at its native size. Higher-resolution replacements fit the same area, preserving
 their aspect ratio and point sampling.
 
+## Unit presence
+
+A moving unit is assigned to its destination before it arrives. Use
+`GetStationedUnits<T>()` for units at a planet and `GetEmbarkedUnits<T>()`
+for passengers aboard a ship. Passengers stay aboard when the ship travels.
+Fleet rosters used for combat exclude ships that have yet to join the fleet.
+
+`GetChildren<T>()` includes incoming units and unfinished construction.
+Use that full list for capacity reservations. The AI estimates orbital
+defense from the faction's observations, combining fleets that will be
+present when the attacker arrives. A shipboard officer must arrive in
+time along with the ship to take command.
+
 ## Intelligence arrival estimates
 
 Units revealed in transit by espionage are assumed to have arrived once their

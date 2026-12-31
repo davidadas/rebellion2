@@ -1343,12 +1343,12 @@ namespace Rebellion.AI.Demands
                 !isColonizationFleet && NeedsInterdictionCapitalShip(context, fleet) ? 1 : 0;
             int embarkedRegimentDeficit = Math.Max(
                 0,
-                targetRegimentCapacity - fleet.GetCurrentRegimentCount()
+                targetRegimentCapacity - fleet.GetAssignedRegimentCount()
             );
             int targetStarfighterCount = GetTargetStarfighterCount(context, fleet);
             int embarkedStarfighterDeficit = Math.Max(
                 0,
-                targetStarfighterCount - fleet.GetCurrentStarfighterCount()
+                targetStarfighterCount - fleet.GetAssignedStarfighterCount()
             );
             int escortDeficit =
                 isColonizationFleet
@@ -1517,7 +1517,7 @@ namespace Rebellion.AI.Demands
                 return;
 
             int targetCount = GetTargetStarfighterCount(context, fleet);
-            int deficit = targetCount - fleet.GetCurrentStarfighterCount();
+            int deficit = targetCount - fleet.GetAssignedStarfighterCount();
             if (deficit <= 0)
                 return;
 
@@ -1555,7 +1555,7 @@ namespace Rebellion.AI.Demands
                 assemblyPlanet != null && context.Assessment.GetAttackTargetPlanet(fleet) != null
                     ? desiredCount
                     : Math.Min(fleet.GetRegimentCapacity(), desiredCount);
-            int deficit = targetCount - fleet.GetCurrentRegimentCount();
+            int deficit = targetCount - fleet.GetAssignedRegimentCount();
             if (assemblyPlanet != null && deficit > 0)
             {
                 if (!availablePlanetRegiments.TryGetValue(assemblyPlanet, out int availableCount))
@@ -1763,7 +1763,7 @@ namespace Rebellion.AI.Demands
                 < required.Strength
             )
             {
-                int currentCount = fleet.GetCurrentRegimentCount();
+                int currentCount = fleet.GetAssignedRegimentCount();
                 int currentStrength = context.Assessment.GetProjectedFleetRegimentAttackStrength(
                     fleet
                 );

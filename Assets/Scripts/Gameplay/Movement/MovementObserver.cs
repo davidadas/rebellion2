@@ -579,6 +579,15 @@ namespace Rebellion.Gameplay
                 )
             )
                 withdrawals[liveFleet] = origin;
+
+            if (origin == null || survivors.Count == 0)
+                return;
+
+            // Resolve the party together after all its members have a new destination.
+            survivors.RemoveAll(unit =>
+                unit.GetParent() == removedShip || unit.GetParentOfType<Planet>() != origin
+            );
+            _commands.ResolveWaitingArrivals(survivors, results);
         }
 
         /// <summary>

@@ -238,6 +238,60 @@ namespace Rebellion.Tests.Managers
             }
         }
 
+        [TestCase(TickSpeed.Paused, true, null)]
+        [TestCase(TickSpeed.Paused, false, null)]
+        [TestCase(TickSpeed.VerySlow, false, null)]
+        [TestCase(TickSpeed.VerySlow, true, TickSpeed.Slow)]
+        [TestCase(TickSpeed.Slow, false, TickSpeed.VerySlow)]
+        [TestCase(TickSpeed.Slow, true, TickSpeed.Medium)]
+        [TestCase(TickSpeed.Medium, false, TickSpeed.Slow)]
+        [TestCase(TickSpeed.Medium, true, TickSpeed.Fast)]
+        [TestCase(TickSpeed.Fast, false, TickSpeed.Medium)]
+        [TestCase(TickSpeed.Fast, true, null)]
+        public void StepGameSpeed_RunningSpeedsOnly_RequestsOnlyAvailableTransitions(
+            TickSpeed current,
+            bool faster,
+            TickSpeed? expected
+        )
+        {
+            using GameSession session = CreateTwoPlayerSession(current);
+            GameManager manager = new(() => session.Game, session.Tick);
+            TickSpeed? request = null;
+            manager.BindSpeedRequests(speed => request = speed);
+            manager.StepGameSpeed(faster, includePause: false);
+            Assert.AreEqual(expected, request);
+        }
+
+        [Test]
+        public void TogglePause_AfterRepeatedExternalPause_ResumesPreviousSpeed()
+        {
+            using GameSession session = CreateTwoPlayerSession(TickSpeed.Fast);
+            GameManager manager = new(() => session.Game, session.Tick);
+            manager.SetGameSpeed(TickSpeed.Paused);
+            manager.SetGameSpeed(TickSpeed.Paused);
+            manager.TogglePause();
+            Assert.AreEqual(TickSpeed.Fast, manager.GetGameSpeed());
+            manager.TogglePause();
+            manager.Reset();
+            manager.TogglePause();
+            Assert.AreEqual(TickSpeed.Medium, manager.GetGameSpeed());
+        }
+
+        [Test]
+        public void TogglePause_SlowerPeer_ResumesLocalSelection()
+        {
+            using GameSession session = CreateTwoPlayerSession(TickSpeed.Slow);
+            GameManager manager = new(() => session.Game, session.Tick);
+            manager.EnableCoordinatedSpeeds();
+            manager.BindSpeedRequests(speed => manager.ApplyPlayerGameSpeed("first", speed));
+            manager.SetGameSpeed(TickSpeed.Fast);
+            manager.SetGameSpeed(TickSpeed.Paused);
+            manager.ApplyPlayerGameSpeed("second", TickSpeed.VerySlow);
+            manager.TogglePause();
+            Assert.AreEqual(TickSpeed.Fast, manager.GetPlayerRequestedGameSpeed());
+            Assert.AreEqual(TickSpeed.VerySlow, manager.GetGameSpeed());
+        }
+
         [Test]
         public void StepGameSpeed_OwnSelectionAboveSharedSpeed_DecreasesOwnSelection()
         {

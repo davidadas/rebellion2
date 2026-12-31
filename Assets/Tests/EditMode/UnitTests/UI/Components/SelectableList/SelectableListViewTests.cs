@@ -227,6 +227,71 @@ namespace Rebellion.Tests.UI.Components.SelectableList
             Assert.AreEqual(0, selectionCount);
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Navigate_PagesAndEnds_MoveTheSelectionAndRevealItsRow(bool viewportOnly)
+        {
+            EventSystem previous = EventSystem.current;
+            var host = new GameObject("List input events", typeof(EditModeEventSystem));
+            EventSystem events = host.GetComponent<EventSystem>();
+            EventSystem.current = events;
+            try
+            {
+                const int pitch = 25;
+                int selected = -1;
+                var list = CreateList((row, _) => selected = row.Index, viewportOnly);
+                var data = Enumerable
+                    .Range(0, 100)
+                    .Select(i => new FinderWindowRowRenderData(
+                        i.ToString(),
+                        $"Result {i}",
+                        i == 2,
+                        Array.Empty<string>()
+                    ))
+                    .ToArray();
+                list.Render(
+                    data,
+                    data.Length * pitch,
+                    pitch,
+                    true,
+                    pitch,
+                    RenderRow,
+                    (row, _) => row.Selected
+                );
+                int page = Mathf.FloorToInt(_scrollArea.ViewportHeight / pitch);
+                Assert.Greater(page, 1);
+
+                void Move(ListNavigation movement, int expected)
+                {
+                    list.Navigate(movement);
+                    Assert.AreEqual(expected, selected);
+                    var target =
+                        events.currentSelectedGameObject.GetComponent<FinderWindowRowView>();
+                    Assert.AreEqual(expected, target.Index);
+                    float top = expected * pitch - _scrollArea.ContentRoot.anchoredPosition.y;
+                    Assert.GreaterOrEqual(top, -0.01f);
+                    Assert.LessOrEqual(top + pitch, _scrollArea.ViewportHeight + 0.01f);
+                }
+
+                Move(ListNavigation.PageDown, 2 + page);
+                Move(ListNavigation.PageUp, 2);
+                Move(ListNavigation.PageUp, 0);
+                Move(ListNavigation.Last, data.Length - 1);
+                Move(ListNavigation.PageUp, data.Length - 1 - page);
+                Move(ListNavigation.First, 0);
+                list.Hide();
+                list.Navigate(ListNavigation.Last);
+                Assert.AreEqual(0, selected);
+                list.Clear();
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(host);
+                if (previous != null)
+                    EventSystem.current = previous;
+            }
+        }
+
         [Test]
         public void Render_ScrolledPastFocusedRow_ArrowKeySelectsNextItem()
         {

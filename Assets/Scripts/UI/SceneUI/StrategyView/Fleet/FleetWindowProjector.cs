@@ -213,19 +213,19 @@ internal sealed class FleetWindowProjector
                     GetBadgeTexture(
                         uiContext,
                         icons,
-                        fleet.GetStarfighters().Any(),
+                        fleet.GetAssignedStarfighters().Any(),
                         badgeIcons => badgeIcons.FleetStarfightersBadgeImagePath
                     ),
                     GetBadgeTexture(
                         uiContext,
                         icons,
-                        fleet.GetRegiments().Any(),
+                        fleet.GetAssignedRegiments().Any(),
                         badgeIcons => badgeIcons.FleetTroopsBadgeImagePath
                     ),
                     GetBadgeTexture(
                         uiContext,
                         icons,
-                        fleet.GetOfficers().Any() || fleet.GetSpecialForces().Any(),
+                        fleet.GetAssignedOfficers().Any() || fleet.GetAssignedSpecialForces().Any(),
                         badgeIcons => badgeIcons.FleetPersonnelBadgeImagePath
                     ),
                     selected
@@ -276,8 +276,7 @@ internal sealed class FleetWindowProjector
                         GetBadgeTexture(
                             uiContext,
                             shipIcons,
-                            capitalShip.GetChildren<Officer>().Any()
-                                || capitalShip.GetChildren<SpecialForces>().Any(),
+                            capitalShip.GetChildren<IMissionParticipant>().Count > 0,
                             badgeIcons => badgeIcons.FleetPersonnelBadgeImagePath
                         ),
                         session.IsFleetListItemSelected(capitalShip)
@@ -422,7 +421,7 @@ internal sealed class FleetWindowProjector
                     personnelBadgeTexture: GetBadgeTexture(
                         uiContext,
                         icons,
-                        capitalShip?.GetChildren<Officer>().Any() == true,
+                        capitalShip?.GetChildren<IMissionParticipant>().Count > 0,
                         badgeIcons => badgeIcons.FleetPersonnelBadgeImagePath
                     ),
                     canDrag: true,

@@ -260,6 +260,19 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Missions
         }
 
         [Test]
+        public void ChangeTab_ActiveMission_SwitchesBetweenMissionAndPersonnel()
+        {
+            MissionCreateWindowView view = OpenWindow(out UIWindow window);
+            var mission = view.transform.Find("MissionSelection").gameObject;
+            _controller.ChangeTab(view);
+            _controller.RenderWindow(view, window);
+            Assert.IsFalse(mission.activeSelf);
+            _controller.ChangeTab(view);
+            _controller.RenderWindow(view, window);
+            Assert.IsTrue(mission.activeSelf);
+        }
+
+        [Test]
         public void DropdownButton_InitializedSession_ChangesLocalStateAndInvalidates()
         {
             MissionCreateWindowView view = OpenWindow(out UIWindow window);
@@ -474,6 +487,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Missions
             _controller.Initialize(_actions);
             OpenWindow(out _);
 
+            Assert.IsTrue(_controller.OwnsSubmit);
             Assert.IsTrue(_controller.TrySubmitActiveWindow());
             Assert.AreEqual(1, dispatcher.Requests.Count);
         }
@@ -481,6 +495,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Missions
         [Test]
         public void TrySubmitActiveWindow_NoMissionWindow_ReturnsFalse()
         {
+            Assert.IsFalse(_controller.OwnsSubmit);
             Assert.IsFalse(_controller.TrySubmitActiveWindow());
         }
 

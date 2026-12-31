@@ -420,7 +420,7 @@ namespace Rebellion.AI.Planners
                 || fleet.IsInCombat
                 || !fleet.HasOperationalCapitalShips()
                 || !fleet
-                    .GetChildren<CapitalShip>()
+                    .GetOperationalCapitalShips()
                     .Any(ship =>
                         !ship.HasRole(CapitalShipRole.Transport)
                         && context.Assessment.GetReadyCapitalShipCombatValue(ship) > 0
@@ -501,7 +501,7 @@ namespace Rebellion.AI.Planners
                 && !fleet.IsInCombat
                 && fleet.HasOperationalCapitalShips()
                 && fleet
-                    .GetChildren<CapitalShip>()
+                    .GetOperationalCapitalShips()
                     .Any(ship =>
                         !ship.HasRole(CapitalShipRole.Transport)
                         && context.Assessment.GetReadyCapitalShipCombatValue(ship) > 0

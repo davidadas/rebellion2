@@ -161,6 +161,18 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Fleet
         }
 
         [Test]
+        public void Build_SpecialForcesWithoutOfficer_ShowsPersonnelOnShipRowAndCard()
+        {
+            _capitalShip.RemoveChild(_officer);
+            Assert.IsTrue(_session.ToggleFleetExpanded(0));
+
+            FleetWindowRenderData data = _projector.Build(_session, _window, true);
+
+            Assert.IsNotNull(data.FleetRows[1].PersonnelBadgeTexture);
+            Assert.IsNotNull(data.DetailItems.Single().PersonnelBadgeTexture);
+        }
+
+        [Test]
         public void Build_CompositeFleet_ReturnsCompleteCapitalShipPresentation()
         {
             FleetWindowRenderData data = _projector.Build(_session, _window, true);

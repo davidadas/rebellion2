@@ -932,11 +932,7 @@ public static class StrategyViewPrefabBuilder
         noticeRoot.gameObject.SetActive(false);
         AssignReference(hudView, "sessionNotice", notice);
         RectTransform modalWindowLayer = CreateChildLayer(_modalWindowLayerName, windows.transform);
-        AssignReference(
-            windowsView,
-            "tacticalLaunchDialogPrefab",
-            CreateTacticalLaunchDialog(modalWindowLayer)
-        );
+        AssignReference(windowsView, "actionDialogPrefab", CreateActionDialog(modalWindowLayer));
         RectTransform sessionNoticeLayer = CreateChildLayer("SessionNotices", windows.transform);
         noticeRoot.SetParent(sessionNoticeLayer, false);
         resourceBreakdownPanels.Add(
@@ -6770,14 +6766,14 @@ public static class StrategyViewPrefabBuilder
     }
 
     /// <summary>
-    /// Authors the shared action prompt used when tactical artwork cannot load.
+    /// Authors the shared action prompt for strategy commands.
     /// </summary>
     /// <param name="parent">The strategy modal window layer.</param>
-    /// <returns>The hidden window template for battle entry recovery.</returns>
-    private static ActionDialogView CreateTacticalLaunchDialog(Transform parent)
+    /// <returns>The hidden window template for strategy prompts.</returns>
+    private static ActionDialogView CreateActionDialog(Transform parent)
     {
         GameObject root = new GameObject(
-            "TacticalLaunchDialogTemplate",
+            "ActionDialogTemplate",
             typeof(RectTransform),
             typeof(UIWindow)
         );

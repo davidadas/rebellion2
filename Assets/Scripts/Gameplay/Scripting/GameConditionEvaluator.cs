@@ -534,8 +534,7 @@ namespace Rebellion.Gameplay.Scripting
             foreach (Starfighter fighter in planet.GetChildren<Starfighter>(recursive: true))
                 if (
                     fighter.OwnerInstanceID == definition.OwnerFactionInstanceID
-                    && fighter.ManufacturingStatus == ManufacturingStatus.Complete
-                    && ((IMovable)fighter).GetTransitMovement() == null
+                    && fighter.IsPresentAtDestination()
                     && missing.Remove(fighter.TypeID)
                     && missing.Count == 0
                 )
@@ -565,7 +564,7 @@ namespace Rebellion.Gameplay.Scripting
                     .Any(building =>
                         building.IsEnabled
                         && building.BuildingType == definition.Type
-                        && building.ManufacturingStatus == ManufacturingStatus.Complete
+                        && building.IsAtAssignedContainer()
                     ) == true;
         }
 

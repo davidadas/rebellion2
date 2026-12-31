@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using Rebellion.Util.Logging;
 using UnityEngine.InputSystem;
@@ -32,11 +33,16 @@ internal sealed class OptionsBindingSession : IDisposable
     private readonly InputManager _inputManager;
     private readonly List<OptionsBindingRow> _rows = new List<OptionsBindingRow>();
     private readonly List<BindingTarget> _targets = new List<BindingTarget>();
-    private readonly Dictionary<InputControl, string> _candidateModifiers = new();
+    private readonly Dictionary<
+        InputControl,
+        (string first, string second, bool overflow)
+    > _candidateModifiers = new();
     private InputActionRebindingExtensions.RebindingOperation _operation;
     private InputAction _listeningAction;
     private InputBinding[] _previousActionOverrides;
+    private UserInputSettings _input;
     private bool _rebindApplied;
+    private string _pendingReset;
     private InputAction _conflictOldAction;
     private int _conflictOldIndex;
     private InputAction _editingAction;
@@ -82,7 +88,7 @@ internal sealed class OptionsBindingSession : IDisposable
     /// <summary>
     /// Gets whether a binding conflict is awaiting a decision.
     /// </summary>
-    internal bool HasPendingConflict => _conflictOldAction != null;
+    internal bool HasPendingConflict => _conflictOldAction != null || _pendingReset != null;
 
     /// <summary>
     /// Creates a binding editor for the supplied input manager.
@@ -96,6 +102,16 @@ internal sealed class OptionsBindingSession : IDisposable
     /// <summary>
     /// Rebuilds the controls rows from the authored application and game-mode binding slots.
     /// </summary>
+    /// <param name="input">The current settings draft when opening or reverting the page.</param>
+    internal void Rebuild(UserInputSettings input)
+    {
+        _input = input;
+        Rebuild();
+    }
+
+    /// <summary>
+    /// Updates the rows after a binding change in the current draft.
+    /// </summary>
     internal void Rebuild()
     {
         if (!EnsureBindingsAvailable())
@@ -105,10 +121,12 @@ internal sealed class OptionsBindingSession : IDisposable
         _targets.Clear();
         foreach (InputActionMap map in _inputManager.Asset.actionMaps)
         {
-            if (!IsBindableMap(map.name))
+            if (!InputManager.IsBindableMap(map.name))
                 continue;
 
-            foreach (InputAction action in map.actions)
+            foreach (
+                InputAction action in map.actions.OrderBy(action => GetSection(action.name).order)
+            )
             {
                 (BindingSlot primary, BindingSlot secondary) = GetBindingSlots(action);
                 _rows.Add(
@@ -117,7 +135,9 @@ internal sealed class OptionsBindingSession : IDisposable
                         GetActionLabel(action.name),
                         FormatSlot(action, primary),
                         FormatSlot(action, secondary),
-                        primaryEditable: !HasReservedPrimary(action)
+                        primaryEditable: !InputManager.HasReservedPrimary(action),
+                        section: GetSection(action.name).label,
+                        customized: IsCustomized(action, primary, secondary)
                     )
                 );
                 _targets.Add(new BindingTarget(action, primary, secondary));
@@ -147,7 +167,7 @@ internal sealed class OptionsBindingSession : IDisposable
         BindingTarget target = _targets[row];
         if (target.Action == null)
             return;
-        if (!secondary && HasReservedPrimary(target.Action))
+        if (!secondary && InputManager.HasReservedPrimary(target.Action))
             return;
 
         try
@@ -170,7 +190,8 @@ internal sealed class OptionsBindingSession : IDisposable
     /// Restores the authored defaults for one binding row.
     /// </summary>
     /// <param name="row">The controls row to restore.</param>
-    internal void RestoreDefault(int row)
+    /// <param name="original">Whether to restore the original game shortcut.</param>
+    internal void RestoreDefault(int row, bool original = false)
     {
         if (!EnsureBindingsAvailable())
             return;
@@ -182,25 +203,210 @@ internal sealed class OptionsBindingSession : IDisposable
         if (action == null)
             return;
 
-        action.RemoveAllBindingOverrides();
+        RestoreDefaults(action.actionMap, action, original);
+    }
+
+    /// <summary>
+    /// Replaces all editable shortcuts without touching camera preferences or UI navigation.
+    /// </summary>
+    /// <param name="input">The staged player settings.</param>
+    /// <param name="original">Whether to use the original game's assignments.</param>
+    internal void ApplyPreset(UserInputSettings input, bool original)
+    {
+        if (!EnsureBindingsAvailable() || _operation != null || HasPendingConflict)
+            return;
+        foreach (InputActionMap map in _inputManager.Asset.actionMaps)
+            if (InputManager.IsBindableMap(map.name))
+                RestoreMap(map, original);
+        input.OriginalControls = original;
         Changed?.Invoke();
-        Rebuild();
+        Rebuild(input);
         PresentationChanged?.Invoke();
+    }
+
+    /// <summary>
+    /// Clears custom bindings for the map together before applying preset differences.
+    /// </summary>
+    /// <param name="map">The editable action map.</param>
+    /// <param name="original">Whether to use the original shortcuts.</param>
+    private static void RestoreMap(InputActionMap map, bool original)
+    {
+        map.RemoveAllBindingOverrides();
+        if (original)
+            foreach (InputAction action in map.actions)
+                ApplyOriginalShortcut(action);
+    }
+
+    /// <summary>
+    /// Applies only the differences from the authored Rebellion 2 defaults.
+    /// </summary>
+    /// <param name="action">The action to reset.</param>
+    private static void ApplyOriginalShortcut(InputAction action)
+    {
+        var (primary, secondary) = GetBindingSlots(action);
+        Apply(primary, false);
+        Apply(secondary, true);
+
+        void Apply(BindingSlot slot, bool alternate)
+        {
+            var (key, modifier) = InputManager.OriginalShortcut(action.name, alternate);
+            if (key != null)
+                SetSlot(action, slot, key, modifier);
+        }
+    }
+
+    /// <summary>
+    /// Compares both key slots and aliases to the selected preset without changing live input.
+    /// </summary>
+    /// <param name="action">The action being displayed.</param>
+    /// <param name="primary">The primary slot.</param>
+    /// <param name="secondary">The alternate slot.</param>
+    /// <returns>Whether a row reset would change this action.</returns>
+    private bool IsCustomized(InputAction action, BindingSlot primary, BindingSlot secondary)
+    {
+        var bindings = action.bindings;
+        var first =
+            _input?.OriginalControls == true
+                ? InputManager.OriginalShortcut(action.name, false)
+                : default;
+        var second =
+            _input?.OriginalControls == true
+                ? InputManager.OriginalShortcut(action.name, true)
+                : default;
+        for (int i = 0; i < bindings.Count; i++)
+        {
+            string expected = bindings[i].path;
+            if (first.key != null)
+                expected = ExpectedPath(primary, first.key, first.modifier, i, expected);
+            if (second.key != null)
+                expected = ExpectedPath(secondary, second.key, second.modifier, i, expected);
+            if (
+                !string.Equals(
+                    expected ?? "",
+                    bindings[i].effectivePath ?? "",
+                    StringComparison.OrdinalIgnoreCase
+                )
+            )
+                return true;
+        }
+        return false;
+
+        static string ExpectedPath(
+            BindingSlot slot,
+            string key,
+            string modifier,
+            int index,
+            string fallback
+        )
+        {
+            if (index == slot.PlainIndex)
+                return modifier == null ? key : null;
+            if (index == slot.BindingIndex)
+                return modifier == null ? null : key;
+            return index == slot.ModifierIndex ? modifier : fallback;
+        }
+    }
+
+    /// <summary>
+    /// Applies an authored or captured shortcut using the same slot replacement rules.
+    /// </summary>
+    /// <param name="action">The action to update.</param>
+    /// <param name="slot">The slot to update.</param>
+    /// <param name="path">The main control path.</param>
+    /// <param name="modifierPath">The optional modifier control.</param>
+    /// <param name="secondModifier">The second modifier, if held.</param>
+    private static void SetSlot(
+        InputAction action,
+        BindingSlot slot,
+        string path,
+        string modifierPath,
+        string secondModifier = null
+    )
+    {
+        bool chord = modifierPath != null && secondModifier == null;
+        if (action.bindings[slot.CompositeIndex].overridePath != null)
+            action.RemoveBindingOverride(slot.CompositeIndex);
+        action.ApplyBindingOverride(slot.PlainIndex, modifierPath == null ? path : string.Empty);
+        action.ApplyBindingOverride(slot.ModifierIndex, chord ? modifierPath : string.Empty);
+        action.ApplyBindingOverride(slot.BindingIndex, chord ? path : string.Empty);
+        int pair = slot.TwoModifiersIndex;
+        if (
+            pair >= 0
+            && (
+                secondModifier != null
+                || !string.IsNullOrEmpty(action.bindings[pair + 1].effectivePath)
+            )
+        )
+        {
+            action.ApplyBindingOverride(
+                pair + 2,
+                secondModifier == null ? string.Empty : modifierPath
+            );
+            action.ApplyBindingOverride(pair + 3, secondModifier ?? string.Empty);
+            action.ApplyBindingOverride(pair + 1, secondModifier == null ? string.Empty : path);
+        }
+        InputManager.DisableAliases(action, action.bindings[slot.PlainIndex].name);
     }
 
     /// <summary>
     /// Restores the selected page's key bindings to their authored defaults.
     /// </summary>
     /// <param name="mapName">The binding page's action map.</param>
-    internal void RestoreMapDefaults(string mapName)
+    /// <param name="original">Whether to restore original shortcuts.</param>
+    internal void RestoreMapDefaults(string mapName, bool original = false)
     {
-        if (!EnsureBindingsAvailable() || !IsBindableMap(mapName))
+        if (!EnsureBindingsAvailable() || !InputManager.IsBindableMap(mapName))
             return;
 
         if (_operation != null || HasPendingConflict)
             return;
 
-        _inputManager.Asset.FindActionMap(mapName, true).RemoveAllBindingOverrides();
+        RestoreDefaults(_inputManager.Asset.FindActionMap(mapName, true), null, original);
+    }
+
+    /// <summary>
+    /// Stages a reset that would displace shortcuts outside the reset scope.
+    /// </summary>
+    /// <param name="map">The selected page.</param>
+    /// <param name="row">The selected action, or null for the entire page.</param>
+    /// <param name="original">Whether to restore original shortcuts.</param>
+    private void RestoreDefaults(InputActionMap map, InputAction row, bool original)
+    {
+        string previous = _inputManager.SaveBindingOverrides();
+        if (row == null)
+            RestoreMap(map, original);
+        else
+        {
+            row.RemoveAllBindingOverrides();
+            if (original)
+                ApplyOriginalShortcut(row);
+        }
+        var conflicts = FindConflicts(
+            (action, _) => row == null ? action.actionMap == map : action == row
+        );
+        if (conflicts.Count > 0)
+        {
+            foreach (var conflict in conflicts)
+                InputManager.UnbindTopLevel(conflict.action, conflict.index);
+            _pendingReset = _inputManager.SaveBindingOverrides();
+            _inputManager.LoadBindingOverrides(previous);
+            string names = string.Join(
+                ", ",
+                conflicts.Select(entry => GetActionLabel(entry.action.name)).Distinct()
+            );
+            ConflictRequested?.Invoke(
+                $"Reset these shortcuts and clear conflicting bindings on {names}?"
+            );
+            return;
+        }
+        PublishReset();
+    }
+
+    /// <summary>
+    /// Refreshes the current draft after a confirmed reset.
+    /// </summary>
+    private void PublishReset()
+    {
         Changed?.Invoke();
         Rebuild();
         PresentationChanged?.Invoke();
@@ -215,6 +421,18 @@ internal sealed class OptionsBindingSession : IDisposable
         if (!HasPendingConflict)
             return;
 
+        if (_pendingReset != null)
+        {
+            string reset = _pendingReset;
+            _pendingReset = null;
+            if (clearOld)
+            {
+                _inputManager.LoadBindingOverrides(reset);
+                PublishReset();
+            }
+            return;
+        }
+
         InputAction oldAction = _conflictOldAction;
         InputBinding[] oldOverrides = null;
         try
@@ -222,7 +440,7 @@ internal sealed class OptionsBindingSession : IDisposable
             oldOverrides = CaptureOverrides(oldAction);
             if (clearOld)
             {
-                UnbindTopLevel(oldAction, _conflictOldIndex);
+                InputManager.UnbindTopLevel(oldAction, _conflictOldIndex);
                 Changed?.Invoke();
             }
             else
@@ -306,13 +524,36 @@ internal sealed class OptionsBindingSession : IDisposable
         _operation = _listeningAction
             .PerformInteractiveRebinding()
             .WithRebindAddingNewBinding()
-            .WithCancelingThrough("<Keyboard>/escape")
+            // Capture keys, buttons and directional wheel axes. Unity resets scroll
+            // before the rebind settles, so the vector and raw axes lose direction.
+            .WithExpectedControlType<AxisControl>()
+            .WithControlsExcluding("<Mouse>/scroll/x")
+            .WithControlsExcluding("<Mouse>/scroll/y")
+            .WithControlsExcluding("<Mouse>/scroll/left")
+            .WithControlsExcluding("<Mouse>/scroll/right")
+            // Allow Escape chords wherever Escape is routed through the global actions.
+            .WithCancelingThrough(
+                action.actionMap.name == "Tactical" || IsModifierAction(action.name)
+                    ? "<Keyboard>/escape"
+                    : string.Empty
+            )
             .WithControlsExcluding("<Keyboard>/anyKey")
             .WithControlsExcluding("<Mouse>/leftButton")
             .WithControlsExcluding("<Mouse>/rightButton")
             .WithControlsExcluding("<Pointer>/delta")
             .WithControlsExcluding("<Pointer>/position")
             .WithControlsExcluding("<Pointer>/press");
+        // The temporary listening action is not part of the player's control scheme.
+        // Limit it to the same devices so pen pressure or a drifting stick cannot win capture.
+        foreach (var device in _inputManager.Actions.KeyboardMouseScheme.deviceRequirements)
+            _operation.WithControlsHavingToMatchPath(device.controlPath);
+
+        // These actions are polled for the duration of a hold. A wheel tick
+        // cannot keep a modifier down or move the camera for a predictable time.
+        if (IsModifierAction(action.name) || InputManager.IsCameraMovement(action.name))
+            _operation
+                .WithControlsExcluding("<Mouse>/scroll/up")
+                .WithControlsExcluding("<Mouse>/scroll/down");
         if (!IsModifierAction(action.name))
         {
             foreach (string path in _modifierControlPaths)
@@ -320,7 +561,6 @@ internal sealed class OptionsBindingSession : IDisposable
         }
 
         _operation
-            .OnGeneratePath(GetRebindPath)
             .OnApplyBinding((_, path) => ApplyRebindPath(action, slot, path))
             .OnCancel(_ => FinishRebind(action, slot, false))
             .OnComplete(_ => FinishRebind(action, slot, true))
@@ -340,28 +580,17 @@ internal sealed class OptionsBindingSession : IDisposable
         if (_operation == null || !eventPtr.IsA<StateEvent>() && !eventPtr.IsA<DeltaStateEvent>())
             return;
 
-        string modifier = GetPressedModifierPath(device as Keyboard ?? Keyboard.current, eventPtr);
+        var modifier = GetPressedModifiers(device as Keyboard ?? Keyboard.current, eventPtr);
         foreach (InputControl control in _operation.candidates)
-            _candidateModifiers.TryAdd(control, modifier);
-    }
-
-    /// <summary>
-    /// Converts vertical mouse-wheel input into a directional binding path.
-    /// </summary>
-    /// <param name="control">The selected input control.</param>
-    /// <returns>The binding path to apply.</returns>
-    private static string GetRebindPath(InputControl control)
-    {
-        if (control?.path == "/Mouse/scroll" && control is Vector2Control vector)
         {
-            return vector.ReadValue().y < 0 ? "<Mouse>/scroll/down" : "<Mouse>/scroll/up";
+            if (!_candidateModifiers.TryAdd(control, modifier))
+                continue;
+            if (control is KeyControl { keyCode: Key.Escape } && modifier.first == null)
+            {
+                _operation.Cancel();
+                return;
+            }
         }
-        if (control?.path == "/Mouse/scroll/y" && control is AxisControl axis)
-        {
-            return axis.ReadValue() < 0 ? "<Mouse>/scroll/down" : "<Mouse>/scroll/up";
-        }
-
-        return null;
     }
 
     /// <summary>
@@ -374,21 +603,12 @@ internal sealed class OptionsBindingSession : IDisposable
     {
         try
         {
-            string modifierPath = null;
+            (string first, string second, bool overflow) modifiers = default;
             if (!IsModifierAction(action.name))
-                _candidateModifiers.TryGetValue(_operation.selectedControl, out modifierPath);
-            if (string.IsNullOrEmpty(modifierPath))
-            {
-                action.ApplyBindingOverride(slot.PlainIndex, path);
-                ClearComposite(action, slot);
-            }
-            else
-            {
-                action.ApplyBindingOverride(slot.PlainIndex, string.Empty);
-                action.ApplyBindingOverride(slot.ModifierIndex, modifierPath);
-                action.ApplyBindingOverride(slot.BindingIndex, path);
-            }
-            DisableAliases(action, action.bindings[slot.PlainIndex].name);
+                _candidateModifiers.TryGetValue(_operation.selectedControl, out modifiers);
+            if (modifiers.overflow)
+                return;
+            SetSlot(action, slot, path, modifiers.first, modifiers.second);
             _rebindApplied = true;
         }
         catch (Exception exception)
@@ -413,15 +633,21 @@ internal sealed class OptionsBindingSession : IDisposable
             StopCapture();
             if (!completed || !_rebindApplied)
             {
-                RestoreOverrides(action, _previousActionOverrides);
+                if (_rebindApplied)
+                    RestoreOverrides(action, _previousActionOverrides);
                 Rebuild();
                 PresentationChanged?.Invoke();
                 ClearEdit();
+                if (completed)
+                    NotifyFailure("Use at most two modifier keys for a shortcut.");
                 return;
             }
 
             int activeIndex = GetActiveTopLevelIndex(action, slot);
-            (InputAction other, int otherIndex) = FindConflict(action, activeIndex);
+            var (other, otherIndex) = FindConflicts(
+                    (candidate, index) => candidate == action && index == activeIndex
+                )
+                .FirstOrDefault();
             if (other != null)
             {
                 _conflictOldAction = other;
@@ -561,46 +787,24 @@ internal sealed class OptionsBindingSession : IDisposable
     }
 
     /// <summary>
-    /// Finds another active top-level binding with the same key and modifier signature.
+    /// Finds assignments outside an edit that would also respond to the edited keys.
     /// </summary>
-    /// <param name="rebound">The rebound.</param>
-    /// <param name="reboundIndex">The rebound index.</param>
-    /// <returns>The matching conflict.</returns>
-    private (InputAction action, int index) FindConflict(InputAction rebound, int reboundIndex)
+    /// <param name="edited">Whether a binding belongs to this edit.</param>
+    /// <returns>The bindings displaced by accepting the edit.</returns>
+    private List<(InputAction action, int index)> FindConflicts(Func<InputAction, int, bool> edited)
     {
-        string signature = GetBindingSignature(rebound, reboundIndex);
-        if (string.IsNullOrEmpty(signature))
-            return (null, -1);
-
-        foreach (InputActionMap map in _inputManager.Asset.actionMaps)
-        {
-            if (!IsBindableMap(map.name))
-                continue;
-            if (
-                map != rebound.actionMap
-                && (map.name == "Tactical" || rebound.actionMap.name == "Tactical")
+        var bindings = _inputManager.ActiveShortcuts().ToList();
+        var incoming = bindings
+            .Where(entry => edited(entry.action, entry.index))
+            .Select(entry => entry.signature)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return bindings
+            .Where(entry =>
+                !edited(entry.action, entry.index) && incoming.Contains(entry.signature)
             )
-                continue;
-            foreach (InputAction action in map.actions)
-            {
-                for (int index = 0; index < action.bindings.Count; index++)
-                {
-                    if (action.bindings[index].isPartOfComposite)
-                        continue;
-                    if (action == rebound && index == reboundIndex)
-                        continue;
-                    if (
-                        string.Equals(
-                            GetBindingSignature(action, index),
-                            signature,
-                            StringComparison.OrdinalIgnoreCase
-                        )
-                    )
-                        return (action, index);
-                }
-            }
-        }
-        return (null, -1);
+            .Select(entry => (entry.action, entry.index))
+            .Distinct()
+            .ToList();
     }
 
     /// <summary>
@@ -643,45 +847,11 @@ internal sealed class OptionsBindingSession : IDisposable
     }
 
     /// <summary>
-    /// Clears one active top-level binding and any composite parts it owns.
-    /// </summary>
-    /// <param name="action">The action.</param>
-    /// <param name="index">The index.</param>
-    private static void UnbindTopLevel(InputAction action, int index)
-    {
-        if (action == null || index < 0 || index >= action.bindings.Count)
-            return;
-
-        action.ApplyBindingOverride(index, string.Empty);
-        string name = action.bindings[index].name;
-        if (name is "Primary" or "Secondary")
-            DisableAliases(action, name);
-        if (!action.bindings[index].isComposite)
-            return;
-        for (int partIndex = index + 1; partIndex < action.bindings.Count; partIndex++)
-        {
-            if (!action.bindings[partIndex].isPartOfComposite)
-                break;
-            action.ApplyBindingOverride(partIndex, string.Empty);
-        }
-    }
-
-    /// <summary>
-    /// Clears the composite alternative belonging to an authored slot.
-    /// </summary>
-    /// <param name="action">The action.</param>
-    /// <param name="slot">The slot.</param>
-    private static void ClearComposite(InputAction action, BindingSlot slot)
-    {
-        action.ApplyBindingOverride(slot.ModifierIndex, string.Empty);
-        action.ApplyBindingOverride(slot.BindingIndex, string.Empty);
-    }
-
-    /// <summary>
     /// Clears the completed edit, pending conflict, and rollback snapshot.
     /// </summary>
     private void ClearEdit()
     {
+        _pendingReset = null;
         _conflictOldAction = null;
         _editingAction = null;
         _conflictOldIndex = -1;
@@ -760,100 +930,44 @@ internal sealed class OptionsBindingSession : IDisposable
     }
 
     /// <summary>
-    /// Returns a normalized signature for a plain or modifier-composite binding.
-    /// </summary>
-    /// <param name="action">The action.</param>
-    /// <param name="bindingIndex">The binding index.</param>
-    /// <returns>The requested binding signature.</returns>
-    internal static string GetBindingSignature(InputAction action, int bindingIndex)
-    {
-        InputBinding binding = action.bindings[bindingIndex];
-        if (!binding.isComposite)
-            return string.IsNullOrEmpty(binding.effectivePath)
-                ? string.Empty
-                : binding.effectivePath;
-
-        (string modifier, string key) = GetCompositePaths(action, bindingIndex);
-        return string.IsNullOrEmpty(modifier) || string.IsNullOrEmpty(key)
-            ? string.Empty
-            : $"{modifier}+{key}";
-    }
-
-    /// <summary>
-    /// Returns the modifier and key paths from a Unity OneModifier composite.
-    /// </summary>
-    /// <param name="action">The action.</param>
-    /// <param name="compositeIndex">The composite index.</param>
-    /// <returns>The requested composite paths.</returns>
-    private static (string modifier, string key) GetCompositePaths(
-        InputAction action,
-        int compositeIndex
-    )
-    {
-        string modifier = null;
-        string key = null;
-        for (int index = compositeIndex + 1; index < action.bindings.Count; index++)
-        {
-            InputBinding part = action.bindings[index];
-            if (!part.isPartOfComposite)
-                break;
-            if (string.Equals(part.name, "Modifier", StringComparison.OrdinalIgnoreCase))
-                modifier = part.effectivePath;
-            else if (
-                string.Equals(part.name, "Binding", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(part.name, "Button", StringComparison.OrdinalIgnoreCase)
-            )
-                key = part.effectivePath;
-        }
-        return (modifier, key);
-    }
-
-    /// <summary>
-    /// Returns the single modifier held in a candidate's event, or null when none or several are held.
+    /// Reads modifiers in a fixed order so equivalent shortcuts compare equally.
     /// </summary>
     /// <param name="keyboard">The candidate's keyboard or the active keyboard for another device.</param>
     /// <param name="eventPtr">The candidate's state event.</param>
-    /// <returns>The requested pressed modifier path.</returns>
-    private static string GetPressedModifierPath(Keyboard keyboard, InputEventPtr eventPtr)
+    /// <returns>The two modifier paths and whether more than two were held.</returns>
+    private static (string first, string second, bool overflow) GetPressedModifiers(
+        Keyboard keyboard,
+        InputEventPtr eventPtr
+    )
     {
         if (keyboard == null)
-            return null;
+            return default;
+        string first = null;
+        string second = null;
+        bool overflow = false;
+        Capture(keyboard.leftCtrlKey, keyboard.rightCtrlKey, "<Keyboard>/ctrl");
+        Capture(keyboard.leftShiftKey, keyboard.rightShiftKey, "<Keyboard>/shift");
+        Capture(keyboard.leftAltKey, keyboard.rightAltKey, "<Keyboard>/alt");
+        Capture(
+            keyboard.leftMetaKey,
+            keyboard.rightMetaKey,
+            IsModifierPressed(keyboard.rightMetaKey, eventPtr)
+                ? "<Keyboard>/rightMeta"
+                : "<Keyboard>/leftMeta"
+        );
+        return (first, second, overflow);
 
-        string result = null;
-        int count = 0;
-        if (
-            IsModifierPressed(keyboard.leftCtrlKey, eventPtr)
-            || IsModifierPressed(keyboard.rightCtrlKey, eventPtr)
-        )
+        void Capture(ButtonControl left, ButtonControl right, string path)
         {
-            result = "<Keyboard>/ctrl";
-            count++;
+            if (!IsModifierPressed(left, eventPtr) && !IsModifierPressed(right, eventPtr))
+                return;
+            if (first == null)
+                first = path;
+            else if (second == null)
+                second = path;
+            else
+                overflow = true;
         }
-        if (
-            IsModifierPressed(keyboard.leftShiftKey, eventPtr)
-            || IsModifierPressed(keyboard.rightShiftKey, eventPtr)
-        )
-        {
-            result = "<Keyboard>/shift";
-            count++;
-        }
-        if (
-            IsModifierPressed(keyboard.leftAltKey, eventPtr)
-            || IsModifierPressed(keyboard.rightAltKey, eventPtr)
-        )
-        {
-            result = "<Keyboard>/alt";
-            count++;
-        }
-        if (
-            IsModifierPressed(keyboard.leftMetaKey, eventPtr)
-            || IsModifierPressed(keyboard.rightMetaKey, eventPtr)
-        )
-        {
-            result = "<Keyboard>/leftMeta";
-            count++;
-        }
-        return count == 1 ? result : null;
     }
 
     /// <summary>
@@ -891,6 +1005,7 @@ internal sealed class OptionsBindingSession : IDisposable
     {
         int plain = -1;
         int composite = -1;
+        int pair = -1;
         int modifier = -1;
         int key = -1;
         for (int index = 0; index < action.bindings.Count; index++)
@@ -898,6 +1013,8 @@ internal sealed class OptionsBindingSession : IDisposable
             InputBinding binding = action.bindings[index];
             if (!binding.isPartOfComposite && binding.name == name)
                 plain = index;
+            if (binding.isComposite && binding.name == name + "TwoModifiers")
+                pair = index;
             if (!binding.isPartOfComposite && binding.name == name + "Chord")
             {
                 composite = index;
@@ -916,7 +1033,21 @@ internal sealed class OptionsBindingSession : IDisposable
 
         if (plain < 0 || composite < 0 || modifier < 0 || key < 0)
             throw new InvalidOperationException($"Action '{action}' is missing its {name} slot.");
-        return new BindingSlot(plain, composite, modifier, key);
+        if (
+            !IsModifierAction(action.name)
+            && !(InputManager.HasReservedPrimary(action) && name == "Primary")
+            && (
+                pair < 0
+                || pair + 3 >= action.bindings.Count
+                || action.bindings[pair + 1].name != "Binding"
+                || action.bindings[pair + 2].name != "Modifier1"
+                || action.bindings[pair + 3].name != "Modifier2"
+            )
+        )
+            throw new InvalidOperationException(
+                $"Action '{action}' is missing its {name} two-modifier slot."
+            );
+        return new BindingSlot(plain, composite, modifier, key, pair);
     }
 
     /// <summary>
@@ -927,9 +1058,14 @@ internal sealed class OptionsBindingSession : IDisposable
     /// <returns>The requested active top level index.</returns>
     private static int GetActiveTopLevelIndex(InputAction action, BindingSlot slot)
     {
-        return string.IsNullOrEmpty(action.bindings[slot.PlainIndex].effectivePath)
-            ? slot.CompositeIndex
-            : slot.PlainIndex;
+        if (!string.IsNullOrEmpty(action.bindings[slot.PlainIndex].effectivePath))
+            return slot.PlainIndex;
+        if (
+            slot.TwoModifiersIndex >= 0
+            && !string.IsNullOrEmpty(action.bindings[slot.TwoModifiersIndex + 1].effectivePath)
+        )
+            return slot.TwoModifiersIndex;
+        return slot.CompositeIndex;
     }
 
     /// <summary>
@@ -941,33 +1077,23 @@ internal sealed class OptionsBindingSession : IDisposable
     private static string FormatSlot(InputAction action, BindingSlot slot)
     {
         InputBinding plain = action.bindings[slot.PlainIndex];
-        if (!string.IsNullOrEmpty(plain.effectivePath))
-        {
-            string caption = ShortenPath(plain.effectivePath);
-            string aliasName = plain.name + "Alias";
-            foreach (InputBinding binding in action.bindings)
-                if (binding.name == aliasName && !string.IsNullOrEmpty(binding.effectivePath))
-                    caption += " / " + ShortenPath(binding.effectivePath);
+        string caption = string.IsNullOrEmpty(plain.effectivePath)
+            ? string.Empty
+            : ShortenPath(plain.effectivePath);
+        string aliasName = plain.name + "Alias";
+        foreach (InputBinding binding in action.bindings)
+            if (binding.name == aliasName && !string.IsNullOrEmpty(binding.effectivePath))
+                caption +=
+                    (caption.Length == 0 ? string.Empty : " / ")
+                    + ShortenPath(binding.effectivePath);
+        if (caption.Length > 0)
             return caption;
-        }
 
-        (string modifier, string key) = GetCompositePaths(action, slot.CompositeIndex);
-        if (string.IsNullOrEmpty(modifier) || string.IsNullOrEmpty(key))
-            return "UNBOUND";
-        return $"{ShortenPath(modifier)}+{ShortenPath(key)}";
-    }
-
-    /// <summary>
-    /// Clears the default aliases associated with a replaced slot.
-    /// </summary>
-    /// <param name="action">The action being edited.</param>
-    /// <param name="slotName">The primary or secondary slot.</param>
-    private static void DisableAliases(InputAction action, string slotName)
-    {
-        string aliasName = slotName + "Alias";
-        for (int index = 0; index < action.bindings.Count; index++)
-            if (action.bindings[index].name == aliasName)
-                action.ApplyBindingOverride(index, string.Empty);
+        int composite = GetActiveTopLevelIndex(action, slot);
+        string signature = InputManager.GetBindingSignature(action, composite);
+        return string.IsNullOrEmpty(signature)
+            ? "UNBOUND"
+            : string.Join("+", signature.Split('+').Select(ShortenPath));
     }
 
     /// <summary>
@@ -977,7 +1103,9 @@ internal sealed class OptionsBindingSession : IDisposable
     /// <returns>The result of shorten path.</returns>
     private static string ShortenPath(string path)
     {
-        if (path is "<Keyboard>/leftMeta" or "<Keyboard>/rightMeta")
+        if (path == "<Keyboard>/rightMeta")
+            return "R CMD";
+        if (path == "<Keyboard>/leftMeta")
             return "CMD";
         if (path == "<Mouse>/scroll/up")
             return "WHEEL UP";
@@ -1010,27 +1138,6 @@ internal sealed class OptionsBindingSession : IDisposable
             if (char.IsControl(character))
                 return false;
         return true;
-    }
-
-    /// <summary>
-    /// Checks whether an action map is exposed by the Options controls page.
-    /// </summary>
-    /// <param name="map">The map.</param>
-    /// <returns>True when the bindable map condition is met; otherwise false.</returns>
-    private static bool IsBindableMap(string map)
-    {
-        return map is "Global" or "Strategy" or "Tactical";
-    }
-
-    /// <summary>
-    /// Identifies system-reserved cancel and game-menu shortcuts.
-    /// </summary>
-    /// <param name="action">The action.</param>
-    /// <returns>True when the reserved primary condition is met; otherwise false.</returns>
-    private static bool HasReservedPrimary(InputAction action)
-    {
-        return action?.actionMap?.name == "Global"
-            && action.name is "CancelOrSettings" or "OpenGameMenu";
     }
 
     /// <summary>
@@ -1097,15 +1204,81 @@ internal sealed class OptionsBindingSession : IDisposable
     }
 
     /// <summary>
+    /// Groups related commands without changing their stored action IDs or slot indices.
+    /// </summary>
+    /// <param name="name">The input action name.</param>
+    /// <returns>The display order and section caption within the action map.</returns>
+    private static (int order, string label) GetSection(string name) =>
+        name switch
+        {
+            "CancelOrSettings" or "OpenGameMenu" or "QuickSave" or "QuickLoad" => (0, ""),
+            "PauseGame" or "IncreaseGameSpeed" or "DecreaseGameSpeed" or "OpenChat" or "QuitGame" =>
+                (0, "Campaign"),
+            "MultiSelectModifier"
+            or "RangeSelectModifier"
+            or "OpenMissionSetup"
+            or "IssueMoveOrder"
+            or "ConfirmMoveOrder"
+            or "DestroySelectedUnits"
+            or "ShowUnitStatus" => (1, "Units and orders"),
+            "NextWindow"
+            or "PreviousWindow"
+            or "CloseAllWindows"
+            or "PreviousTab"
+            or "NextTab"
+            or "NavigateUp"
+            or "NavigateDown"
+            or "SelectFirstRow"
+            or "SelectLastRow"
+            or "IncreaseBuildQuantity"
+            or "DecreaseBuildQuantity"
+            or "ScrollPageUp"
+            or "ScrollPageDown"
+            or "ReturnToIndex" => (2, "Windows and lists"),
+            "OpenSystemFinder"
+            or "OpenFleetFinder"
+            or "OpenPersonnelFinder"
+            or "OpenPlanetFinder"
+            or "OpenAllMessages"
+            or "OpenEncyclopedia" => (3, "Finders and reports"),
+            _ when name.StartsWith("Show", StringComparison.Ordinal) => (5, "Galaxy overlays"),
+            _ when name.StartsWith("BookmarkSlot", StringComparison.Ordinal) => (6, "Bookmarks"),
+            _ when name.StartsWith("SelectTaskForce", StringComparison.Ordinal) => (
+                2,
+                "Task forces"
+            ),
+            _ when name.StartsWith("Follow", StringComparison.Ordinal) => (3, "Follow camera"),
+            "AttackNearest" or "NextShip" or "PreviousShip" => (0, "Orders and selection"),
+            _ when name.StartsWith("Pan", StringComparison.Ordinal)
+                    || name.StartsWith("Orbit", StringComparison.Ordinal)
+                    || name.StartsWith("Zoom", StringComparison.Ordinal)
+                    || name.EndsWith("Camera", StringComparison.Ordinal)
+                    || name == "FocusSelection" => (1, "Camera"),
+            _ => (4, "Advisor"),
+        };
+
+    /// <summary>
     /// Returns the player-facing label for one authored input action.
     /// </summary>
     /// <param name="actionName">The authored input action name.</param>
     /// <returns>The label displayed by the Controls page.</returns>
-    private static string GetActionLabel(string actionName)
+    private string GetActionLabel(string actionName)
     {
         return actionName switch
         {
             "CancelOrSettings" => "Cancel",
+            "OpenPlanetFinder" => "Open Troop Finder",
+            "PauseGame" => _input?.OriginalControls == true ? "Pause" : "Pause / Resume",
+            "QuitGame" => "Quit to Desktop",
+            "DestroySelectedUnits" => "Scrap Selected Units",
+            "ShowFleetsEnroute" => "Show Fleets En Route",
+            "ShowIdleConstructionYards" => "Idle Construction Yards",
+            "ShowIdleTrainingFacilities" => "Idle Training Facilities",
+            "ShowPlanetaryDefenseBatteries" => "Planetary Defense Batteries",
+            "ShowPlanetaryShieldGenerators" => "Planetary Shields",
+            "ShowUnitShieldGenerators" => "Unit Shield Generators",
+            "ShowAvailableRawMaterial" => "Available Raw Material",
+            "AgentAdvice" => "Advisor Advice",
             "MultiSelectModifier" => "Toggle Selection Modifier",
             "RangeSelectModifier" => "Range Selection Modifier",
             "PanBoost" => "Pan & Orbit Boost",
@@ -1125,6 +1298,7 @@ internal sealed class OptionsBindingSession : IDisposable
         internal readonly int CompositeIndex;
         internal readonly int ModifierIndex;
         internal readonly int BindingIndex;
+        internal readonly int TwoModifiersIndex;
 
         /// <summary>
         /// Creates an authored binding-slot index set.
@@ -1133,17 +1307,20 @@ internal sealed class OptionsBindingSession : IDisposable
         /// <param name="compositeIndex">The composite index.</param>
         /// <param name="modifierIndex">The modifier index.</param>
         /// <param name="bindingIndex">The binding index.</param>
+        /// <param name="twoModifiersIndex">The optional two-modifier composite.</param>
         internal BindingSlot(
             int plainIndex,
             int compositeIndex,
             int modifierIndex,
-            int bindingIndex
+            int bindingIndex,
+            int twoModifiersIndex
         )
         {
             PlainIndex = plainIndex;
             CompositeIndex = compositeIndex;
             ModifierIndex = modifierIndex;
             BindingIndex = bindingIndex;
+            TwoModifiersIndex = twoModifiersIndex;
         }
     }
 

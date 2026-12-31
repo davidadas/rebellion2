@@ -832,7 +832,6 @@ namespace Rebellion.Game.Results
 
         [ScriptArgument]
         public string MovementGroupID { get; set; }
-        public Fleet ArrivedFleet { get; set; }
     }
 
     /// <summary>

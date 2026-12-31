@@ -43,6 +43,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         private float _hudRefresh;
         private readonly TacticalCombatInspection _inspection;
         private readonly TacticalCombatRenderSettings _videoSettings;
+        private readonly InputManager _inputManager;
         private readonly InputActionMap _tacticalInput;
         private readonly UserInputSettings _inputSettings;
         private readonly ITacticalCombatPresentationDriver _driver;
@@ -76,6 +77,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                     nameof(driver)
                 );
             _driver = driver;
+            _inputManager = inputManager;
             _tacticalInput = inputManager?.Asset.FindActionMap("Tactical", true);
             _inputSettings = inputSettings ?? new UserInputSettings();
             _inspection = new TacticalCombatInspection(session, view.GetFighterLabel);
@@ -208,8 +210,10 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             CaptureHeldKeys();
             if (_tacticalInput != null)
             {
-                _tacticalInput.actionTriggered += HandleCameraShortcut;
-                _tacticalInput.Enable();
+                _inputManager.ShortcutInput += HandleTacticalShortcut;
+                _tacticalInput.actionTriggered += HandleTacticalRelease;
+                if (!_applicationMenuOpen)
+                    _tacticalInput.Enable();
             }
             _ready = true;
             RefreshHud();
@@ -277,7 +281,8 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             _disposed = true;
             if (_tacticalInput != null)
             {
-                _tacticalInput.actionTriggered -= HandleCameraShortcut;
+                _inputManager.ShortcutInput -= HandleTacticalShortcut;
+                _tacticalInput.actionTriggered -= HandleTacticalRelease;
                 _tacticalInput.Disable();
             }
             _cutscenes?.Dispose();
