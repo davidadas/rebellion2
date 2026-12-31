@@ -4,6 +4,7 @@ using System.Linq;
 using System.Xml.Linq;
 using Rebellion.Game.Messages;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 /// <summary>
@@ -11,6 +12,17 @@ using UnityEngine.UI;
 /// </summary>
 internal static class ContentEditorArtworkWindowPreviewRenderer
 {
+    private static readonly (EncyclopediaWindowTab Tab, string Button)[] _encyclopediaTabs =
+    {
+        (EncyclopediaWindowTab.AllDatabases, nameof(EncyclopediaWindowTheme.AllDatabasesButton)),
+        (EncyclopediaWindowTab.Systems, nameof(EncyclopediaWindowTheme.SystemsButton)),
+        (EncyclopediaWindowTab.Facilities, nameof(EncyclopediaWindowTheme.FacilityButton)),
+        (EncyclopediaWindowTab.Personnel, nameof(EncyclopediaWindowTheme.PersonnelButton)),
+        (EncyclopediaWindowTab.Ships, nameof(EncyclopediaWindowTheme.ShipButton)),
+        (EncyclopediaWindowTab.Troops, nameof(EncyclopediaWindowTheme.TroopButton)),
+        (EncyclopediaWindowTab.Missions, nameof(EncyclopediaWindowTheme.MissionsButton)),
+    };
+
     /// <summary>
     /// Runs the copied window's normal render path with selected-faction artwork.
     /// </summary>
@@ -759,7 +771,19 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
 
         if (window.TryGetComponent(out FinderWindowView finder))
         {
+            // Finder briefly disables its buttons, clearing the editor's keyboard selection.
+            // Check the slot itself because the parent is hidden during layout measurement.
+            GameObject focused = EventSystem.current?.currentSelectedGameObject;
             RenderFinder(finder, content, theme, assets, previewPanel);
+            if (
+                focused
+                && EventSystem.current?.currentSelectedGameObject == null
+                && focused.activeSelf
+                && focused.transform.IsChildOf(window)
+                && focused.TryGetComponent(out ContentEditorArtworkEditTarget target)
+                && target.enabled
+            )
+                ContentEditorArtworkEditTarget.Select(target);
             return;
         }
 
@@ -774,20 +798,23 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
             );
             bool showTopic =
                 window.name == ContentEditorArtworkWindowPreview.EncyclopediaDetailWindowName;
-            EncyclopediaWindowTab activeTab = selectedField
-                ?.XmlElement
-                .Parent
-                ?.Name
-                .LocalName switch
+            EncyclopediaWindowTab activeTab = _encyclopediaTabs
+                .FirstOrDefault(item => item.Button == selectedField?.Container?.Name.LocalName)
+                .Tab;
+            EncyclopediaTabRenderData PreviewTab(EncyclopediaWindowTab tab)
             {
-                "SystemsButton" => EncyclopediaWindowTab.Systems,
-                "FacilityButton" => EncyclopediaWindowTab.Facilities,
-                "PersonnelButton" => EncyclopediaWindowTab.Personnel,
-                "ShipButton" => EncyclopediaWindowTab.Ships,
-                "TroopButton" => EncyclopediaWindowTab.Troops,
-                "MissionsButton" => EncyclopediaWindowTab.Missions,
-                _ => EncyclopediaWindowTab.AllDatabases,
-            };
+                EncyclopediaTabRenderData State(bool pressed) =>
+                    EncyclopediaTabRenderData.FromTheme(
+                        windowTheme,
+                        tab,
+                        pressed,
+                        path => GetTexture(assets, path)
+                    );
+
+                var displayed = State(tab == activeTab);
+                return displayed.Texture != null ? displayed : State(tab != activeTab);
+            }
+
             encyclopedia.Render(
                 new EncyclopediaWindowRenderData(
                     showTopic,
@@ -796,7 +823,7 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
                         0,
                         470,
                         331,
-                        true,
+                        activeWindow: false,
                         theme.UseUpperButtonLayout,
                         GetTexture(assets, windowTheme?.OverlayFrameImagePath),
                         GetTexture(assets, windowTheme?.ButtonStripImagePath),
@@ -829,14 +856,7 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
                         Enumerable
                             .Range(0, EncyclopediaWindowTabCatalog.Count)
                             .Select(index => EncyclopediaWindowTabCatalog.GetTab(index))
-                            .Select(tab =>
-                                EncyclopediaTabRenderData.FromTheme(
-                                    windowTheme,
-                                    tab,
-                                    tab == activeTab,
-                                    path => GetTexture(assets, path)
-                                )
-                            )
+                            .Select(PreviewTab)
                             .ToArray(),
                         new[]
                         {
@@ -857,6 +877,21 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
                     )
                 )
             );
+            const string path = "StrategyWindows.Encyclopedia.";
+            BindThemeImage(window, "OverlayFrameImage", path + "OverlayFrameImagePath");
+            BindThemeImage(window, "ButtonStripImage", path + "ButtonStripImagePath");
+            string layout = theme.UseUpperButtonLayout ? "UpperLayout" : "LowerLayout";
+            BindThemeButton(window, layout + "CloseButtonImage", path + "CloseButton", false);
+            BindThemeButton(window, layout + "TopicButtonImage", path + "TopicButton", showTopic);
+            BindThemeButton(window, layout + "IndexButtonImage", path + "IndexButton", !showTopic);
+            if (!showTopic)
+                foreach (var (tab, button) in _encyclopediaTabs)
+                    BindThemeButton(
+                        window,
+                        $"{tab}TabButtonImage",
+                        path + button,
+                        tab == activeTab
+                    );
             return;
         }
 
@@ -1422,6 +1457,20 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
     }
 
     /// <summary>
+    /// Associates a displayed button with its exact image state, even when controls share artwork.
+    /// </summary>
+    /// <param name="root">The rendered window.</param>
+    /// <param name="imageName">The button image slot in the prefab.</param>
+    /// <param name="buttonPath">The path to the assigned button in the faction theme.</param>
+    /// <param name="active">Whether the current panel uses the pressed state.</param>
+    private static void BindThemeButton(
+        Transform root,
+        string imageName,
+        string buttonPath,
+        bool active
+    ) => BindThemeImage(root, imageName, buttonPath + (active ? ".DownImagePath" : ".UpImagePath"));
+
+    /// <summary>
     /// Adds one semantic theme binding to a named image below a dynamic gameplay view.
     /// </summary>
     /// <param name="root">The dynamic view root.</param>
@@ -1771,13 +1820,49 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
             );
         FinderWindowTheme finderTheme = theme.StrategyWindows?.Finder;
         IReadOnlyList<FinderWindowTab> tabs = content.GetFinderTabs(mode);
-        IReadOnlyList<FinderWindowDialogButtonRenderData> commands =
+        FinderWindowTabRenderData PreviewTab(FinderWindowTab tab, int index)
+        {
+            FinderWindowTabRenderData State(bool pressed) =>
+                FinderWindowProjector.CreateTab(
+                    finderTheme,
+                    tab,
+                    pressed,
+                    id => content.GetFactionTheme(id)?.StrategyWindows?.Finder,
+                    path => GetTexture(assets, path)
+                );
+
+            var displayed = State(index == 0);
+            return displayed.Texture != null ? displayed : State(index != 0);
+        }
+
+        IReadOnlyList<FinderWindowDialogButtonRenderData> Buttons(bool panel) =>
             FinderWindowProjector.CreateDialogButtons(
                 path => GetTexture(assets, path),
                 finderTheme,
                 mode,
-                alternate
+                panel
             );
+
+        // A mod can supply just one state. Keep that image editable even in the standalone
+        // editor, where the prefab has no development textures to fill in missing states.
+        var commands = Buttons(alternate);
+        if (commands.Any(button => button.Texture == null))
+        {
+            var other = Buttons(!alternate);
+            commands = commands
+                .Select(
+                    (button, index) =>
+                        button.Texture != null
+                            ? button
+                            : new FinderWindowDialogButtonRenderData(
+                                button.Command,
+                                button.PressedTexture ?? other[index].Texture,
+                                button.PressedTexture,
+                                button.SourceRect
+                            )
+                )
+                .ToArray();
+        }
         string strip =
             theme.UseUpperButtonLayout ? null
             : commands.Count == 4 ? finderTheme?.FourButtonStripImagePath
@@ -1827,17 +1912,7 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
                     GetTexture(assets, strip),
                     commands
                 ),
-                tabs.Select(
-                        (tab, index) =>
-                            FinderWindowProjector.CreateTab(
-                                finderTheme,
-                                tab,
-                                index == 0,
-                                id => content.GetFactionTheme(id)?.StrategyWindows?.Finder,
-                                path => GetTexture(assets, path)
-                            )
-                    )
-                    .ToArray(),
+                tabs.Select(PreviewTab).ToArray(),
                 new[]
                 {
                     new FinderWindowRowRenderData(
@@ -1849,6 +1924,42 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
                 }
             )
         );
+        const string path = "StrategyWindows.Finder.";
+        bool four = commands.Count == 4;
+        string layout =
+            theme.UseUpperButtonLayout ? "UpperLayout"
+            : four ? "FourButtonLayout"
+            : "TwoButtonLayout";
+        BindThemeImage(finder.transform, "OverlayFrameImage", path + "OverlayFrameImagePath");
+        BindThemeImage(
+            finder.transform,
+            "ButtonStripImage",
+            path + (four ? "FourButtonStripImagePath" : "TwoButtonStripImagePath")
+        );
+        BindThemeButton(finder.transform, layout + "CloseButtonImage", path + "CloseButton", false);
+        BindThemeButton(
+            finder.transform,
+            layout + "TargetButtonImage",
+            path + "TargetButton",
+            false
+        );
+        if (four)
+        {
+            // The last two slots are shared by the fleet and personnel panels in opposite order.
+            bool personnel = mode == FinderMode.Personnel;
+            BindThemeButton(
+                finder.transform,
+                layout + "ShipButtonImage",
+                path + (personnel ? "PersonnelButton" : "ShipButton"),
+                personnel ? !alternate : alternate
+            );
+            BindThemeButton(
+                finder.transform,
+                layout + "FleetButtonImage",
+                path + (personnel ? "SpecialForcesButton" : "FleetButton"),
+                personnel ? alternate : !alternate
+            );
+        }
     }
 
     /// <summary>
@@ -1866,7 +1977,9 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
         bool active = false
     )
     {
-        Texture texture = GetTexture(assets, theme?.GetImagePath(active));
+        Texture texture =
+            GetTexture(assets, theme?.GetImagePath(active))
+            ?? GetTexture(assets, theme?.GetImagePath(!active));
         return new EncyclopediaDialogButtonRenderData(
             command,
             texture,

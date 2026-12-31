@@ -1355,6 +1355,114 @@ namespace Rebellion.Tests.ContentEditor
         }
 
         [Test]
+        public void ResetFieldsToInherited_NewFinderOverrides_RequiresTheWholePlacement()
+        {
+            const string path = "Data/units.xml";
+            const string theme =
+                "<FactionThemes><FactionTheme><FactionInstanceID>FNEMP1</FactionInstanceID></FactionTheme></FactionThemes>";
+            WriteFixtureFile(path, theme);
+            WriteTestPng(Path.Combine(contentRoot, "Packs", "BasePack", "finder.png"), 32, 24);
+            using ContentPackEditorProject project = CreateWorkingProject();
+            ContentPackEditorDocument document = project.Documents.Single(item =>
+                item.Address == "Pack/" + path
+            );
+            XElement edited = XElement.Parse(document.Text);
+            edited
+                .Element("FactionTheme")
+                .Add(
+                    XElement.Parse(
+                        "<StrategyWindows><Finder>"
+                            + "<SystemFinderBackgroundImagePath>Pack/finder</SystemFinderBackgroundImagePath>"
+                            + "<Layout><SearchArea><X>35</X><Y>45</Y><Width>175</Width><Height>17</Height></SearchArea></Layout>"
+                            + "</Finder></StrategyWindows>"
+                    )
+                );
+            project.SetDocumentText(document, edited.ToString());
+            ContentPackEditorStorage.Save(project);
+
+            using ContentPackEditorProject reopened = ContentPackEditorStorage.OpenFolder(
+                contentRoot,
+                project.PackRootPath
+            );
+            var fields = reopened
+                .GetCatalogs()
+                .Single(catalog => catalog.Document.Address == document.Address)
+                .Records.Single()
+                .GetFields();
+            ContentPackEditorField background = fields.Single(field =>
+                field.MemberName == nameof(FinderWindowTheme.SystemFinderBackgroundImagePath)
+            );
+            ContentPackEditorField[] bounds = fields
+                .Where(field => field.Container?.Name == nameof(FinderWindowLayout.SearchArea))
+                .ToArray();
+            ContentPackEditorField width = bounds.Single(field =>
+                field.MemberName == nameof(SourceRectLayout.Width)
+            );
+            string before = width.Document.Text;
+            Assert.Throws<InvalidOperationException>(() => reopened.ResetFieldToInherited(width));
+            Assert.Throws<InvalidOperationException>(() =>
+                reopened.ResetFieldsToInherited(new[] { background, width })
+            );
+            Assert.That(width.Document.Text, Is.EqualTo(before));
+            Assert.That(reopened.CanUndo, Is.False);
+
+            reopened.ResetFieldsToInherited(bounds.Prepend(background).ToArray());
+            ContentPackEditorStorage.Save(reopened);
+
+            Assert.That(File.Exists(document.TargetPath), Is.False);
+            Assert.That(
+                XNode.DeepEquals(XElement.Parse(width.Document.Text), XElement.Parse(theme)),
+                Is.True
+            );
+        }
+
+        [Test]
+        public void ResetFieldsToInherited_LayoutOnRemovedFinderButton_PreservesTheRemoval()
+        {
+            const string path = "Data/units.xml";
+            WriteFixtureFile(
+                path,
+                "<FactionThemes><FactionTheme><FactionInstanceID>FNEMP1</FactionInstanceID>"
+                    + "<StrategyWindows><Finder><SystemsButton><UpImagePath>Pack/tab</UpImagePath>"
+                    + "</SystemsButton></Finder></StrategyWindows></FactionTheme></FactionThemes>"
+            );
+            using ContentPackEditorProject project = CreateWorkingProject();
+            var document = project.Documents.Single(item => item.Address == "Pack/" + path);
+            var theme = XElement.Parse(document.Text);
+            XElement button = theme.Descendants("SystemsButton").Single();
+            button.Remove();
+            project.SetDocumentText(document, theme.ToString());
+            button.ReplaceNodes(
+                XElement.Parse(
+                    "<SourceLayout><X>5</X><Y>2</Y><Width>42</Width><Height>31</Height></SourceLayout>"
+                )
+            );
+            theme.Descendants("Finder").Single().Add(button);
+            project.SetDocumentText(document, theme.ToString());
+            var bounds = project
+                .GetCatalogs()
+                .Single(catalog => catalog.Document == document)
+                .Records.Single()
+                .GetFields()
+                .Where(field => field.Container?.Name == "SourceLayout")
+                .ToArray();
+
+            Assert.That(bounds.Length, Is.EqualTo(4));
+            project.ResetFieldsToInherited(bounds);
+            Assert.That(XElement.Parse(document.Text).Descendants("SystemsButton"), Is.Empty);
+            Assert.That(project.Undo(), Is.True);
+            Assert.That(
+                XElement
+                    .Parse(document.Text)
+                    .Descendants("SourceLayout")
+                    .Single()
+                    .Element("X")
+                    ?.Value,
+                Is.EqualTo("5")
+            );
+        }
+
+        [Test]
         public void ResetFieldToInherited_BuildingCategory_RestoresProductionAndUndoesTogether()
         {
             WriteFixtureFile(

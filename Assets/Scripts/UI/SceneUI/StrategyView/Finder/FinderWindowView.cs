@@ -240,7 +240,7 @@ public sealed class FinderWindowView : MonoBehaviour
     {
         VerifyReferences();
         HideAuthoredTemplates();
-        CaptureDefaultTextures();
+        EnsureDefaultTextures();
         BindControls();
     }
 
@@ -292,13 +292,7 @@ public sealed class FinderWindowView : MonoBehaviour
             throw new ArgumentNullException(nameof(data));
 
         VerifyReferences();
-        if (
-            defaultUpperButtonTextures.Length != upperButtonImages.Length
-            || defaultTwoButtonTextures.Length != twoButtonImages.Length
-            || defaultFourButtonTextures.Length != fourButtonImages.Length
-            || defaultTabTextures.Length != tabImageSlots.Length
-        )
-            CaptureDefaultTextures();
+        EnsureDefaultTextures();
         lastData = data;
         UILayout.SetSourcePosition(transform as RectTransform, data.Frame.X, data.Frame.Y);
         RenderFrame(data.Frame);
@@ -1100,10 +1094,18 @@ public sealed class FinderWindowView : MonoBehaviour
     }
 
     /// <summary>
-    /// Captures authored textures used when optional theme assets are unavailable.
+    /// Captures the authored textures before the first render, which can precede Awake
+    /// when the editor measures a hidden window.
     /// </summary>
-    private void CaptureDefaultTextures()
+    private void EnsureDefaultTextures()
     {
+        if (
+            defaultUpperButtonTextures.Length == upperButtonImages.Length
+            && defaultTwoButtonTextures.Length == twoButtonImages.Length
+            && defaultFourButtonTextures.Length == fourButtonImages.Length
+            && defaultTabTextures.Length == tabImageSlots.Length
+        )
+            return;
         defaultBackgroundTexture = backgroundImage.texture;
         defaultOverlayFrameTexture = overlayFrameImage.texture;
         defaultButtonStripTexture = buttonStripImage.texture;

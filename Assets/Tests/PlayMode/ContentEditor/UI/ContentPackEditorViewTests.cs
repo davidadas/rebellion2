@@ -16,6 +16,7 @@ namespace Rebellion.Tests.ContentEditor.UI
     [Category("RequiresMedia")]
     public sealed class ContentPackEditorViewTests : ContentEditorViewTestBase
     {
+        private const string _encyclopediaFinder = "Finder window (encyclopedia)";
         private const string _officerFinder = "Finder window (officers)";
         private const string _hullModel =
             "Pack/Factions/Alliance/Units/CapitalShips/CSAL001/Models/tactical-model";
@@ -405,7 +406,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             var pages = navigation.Find("interfaces").Children;
             Assert.That(
                 pages.Select(page => page.Caption),
-                Does.Contain("Finder window (encyclopedia)")
+                Does.Contain(_encyclopediaFinder)
                     .And.Contain("Galactic information display")
                     .And.Contain("Construction window")
             );
@@ -507,13 +508,20 @@ namespace Rebellion.Tests.ContentEditor.UI
                 yield return null;
                 Assert.That(search.isFocused, Is.True);
 
-                search.text = _officerFinder;
-                for (int frame = 0; frame < 4; frame++)
-                    yield return null;
+                foreach (string caption in new[] { _officerFinder, _encyclopediaFinder })
+                {
+                    search.text = caption;
+                    for (int frame = 0; frame < 4; frame++)
+                        yield return null;
 
-                Assert.That(GetThumbnail(_officerFinder), Is.Not.Null);
-                Assert.That(events.currentSelectedGameObject, Is.SameAs(search.gameObject));
-                Assert.That(search.isFocused, Is.True);
+                    Assert.That(GetThumbnail(caption), Is.Not.Null, caption);
+                    Assert.That(
+                        events.currentSelectedGameObject,
+                        Is.SameAs(search.gameObject),
+                        caption
+                    );
+                    Assert.That(search.isFocused, Is.True, caption);
+                }
             }
             finally
             {
@@ -521,6 +529,467 @@ namespace Rebellion.Tests.ContentEditor.UI
                 if (testEvents != null)
                     Object.Destroy(testEvents);
             }
+        }
+
+        [UnityTest]
+        public IEnumerator HandleKeyboardShortcut_DraggedFinderCommand_AcceptsRepeatedNudges()
+        {
+            OpenFinder("fleets");
+            yield return null;
+            GameObject testEvents =
+                EventSystem.current == null
+                    ? new GameObject("Finder events", typeof(EventSystem))
+                    : null;
+            EventSystem events = EventSystem.current;
+            GameObject previousSelection = events.currentSelectedGameObject;
+            try
+            {
+                var preview = view.GetComponentInChildren<ContentEditorArtworkWindowPreview>();
+                RectTransform ship = preview
+                    .GetComponentsInChildren<RawImage>()
+                    .Single(image => image.name == "FourButtonLayoutShipButtonImage")
+                    .rectTransform;
+                int original = UILayout.GetSourceRect(ship).x;
+                Vector2 start = RectTransformUtility.WorldToScreenPoint(
+                    null,
+                    ship.TransformPoint(ship.rect.center)
+                );
+                PointerEventData drag = new(events) { pressPosition = start, position = start };
+                preview.OnBeginDrag(drag);
+                drag.position += Vector2.left * 12;
+                preview.OnDrag(drag);
+                preview.OnEndDrag(drag);
+                yield return null;
+                int moved = UILayout.GetSourceRect(ship).x;
+                Assert.That(moved, Is.LessThan(original));
+                for (int step = 1; step <= 2; step++)
+                {
+                    Assert.That(events.currentSelectedGameObject, Is.SameAs(ship.gameObject));
+                    Assert.That(
+                        view.HandleKeyboardShortcut(
+                            new Event { type = EventType.KeyDown, keyCode = KeyCode.LeftArrow }
+                        ),
+                        Is.True
+                    );
+                    yield return null;
+                    Assert.That(UILayout.GetSourceRect(ship).x, Is.EqualTo(moved - step));
+                    Assert.That(
+                        FinderRow(nameof(SourceRectLayout.X)).Field.Value,
+                        Is.EqualTo((moved - step).ToString())
+                    );
+                }
+            }
+            finally
+            {
+                events.SetSelectedGameObject(previousSelection);
+                if (testEvents != null)
+                    Object.Destroy(testEvents);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator HandleKeyboardShortcut_ZoomWhileEditingFinder_KeepsCoordinateAndFocus()
+        {
+            OpenFinder();
+            yield return null;
+            GameObject testEvents =
+                EventSystem.current == null
+                    ? new GameObject("Inspector events", typeof(EventSystem))
+                    : null;
+            EventSystem events = EventSystem.current;
+            GameObject previousSelection = events.currentSelectedGameObject;
+            try
+            {
+                TMP_InputField input = FinderRow(nameof(SourceRectLayout.X))
+                    .GetComponentInChildren<TMP_InputField>();
+                events.SetSelectedGameObject(input.gameObject);
+                input.ActivateInputField();
+                yield return null;
+                Assert.That(input.isFocused, Is.True);
+                input.text = "7";
+                Assert.That(
+                    view.HandleKeyboardShortcut(
+                        new Event
+                        {
+                            type = EventType.KeyDown,
+                            control = true,
+                            keyCode = KeyCode.Equals,
+                        }
+                    ),
+                    Is.True
+                );
+                yield return null;
+                yield return null;
+
+                Assert.That(input.text, Is.EqualTo("7"));
+                Assert.That(input.isFocused, Is.True);
+                Assert.That(view.CommitFields(), Is.True);
+                Assert.That(FinderRow(nameof(SourceRectLayout.X)).Field.Value, Is.EqualTo("7"));
+            }
+            finally
+            {
+                events.SetSelectedGameObject(previousSelection);
+                if (testEvents != null)
+                    Object.Destroy(testEvents);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator CommitFields_InvalidFinderWidth_KeepsErrorUntilReverted()
+        {
+            OpenFinder();
+            yield return null;
+            ContentEditorFieldView row = FinderRow(nameof(SourceRectLayout.Width));
+            TMP_InputField input = row.GetComponentInChildren<TMP_InputField>();
+            string original = input.text;
+            input.text = "0";
+            input.onEndEdit.Invoke(input.text);
+            Assert.That(row.HasRejectedDraft, Is.True);
+            RectTransform root = (RectTransform)view.transform;
+            Vector2 size = root.sizeDelta;
+            root.sizeDelta = new Vector2(900, size.y);
+            yield return null;
+            yield return null;
+
+            Assert.That(row.gameObject.activeInHierarchy, Is.True);
+            Assert.That(input.text, Is.EqualTo("0"));
+            Assert.That(row.HasError, Is.True);
+            Assert.That(view.CommitFields(), Is.False);
+            root.sizeDelta = size;
+            yield return null;
+            yield return null;
+            ContentEditorArtworkWindowPreview preview =
+                view.GetComponentInChildren<ContentEditorArtworkWindowPreview>();
+            RectTransform tab = preview
+                .GetComponentsInChildren<RawImage>()
+                .Single(image => image.name == "TabSlot2ButtonImage")
+                .rectTransform;
+            RectInt before = UILayout.GetSourceRect(tab);
+            Vector2 start = RectTransformUtility.WorldToScreenPoint(
+                null,
+                tab.TransformPoint(tab.rect.center)
+            );
+            void DragTab()
+            {
+                PointerEventData drag = new(null) { pressPosition = start, position = start };
+                preview.OnBeginDrag(drag);
+                drag.position += new Vector2(12, -6);
+                preview.OnDrag(drag);
+                preview.OnEndDrag(drag);
+            }
+
+            DragTab();
+            yield return null;
+
+            Assert.That(UILayout.GetSourceRect(tab), Is.EqualTo(before));
+            Assert.That(project.CanUndo, Is.False);
+            Assert.That(row.HasRejectedDraft, Is.True);
+            row.RevertDraft();
+            Assert.That(input.text, Is.EqualTo(original));
+            Assert.That(row.HasError, Is.False);
+            Assert.That(view.CommitFields(), Is.True);
+            DragTab();
+            Assert.That(UILayout.GetSourceRect(tab), Is.Not.EqualTo(before));
+            Assert.That(project.CanUndo, Is.True);
+        }
+
+        [UnityTest]
+        public IEnumerator RenderProject_FinderTabs_OffersDrawOrderOnlyForStableControls()
+        {
+            OpenFinder();
+            yield return null;
+            Assert.That(
+                FinderRow(nameof(InterfaceLayer.Order)).Field.Caption,
+                Is.EqualTo("Draw order")
+            );
+
+            foreach (
+                string tab in new[]
+                {
+                    "Alliance tab",
+                    "Empire tab",
+                    "All systems button",
+                    "Neutral systems button",
+                    "Unexplored systems button",
+                }
+            )
+            {
+                SelectFinderElement(tab);
+                string[] members = view.GetComponentsInChildren<ContentEditorFieldView>()
+                    .Select(row => row.Field.MemberName)
+                    .ToArray();
+                Assert.That(members, Does.Contain(nameof(SourceRectLayout.X)), tab);
+                Assert.That(members, Does.Not.Contain(nameof(InterfaceLayer.Order)), tab);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator RenderProject_FinderTabsSharingDefaults_SeparatesAnExplicitSlotOverride()
+        {
+            OpenFinder();
+            yield return null;
+            RawImage Tab(int index) =>
+                view.GetComponentInChildren<FinderWindowView>()
+                    .GetComponentsInChildren<RawImage>()
+                    .Single(image => image.name == $"TabSlot{index}ButtonImage");
+            int X(int index) => UILayout.GetSourceRect(Tab(index).rectTransform).x;
+
+            int first = X(1);
+            string id = Tab(2).GetComponent<InterfaceLayerBinding>().ID;
+            var home = FinderRow(nameof(InterfaceLayer.X)).Field.Document;
+            SelectFinderElement("Empire tab");
+            var rival = FinderRow(nameof(WindowButtonImageTheme.UpImagePath)).Field.Document;
+            string original = home.Text;
+            foreach (var document in new[] { home, rival })
+            {
+                XElement xml = XElement.Parse(document.Text);
+                xml.Descendants("Finder").Single().Element("SystemsButton").Remove();
+                project.SetDocumentText(document, xml.ToString());
+            }
+            workspace.RenderProject(project, assets);
+            SelectFinderPage("systems");
+            var picker = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceElement");
+            Assert.That(
+                picker.options.Count(option => option.text == "Alliance tab"),
+                Is.EqualTo(1)
+            );
+
+            XElement theme = XElement.Parse(original);
+            theme
+                .Descendants("FactionTheme")
+                .Single()
+                .Add(
+                    new XElement(
+                        "InterfaceLayers",
+                        new XElement(
+                            "InterfaceLayer",
+                            new XAttribute("ID", id),
+                            new XElement("X", 143)
+                        )
+                    )
+                );
+            project.SetDocumentText(home, theme.ToString());
+            workspace.RenderProject(project, assets);
+            SelectFinderPage("systems");
+            SelectFinderElement("Alliance tab");
+            EditFinderNumber(nameof(SourceRectLayout.X), "6");
+
+            Assert.That(X(1), Is.EqualTo(first + 6));
+            Assert.That(X(2), Is.EqualTo(143));
+        }
+
+        [UnityTest]
+        public IEnumerator RenderProject_FinderCommands_OnlyStableButtonsOfferDrawOrder()
+        {
+            OpenFinder("fleets");
+            yield return null;
+            foreach (
+                string command in new[]
+                {
+                    "Close button",
+                    "Target button",
+                    "Ship button",
+                    "Fleet button",
+                }
+            )
+            {
+                SelectFinderElement(command);
+                string[] members = view.GetComponentsInChildren<ContentEditorFieldView>()
+                    .Select(row => row.Field.MemberName)
+                    .ToArray();
+                Assert.That(members, Does.Contain(nameof(SourceRectLayout.X)), command);
+                Assert.That(
+                    members.Contains(nameof(InterfaceLayer.Order)),
+                    Is.EqualTo(command is "Close button" or "Target button"),
+                    command
+                );
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator RenderProject_FinderCommands_ExcludesInactiveButtonSlots()
+        {
+            OpenFinder();
+            yield return null;
+            var picker = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceElement");
+            Assert.That(
+                picker.options.Select(option => option.text),
+                Has.None.Contains("layout ship button image")
+            );
+        }
+
+        [UnityTest]
+        public IEnumerator RenderProject_FinderCommands_EditsTheLayerWhenItOverridesTheButton()
+        {
+            OpenFinder("fleets");
+            yield return null;
+            RawImage Ship() =>
+                view.GetComponentInChildren<FinderWindowView>()
+                    .GetComponentsInChildren<RawImage>()
+                    .Single(image =>
+                        image.name.EndsWith(
+                            "LayoutShipButtonImage",
+                            System.StringComparison.Ordinal
+                        )
+                    );
+            string id = Ship().GetComponent<InterfaceLayerBinding>().ID;
+            var document = FinderRow(nameof(InterfaceLayer.X)).Field.Document;
+            XElement xml = XElement.Parse(document.Text);
+            xml.Descendants("FactionTheme")
+                .Single()
+                .Add(
+                    new XElement(
+                        "InterfaceLayers",
+                        new XElement(
+                            "InterfaceLayer",
+                            new XAttribute("ID", id),
+                            new XElement("X", 370),
+                            new XElement("Order", 44)
+                        )
+                    )
+                );
+            project.SetDocumentText(document, xml.ToString());
+            workspace.RenderProject(project, assets);
+            SelectFinderPage("fleets");
+            SelectFinderElement("Ship button");
+            Assert.That(UILayout.GetSourceRect(Ship().rectTransform).x, Is.EqualTo(370));
+
+            EditFinderNumber(nameof(InterfaceLayer.X), "350");
+            Assert.That(UILayout.GetSourceRect(Ship().rectTransform).x, Is.EqualTo(350));
+            var layer = XElement.Parse(document.Text).Descendants("InterfaceLayer").Single();
+            Assert.That((int)layer.Element("X"), Is.EqualTo(350));
+            Assert.That((int)layer.Element("Order"), Is.EqualTo(44));
+        }
+
+        [UnityTest]
+        public IEnumerator RenderProject_FinderCommandsAfterReload_UsesThePrefabForMissingArtwork()
+        {
+            var preview = view.GetComponentsInChildren<ContentEditorArtworkWindowPreview>(true)
+                .Single(surface => surface.name == "ArtworkWindowPreview");
+            foreach (var slot in preview.GetComponentsInChildren<RawImagePressVisual>(true))
+                if (slot.name is "FourButtonLayoutShipButtonImage" or "LowerLayoutTopicButtonImage")
+                    slot.SetTextures(Texture2D.whiteTexture, null);
+            using (var previous = new ContentAssets(TestContent.Pack.FileResolver))
+            {
+                OpenFinder("fleets", previous);
+                var document = FinderRow(nameof(InterfaceLayer.X)).Field.Document;
+                SelectFinderPage("encyclopedia");
+                XElement xml = XElement.Parse(document.Text);
+                xml.Descendants("Finder").Single().Element("ShipButton").Remove();
+                xml.Descendants("Encyclopedia").Single().Element("TopicButton").Remove();
+                project.SetDocumentText(document, xml.ToString());
+                workspace.RenderProject(project, assets);
+            }
+            yield return null;
+
+            foreach (
+                var (page, button) in new[]
+                {
+                    ("fleets", "LayoutShipButtonImage"),
+                    ("encyclopedia", "LayoutTopicButtonImage"),
+                }
+            )
+            {
+                SelectFinderPage(page);
+                RawImage image = view.GetComponentInChildren<ContentEditorArtworkWindowPreview>()
+                    .GetComponentsInChildren<RawImage>()
+                    .Single(item => item.name.EndsWith(button, System.StringComparison.Ordinal));
+                Assert.That(image.texture, Is.SameAs(Texture2D.whiteTexture), page);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator RenderProject_FinderLayerOnlyEdit_ResetsPlacementAndOrderTogether()
+        {
+            OpenFinder();
+            yield return null;
+            Button reset = view.GetComponentsInChildren<Button>(true)
+                .Single(button => button.name == "ResetSection");
+            ContentPackEditorDocument theme = FinderRow(nameof(InterfaceLayer.X)).Field.Document;
+            string original = theme.Text;
+            Assert.That(reset.gameObject.activeSelf, Is.False);
+
+            EditFinderNumber(nameof(InterfaceLayer.X), "7");
+            Assert.That(reset.gameObject.activeInHierarchy, Is.True);
+            EditFinderNumber(nameof(InterfaceLayer.Order), "-5");
+            string edited = theme.Text;
+            Assert.That(edited, Does.Contain("<X>7</X>").And.Contain("<Order>-5</Order>"));
+
+            reset.onClick.Invoke();
+            Assert.That(theme.Text, Is.EqualTo(original));
+            Assert.That(reset.gameObject.activeSelf, Is.False);
+            Assert.That(project.Undo(), Is.True);
+            Assert.That(theme.Text, Is.EqualTo(edited));
+            Assert.That(project.Redo(), Is.True);
+            Assert.That(theme.Text, Is.EqualTo(original));
+        }
+
+        [UnityTest]
+        public IEnumerator RenderProject_FinderSharedOverrides_ResetsOnlyTheSelectedControl()
+        {
+            OpenFinder("encyclopedia");
+            yield return null;
+            Button reset = view.GetComponentsInChildren<Button>(true)
+                .Single(button => button.name == "ResetSection");
+            SelectFinderElement("Previous button (shared)");
+            ContentPackEditorDocument manifest = FinderRow(
+                nameof(SourcePointLayout.X)
+            ).Field.Document;
+            EditFinderNumber(nameof(SourcePointLayout.X), "7");
+            Assert.That(reset.gameObject.activeInHierarchy, Is.True);
+            string previousOnly = manifest.Text;
+
+            SelectFinderElement("Article background (shared)");
+            Assert.That(reset.gameObject.activeSelf, Is.False);
+            project.SetField(
+                FinderRow(nameof(WindowBackgroundArtwork.ImagePath)).Field,
+                "Pack/Factions/Alliance/Strategy/Messages/Images/advice"
+            );
+            EditFinderNumber(nameof(SourcePointLayout.Width), "350");
+            Assert.That(reset.gameObject.activeInHierarchy, Is.True);
+            Assert.That(manifest.Text, Is.Not.EqualTo(previousOnly));
+
+            reset.onClick.Invoke();
+
+            Assert.That(
+                XNode.DeepEquals(XElement.Parse(manifest.Text), XElement.Parse(previousOnly)),
+                Is.True
+            );
+        }
+
+        [UnityTest]
+        public IEnumerator RenderProject_ChangingFinderElement_UpdatesResetForSelectedOverride()
+        {
+            OpenFinder();
+            yield return null;
+            Button reset = view.GetComponentsInChildren<Button>(true)
+                .Single(button => button.name == "ResetSection");
+            SelectFinderElement("Empire tab");
+            ContentPackEditorField up = FinderRow(nameof(WindowButtonImageTheme.UpImagePath)).Field;
+            string original = up.Document.Text;
+            project.SetField(
+                up,
+                FinderRow(nameof(WindowButtonImageTheme.DownImagePath)).Field.Value
+            );
+            EditFinderNumber(nameof(SourceRectLayout.X), "7");
+            EditFinderNumber(nameof(SourceRectLayout.Width), "21");
+            Assert.That(up.Document.Text, Does.Contain("<Width>21</Width>"));
+            SelectFinderElement("Background");
+            Assert.That(reset.gameObject.activeInHierarchy, Is.False);
+
+            SelectFinderElement("Empire tab");
+            Assert.That(reset.gameObject.activeInHierarchy, Is.True);
+            SelectFinderElement("Background");
+            Assert.That(reset.gameObject.activeInHierarchy, Is.False);
+            SelectFinderElement("Empire tab");
+            reset.onClick.Invoke();
+            Assert.That(
+                project.Documents.Single(document => document.Address == up.Document.Address).Text,
+                Is.EqualTo(original)
+            );
+            Assert.That(reset.gameObject.activeInHierarchy, Is.False);
         }
 
         [UnityTest]
@@ -775,6 +1244,76 @@ namespace Rebellion.Tests.ContentEditor.UI
             card.OnDrag(pointer);
             card.OnEndDrag(pointer);
         }
+
+        /// <summary>
+        /// Opens a Finder with inherited artwork and no local layout.
+        /// </summary>
+        /// <param name="subject">The subject of the Finder page.</param>
+        /// <param name="source">Optional artwork source for project reload tests.</param>
+        private void OpenFinder(string subject = "systems", ContentAssets source = null)
+        {
+            project = ContentPackEditorStorage.CreateInFolder(
+                TestContent.Pack.ContentRootPath,
+                TestContent.Pack.Definition.ID,
+                Path.Combine(folder, "finder"),
+                "finder-test",
+                "Finder test",
+                "1.0.0",
+                asMod: true
+            );
+            workspace.RenderProject(project, source ?? assets);
+            SelectFinderPage(subject);
+        }
+
+        /// <summary>
+        /// Selects the requested Finder page in the current project.
+        /// </summary>
+        /// <param name="subject">The subject displayed in the navigation tree.</param>
+        private void SelectFinderPage(string subject)
+        {
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(
+                navigation
+                    .Find("interfaces")
+                    .Children.Single(node => node.Caption == $"Finder window ({subject})")
+            );
+        }
+
+        /// <summary>
+        /// Chooses a control using the visible element selector.
+        /// </summary>
+        /// <param name="caption">The control's displayed name.</param>
+        private void SelectFinderElement(string caption)
+        {
+            TMP_Dropdown picker = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceElement");
+            int index = picker.options.FindIndex(option => option.text == caption);
+            Assert.That(index, Is.GreaterThanOrEqualTo(0), caption);
+            picker.value = index;
+        }
+
+        /// <summary>
+        /// Commits a value through the selected Finder element's numeric control.
+        /// </summary>
+        /// <param name="member">The property to edit.</param>
+        /// <param name="value">The entered number.</param>
+        private void EditFinderNumber(string member, string value)
+        {
+            TMP_InputField input = FinderRow(member).GetComponentInChildren<TMP_InputField>();
+            input.text = value;
+            input.onEndEdit.Invoke(value);
+            Assert.That(FinderRow(member).Field.Value, Is.EqualTo(value));
+        }
+
+        /// <summary>
+        /// Finds a visible property of the selected Finder element.
+        /// </summary>
+        /// <param name="member">The property name.</param>
+        /// <returns>The inspector row for the property.</returns>
+        private ContentEditorFieldView FinderRow(string member) =>
+            view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Single(row => row.Field?.MemberName == member);
 
         /// <summary>
         /// Opens a ship with the workspace's model camera attached.

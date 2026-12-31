@@ -155,17 +155,47 @@ internal sealed class ContentEditorArtworkPreviewContent
     }
 
     /// <summary>
-    /// Resolves a rendered Finder tab to the faction theme supplying its artwork and layout.
+    /// Resolves a button by its owner, preferring the displayed state when both images exist.
+    /// </summary>
+    /// <param name="fields">The artwork available on the current surface.</param>
+    /// <param name="window">The strategy window member.</param>
+    /// <param name="button">The button member within that window.</param>
+    /// <param name="state">The image member in use.</param>
+    /// <param name="faction">The owning faction for tabs drawn from another theme.</param>
+    /// <returns>The matching field, or null for a button with only prefab artwork.</returns>
+    internal static ContentPackEditorField GetButtonField(
+        IReadOnlyList<ContentPackEditorField> fields,
+        string window,
+        string button,
+        string state,
+        string faction = null
+    )
+    {
+        return fields
+            .Where(field =>
+                field.IsMedia
+                && field.Container?.Name == button
+                && field.Container.Parent?.Name == window
+                && (
+                    faction == null
+                    || field.Record.Element.Element(nameof(FactionTheme.FactionInstanceID))?.Value
+                        == faction
+                )
+            )
+            .OrderByDescending(field => !string.IsNullOrWhiteSpace(field.Value))
+            .ThenByDescending(field => field.MemberName == state)
+            .ThenByDescending(field =>
+                field.MemberName != nameof(WindowButtonImageTheme.DisabledImagePath)
+            )
+            .FirstOrDefault();
+    }
+
+    /// <summary>
+    /// Identifies the button that supplies a tab's layout, including tabs drawn with prefab artwork.
     /// </summary>
     /// <param name="tab">The tab represented by the rendered slot.</param>
-    /// <param name="active">Whether the slot displays its pressed image.</param>
-    /// <param name="fields">The Finder artwork fields available on this surface.</param>
-    /// <returns>The field supplying the tab, or null when no artwork is configured.</returns>
-    internal ContentPackEditorField GetFinderTabField(
-        FinderWindowTab tab,
-        bool active,
-        IReadOnlyList<ContentPackEditorField> fields
-    )
+    /// <returns>The button member and the faction whose theme supplies it.</returns>
+    internal (string Button, string Faction) GetFinderTabSource(FinderWindowTab tab)
     {
         string button = tab.Kind switch
         {
@@ -174,9 +204,6 @@ internal sealed class ContentEditorArtworkPreviewContent
             FinderWindowTabKind.Unexplored => nameof(FinderWindowTheme.UnexploredSystemsButton),
             _ => nameof(FinderWindowTheme.AllSystemsButton),
         };
-        string state = active
-            ? nameof(WindowButtonImageTheme.DownImagePath)
-            : nameof(WindowButtonImageTheme.UpImagePath);
         string faction = tab.FactionInstanceId ?? factionInstanceID;
         if (
             faction != factionInstanceID
@@ -190,16 +217,7 @@ internal sealed class ContentEditorArtworkPreviewContent
             )
         )
             faction = factionInstanceID;
-        return fields
-            .Where(field =>
-                field.IsMedia
-                && field.Container?.Name == button
-                && field.Container.Parent?.Name == nameof(StrategyWindowsTheme.Finder)
-                && field.Record.Element.Element(nameof(FactionTheme.FactionInstanceID))?.Value
-                    == faction
-            )
-            .OrderByDescending(field => field.MemberName == state)
-            .FirstOrDefault();
+        return (button, faction);
     }
 
     /// <summary>

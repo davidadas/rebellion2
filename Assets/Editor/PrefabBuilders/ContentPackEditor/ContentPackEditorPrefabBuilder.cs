@@ -546,6 +546,20 @@ public static class ContentPackEditorPrefabBuilder
         ContentEditorArtworkWindowPreview artworkWindowPreview =
             artworkWindowSurface.gameObject.AddComponent<ContentEditorArtworkWindowPreview>();
         StrategyViewPrefabBuilder.CreateArtworkWindowPreviews(artworkWindowSurface.transform);
+        Assign(
+            artworkWindowPreview,
+            "finderThumbnailPrefab",
+            PrefabUtility.GetCorrespondingObjectFromSource(
+                artworkWindowSurface.GetComponentInChildren<FinderWindowView>(true).transform
+            )
+        );
+        Assign(
+            artworkWindowPreview,
+            "encyclopediaThumbnailPrefab",
+            PrefabUtility.GetCorrespondingObjectFromSource(
+                artworkWindowSurface.GetComponentInChildren<EncyclopediaWindowView>(true).transform
+            )
+        );
         GalaxyMapView galaxyMapPreview = Object.Instantiate(
             artworkWindowSurface.GetComponentInChildren<GalaxyMapView>(true),
             artworkWindowSurface.transform

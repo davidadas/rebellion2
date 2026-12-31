@@ -125,7 +125,7 @@ public sealed class EncyclopediaWindowView : MonoBehaviour
     private void Awake()
     {
         VerifyReferences();
-        CaptureDefaultTextures();
+        EnsureDefaultTextures();
         BindControls();
     }
 
@@ -174,6 +174,7 @@ public sealed class EncyclopediaWindowView : MonoBehaviour
             throw new ArgumentNullException(nameof(data));
 
         VerifyReferences();
+        EnsureDefaultTextures();
         lastData = data;
         UILayout.SetSourcePosition(transform as RectTransform, data.Frame.X, data.Frame.Y);
         RenderOverlay(data.Frame);
@@ -554,10 +555,16 @@ public sealed class EncyclopediaWindowView : MonoBehaviour
     }
 
     /// <summary>
-    /// Captures authored fallback textures before runtime presentation changes.
+    /// Captures the authored textures before the first render, which can precede Awake
+    /// when the editor measures a hidden window.
     /// </summary>
-    private void CaptureDefaultTextures()
+    private void EnsureDefaultTextures()
     {
+        if (
+            defaultUpperButtonTextures.Length == upperButtonImages.Length
+            && defaultLowerButtonTextures.Length == lowerButtonImages.Length
+        )
+            return;
         defaultOverlayFrameTexture = overlayFrameImage.texture;
         defaultButtonStripTexture = buttonStripImage.texture;
         defaultUpperButtonTextures = CaptureDefaultTextures(upperButtonImages);

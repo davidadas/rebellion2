@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using System.Xml.Linq;
 using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 public sealed partial class ContentEditorFormView
@@ -644,6 +645,15 @@ public sealed partial class ContentEditorFormView
         int width = Mathf.FloorToInt(area.width);
         int height = Mathf.FloorToInt(area.height);
         bool columns = HasRoomForInterfaceColumns;
+        if (!columns && reflowingFields)
+        {
+            GameObject focused = EventSystem.current?.currentSelectedGameObject;
+            if (
+                RejectedField != null
+                || focused && focused.transform.IsChildOf(fieldScroll.ScrollArea.ContentRoot)
+            )
+                interfacePropertiesOnly = true;
+        }
         interfacePaneButton.gameObject.SetActive(!columns);
         if (!columns)
             toolbar.Add(((RectTransform)interfacePaneButton.transform, 150));
@@ -700,7 +710,7 @@ public sealed partial class ContentEditorFormView
             canvasWidth - 16,
             30
         );
-        RenderInterfaceProperties();
+        RenderInterfaceProperties(selectedElement);
         interfaceCanvas.gameObject.SetActive(showPreview);
         interfaceElementSelector.LoadSelectedImage();
         if (!columns && !interfacePropertiesOnly)
@@ -958,6 +968,13 @@ public sealed partial class ContentEditorFormView
             return "Background";
         if (IsFinderFactionTab(fields[0]))
             return GetInterfaceScopeName(fields[0].Record) + " tab";
+        if (
+            fields[0].ContainerType == typeof(WindowButtonImageTheme)
+            && element?.Parent?.Name.LocalName
+                is nameof(StrategyWindowsTheme.Finder)
+                    or nameof(StrategyWindowsTheme.Encyclopedia)
+        )
+            return ContentPackEditorField.FormatName(element.Name.LocalName);
         if (
             element?.Name == nameof(MessageWindowIconTheme)
             && element.Element(nameof(MessageWindowIconTheme.MessageType))?.Value is string type
@@ -1517,10 +1534,20 @@ public sealed partial class ContentEditorFormView
     /// <summary>
     /// Shows the selected control's image states beside its preview.
     /// </summary>
-    private void RenderInterfaceProperties()
+    /// <param name="retainedKey">The element displayed before a workspace layout change.</param>
+    private void RenderInterfaceProperties(string retainedKey = null)
     {
-        foreach (ContentEditorFieldView field in fieldViews)
-            field.Clear();
+        ContentPackEditorField[] fields = interfaceElements.ElementAtOrDefault(
+            interfaceElementIndex
+        );
+        bool keepRows =
+            reflowingFields
+            && fields != null
+            && retainedKey != null
+            && GetInterfaceElementKey(fields) == retainedKey;
+        if (!keepRows)
+            foreach (ContentEditorFieldView field in fieldViews)
+                field.Clear();
         useSolidSectorColor?.gameObject.SetActive(false);
         foreach (ContentEditorColorPickerView picker in colorPickers)
             picker.gameObject.SetActive(false);
@@ -1534,13 +1561,19 @@ public sealed partial class ContentEditorFormView
             labelIndex = 0,
             fieldIndex = 0,
             imageIndex = 0;
-        ContentPackEditorField[] fields = interfaceElements.ElementAtOrDefault(
-            interfaceElementIndex
-        );
+        void Finish(int height)
+        {
+            if (keepRows)
+                for (int index = fieldIndex; index < fieldViews.Count; index++)
+                    fieldViews[index].Clear();
+            fieldScroll.SetContentHeight(height, !reflowingFields);
+            PresentationChanged?.Invoke();
+        }
+
         if (fields == null)
         {
             y += PlaceLabel(EmptyInterfaceHint, labelIndex, 4, y, width - 8, false);
-            fieldScroll.SetContentHeight(y);
+            Finish(y);
             return;
         }
         ContentPackEditorField element = fields[0];
@@ -1558,10 +1591,7 @@ public sealed partial class ContentEditorFormView
                 (field, value) => SubmitField(field, new[] { value }),
                 HandleFieldChanged
             );
-            fieldScroll.SetContentHeight(
-                y + picker.SetLayout(4, y, width - 8) + 12,
-                !reflowingFields
-            );
+            Finish(y + picker.SetLayout(4, y, width - 8) + 12);
             return;
         }
         bool planetaryPosition = ContentEditorContentSections.IsPlanetaryResultPositionField(
@@ -1588,6 +1618,11 @@ public sealed partial class ContentEditorFormView
                 .ToArray();
         bool region = regionFields != null;
         bool statusWindow = selectedPage.InterfaceCategory == "Status window";
+        ContentEditorArtworkEditTarget selectedTarget = artworkWindowPreview
+            .GetComponentsInChildren<ContentEditorArtworkEditTarget>()
+            .Concat(artworkSectorPreview.GetComponentsInChildren<ContentEditorArtworkEditTarget>())
+            .FirstOrDefault(target => RepresentsInterfaceElement(target, fields));
+        var selectedTab = artworkWindowPreview.GetFinderTab(selectedTarget);
         if (statusWindow)
         {
             if (region)
@@ -1607,11 +1642,22 @@ public sealed partial class ContentEditorFormView
             );
             y += PlaceLabel(
                 shared ? "Changes apply to all factions."
+                    : selectedTarget is { IsLayerPlacement: true }
+                    && selectedTarget.TryGetComponent(out InterfaceLayerBinding slot)
+                    && IsReusedFinderSlot(slot)
+                        ? "This layout applies to every control using this slot for "
+                            + GetInterfaceScopeName(GetInterfaceTheme())
+                            + "."
                     : fields.Any(field => GetButtonArtworkAddress(field) != null)
                         ? "Position applies to "
                             + GetInterfaceScopeName(GetInterfaceTheme())
                             + ". Artwork applies to all factions."
+                    : selectedTab is { Shared: true }
+                        ? "Changes apply to the "
+                            + GetInterfaceScopeName(fields[0].Record)
+                            + " tab and any tabs using its settings."
                     : IsFinderFactionTab(fields[0])
+                    || selectedTab is { Button: nameof(FinderWindowTheme.SystemsButton) }
                         ? "Edits the "
                             + GetInterfaceScopeName(fields[0].Record)
                             + " tab wherever it appears."
@@ -1623,10 +1669,6 @@ public sealed partial class ContentEditorFormView
                 false
             );
         }
-        ContentEditorArtworkEditTarget selectedTarget = artworkWindowPreview
-            .GetComponentsInChildren<ContentEditorArtworkEditTarget>()
-            .Concat(artworkSectorPreview.GetComponentsInChildren<ContentEditorArtworkEditTarget>())
-            .FirstOrDefault(target => RepresentsInterfaceElement(target, fields));
         InterfaceLayerBinding layerTarget =
             (
                 statusWindow && selectedRegion.Member == nameof(StatusWindowLayout.ImageArea)
@@ -1731,7 +1773,7 @@ public sealed partial class ContentEditorFormView
             && !fields.Any(field => field.IsMedia)
         )
         {
-            fieldScroll.SetContentHeight(y + 8, !reflowingFields);
+            Finish(y + 8);
             return;
         }
         if (region && !statusWindow)
@@ -1749,7 +1791,7 @@ public sealed partial class ContentEditorFormView
             );
             y += picker.SetLayout(4, y, width - 8) + 12;
             PlaceSectorBackgroundColorAction(element, y, width);
-            fieldScroll.SetContentHeight(y + 48, !reflowingFields);
+            Finish(y + 48);
             return;
         }
         IReadOnlyList<ContentPackEditorField> rendered = artworkSectorPreview
@@ -1838,7 +1880,7 @@ public sealed partial class ContentEditorFormView
             }
             y += Mathf.Max(72, fieldHeight) + 12;
         }
-        fieldScroll.SetContentHeight(y + 8, !reflowingFields);
+        Finish(y + 8);
     }
 
     /// <summary>
