@@ -36,7 +36,7 @@ public static class MissionIconKeys
         {
             DiplomacyMission.MissionTypeID => Diplomacy,
             RescueMission.MissionTypeID => Rescue,
-            SabotageMission.MissionTypeID => Sabotage,
+            MissionTypeIDs.Sabotage or MissionTypeIDs.DeathStarSabotage => Sabotage,
             EspionageMission.MissionTypeID => Espionage,
             ReconnaissanceMission.MissionTypeID => Reconnaissance,
             RecruitmentMission.MissionTypeID => Recruitment,

@@ -4496,6 +4496,35 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
+        public void ProcessTick_PlanetDestroyerLeavesBeforeArrival_ReportsTargetUnavailable()
+        {
+            var (game, _, planet, participant, _, missions) = BuildOfficerTargetMissionScene(
+                friendlyTarget: false,
+                capturedTarget: false
+            );
+            CapitalShip ship = MissionSceneBuilder.AddPlanetDestroyer(game, planet, "rebels");
+            Assert.IsTrue(
+                missions.InitiateMission(
+                    CreateContext(
+                        MissionTypeIDs.DeathStarSabotage,
+                        participant,
+                        planet,
+                        selectedTarget: ship
+                    )
+                )
+            );
+            ship.GetParentOfType<Fleet>().Movement = TestMovement.Create(transitTicks: 10);
+            participant.Movement = null;
+
+            List<GameResult> results = missions.ProcessMissionTick(game);
+
+            Assert.AreEqual(
+                MissionCompletionReason.TargetUnavailable,
+                results.OfType<MissionCompletedResult>().Single().CompletionReason
+            );
+        }
+
+        [Test]
         public void ProcessTick_SabotageTargetBeginsConstructionBeforeArrival_FailsAndTearsDown()
         {
             (

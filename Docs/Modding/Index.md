@@ -340,6 +340,11 @@ Open a faction's **Messages** tab to find and edit its starting messages.
 In **Galaxy > Map markers**, choose a theme to edit the galaxy stars, unexplored marker, and
 faction headquarters badge. Find mission and research artwork under **Missions**.
 
+For ships with `CanDestroyPlanets` enabled, edit the success chances under
+**Missions > Death Star Sabotage > Rules**. Use `DeathStarSabotage` in faction restrictions,
+special forces permissions and mission triggers. Both sabotage missions use the timing and
+icon configured under **Sabotage**.
+
 ### Fixed capital support
 
 In each faction's `faction.xml`, `Settings/FixedCapitalSupportShift` sets how many points that

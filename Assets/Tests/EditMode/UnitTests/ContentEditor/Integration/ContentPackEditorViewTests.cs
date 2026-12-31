@@ -458,7 +458,7 @@ namespace Rebellion.Tests.ContentEditor.Integration
         [Test]
         public void RenderSelection_DisabledReferenceMission_DisablesItsFactionChoice()
         {
-            const string missionID = "DeathStarSabotage";
+            const string missionID = "ReliefMission";
             ContentPackEditorCatalog catalog = project
                 .GetCatalogs()
                 .Single(item => item.Name == "Encyclopedia entries" && item.Faction == "Alliance");
@@ -467,7 +467,7 @@ namespace Rebellion.Tests.ContentEditor.Integration
                 new XElement(
                     "EncyclopediaEntry",
                     new XElement("TypeID", missionID),
-                    new XElement("DisplayName", "Death Star sabotage"),
+                    new XElement("DisplayName", "Relief mission"),
                     new XElement("Category", "Mission"),
                     new XElement("VisibleFactionInstanceID", "FNALL1")
                 )
@@ -485,7 +485,7 @@ namespace Rebellion.Tests.ContentEditor.Integration
             UICheckboxView checkbox = restrictions
                 .GetComponentsInChildren<UICheckboxView>()
                 .Single(choice =>
-                    choice.GetComponentInChildren<TMP_Text>().text == "Death Star sabotage"
+                    choice.GetComponentInChildren<TMP_Text>().text == "Relief mission"
                 );
             UIComponentTestHelper.InvokeLifecycle(checkbox, "Awake");
             checkbox.GetComponent<Toggle>().isOn = true;

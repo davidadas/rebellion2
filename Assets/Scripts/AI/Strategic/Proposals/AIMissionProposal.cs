@@ -38,6 +38,7 @@ namespace Rebellion.AI.Proposals
 
         // Mission Definition.
         public string MissionTypeID { get; }
+        internal bool IsSabotage => MissionTypeIDs.IsSabotage(MissionTypeID);
         public Planet TargetPlanet { get; }
         public Officer TargetOfficer { get; }
 
@@ -473,7 +474,7 @@ namespace Rebellion.AI.Proposals
             if (RequiresTargetOfficer() && TargetOfficer == null)
                 return false;
 
-            if (MissionTypeID == MissionTypeIDs.Sabotage && SelectedTarget == null)
+            if (IsSabotage && SelectedTarget == null)
                 return false;
 
             return IsTargetOfficerAvailable();

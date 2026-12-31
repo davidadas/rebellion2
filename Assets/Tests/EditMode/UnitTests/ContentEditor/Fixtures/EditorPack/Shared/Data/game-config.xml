@@ -453,6 +453,16 @@
           <Value>30</Value>
         </Entry>
       </Assassination>
+      <DeathStarSabotage>
+        <Entry>
+          <Key>0</Key>
+          <Value>1</Value>
+        </Entry>
+        <Entry>
+          <Key>20</Key>
+          <Value>20</Value>
+        </Entry>
+      </DeathStarSabotage>
       <Diplomacy>
         <Entry>
           <Key>0</Key>

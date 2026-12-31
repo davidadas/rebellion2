@@ -126,6 +126,13 @@ namespace Rebellion.Game.Missions
                 SkillRating.Espionage
             ),
             new MissionOption(
+                SabotageMission.DeathStarMissionTypeID,
+                SabotageMission.DeathStarDisplayName,
+                SkillRating.Combat,
+                MissionTargetKind.Manufacturable,
+                SkillRating.Espionage
+            ),
+            new MissionOption(
                 AbductionMission.MissionTypeID,
                 "Abduction",
                 SkillRating.Combat,
@@ -423,7 +430,8 @@ namespace Rebellion.Game.Missions
                 AbductionMission.MissionTypeID => AbductionMission.TryCreate(ctx),
                 AssassinationMission.MissionTypeID => AssassinationMission.TryCreate(ctx),
                 EspionageMission.MissionTypeID => EspionageMission.TryCreate(ctx),
-                SabotageMission.MissionTypeID => SabotageMission.TryCreate(ctx),
+                SabotageMission.MissionTypeID or SabotageMission.DeathStarMissionTypeID =>
+                    SabotageMission.TryCreate(ctx),
                 InciteUprisingMission.MissionTypeID => InciteUprisingMission.TryCreate(ctx),
                 RescueMission.MissionTypeID => RescueMission.TryCreate(ctx),
                 ResearchMission.MissionTypeID => ctx.Discipline.HasValue

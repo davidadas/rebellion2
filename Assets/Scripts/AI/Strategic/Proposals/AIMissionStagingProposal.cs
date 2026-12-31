@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Rebellion.Game.Galaxy;
-using Rebellion.Game.Missions;
 using Rebellion.Game.Units;
 using Rebellion.SceneGraph;
 
@@ -214,7 +213,7 @@ namespace Rebellion.AI.Proposals
             if (
                 context.MovementQueries == null
                 || context.MissionQueries == null
-                || Mission.MissionTypeID != MissionTypeIDs.Sabotage
+                || !Mission.IsSabotage
                 || !Mission.IsTeamFinal
                 || Participants.Count == 0 && !IsWaiting
                 || Participants.Any(participant =>

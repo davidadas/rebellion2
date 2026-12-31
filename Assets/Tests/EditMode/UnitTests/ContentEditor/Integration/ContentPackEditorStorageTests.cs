@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using System.Xml.Linq;
 using NUnit.Framework;
 using Rebellion.Game;
+using Rebellion.Game.Missions;
 using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.SceneGraph;
@@ -821,12 +822,16 @@ namespace Rebellion.Tests.ContentEditor.Integration
             Assert.That(project.IsDirty, Is.False);
         }
 
-        [Test]
+        [TestCase(MissionTypeIDs.Sabotage, MissionTypeIDs.DeathStarSabotage)]
+        [TestCase(MissionTypeIDs.DeathStarSabotage, MissionTypeIDs.Sabotage)]
         [Category("RequiresMedia")]
-        public void Save_EditedInheritedMissionCurve_KeepsTheOtherPoints()
+        public void Save_EditedInheritedMissionCurve_ChangesOnlyTheSelectedPoint(
+            string missionID,
+            string otherID
+        )
         {
             using ContentPackEditorProject project = CreateLegacyRulesProject();
-            ContentEditorNumericGrid curve = SabotageCurve(project);
+            ContentEditorNumericGrid curve = SabotageCurve(project, missionID);
             project.SetField(curve.GetCell(0, 0), "7");
 
             ContentPackEditorStorage.Save(project);
@@ -836,8 +841,10 @@ namespace Rebellion.Tests.ContentEditor.Integration
                 project.PackRootPath,
                 project.Definition.GameConfigPath
             );
-            Assert.That(config.ProbabilityTables.Mission.Sabotage[0], Is.EqualTo(7));
-            Assert.That(config.ProbabilityTables.Mission.Sabotage[20], Is.EqualTo(20));
+            var tables = config.ProbabilityTables.Mission;
+            Assert.That(tables.GetSuccessTable(missionID)[0], Is.EqualTo(7));
+            Assert.That(tables.GetSuccessTable(missionID)[20], Is.EqualTo(20));
+            Assert.That(tables.GetSuccessTable(otherID)[0], Is.EqualTo(1));
         }
 
         [Test]
@@ -874,12 +881,16 @@ namespace Rebellion.Tests.ContentEditor.Integration
         /// Opens the same probability grid the sabotage rules tab uses.
         /// </summary>
         /// <param name="project">The working pack with its loaded rules.</param>
+        /// <param name="missionID">The sabotage mission to edit.</param>
         /// <returns>The editable sabotage success curve.</returns>
-        private static ContentEditorNumericGrid SabotageCurve(ContentPackEditorProject project)
+        private static ContentEditorNumericGrid SabotageCurve(
+            ContentPackEditorProject project,
+            string missionID = MissionTypeIDs.Sabotage
+        )
         {
             ContentEditorNavigation navigation = new();
             navigation.Render(project.GetCatalogs());
-            ContentEditorTreeNode page = navigation.Find("missions/Sabotage");
+            ContentEditorTreeNode page = navigation.Find("missions/" + missionID);
             return new ContentEditorNumericGrid(
                 page.Fields.Where(field => field.Record.Kind == "GameConfig").ToArray(),
                 page.MissionID

@@ -2202,7 +2202,7 @@ namespace Rebellion.AI
                     key.RequireArrival
                 );
                 bool sharesSabotageEncounters =
-                    context.MissionTypeID == MissionTypeIDs.Sabotage
+                    MissionTypeIDs.IsSabotage(context.MissionTypeID)
                     && context.SelectedTarget is IManufacturable;
                 if (
                     sharesSabotageEncounters
@@ -4740,7 +4740,8 @@ namespace Rebellion.AI
                         or MissionTypeIDs.Espionage
                         or MissionTypeIDs.InciteUprising
                         or MissionTypeIDs.Rescue
-                        or MissionTypeIDs.Sabotage;
+                        or MissionTypeIDs.Sabotage
+                        or MissionTypeIDs.DeathStarSabotage;
         }
 
         /// <summary>

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Rebellion.Game.FogOfWar;
+using Rebellion.Game.Missions;
 using Rebellion.Game.Units;
 using Rebellion.Util.Random;
 using Rebellion.Util.Serialization;
@@ -2676,6 +2677,9 @@ namespace Rebellion.Game
 
             public int FoilFlatScoreAdjustment { get; set; }
 
+            public Dictionary<int, int> DeathStarSabotage { get; set; } =
+                new Dictionary<int, int>();
+
             public Dictionary<int, int> Diplomacy { get; set; } = new Dictionary<int, int>();
 
             public Dictionary<int, int> Espionage { get; set; } = new Dictionary<int, int>();
@@ -2711,6 +2715,9 @@ namespace Rebellion.Game
                 {
                     "Abduction" => Abduction,
                     "Assassination" => Assassination,
+                    MissionTypeIDs.DeathStarSabotage => DeathStarSabotage is { Count: > 0 }
+                        ? DeathStarSabotage
+                        : Sabotage,
                     "Diplomacy" => Diplomacy,
                     "Espionage" => Espionage,
                     "InciteUprising" => InciteUprising,
@@ -2753,6 +2760,10 @@ namespace Rebellion.Game
                     DecoyDefenderScalingPercent = DecoyDefenderScalingPercent,
                     FoilDefenderScalingPercent = FoilDefenderScalingPercent,
                     FoilFlatScoreAdjustment = FoilFlatScoreAdjustment,
+                    DeathStarSabotage =
+                        DeathStarSabotage == null
+                            ? null
+                            : new Dictionary<int, int>(DeathStarSabotage),
                     Diplomacy = Diplomacy == null ? null : new Dictionary<int, int>(Diplomacy),
                     Espionage = Espionage == null ? null : new Dictionary<int, int>(Espionage),
                     Foil = Foil == null ? null : new Dictionary<int, int>(Foil),
@@ -2836,7 +2847,7 @@ namespace Rebellion.Game
                     "Reconnaissance" => Reconnaissance,
                     "Recruitment" => Recruitment,
                     "Rescue" => Rescue,
-                    "Sabotage" => Sabotage,
+                    MissionTypeIDs.Sabotage or MissionTypeIDs.DeathStarSabotage => Sabotage,
                     "SubdueUprising" => SubdueUprising,
                     "Research" => Research,
                     "JediTraining" => JediTraining,

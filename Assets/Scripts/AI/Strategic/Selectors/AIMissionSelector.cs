@@ -259,7 +259,7 @@ namespace Rebellion.AI.Selectors
         {
             if (
                 proposal is AIMissionProposal { IsTeamFinal: true } completeTeam
-                && completeTeam.MissionTypeID == MissionTypeIDs.Sabotage
+                && completeTeam.IsSabotage
                 && completeTeam.DecoyParticipants.Count == 0
             )
                 return false;
@@ -351,7 +351,7 @@ namespace Rebellion.AI.Selectors
                         AISelectionReservationKind.MissionOfficer,
                         staging.Mission.TargetOfficer.InstanceID
                     );
-                else if (staging.Mission.MissionTypeID == MissionTypeIDs.Sabotage)
+                else if (staging.Mission.IsSabotage)
                     Add(
                         reservations,
                         AISelectionReservationKind.MissionTarget,

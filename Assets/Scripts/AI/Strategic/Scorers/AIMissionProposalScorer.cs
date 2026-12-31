@@ -156,7 +156,7 @@ namespace Rebellion.AI.Scorers
             if (odds == null)
                 return 0;
 
-            bool isSabotage = missionProposal.MissionTypeID == MissionTypeIDs.Sabotage;
+            bool isSabotage = missionProposal.IsSabotage;
             bool usesMissionTime =
                 isSabotage
                 || missionProposal.MissionTypeID == MissionTypeIDs.Espionage
@@ -333,7 +333,8 @@ namespace Rebellion.AI.Scorers
             score.AddCost(
                 AIUtility.Fulfillment(
                     proposal.IsInterception
-                    || proposal.MissionTypeID is MissionTypeIDs.Sabotage or MissionTypeIDs.Espionage
+                    || proposal.IsSabotage
+                    || proposal.MissionTypeID == MissionTypeIDs.Espionage
                         ? 0
                         : GetTravelCost(context, proposal),
                     utility.Objective.TravelCost
@@ -344,7 +345,7 @@ namespace Rebellion.AI.Scorers
                 HasOfficerReplacementRisk(context, proposal) ? 1 : 0,
                 utility.Objective.OfficerRisk
             );
-            if (proposal.MissionTypeID == MissionTypeIDs.Sabotage)
+            if (proposal.IsSabotage)
                 return score.RankValue;
             if (proposal.IsInterception || proposal.MissionTypeID == MissionTypeIDs.Espionage)
             {
@@ -411,7 +412,7 @@ namespace Rebellion.AI.Scorers
                     GetOfficerTargetUtility(context, proposal.TargetOfficer, successProbability)
                 );
             bool isDiplomacy = proposal.MissionTypeID == MissionTypeIDs.Diplomacy;
-            bool isSabotage = proposal.MissionTypeID == MissionTypeIDs.Sabotage;
+            bool isSabotage = proposal.IsSabotage;
             double intelligenceSuccess =
                 proposal.MissionTypeID == MissionTypeIDs.Espionage
                     ? intelligenceProbability / 100d

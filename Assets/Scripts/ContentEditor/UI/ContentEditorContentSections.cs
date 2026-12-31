@@ -17,6 +17,7 @@ internal static class ContentEditorContentSections
         ContentPackEditorFieldSchema
             .MissionIDs.Where(id => id != MissionTypeIDs.Research)
             .Select(id => MissionIconKeys.GetMissionIconKey(id))
+            .Distinct(StringComparer.Ordinal)
             .Concat(
                 new[]
                 {

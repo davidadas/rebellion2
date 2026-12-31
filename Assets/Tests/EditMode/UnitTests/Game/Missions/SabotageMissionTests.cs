@@ -99,19 +99,14 @@ namespace Rebellion.Tests.Game.Missions
         }
 
         [Test]
-        public void TryCreate_PlanetDestroyingCapitalShip_ReturnsNull()
+        public void TryCreate_RegularSabotageAgainstPlanetDestroyer_ReturnsNull()
         {
             var (game, _, enemyPlanet, officer, _) = MissionSceneBuilder.Build();
-            Fleet fleet = EntityFactory.CreateFleet("fleet", "rebels");
-            CapitalShip target = new CapitalShip
-            {
-                InstanceID = "target",
-                OwnerInstanceID = "rebels",
-                ManufacturingStatus = ManufacturingStatus.Complete,
-                CanDestroyPlanets = true,
-            };
-            game.AttachNode(fleet, enemyPlanet);
-            game.AttachNode(target, fleet);
+            CapitalShip target = MissionSceneBuilder.AddPlanetDestroyer(
+                game,
+                enemyPlanet,
+                "rebels"
+            );
 
             Mission mission = CreateSabotageMission(
                 "empire",
@@ -708,13 +703,44 @@ namespace Rebellion.Tests.Game.Missions
         }
 
         [Test]
-        public void Serialize_RoundTrip_PreservesData()
+        public void ResolveObjective_PlanetDestroyingShip_UsesDedicatedSuccessTable()
+        {
+            var (game, _, planet, officer, _) = MissionSceneBuilder.Build();
+            CapitalShip ship = MissionSceneBuilder.AddPlanetDestroyer(
+                game,
+                planet,
+                planet.OwnerInstanceID
+            );
+            game.Config.ProbabilityTables.Mission.Sabotage = new() { [0] = 0 };
+            game.Config.ProbabilityTables.Mission.DeathStarSabotage = new() { [0] = 100 };
+            Mission mission = MissionTestFactory.TryCreate(
+                MissionTypeIDs.DeathStarSabotage,
+                game,
+                officer.OwnerInstanceID,
+                planet,
+                new() { officer },
+                selectedTarget: ship
+            );
+            game.AttachNode(mission, planet);
+            mission.Initiate(0);
+
+            var results = mission.ResolveObjective(game, new FixedRNG(0.5));
+
+            Assert.AreSame(
+                ship,
+                results.OfType<GameObjectSabotagedResult>().Single().DestroyedObject
+            );
+        }
+
+        [TestCase(MissionTypeIDs.Sabotage)]
+        [TestCase(MissionTypeIDs.DeathStarSabotage)]
+        public void Serialize_RoundTrip_PreservesData(string missionTypeID)
         {
             Mission mission = new SabotageMission
             {
                 InstanceID = "MISSION1",
                 OwnerInstanceID = "FACTION1",
-                ConfigKey = "Sabotage",
+                ConfigKey = missionTypeID,
                 DisplayName = "Sabotage",
                 LocationInstanceID = "PLANET1",
                 SabotageTargetInstanceID = "BUILDING1",
@@ -728,7 +754,7 @@ namespace Rebellion.Tests.Game.Missions
             Mission deserialized = SerializationHelper.Deserialize<Mission>(xml);
 
             Assert.AreEqual("MISSION1", deserialized.InstanceID);
-            Assert.AreEqual("Sabotage", deserialized.ConfigKey);
+            Assert.AreEqual(missionTypeID, deserialized.ConfigKey);
             Assert.AreEqual("PLANET1", deserialized.LocationInstanceID);
             Assert.AreEqual("BUILDING1", ((SabotageMission)deserialized).SabotageTargetInstanceID);
             Assert.AreEqual(SkillRating.Combat, deserialized.ParticipantRating);

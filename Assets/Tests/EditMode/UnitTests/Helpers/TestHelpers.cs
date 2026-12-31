@@ -760,6 +760,28 @@ public static class MissionSceneBuilder
     }
 
     /// <summary>
+    /// Places a completed planet destroyer in a stationary fleet at the mission destination.
+    /// </summary>
+    /// <param name="game">The scene to receive the fleet and ship.</param>
+    /// <param name="planet">The planet where the fleet is stationed.</param>
+    /// <param name="ownerID">The faction that owns the fleet and ship.</param>
+    /// <returns>The attached ship to use as a mission target.</returns>
+    public static CapitalShip AddPlanetDestroyer(GameRoot game, Planet planet, string ownerID)
+    {
+        Fleet fleet = EntityFactory.CreateFleet("fleet", ownerID);
+        CapitalShip ship = new()
+        {
+            InstanceID = "planet-destroyer",
+            OwnerInstanceID = ownerID,
+            ManufacturingStatus = ManufacturingStatus.Complete,
+            CanDestroyPlanets = true,
+        };
+        game.AttachNode(fleet, planet);
+        game.AttachNode(ship, fleet);
+        return ship;
+    }
+
+    /// <summary>
     /// Executes run to success.
     /// </summary>
     /// <param name="mission">The mission.</param>
@@ -1013,7 +1035,8 @@ public static class MissionTestFactory
                 context,
                 discipline.Value
             ),
-            SabotageMission.MissionTypeID => SabotageMission.TryCreate(context),
+            MissionTypeIDs.Sabotage or MissionTypeIDs.DeathStarSabotage =>
+                SabotageMission.TryCreate(context),
             SubdueUprisingMission.MissionTypeID => SubdueUprisingMission.TryCreate(context),
             _ => null,
         };

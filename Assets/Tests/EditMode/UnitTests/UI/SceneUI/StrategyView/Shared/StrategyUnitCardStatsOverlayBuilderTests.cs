@@ -96,15 +96,16 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Shared
             AssertPixel(overlay, 10, 7, StrategyUnitCardStatsOverlayBuilder.Black);
         }
 
-        [Test]
-        public void Build_SpecialForces_ProjectsMissionCapabilityGlyphs()
+        [TestCase(MissionTypeIDs.Sabotage)]
+        [TestCase(MissionTypeIDs.DeathStarSabotage)]
+        public void Build_SpecialForces_ProjectsMissionCapabilityGlyphs(string sabotageID)
         {
             SpecialForces specialForces = new SpecialForces
             {
                 AllowedMissionTypeIDs = new List<string>
                 {
                     MissionTypeIDs.Espionage,
-                    MissionTypeIDs.Sabotage,
+                    sabotageID,
                     MissionTypeIDs.InciteUprising,
                     MissionTypeIDs.Abduction,
                     MissionTypeIDs.Assassination,

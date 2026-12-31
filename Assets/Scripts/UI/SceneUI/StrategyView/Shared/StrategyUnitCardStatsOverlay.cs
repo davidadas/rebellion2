@@ -336,7 +336,7 @@ internal static class StrategyUnitCardStatsOverlayBuilder
             DrawPattern(raster, 0, 0, _specialEspionagePattern, Purple);
         if (specialForces.GetEffectiveRating(SkillRating.Combat) >= 50)
             DrawPattern(raster, 0, 6, _specialDecoyPattern, Purple);
-        if (missionTypeIds.Contains(MissionTypeIDs.Sabotage))
+        if (missionTypeIds.Any(MissionTypeIDs.IsSabotage))
             DrawPattern(raster, 0, 12, _specialSabotagePattern, Purple);
         if (
             missionTypeIds.Contains(MissionTypeIDs.InciteUprising)

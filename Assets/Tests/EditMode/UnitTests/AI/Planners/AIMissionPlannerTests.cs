@@ -133,6 +133,36 @@ namespace Rebellion.Tests.AI.Planners
         }
 
         [Test]
+        public void Plan_RegularSaboteursStagingNearPlanetDestroyer_CountsOnlyOrdinaryTargets()
+        {
+            GameRoot game = CreateCrossPlanetSabotageScene(out Faction empire, out _);
+            Planet target = game.GetSceneNodeByInstanceID<Planet>("team-target");
+            MissionSceneBuilder.AddPlanetDestroyer(game, target, target.OwnerInstanceID);
+            GameConfig.AISabotageUtilityConfig utility = game.Config
+                .AI
+                .MissionPlanning
+                .Utility
+                .Sabotage;
+            utility.OtherUnit = utility.Infrastructure.CreateCopy();
+            Fleet attack = EntityFactory.CreateFleet("attack", empire.InstanceID);
+            attack.Order = new FleetOrder
+            {
+                OrderType = FleetOrderType.Attack,
+                TargetPlanetId = target.InstanceID,
+            };
+            game.AttachNode(attack, game.GetSceneNodeByInstanceID<Planet>("team-origin"));
+            AITestSceneBuilder.RevealPlanet(game, empire, target);
+
+            var counts = new AIMissionPlanner()
+                .Plan(AITestSceneBuilder.CreateContext(game, empire))
+                .OfType<AIMissionStagingProposal>()
+                .Select(proposal => proposal.ExpectedMissionCount)
+                .Distinct();
+
+            CollectionAssert.AreEqual(new[] { 2 }, counts);
+        }
+
+        [Test]
         public void Plan_WithCrossPlanetSabotageTeam_ScoresEachRelocationLikeTheFullTravelCheck()
         {
             GameRoot game = CreateCrossPlanetSabotageScene(out Faction empire, out _);
@@ -1503,18 +1533,27 @@ namespace Rebellion.Tests.AI.Planners
             );
         }
 
-        [Test]
-        public void Plan_AttackTargetWithOrbitingCapitalShip_OffersExecutableShipProposal()
+        [TestCase(100, 0, MissionTypeIDs.Sabotage, "ship")]
+        [TestCase(0, 100, MissionTypeIDs.DeathStarSabotage, "station")]
+        public void Plan_MixedHostileFleet_OffersOnlyTheShipMeetingItsSuccessFloor(
+            int regularChance,
+            int stationChance,
+            string expectedMission,
+            string expectedTarget
+        )
         {
             GameRoot game = AITestSceneBuilder.CreateGame(out Faction empire, out Faction rebels);
-            game.Config.AI.MissionPlanning.MinimumSabotageSuccessPercent = 0;
+            game.Config.AI.MissionPlanning.MinimumSabotageSuccessPercent = 1;
+            game.Config.ProbabilityTables.Mission.Sabotage = new() { [0] = regularChance };
+            game.Config.ProbabilityTables.Mission.DeathStarSabotage = new() { [0] = stationChance };
             PlanetSector sector = AITestSceneBuilder.AddSector(game, "sector");
             Planet origin = AITestSceneBuilder.AddPlanet(game, sector, "origin", empire.InstanceID);
             game.Config.AI.MissionPlanning.SabotageTeamAlternativesPerTarget = 1;
             SpecialForces decoy = CreateSpecialForces(
                 "sabotage-decoy",
                 empire.InstanceID,
-                MissionTypeIDs.Sabotage
+                MissionTypeIDs.Sabotage,
+                MissionTypeIDs.DeathStarSabotage
             );
             decoy.Ratings[SkillRating.Espionage] = 99;
             game.AttachNode(decoy, origin);
@@ -1523,6 +1562,12 @@ namespace Rebellion.Tests.AI.Planners
             CapitalShip ship = AITestSceneBuilder.CreateCapitalShip("ship", rebels.InstanceID);
             game.AttachNode(hostileFleet, target);
             game.AttachNode(ship, hostileFleet);
+            CapitalShip station = AITestSceneBuilder.CreateCapitalShip(
+                "station",
+                rebels.InstanceID
+            );
+            station.CanDestroyPlanets = true;
+            game.AttachNode(station, hostileFleet);
             game.AttachNode(
                 AITestSceneBuilder.CreateRegiment("cargo-regiment", rebels.InstanceID),
                 ship
@@ -1541,7 +1586,8 @@ namespace Rebellion.Tests.AI.Planners
             SpecialForces saboteur = CreateSpecialForces(
                 "saboteur",
                 empire.InstanceID,
-                MissionTypeIDs.Sabotage
+                MissionTypeIDs.Sabotage,
+                MissionTypeIDs.DeathStarSabotage
             );
             saboteur.Ratings[SkillRating.Espionage] = 100;
             game.AttachNode(saboteur, origin);
@@ -1551,13 +1597,14 @@ namespace Rebellion.Tests.AI.Planners
             AIMissionProposal proposal = new AIMissionPlanner()
                 .Plan(context)
                 .OfType<AIMissionProposal>()
-                .Single(candidate => candidate.MissionTypeID == MissionTypeIDs.Sabotage);
+                .Single(candidate => MissionTypeIDs.IsSabotage(candidate.MissionTypeID));
 
-            Assert.AreEqual(ship.InstanceID, proposal.SelectedTarget.InstanceID);
+            Assert.AreEqual(expectedMission, proposal.MissionTypeID);
+            Assert.AreEqual(expectedTarget, proposal.SelectedTarget.InstanceID);
             Assert.IsTrue(proposal.CanExecute(context));
             proposal.Execute(context);
             Assert.AreEqual(
-                ship.InstanceID,
+                expectedTarget,
                 game.GetSceneNodesByType<SabotageMission>().Single().SabotageTargetInstanceID
             );
         }

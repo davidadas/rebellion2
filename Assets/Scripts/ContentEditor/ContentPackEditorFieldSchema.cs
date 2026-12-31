@@ -15,6 +15,7 @@ internal static class ContentPackEditorFieldSchema
     {
         MissionTypeIDs.Abduction,
         MissionTypeIDs.Assassination,
+        MissionTypeIDs.DeathStarSabotage,
         MissionTypeIDs.Diplomacy,
         MissionTypeIDs.Espionage,
         MissionTypeIDs.InciteUprising,

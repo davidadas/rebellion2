@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using NUnit.Framework;
 using Rebellion.Game;
 using Rebellion.Game.FogOfWar;
+using Rebellion.Game.Missions;
 using Rebellion.Game.Units;
 
 namespace Rebellion.Tests.Game
@@ -9,6 +10,28 @@ namespace Rebellion.Tests.Game
     [TestFixture]
     public class GameConfigTests
     {
+        [Test]
+        public void GetSuccessTable_MissingDeathStarCurve_UsesConfiguredSabotageOdds()
+        {
+            GameConfig.MissionProbabilityTablesConfig tables = new()
+            {
+                Sabotage = new() { [25] = 37 },
+            };
+
+            Assert.AreSame(
+                tables.Sabotage,
+                tables.GetSuccessTable(MissionTypeIDs.DeathStarSabotage)
+            );
+        }
+
+        [Test]
+        public void GetTickConfig_DeathStarSabotage_UsesSabotageTiming()
+        {
+            GameConfig.MissionTickRangesConfig ranges = new();
+
+            Assert.AreSame(ranges.Sabotage, ranges.GetTickConfig(MissionTypeIDs.DeathStarSabotage));
+        }
+
         [Test]
         [Category("RequiresMedia")]
         public void BattleSupport_AuthoredSettings_RetainSharedAndDifficultyWeights()
@@ -100,6 +123,7 @@ namespace Rebellion.Tests.Game
             copy.Movement.DistanceDivisor += 1;
             copy.Uprising.SuppressionRegiments.Clear();
             copy.Uprising.IncidentIntelligence.Clear();
+            copy.ProbabilityTables.Mission.DeathStarSabotage.Clear();
 
             Assert.AreEqual(before, SerializationHelper.Serialize(source));
         }
@@ -195,6 +219,7 @@ namespace Rebellion.Tests.Game
                 new DifficultyModifiers { ManufacturingSpeedPercent = 125 }
             );
             config.Movement.DistanceDivisor = 4;
+            config.ProbabilityTables.Mission.DeathStarSabotage.Add(0, 1);
             config.Uprising.SuppressionRegiments.Add("test-guard", "test-faction");
             config.Uprising.IncidentIntelligence.Add(PlanetIntelligenceCategory.Officers);
             return config;
