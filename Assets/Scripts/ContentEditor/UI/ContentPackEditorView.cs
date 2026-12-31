@@ -4287,6 +4287,19 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
     {
         if (action == ContentEditorAudioAction.Stop)
             StopAudioPreview();
+        else if (action == ContentEditorAudioAction.Restore && clip.RestoresSharedFile)
+        {
+            if (!CommitFields())
+                return;
+            confirmation.Show(
+                $"Restore this file for all {clip.SharedUses} assignments?",
+                "Restore file",
+                () => AudioActionRequested?.Invoke(clip, ContentEditorAudioAction.Restore),
+                noteText: "This removes the local file. Each assignment will use its next available recording. You can undo this change.",
+                focusCancel: true,
+                plainText: true
+            );
+        }
         else if (
             action is ContentEditorAudioAction.ResetList or ContentEditorAudioAction.RestoreOptions
         )
@@ -4294,6 +4307,9 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             if (!CommitFields())
                 return;
             bool offerFile = action == ContentEditorAudioAction.RestoreOptions;
+            string fileScope = clip.RestoresSharedFile
+                ? $"all {clip.SharedUses} assignments"
+                : "this recording";
             confirmation.Show(
                 offerFile
                     ? $"What would you like to restore for “{clip.Cue}”?"
@@ -4305,7 +4321,7 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
                     ? () => AudioActionRequested?.Invoke(clip, ContentEditorAudioAction.Restore)
                     : null,
                 noteText: offerFile
-                    ? "Reset list restores all assignments, including hidden ones. Restore file affects every use of this recording. You can undo either change."
+                    ? $"Reset list restores the entire list, including hidden entries. Restore file affects {fileScope}. You can undo either change."
                     : "This restores the whole list, including any hidden entries. You can undo this change.",
                 focusCancel: true,
                 plainText: true

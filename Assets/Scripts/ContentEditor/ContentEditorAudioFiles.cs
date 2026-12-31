@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Xml.Linq;
 using Rebellion.Content;
+using Rebellion.Game.Factions;
 using Rebellion.Game.GameEvents;
 using Rebellion.Game.Messages;
 using Rebellion.Game.Scripting;
@@ -57,6 +58,7 @@ internal sealed class ContentEditorAudioFiles
     private readonly List<(string Page, ContentPackEditorField Field)> _rows = new();
     private readonly Dictionary<(string Group, string Address), HashSet<string>> _weapons = new();
     private readonly HashSet<(string Group, string Caption, string Address)> _eventRows = new();
+    private readonly Dictionary<string, string> _advisorRoots = new(StringComparer.Ordinal);
     private readonly ContentPackEditorRecord _pack;
     private readonly bool _presentationOnly;
 
@@ -81,6 +83,16 @@ internal sealed class ContentEditorAudioFiles
         _pack = pack;
         _presentationOnly = presentationOnly;
         _sources = catalogs.Select(catalog => (catalog, catalog.Revision)).ToArray();
+        foreach (ContentPackEditorRecord theme in themes)
+        {
+            string id = (string)theme.Element.Element(nameof(FactionTheme.FactionInstanceID));
+            string root = (string)
+                theme
+                    .Element.Element(nameof(FactionTheme.StrategyAdvisor))
+                    ?.Element(nameof(StrategyAdvisorTheme.AudioRoot));
+            if (!FactionThemes.IsNeutral(id) && !string.IsNullOrWhiteSpace(root))
+                _advisorRoots.TryAdd(id, root);
+        }
         ContentPackEditorField[] themeAudio = themes
             .SelectMany(theme => theme.GetFields())
             .Where(field => field.MediaType == ContentPackEditorMediaType.Audio)
@@ -307,33 +319,39 @@ internal sealed class ContentEditorAudioFiles
         );
 
     /// <summary>
-    /// Finds another assignment that would lose its only recording if this override were removed.
+    /// Finds every use of the current file and checks whether removing it would silence another address.
     /// </summary>
     /// <param name="resolver">The effective content layers of the working project.</param>
     /// <param name="field">The selected assignment.</param>
     /// <param name="address">The selected playback address.</param>
     /// <param name="file">The local recording being restored.</param>
-    /// <returns>The first dependent assignment, or null when all other addresses still resolve.</returns>
-    internal string RequiredBy(
+    /// <returns>The affected assignments and the first one without a fallback, if any.</returns>
+    internal (IReadOnlyList<string> Owners, string RequiredBy) RestoreImpact(
         ContentFileResolver resolver,
         ContentPackEditorField field,
         string address,
         string file
     )
     {
+        List<string> owners = new();
+        string requiredBy = null;
         foreach ((string other, string owner) in Uses(address))
         {
-            if (other == address)
-                continue;
-            string current = FindRecording(resolver, other, field.MediaExtensions);
-            if (
-                SameRecording(file, current)
-                && resolver.ResolveFileAfterChange(other, current, false, field.MediaExtensions)
-                    == null
-            )
-                return owner;
+            if (other != address)
+            {
+                string current = FindRecording(resolver, other, field.MediaExtensions);
+                if (!SameRecording(file, current))
+                    continue;
+                if (
+                    requiredBy == null
+                    && resolver.ResolveFileAfterChange(other, current, false, field.MediaExtensions)
+                        == null
+                )
+                    requiredBy = owner;
+            }
+            owners.Add(owner);
         }
-        return null;
+        return (owners, requiredBy);
     }
 
     /// <summary>
@@ -423,6 +441,19 @@ internal sealed class ContentEditorAudioFiles
                 if (source.Element(nameof(Officer.VoiceSet)) is XElement voices)
                     AddVoices("officers", record.Name, voices);
                 break;
+            case nameof(Faction):
+                foreach (
+                    XElement message in source
+                        .Elements(nameof(Faction.Messages))
+                        .Descendants(nameof(Message))
+                )
+                {
+                    string owner =
+                        record.Name + " · " + (string)message.Element(nameof(Message.Title));
+                    RecordUse((string)message.Element(nameof(Message.BackgroundAudioPath)), owner);
+                    RecordUse((string)message.Element(nameof(Message.OfficerVoicePath)), owner);
+                }
+                break;
             case nameof(MessageDefinition):
                 Add(
                     "messages",
@@ -504,18 +535,54 @@ internal sealed class ContentEditorAudioFiles
                 case "TriggerDuel":
                     Add("events", group, "Duel", Member(action, "AudioPath"));
                     break;
-                case "Droid":
-                case "Protocol":
-                    Add(
-                        "events",
-                        group,
-                        action.Name.LocalName,
-                        Member(action, "AudioPath"),
-                        voice: true
-                    );
+                case nameof(AdvisorNotification.Droid):
+                case nameof(AdvisorNotification.Protocol):
+                    AddAdvisorRecording(group, action);
                     break;
             }
         }
+    }
+
+    /// <summary>
+    /// Indexes an event's explicit advisor path or its clip under the recipient's audio root.
+    /// A bound recipient can use any configured faction root. Protect each distinct file once
+    /// without offering a single replacement target for an unresolved recipient.
+    /// </summary>
+    /// <param name="group">The event owning the announcement.</param>
+    /// <param name="cue">The authored advisor animation.</param>
+    private void AddAdvisorRecording(string group, XElement cue)
+    {
+        string path = Member(cue, nameof(AdvisorAnimation.AudioPath));
+        string caption = cue.Name.LocalName;
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            string name = Member(cue, nameof(AdvisorAnimation.Audio));
+            if (string.IsNullOrWhiteSpace(name) || cue.Parent?.Parent is not XElement message)
+                return;
+            string recipient = Member(
+                message,
+                nameof(SendMessageAction.RecipientFactionInstanceID)
+            );
+            string binding = Member(message, nameof(SendMessageAction.RecipientFactionBinding));
+            path = StrategyAdvisorTheme.ResolveAudioPath(null, name);
+            if (!IsAddress(path) && !string.IsNullOrWhiteSpace(binding))
+            {
+                foreach (
+                    string candidate in _advisorRoots
+                        .Values.Select(root => StrategyAdvisorTheme.ResolveAudioPath(root, name))
+                        .Distinct(StringComparer.Ordinal)
+                )
+                    RecordUse(candidate, group + " · " + caption);
+                return;
+            }
+            if (
+                !IsAddress(path)
+                && recipient != null
+                && _advisorRoots.TryGetValue(recipient, out string root)
+            )
+                path = StrategyAdvisorTheme.ResolveAudioPath(root, name);
+        }
+        Add("events", group, caption, path, voice: true);
     }
 
     /// <summary>
@@ -631,6 +698,8 @@ internal sealed class ContentEditorAudioFiles
     /// <param name="label">The searchable recording owner.</param>
     private void RecordUse(string address, string label)
     {
+        if (string.IsNullOrWhiteSpace(address))
+            return;
         address = address.Trim().Replace('\\', '/');
         string key = RecordingKey(address);
         if (!_uses.TryGetValue(key, out List<(string Address, string Owner)> entries))

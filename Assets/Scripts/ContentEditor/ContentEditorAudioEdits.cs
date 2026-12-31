@@ -127,11 +127,15 @@ internal static class ContentEditorAudioEdits
             throw new IOException(
                 "The recording changed on disk. Reopen the project to refresh the list."
             );
-        string dependent = ContentEditorAudioFiles
+        var (owners, dependent) = ContentEditorAudioFiles
             .Current(project)
-            .RequiredBy(resolver, field, clip.Address, clip.FilePath);
+            .RestoreImpact(resolver, field, clip.Address, clip.FilePath);
         if (dependent != null)
             throw new IOException($"Cannot restore this recording. {dependent} needs this file.");
+        if (!owners.SequenceEqual(clip.Owners))
+            throw new IOException(
+                "The recording's assignments changed. Refresh the list before restoring it."
+            );
         project.ApplyEdit(
             "Restore audio clip",
             () => project.UpdateRecording(clip.FilePath, clip.LocalRevision, null)

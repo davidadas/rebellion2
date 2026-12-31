@@ -672,6 +672,82 @@ namespace Rebellion.Tests.ContentEditor.UI
             CollectionAssert.IsSubsetOf(new[] { "Restore file", "Reset list" }, actions);
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Render_SharedResultRecording_RestoresOnlyAfterConfirmation(bool confirm)
+        {
+            var row = ShowOverriddenResult();
+            var catalog = new ContentEditorAudioCatalog(project);
+            int uses = catalog
+                .GetClips(AudioPage().Fields)
+                .Count(clip => clip.FilePath == row.Clip.FilePath);
+            Assert.That(uses, Is.GreaterThan(1));
+            int requests = 0;
+            view.AudioActionRequested += (_, action) =>
+            {
+                if (action == ContentEditorAudioAction.Restore)
+                    requests++;
+            };
+
+            row.transform.Find("Restore").GetComponent<Button>().onClick.Invoke();
+
+            Assert.That(requests, Is.Zero);
+            var dialog = view.GetComponentInChildren<ActionDialogView>();
+            Assert.That(
+                dialog
+                    .GetComponentsInChildren<TMP_Text>()
+                    .Any(label => label.text.Contains($"{uses} assignments")),
+                Is.True
+            );
+            if (confirm)
+                dialog
+                    .GetComponentsInChildren<Button>()
+                    .Single(button =>
+                        button.GetComponentInChildren<TMP_Text>().text == "Restore file"
+                    )
+                    .onClick.Invoke();
+            else
+                dialog.TryCancel();
+            Assert.That(requests, Is.EqualTo(confirm ? 1 : 0));
+        }
+
+        [Test]
+        public void Render_SharedResultRecording_FitsTheRestoreCaption()
+        {
+            var row = ShowOverriddenResult();
+            Canvas.ForceUpdateCanvases();
+            var label = row.transform.Find("Restore").GetComponentInChildren<TMP_Text>();
+
+            Assert.That(label.preferredWidth, Is.LessThanOrEqualTo(label.rectTransform.rect.width));
+        }
+
+        [Test]
+        public void Render_SharedResultRecording_ReplacementStillTargetsOneAssignment()
+        {
+            var row = ShowOverriddenResult();
+
+            Assert.That(
+                row.transform.Find("Replace").GetComponentInChildren<TMP_Text>().text,
+                Is.EqualTo("Replace…")
+            );
+        }
+
+        [Test]
+        public void Render_ChangedResultAssignment_RestoresWithoutAFilePrompt()
+        {
+            var row = ShowOverriddenResult();
+            string replacement = Path.Combine(folder, "alternate.wav");
+            File.WriteAllText(replacement, "alternate");
+            ContentEditorAudioEdits.Import(project, row.Clip, replacement, false);
+            workspace.RenderProject(project, assets);
+            ContentEditorAudioClip requested = null;
+            view.AudioActionRequested += (clip, action) => requested = clip;
+
+            Rows().Single().transform.Find("Restore").GetComponent<Button>().onClick.Invoke();
+
+            Assert.That(requested, Is.SameAs(Rows().Single().Clip));
+        }
+
         [Test]
         public void Render_FilterHidesPlayingClip_CancelsThePreview()
         {
@@ -1096,6 +1172,30 @@ namespace Rebellion.Tests.ContentEditor.UI
                 if (previous != null)
                     EventSystem.current = previous;
             }
+        }
+
+        /// <summary>
+        /// Overrides a result recording and filters out the other assignments that use it.
+        /// </summary>
+        /// <returns>The visible result row.</returns>
+        private ContentEditorAudioRowView ShowOverriddenResult()
+        {
+            SelectPage(AudioPage());
+            ChooseGroup("After battle");
+            Library.GetComponentInChildren<TMP_InputField>().text = "Defeat";
+            var clip = Rows().Single().Clip;
+            string path = Path.Combine(
+                project.PackRootPath,
+                Path.GetRelativePath(TestContent.Pack.FileResolver.PackRootPath, clip.FilePath)
+            );
+            Assert.That(
+                Path.GetFullPath(path),
+                Does.StartWith(project.PackRootPath + Path.DirectorySeparatorChar)
+            );
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            File.WriteAllText(path, "local");
+            workspace.RenderProject(project, assets);
+            return Rows().Single();
         }
 
         /// <summary>

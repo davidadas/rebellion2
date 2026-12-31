@@ -259,11 +259,11 @@ public sealed class ContentEditorAudioRowView
         SetPreview(preview);
         _replace.GetComponentInChildren<TMP_Text>().text =
             clip.Address == null ? "Add clip…"
-            : clip.SharedUses > 1 ? "Replace all…"
+            : clip.ReplacesSharedFile ? "Replace all…"
             : "Replace…";
         _replace
             .GetComponent<HelpTooltipView>()
-            .Configure(clip.SharedUses > 1 || clip.UsesDefault ? clip.FileDetails : null);
+            .Configure(clip.ReplacesSharedFile || clip.UsesDefault ? clip.FileDetails : null);
         if (_add.gameObject.activeSelf)
             SetAddCaption(true);
         if (_restore.gameObject.activeSelf)
@@ -370,6 +370,11 @@ public sealed class ContentEditorAudioRowView
             ContentEditorAudioAction.RestoreOptions => (
                 "Restore…",
                 "Restore this recording or reset the entire list."
+            ),
+            _ when Clip.RestoresSharedFile => ("Restore…", Clip.FileDetails),
+            _ when Clip.InheritedValue == null => (
+                "Restore",
+                "Remove the local file and use the next available recording. You can undo this change."
             ),
             _ => ("Restore", "Restore the inherited clip. Undo brings back your change."),
         };

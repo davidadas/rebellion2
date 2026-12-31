@@ -40,7 +40,6 @@ internal sealed class ContentEditorAudioClip
     internal ContentPackEditorField Field { get; }
     internal int Index { get; }
     private readonly string _searchText;
-    private readonly IReadOnlyList<string> _owners;
 
     internal ContentEditorAudioGroup Category { get; }
     internal string Group { get; }
@@ -51,7 +50,10 @@ internal sealed class ContentEditorAudioClip
     internal string Address { get; }
     internal string FilePath { get; }
     internal string Source { get; }
-    internal int SharedUses { get; }
+    internal IReadOnlyList<string> Owners { get; }
+    internal int SharedUses => Owners.Count;
+    internal bool ReplacesSharedFile => IsNamedFile && SharedUses > 1;
+    internal bool RestoresSharedFile => CanRestore && InheritedValue == null && SharedUses > 1;
     internal bool Missing => FilePath == null && Address != null;
 
     // An inherited tactical effect is detached until an edit adds a faction-specific cue.
@@ -61,7 +63,8 @@ internal sealed class ContentEditorAudioClip
     internal string Status =>
         Missing ? Source
         : UsesDefault ? "Default"
-        : SharedUses > 1 ? $"Affects {SharedUses}"
+        : ReplacesSharedFile ? $"Affects {SharedUses}"
+        : RestoresSharedFile ? $"Shared ({SharedUses})"
         : OverridesFile || InheritedValue != null ? "Changed"
         : LocalFile ? "Local"
         : ListLengthChanged ? "List edited"
@@ -70,9 +73,9 @@ internal sealed class ContentEditorAudioClip
         Address == null
             ? null
             : (
-                SharedUses > 1
-                    ? $"Replacing this file affects {SharedUses} assignments.\n" + SharedOwners
-                : UsesDefault ? "Uses Default. Editing here changes this faction only.\n"
+                UsesDefault ? "Uses Default. Editing here changes this faction only.\n"
+                : ReplacesSharedFile || RestoresSharedFile
+                    ? $"{SharedAction} this file affects {SharedUses} assignments.\n" + SharedOwners
                 : string.Empty
             )
                 + Source
@@ -83,13 +86,15 @@ internal sealed class ContentEditorAudioClip
                         ? string.Empty
                         : $"\nCannot restore. {RequiredBy} needs this file."
                 );
+    private string SharedAction =>
+        ReplacesSharedFile && RestoresSharedFile ? "Replacing or restoring"
+        : ReplacesSharedFile ? "Replacing"
+        : "Restoring";
     private string SharedOwners
     {
         get
         {
-            if (_owners.Count == 0)
-                return string.Empty;
-            string[] owners = _owners.Distinct().ToArray();
+            string[] owners = Owners.Distinct().ToArray();
             const int visibleOwners = 4;
             return string.Join("\n", owners.Take(visibleOwners))
                 + "\n"
@@ -186,9 +191,8 @@ internal sealed class ContentEditorAudioClip
         ListLengthChanged = listLengthChanged;
         OverridesFile = overridesFile;
         InheritedValue = inheritedValue;
-        _owners = owners;
+        Owners = owners;
         RequiredBy = requiredBy;
-        SharedUses = IsNamedFile ? owners.Count : 0;
         _searchText =
             NormalizeSearch(Cue)
             + "\n"

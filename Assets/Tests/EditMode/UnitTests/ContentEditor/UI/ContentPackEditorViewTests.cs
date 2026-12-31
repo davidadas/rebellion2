@@ -434,6 +434,60 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(VisibleField("Title").Value, Is.EqualTo(title.Value));
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void RenderProject_HistoryRenamesMultipleMessages_KeepsTheIllustrationTarget(
+            bool redo
+        )
+        {
+            var title = ShowSecondMessage();
+            var xml = XDocument.Parse(title.Document.Text);
+            foreach (var message in xml.Descendants("Message"))
+                message.Element("Title").Value += " revised";
+            project.SetDocumentText(title.Document, xml.ToString());
+            if (redo)
+                Assert.IsTrue(project.Undo());
+            workspace.RenderProject(project, assets);
+            view.ShowField(StartingMessageTitle(1), null);
+
+            Assert.IsTrue(redo ? project.Redo() : project.Undo());
+            workspace.RenderProject(project, assets);
+
+            Assert.That(
+                VisibleField("DisplayImagePath").Container,
+                Is.SameAs(StartingMessageTitle(1).Container)
+            );
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void RenderProject_AmbiguousMessageHistory_RequiresAChoice(bool swapTitles)
+        {
+            var title = ShowSecondMessage();
+            var xml = XDocument.Parse(title.Document.Text);
+            var messages = xml.Descendants("Message").ToArray();
+            if (swapTitles)
+            {
+                messages[0].Element("Title").Value = title.Value;
+                messages[1].Element("Title").Value = StartingMessageTitle(0).Value;
+            }
+            else
+                foreach (var message in messages)
+                {
+                    message.Element("Title").Value += " revised";
+                    message.Element("Body").Value += " updated";
+                }
+            project.SetDocumentText(title.Document, xml.ToString());
+            workspace.RenderProject(project, assets);
+            view.ShowField(StartingMessageTitle(1), null);
+
+            Assert.IsTrue(project.Undo());
+            workspace.RenderProject(project, assets);
+            workspace.RenderProject(project, assets);
+
+            Assert.That(view.GetComponentsInChildren<ContentEditorFieldView>(), Is.Empty);
+        }
+
         [Test]
         public void RenderProject_UndoMessageRename_RevealsTheSelectedMessage()
         {

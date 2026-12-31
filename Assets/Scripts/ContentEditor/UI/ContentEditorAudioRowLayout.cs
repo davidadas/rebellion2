@@ -57,17 +57,19 @@ internal sealed class ContentEditorAudioRowLayout
             if (clip.CanAppend)
                 _appendRows.TryAdd(clip.Field, clip);
             remove |= clip.CanRemove;
-            if (clip.CanRestore)
-                _restoreWidth = Mathf.Max(_restoreWidth, 78);
+            if (clip.CanRestore || clip.CanResetList)
+                _restoreWidth = Mathf.Max(
+                    _restoreWidth,
+                    clip.RestoresSharedFile || clip.CanResetList ? 96 : 78
+                );
             if (clip.CanResetList)
             {
-                // Prefer a free button so restoring a file stays a one-click action.
+                // Prefer a free button so file and list actions stay separate when possible.
                 if (
                     !_resetRows.TryGetValue(clip.Field, out ContentEditorAudioClip current)
                     || current.CanRestore && !clip.CanRestore
                 )
                     _resetRows[clip.Field] = clip;
-                _restoreWidth = 96;
             }
         }
 

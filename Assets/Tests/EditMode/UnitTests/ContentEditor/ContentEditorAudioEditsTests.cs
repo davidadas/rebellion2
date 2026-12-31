@@ -324,6 +324,103 @@ namespace Rebellion.Tests.ContentEditor
         }
 
         [Test]
+        public void Import_SharedVoiceRecording_CountsRepeatedTracksAndTacticalUses()
+        {
+            using var project = CreateAudioProject();
+            var voice = Clips(project)
+                .Single(clip => clip.Field.IsFixedCue && clip.Address == "Pack/Audio/first");
+            ContentEditorAudioEdits.Import(project, voice, Recording("voice.wav"), false);
+
+            var track = Tracks(project)[0];
+
+            Assert.That(track.SharedUses, Is.EqualTo(5));
+            Assert.That(track.RestoresSharedFile, Is.True);
+            Assert.That(track.ReplacesSharedFile, Is.False);
+        }
+
+        [TestCase("BackgroundAudioPath")]
+        [TestCase("OfficerVoicePath")]
+        public void Restore_StartingMessageRequiresOverride_KeepsTheRecording(string member)
+        {
+            WriteFixtureFile(
+                "Data/units.xml",
+                "<Factions><Faction><InstanceID>fixture</InstanceID><Messages><Entry><Key>Advice</Key>"
+                    + "<Value><ArrayOfMessage><Message><Type>Advice</Type><Title>Advice</Title>"
+                    + $"<{member}>Pack/{ApplicationSounds.Select}</{member}>"
+                    + "</Message></ArrayOfMessage></Value></Entry></Messages></Faction></Factions>"
+            );
+            InstallClick();
+            using var project = CreateWorkingProject();
+            ContentEditorAudioEdits.Import(project, Click(project), Recording("click.wav"), false);
+
+            var click = Click(project);
+            Assert.Throws<IOException>(() => ContentEditorAudioEdits.Restore(project, click));
+            Assert.That(File.ReadAllText(click.FilePath), Is.EqualTo("click.wav"));
+        }
+
+        [TestCase("RecipientFactionInstanceID='A'", "<Droid Audio='select'/>", true)]
+        [TestCase(
+            "RecipientFactionInstanceID='A'",
+            "<Protocol><Audio>select</Audio></Protocol>",
+            true
+        )]
+        [TestCase("RecipientFactionInstanceID='B'", "<Droid Audio='select'/>", false)]
+        [TestCase(
+            "RecipientFactionInstanceID='B'",
+            "<Droid Audio='Pack/Application/MainMenu/Audio/select'/>",
+            true
+        )]
+        [TestCase("RecipientFactionBinding='receiver'", "<Protocol Audio='select'/>", true)]
+        [TestCase(
+            "RecipientFactionInstanceID='A'",
+            "<Droid Audio='select' AudioPath='Pack/other'/>",
+            false
+        )]
+        public void Restore_EventAdvisorRecording_ProtectsTheEffectiveFile(
+            string recipient,
+            string cue,
+            bool usesOverride
+        )
+        {
+            const string root = "Pack/Application/MainMenu/Audio";
+            WriteFixtureFile(
+                "Data/neutral.xml",
+                "<FactionThemes><FactionTheme><FactionInstanceID>DEFAULT</FactionInstanceID></FactionTheme>"
+                    + $"<FactionTheme><FactionInstanceID>A</FactionInstanceID><StrategyAdvisor><AudioRoot>{root}</AudioRoot></StrategyAdvisor></FactionTheme>"
+                    + "<FactionTheme><FactionInstanceID>B</FactionInstanceID><StrategyAdvisor><AudioRoot>Pack/other</AudioRoot></StrategyAdvisor></FactionTheme></FactionThemes>"
+            );
+            WriteFixtureFile(
+                "Data/units.xml",
+                $"<GameEvents><GameEvent ID='arrival'><Actions><SendMessage {recipient}>"
+                    + $"<AdvisorNotification>{cue}</AdvisorNotification></SendMessage></Actions></GameEvent></GameEvents>"
+            );
+            InstallClick();
+            using var project = CreateWorkingProject();
+            ContentEditorAudioEdits.Import(project, Click(project), Recording("click.wav"), false);
+
+            var click = Click(project);
+            Assert.That(click.CanRestore, Is.EqualTo(!usesOverride));
+            if (usesOverride)
+                Assert.Throws<IOException>(() => ContentEditorAudioEdits.Restore(project, click));
+            else
+                ContentEditorAudioEdits.Restore(project, click);
+            Assert.That(File.Exists(click.FilePath), Is.EqualTo(usesOverride));
+        }
+
+        [Test]
+        public void Restore_AssignmentsChangedSinceDisplay_LeavesTheFileInPlace()
+        {
+            using var project = CreatePackWithConfirmation("Pack/Audio/other", ".wav");
+            var click = Click(project);
+            var confirmation = Clips(project)
+                .Single(item => item.Field.MemberName == "StopConstructionSoundPath");
+            project.SetField(confirmation.Field, ApplicationSounds.Select);
+
+            Assert.Throws<IOException>(() => ContentEditorAudioEdits.Restore(project, click));
+            Assert.That(File.ReadAllText(click.FilePath), Is.EqualTo("pack"));
+        }
+
+        [Test]
         public void Restore_UnlistedTacticalCueRequiresOverride_KeepsTheRecording()
         {
             WriteFixtureFile(

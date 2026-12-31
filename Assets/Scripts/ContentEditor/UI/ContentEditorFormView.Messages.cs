@@ -60,11 +60,11 @@ public sealed partial class ContentEditorFormView
         message?.Ancestors("Entry").FirstOrDefault()?.Element("Key")?.Value;
 
     /// <summary>
-    /// Rebinds an edited message by position if its siblings are unchanged. After a reorder
-    /// or deletion, look for the original message in its category.
+    /// Follows a starting message across history and disk reloads. After a bulk edit,
+    /// a unique title and a unique body must agree when both survive.
     /// </summary>
     /// <param name="reloaded">Whether the document was replaced from disk.</param>
-    /// <returns>The current message node, or null if the old selection was removed.</returns>
+    /// <returns>The current message node, or null if the user must choose a message.</returns>
     private XElement FindRestoredMessage(bool reloaded)
     {
         if (MessageSelection is not { } previous)
@@ -76,17 +76,30 @@ public sealed partial class ContentEditorFormView
         {
             if (HasSameHistoryPosition(selectedCollection, previous.Index, messages))
                 return messages[previous.Index];
-            XElement unchanged = messages.FirstOrDefault(message =>
-                XNode.DeepEquals(message, selectedCollection)
-            );
-            if (unchanged != null)
-                return unchanged;
+            // Redoing a deletion can leave just the other, unchanged message.
+            if (
+                collectionItems.Length == 1
+                && messages.Length == 1
+                && selectedCollection
+                    .Parent.Elements("Message")
+                    .Where(sibling => sibling != selectedCollection)
+                    .SequenceEqual(messages, XNode.EqualityComparer)
+            )
+                return messages[0];
         }
         XElement saved = reloaded
             ? _messageDocument.FindSavedElement(selectedCollection)
             : selectedCollection;
-        return FindReloadedEntry(selectedCollection, saved, messages, "Type", "Title")
+        XElement byTitle =
+            FindReloadedEntry(selectedCollection, saved, messages, "Type", "Title")
             ?? FindReloadedEntry(selectedCollection, saved, messages, "Type", "Title", "Body");
+        XElement byBody = string.IsNullOrWhiteSpace((string)selectedCollection.Element("Body"))
+            ? null
+            : FindReloadedEntry(selectedCollection, saved, messages, "Type", "Body");
+        if (byTitle != null && byBody != null && byTitle != byBody)
+            return null;
+        // Independent disk edits still need the title at the save point.
+        return byTitle ?? (reloaded ? null : byBody);
     }
 
     /// <summary>
@@ -274,15 +287,14 @@ public sealed partial class ContentEditorFormView
         )
         {
             bool reloaded = _messageDocument != null && _messageDocument != document;
-            selectedCollection = FindRestoredMessage(reloaded);
-            if (!reloaded)
-                selectedCollection ??= collectionItems.FirstOrDefault(MatchesMessageSearch);
+            // Only the first visit and an explicit deletion start without an attached message.
+            selectedCollection =
+                !reloaded && MessageSelection == null
+                    ? collectionItems.FirstOrDefault(MatchesMessageSearch)
+                        ?? collectionItems.FirstOrDefault()
+                    : FindRestoredMessage(reloaded);
             if (selectedCollection == null || !MatchesMessageSearch(selectedCollection))
-            {
                 messageSearch.SetTextWithoutNotify(string.Empty);
-                if (!reloaded)
-                    selectedCollection ??= collectionItems.FirstOrDefault();
-            }
         }
         _messageDocument = document;
         _inspectedEntry = MessageSelection;

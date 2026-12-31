@@ -201,6 +201,12 @@ internal sealed class ContentEditorAudioCatalog
                     )
                         ? "Included with the application"
                         : "Inherited recording";
+        // Restoring an assignment changes only its XML. Restoring a recording removes the
+        // local file, even when this row's Replace action would edit just one assignment.
+        bool restoresFile = fileOverride && previous == null;
+        (IReadOnlyList<string> owners, string requiredBy) = restoresFile
+            ? Files.RestoreImpact(_resolver, field, address, file)
+            : (ReplacementOwners(field, address, file), null);
         return new ContentEditorAudioClip(
             field,
             index,
@@ -214,13 +220,9 @@ internal sealed class ContentEditorAudioCatalog
             lengthChanged,
             fileOverride,
             previous,
-            Owners(field, address, file),
-            fileOverride && previous == null
-                ? Files.RequiredBy(_resolver, field, address, file)
-                : null,
-            local && (field.IsNamedRecording || fileOverride && previous == null)
-                ? Revision(file)
-                : null
+            owners,
+            requiredBy,
+            local && (field.IsNamedRecording || restoresFile) ? Revision(file) : null
         );
     }
 
@@ -277,7 +279,11 @@ internal sealed class ContentEditorAudioCatalog
     /// <param name="address">The normalized playback address.</param>
     /// <param name="file">The physical recording selected by playback.</param>
     /// <returns>The affected assignments, including repeated uses by one owner.</returns>
-    private IReadOnlyList<string> Owners(ContentPackEditorField field, string address, string file)
+    private IReadOnlyList<string> ReplacementOwners(
+        ContentPackEditorField field,
+        string address,
+        string file
+    )
     {
         if (address == null || !field.IsNamedRecording)
             return Array.Empty<string>();
