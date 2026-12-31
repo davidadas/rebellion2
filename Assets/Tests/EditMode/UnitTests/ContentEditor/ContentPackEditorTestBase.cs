@@ -21,7 +21,7 @@ namespace Rebellion.Tests.ContentEditor
         public void SetUp()
         {
             contentRoot = Path.Combine(
-                Path.GetTempPath(),
+                ContentEditorPaths.Resolve(Path.GetTempPath()),
                 "content-pack-editor-" + Guid.NewGuid().ToString("N"),
                 "Content"
             );

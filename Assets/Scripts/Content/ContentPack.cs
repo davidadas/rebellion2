@@ -161,6 +161,7 @@ public sealed class ContentPack
                 summary.ScenarioID,
                 summary.ModIDs,
                 summary.ModVersions,
+                summary.ModProjectFolders,
                 summary.ModCodeHashes
             );
     }
@@ -179,6 +180,7 @@ public sealed class ContentPack
                 metadata.ScenarioID,
                 metadata.ModIDs,
                 metadata.ModVersions,
+                metadata.ModProjectFolders,
                 metadata.ModCodeHashes
             );
     }
@@ -245,6 +247,7 @@ public sealed class ContentPack
     /// <param name="scenarioID">The serialized scenario identifier.</param>
     /// <param name="modIDs">The serialized mod identifiers in load order.</param>
     /// <param name="modVersions">The serialized mod versions in load order.</param>
+    /// <param name="projectFolders">The working folders required by this selection.</param>
     /// <param name="modCodeHashes">DLL digests for the saved gameplay layers.</param>
     /// <returns>True when the serialized identity exactly matches this pack.</returns>
     private bool MatchesContentIdentity(
@@ -253,6 +256,7 @@ public sealed class ContentPack
         string scenarioID,
         IReadOnlyList<string> modIDs,
         IReadOnlyList<string> modVersions,
+        IReadOnlyList<string> projectFolders,
         IReadOnlyList<string> modCodeHashes
     )
     {
@@ -263,6 +267,9 @@ public sealed class ContentPack
             && string.Equals(scenarioID, Scenario.ID, StringComparison.Ordinal)
             && (modIDs ?? Array.Empty<string>()).SequenceEqual(activeModIDs)
             && (modVersions ?? Array.Empty<string>()).SequenceEqual(activeModVersions)
+            && projectFolders.SequenceEqual(
+                ContentModDefinition.GetProjectFolders(FileResolver.GameplayMods)
+            )
             && CodeMismatch(modCodeHashes) == null;
     }
 
@@ -286,6 +293,7 @@ public sealed class ContentPack
             ScenarioID = Scenario.ID,
             ModIDs = FileResolver.GameplayMods.Select(mod => mod.ID).ToArray(),
             ModVersions = FileResolver.GameplayMods.Select(mod => mod.Version).ToArray(),
+            ModProjectFolders = ContentModDefinition.GetProjectFolders(FileResolver.GameplayMods),
             ModCodeHashes = GetCodeHashes(),
         };
     }

@@ -77,10 +77,9 @@ public sealed class ContentEditorPlaySession : IDisposable
                 cancellationToken
             );
             cancellationToken.ThrowIfCancellationRequested();
-            using ContentPackEditorProject snapshot = ContentPackEditorStorage.OpenFolder(
-                project.ContentRootPath,
-                session.PackPath,
-                project.Definition
+            using ContentPackEditorProject snapshot = ContentPackEditorStorage.OpenSnapshot(
+                project,
+                session.PackPath
             );
             ContentEditorPackValidator.ValidateFields(snapshot);
             ContentPack pack = ContentPackLoader.OpenFolder(
@@ -88,7 +87,8 @@ public sealed class ContentEditorPlaySession : IDisposable
                 session.PackPath,
                 options.ScenarioID,
                 project.Definition.ID,
-                project.Definition.Version
+                project.Definition.Version,
+                snapshot.Dependencies
             );
             CampaignContentValidator.ValidateDefinitions(pack);
             GameSummary summary = pack.CreateDefaultGameSummary();
@@ -115,7 +115,19 @@ public sealed class ContentEditorPlaySession : IDisposable
             );
             new GameSerializer(typeof(NewGameLaunchRequest)).Serialize(
                 output,
-                new NewGameLaunchRequest { PackDirectory = session.PackPath, Summary = summary }
+                new NewGameLaunchRequest
+                {
+                    PackDirectory = session.PackPath,
+                    Summary = summary,
+                    DependencyVersions = snapshot.Dependencies.Versions.ToDictionary(
+                        pair => pair.Key,
+                        pair => pair.Value
+                    ),
+                    DependencyProjects = snapshot.Dependencies.Projects.ToDictionary(
+                        pair => pair.Key,
+                        pair => pair.Value
+                    ),
+                }
             );
             cancellationToken.ThrowIfCancellationRequested();
             return session;

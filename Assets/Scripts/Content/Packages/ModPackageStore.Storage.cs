@@ -230,7 +230,24 @@ public sealed partial class ModPackageStore
     /// <param name="removed">The recovery root.</param>
     /// <param name="token">Cancels enumeration between transactions.</param>
     /// <returns>Candidate directories, excluding loose files and manual recovery folders.</returns>
-    private static IEnumerable<string> RecoveryCopies(string removed, CancellationToken token)
+    private static IEnumerable<string> RecoveryCopies(string removed, CancellationToken token) =>
+        RecoveryFolders(removed, token).Where(path => IsManagedFolderName(Path.GetFileName(path)));
+
+    /// <summary>
+    /// Distinguishes the store's hashed release directories from loose project folders.
+    /// </summary>
+    /// <param name="name">The original directory name.</param>
+    /// <returns>Whether the name has the managed release format.</returns>
+    private static bool IsManagedFolderName(string name) =>
+        name.Length == _managedFolderHashLength && Regex.IsMatch(name, @"\A[A-F0-9]+\z");
+
+    /// <summary>
+    /// Enumerates the original folders kept by completed removal transactions.
+    /// </summary>
+    /// <param name="removed">The recovery root.</param>
+    /// <param name="token">Cancels enumeration between transactions.</param>
+    /// <returns>Recovery folders from the store's transactions.</returns>
+    private static IEnumerable<string> RecoveryFolders(string removed, CancellationToken token)
     {
         if (!Directory.Exists(removed))
             yield break;
@@ -243,14 +260,106 @@ public sealed partial class ModPackageStore
             )
                 continue;
             foreach (string backup in Directory.EnumerateDirectories(transaction.FullName))
-            {
-                string name = Path.GetFileName(backup);
-                if (
-                    name.Length == _managedFolderHashLength
-                    && Regex.IsMatch(name, @"\A[A-F0-9]+\z")
-                )
-                    yield return backup;
-            }
+                yield return backup;
+        }
+    }
+
+    /// <summary>
+    /// Locates one displaced working project without changing any files.
+    /// </summary>
+    /// <param name="folder">The editor's original working path.</param>
+    /// <param name="destination">The vacant destination when a backup is found.</param>
+    /// <returns>The matching backup path, or null for manual location.</returns>
+    public string FindProjectBackup(string folder, out string destination)
+    {
+        destination = null;
+        string original = Path.GetFullPath(folder)
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        string name = Path.GetFileName(original);
+        var comparison =
+            Path.DirectorySeparatorChar == '\\'
+                ? StringComparison.OrdinalIgnoreCase
+                : StringComparison.Ordinal;
+        string removed = Path.Combine(_stateRoot, "removed");
+        if (
+            !string.Equals(Path.GetDirectoryName(original), _modsRoot, comparison)
+            || IsManagedFolderName(name)
+            || !Directory.Exists(removed)
+        )
+            return null;
+
+        ValidateFolderName(name);
+        EnsureNoLinks(removed);
+        string projects = ContentFileResolver.ResolveProjectsRootPath(_contentRoot);
+        EnsureNoLinks(projects);
+        destination = Path.Combine(projects, name);
+        if (
+            Directory.Exists(original)
+            || File.Exists(original)
+            || Directory.Exists(destination)
+            || File.Exists(destination)
+        )
+            return null;
+
+        string[] matches = RecoveryFolders(removed, CancellationToken.None)
+            .Where(path => string.Equals(Path.GetFileName(path), name, comparison))
+            .Take(2)
+            .ToArray();
+        if (matches.Length != 1)
+            return null;
+
+        string source = matches[0];
+        EnsureNoLinks(source);
+        EnsureNoLinks(ContentPackageManifest.Find(source));
+        ReadContent(source);
+        return source;
+    }
+
+    /// <summary>
+    /// Recovers a missing working project only when one removal transaction matches.
+    /// Staging preserves the recovery copy and prevents partial projects from appearing.
+    /// </summary>
+    /// <param name="folder">The original working folder remembered by the editor.</param>
+    /// <param name="backup">The backup selected on the project row.</param>
+    /// <returns>The recovered working path, or null when manual location is needed.</returns>
+    public string RestoreMissingProject(string folder, string backup)
+    {
+        using FileStream lease = AcquireLease();
+        string source = FindProjectBackup(folder, out string destination);
+        if (source == null || source != backup)
+            return null;
+        string projects = Path.GetDirectoryName(destination);
+        string transaction = CreateTransaction();
+        try
+        {
+            string staged = Path.Combine(transaction, "project");
+            CopyProject(source, staged);
+            Directory.CreateDirectory(projects);
+            Directory.Move(staged, destination);
+            return destination;
+        }
+        finally
+        {
+            CleanTransaction(transaction);
+        }
+    }
+
+    /// <summary>
+    /// Copies the complete working folder, including publishing drafts, without following links.
+    /// </summary>
+    /// <param name="source">The recovery folder to preserve.</param>
+    /// <param name="destination">A fresh staging directory.</param>
+    private static void CopyProject(string source, string destination)
+    {
+        Directory.CreateDirectory(destination);
+        foreach (string path in Directory.EnumerateFileSystemEntries(source))
+        {
+            EnsureNoLinks(path);
+            string target = Path.Combine(destination, Path.GetFileName(path));
+            if (Directory.Exists(path))
+                CopyProject(path, target);
+            else
+                File.Copy(path, target);
         }
     }
 
