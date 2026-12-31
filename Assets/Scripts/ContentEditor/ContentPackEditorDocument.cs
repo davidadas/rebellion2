@@ -155,12 +155,12 @@ public sealed class ContentPackEditorDocument
     }
 
     /// <summary>
-    /// Checks whether one displayed field has an independently inherited value.
+    /// Checks whether a displayed setting has an inherited value or a built-in interface default.
     /// </summary>
     /// <param name="element">The displayed member.</param>
     /// <param name="container">The owner of an absent optional member.</param>
     /// <param name="attribute">The edited attribute, when present.</param>
-    /// <returns>True for a setting outside an ordered collection with an inherited container.</returns>
+    /// <returns>True for a setting with an inherited owner or an implicit interface default.</returns>
     internal bool CanInherit(XElement element, XElement container = null, XName attribute = null)
     {
         if (
@@ -174,12 +174,47 @@ public sealed class ContentPackEditorDocument
         )
             return false;
         XElement owner = element.Parent ?? container ?? element;
-        XElement root = InheritedRoot;
-        return ContentXmlOverrides.FindEquivalent(owner, root) != null
+        if (
+            HasInheritedElement(owner)
             || owner.Name.LocalName == nameof(FactionTheme.ColorScheme)
                 && owner.Parent?.Name.LocalName == nameof(FactionTheme)
-                && ContentXmlOverrides.FindEquivalent(owner.Parent, root) != null;
+                && HasInheritedElement(owner.Parent)
+        )
+            return true;
+
+        // The prefab supplies these defaults when the inherited theme or pack omits
+        // the entire control. Only attached settings can override those defaults.
+        if (element.Parent == null)
+            return false;
+        XElement record = owner
+            .Ancestors()
+            .FirstOrDefault(parent =>
+                parent.Name == nameof(FactionTheme) || parent.Name == nameof(ContentPack)
+            );
+        if (record == null)
+            return false;
+        Type type = ContentPackEditorFieldSchema.GetValueType(record, owner);
+        return (
+                type == typeof(InterfaceLayer)
+                || type == typeof(SourceRectLayout)
+                || type == typeof(SourcePointLayout)
+                || type == typeof(WindowBackgroundArtwork)
+                || type == typeof(ButtonArtworkOverride)
+                || type == typeof(FinderWindowTheme)
+                    && element.Name.LocalName.EndsWith(
+                        "FinderBackgroundImagePath",
+                        StringComparison.Ordinal
+                    )
+            ) && HasInheritedElement(record);
     }
+
+    /// <summary>
+    /// Checks whether the base content defines the supplied object, including its record selector.
+    /// </summary>
+    /// <param name="element">The effective element in the editor.</param>
+    /// <returns>Whether the inherited document contains the same object.</returns>
+    internal bool HasInheritedElement(XElement element) =>
+        inheritedText != null && ContentXmlOverrides.FindEquivalent(element, InheritedRoot) != null;
 
     /// <summary>
     /// Gets an individual artwork reference from the record beneath the working pack.

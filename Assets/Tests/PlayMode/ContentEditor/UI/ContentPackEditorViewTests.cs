@@ -396,7 +396,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         [UnityTest]
         public IEnumerator HandleKeyboardShortcut_ZoomWhileEditingFinder_KeepsCoordinateAndFocus()
         {
-            OpenSystemFinder();
+            OpenFinder();
             yield return null;
             GameObject testEvents =
                 EventSystem.current == null
@@ -443,7 +443,7 @@ namespace Rebellion.Tests.ContentEditor.UI
         [UnityTest]
         public IEnumerator CommitFields_InvalidFinderWidth_KeepsErrorUntilReverted()
         {
-            OpenSystemFinder();
+            OpenFinder();
             yield return null;
             ContentEditorFieldView row = FinderRow(nameof(SourceRectLayout.Width));
             TMP_InputField input = row.GetComponentInChildren<TMP_InputField>();
@@ -500,32 +500,119 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [UnityTest]
-        public IEnumerator RenderProject_ChangingFinderElement_UpdatesResetForSelectedOverride()
+        public IEnumerator RenderProject_FinderTabs_OffersDrawOrderOnlyForStableControls()
         {
-            OpenSystemFinder();
+            OpenFinder();
             yield return null;
-            TMP_Dropdown picker = view.GetComponentsInChildren<TMP_Dropdown>()
-                .Single(control => control.name == "InterfaceElement");
+            Assert.That(
+                FinderRow(nameof(InterfaceLayer.Order)).Field.Caption,
+                Is.EqualTo("Draw order")
+            );
+
+            foreach (
+                string tab in new[]
+                {
+                    "Alliance tab",
+                    "Empire tab",
+                    "All systems button",
+                    "Neutral systems button",
+                    "Unexplored systems button",
+                }
+            )
+            {
+                SelectFinderElement(tab);
+                string[] members = view.GetComponentsInChildren<ContentEditorFieldView>()
+                    .Select(row => row.Field.MemberName)
+                    .ToArray();
+                Assert.That(members, Does.Contain(nameof(SourceRectLayout.X)), tab);
+                Assert.That(members, Does.Not.Contain(nameof(InterfaceLayer.Order)), tab);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator RenderProject_FinderLayerOnlyEdit_ResetsPlacementAndOrderTogether()
+        {
+            OpenFinder();
+            yield return null;
             Button reset = view.GetComponentsInChildren<Button>(true)
                 .Single(button => button.name == "ResetSection");
-            int background = picker.value;
-            int empire = picker.options.FindIndex(option => option.text == "Empire tab");
-            Assert.That(empire, Is.GreaterThanOrEqualTo(0));
-            picker.value = empire;
+            ContentPackEditorDocument theme = FinderRow(nameof(InterfaceLayer.X)).Field.Document;
+            string original = theme.Text;
+            Assert.That(reset.gameObject.activeSelf, Is.False);
+
+            EditFinderNumber(nameof(InterfaceLayer.X), "7");
+            Assert.That(reset.gameObject.activeInHierarchy, Is.True);
+            EditFinderNumber(nameof(InterfaceLayer.Order), "-5");
+            string edited = theme.Text;
+            Assert.That(edited, Does.Contain("<X>7</X>").And.Contain("<Order>-5</Order>"));
+
+            reset.onClick.Invoke();
+            Assert.That(theme.Text, Is.EqualTo(original));
+            Assert.That(reset.gameObject.activeSelf, Is.False);
+            Assert.That(project.Undo(), Is.True);
+            Assert.That(theme.Text, Is.EqualTo(edited));
+            Assert.That(project.Redo(), Is.True);
+            Assert.That(theme.Text, Is.EqualTo(original));
+        }
+
+        [UnityTest]
+        public IEnumerator RenderProject_FinderSharedOverrides_ResetsOnlyTheSelectedControl()
+        {
+            OpenFinder("encyclopedia");
+            yield return null;
+            Button reset = view.GetComponentsInChildren<Button>(true)
+                .Single(button => button.name == "ResetSection");
+            SelectFinderElement("Previous button (shared)");
+            ContentPackEditorDocument manifest = FinderRow(
+                nameof(SourcePointLayout.X)
+            ).Field.Document;
+            EditFinderNumber(nameof(SourcePointLayout.X), "7");
+            Assert.That(reset.gameObject.activeInHierarchy, Is.True);
+            string previousOnly = manifest.Text;
+
+            SelectFinderElement("Article background (shared)");
+            Assert.That(reset.gameObject.activeSelf, Is.False);
+            project.SetField(
+                FinderRow(nameof(WindowBackgroundArtwork.ImagePath)).Field,
+                "Pack/Factions/Alliance/Strategy/Messages/Images/advice"
+            );
+            EditFinderNumber(nameof(SourcePointLayout.Width), "350");
+            Assert.That(reset.gameObject.activeInHierarchy, Is.True);
+            Assert.That(manifest.Text, Is.Not.EqualTo(previousOnly));
+
+            reset.onClick.Invoke();
+
+            Assert.That(
+                XNode.DeepEquals(XElement.Parse(manifest.Text), XElement.Parse(previousOnly)),
+                Is.True
+            );
+        }
+
+        [UnityTest]
+        public IEnumerator RenderProject_ChangingFinderElement_UpdatesResetForSelectedOverride()
+        {
+            OpenFinder();
+            yield return null;
+            Button reset = view.GetComponentsInChildren<Button>(true)
+                .Single(button => button.name == "ResetSection");
+            SelectFinderElement("Empire tab");
             ContentPackEditorField up = FinderRow(nameof(WindowButtonImageTheme.UpImagePath)).Field;
             string original = up.Document.Text;
             project.SetField(
                 up,
                 FinderRow(nameof(WindowButtonImageTheme.DownImagePath)).Field.Value
             );
-            picker.value = background;
+            EditFinderNumber(nameof(SourceRectLayout.X), "7");
+            EditFinderNumber(nameof(SourceRectLayout.Width), "21");
+            Assert.That(up.Document.Text, Does.Contain("<Width>21</Width>"));
+            SelectFinderElement("Background");
             Assert.That(reset.gameObject.activeInHierarchy, Is.False);
 
-            picker.value = empire;
+            SelectFinderElement("Empire tab");
             Assert.That(reset.gameObject.activeInHierarchy, Is.True);
-            picker.value = background;
+            SelectFinderElement("Background");
             Assert.That(reset.gameObject.activeInHierarchy, Is.False);
-            picker.value = empire;
+            SelectFinderElement("Empire tab");
             reset.onClick.Invoke();
             Assert.That(
                 project.Documents.Single(document => document.Address == up.Document.Address).Text,
@@ -699,9 +786,10 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         /// <summary>
-        /// Opens the systems Finder with inherited artwork and no local layout.
+        /// Opens a Finder with inherited artwork and no local layout.
         /// </summary>
-        private void OpenSystemFinder()
+        /// <param name="subject">The subject of the Finder page.</param>
+        private void OpenFinder(string subject = "systems")
         {
             project = ContentPackEditorStorage.CreateInFolder(
                 TestContent.Pack.ContentRootPath,
@@ -718,8 +806,34 @@ namespace Rebellion.Tests.ContentEditor.UI
             SelectPage(
                 navigation
                     .Find("interfaces")
-                    .Children.Single(node => node.Caption == "Finder window (systems)")
+                    .Children.Single(node => node.Caption == $"Finder window ({subject})")
             );
+        }
+
+        /// <summary>
+        /// Chooses a control using the visible element selector.
+        /// </summary>
+        /// <param name="caption">The control's displayed name.</param>
+        private void SelectFinderElement(string caption)
+        {
+            TMP_Dropdown picker = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceElement");
+            int index = picker.options.FindIndex(option => option.text == caption);
+            Assert.That(index, Is.GreaterThanOrEqualTo(0), caption);
+            picker.value = index;
+        }
+
+        /// <summary>
+        /// Commits a value through the selected Finder element's numeric control.
+        /// </summary>
+        /// <param name="member">The property to edit.</param>
+        /// <param name="value">The entered number.</param>
+        private void EditFinderNumber(string member, string value)
+        {
+            TMP_InputField input = FinderRow(member).GetComponentInChildren<TMP_InputField>();
+            input.text = value;
+            input.onEndEdit.Invoke(value);
+            Assert.That(FinderRow(member).Field.Value, Is.EqualTo(value));
         }
 
         /// <summary>

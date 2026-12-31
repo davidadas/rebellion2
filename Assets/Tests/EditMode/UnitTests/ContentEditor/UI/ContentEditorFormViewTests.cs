@@ -7629,6 +7629,11 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .OrderBy(image => image.name, StringComparer.Ordinal)
                 .ToArray();
             Assert.That(tabs, Has.Length.EqualTo(expectedTabs));
+            Assert.That(
+                GetInterfaceElementPicker().options.Any(option => option.text.Contains("Tab slot")),
+                Is.False,
+                "Reused tab slots must not appear as independent layout controls."
+            );
             string[] factionOrder = addFaction
                 ? new[] { "FNEMP1", additionalFaction, "FNALL1" }
                 : new[] { "FNEMP1", "FNALL1" };

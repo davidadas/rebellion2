@@ -60,16 +60,27 @@ public sealed partial class ContentEditorFormView
             .ToArray();
 
     /// <summary>
+    /// Identifies Finder slots that display different tabs as the mode or faction roster changes.
+    /// </summary>
+    /// <param name="binding">The rendered control's layer binding.</param>
+    /// <returns>Whether the layer identifies a reusable tab slot.</returns>
+    private static bool IsFinderTabSlot(InterfaceLayerBinding binding) =>
+        binding.TryGetComponent(out RawImage image)
+        && image.GetComponentInParent<FinderWindowView>(true)?.GetTabIndex(image) >= 0;
+
+    /// <summary>
     /// Provides a draw-order field for the selected graphic without writing a default override.
     /// </summary>
     /// <param name="record">The editor record that owns the override.</param>
     /// <param name="binding">The actual rendered control's draw-order binding.</param>
-    /// <returns>The existing or optional draw-order field.</returns>
+    /// <returns>The draw-order field, or null when the layer does not belong to a single control.</returns>
     private ContentPackEditorField GetInterfaceLayerField(
         ContentPackEditorRecord record,
         InterfaceLayerBinding binding
     )
     {
+        if (IsFinderTabSlot(binding))
+            return null;
         var (layer, attach) = GetInterfaceLayer(record, binding.ID);
         return ContentPackEditorField.CreateOptional(
             record,
@@ -257,6 +268,8 @@ public sealed partial class ContentEditorFormView
                 .Where(binding =>
                     binding.ID != null
                     && !ContentEditorArtworkWindowPreview.IsListDetail(binding.transform, surface)
+                    // Visible tabs without themed artwork still need a placement handle.
+                    && (binding.gameObject.activeInHierarchy || !IsFinderTabSlot(binding))
                     && (
                         binding.TryGetComponent<ScrollAreaView>(out _)
                         || binding.TryGetComponent<Graphic>(out _)

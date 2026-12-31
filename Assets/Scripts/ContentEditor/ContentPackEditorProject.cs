@@ -503,6 +503,7 @@ public sealed class ContentPackEditorProject : IDisposable
     /// Removes one local setting override as a reversible edit.
     /// </summary>
     /// <param name="field">The owned setting being returned to inheritance.</param>
+    /// <exception cref="InvalidOperationException">The setting cannot be reset on its own.</exception>
     public void ResetFieldToInherited(ContentPackEditorField field)
     {
         ResetFieldsToInherited(new[] { field }, "Reset to inherited");
@@ -512,6 +513,8 @@ public sealed class ContentPackEditorProject : IDisposable
     /// Restores inherited settings and standalone color defaults in one reversible edit.
     /// </summary>
     /// <param name="fields">The project-owned settings displayed by the section.</param>
+    /// <exception cref="InvalidOperationException">A setting cannot inherit or a placement with
+    /// no inherited layout is only partially selected.</exception>
     public void ResetFieldsToInherited(IReadOnlyList<ContentPackEditorField> fields)
     {
         ResetFieldsToInherited(fields, "Reset section to defaults");
@@ -543,6 +546,23 @@ public sealed class ContentPackEditorProject : IDisposable
             .ToArray();
         if (overridden.Length == 0)
             return;
+        // A prefab supplies a whole point or rectangle. Dropping an individual
+        // coordinate from a new layout would deserialize it as zero.
+        foreach (
+            var layout in overridden
+                .Where(field =>
+                    field.ContainerType == typeof(SourceRectLayout)
+                    || field.ContainerType == typeof(SourcePointLayout)
+                )
+                .GroupBy(field => field.Container)
+        )
+            if (
+                !layout.First().Document.HasInheritedElement(layout.Key)
+                && layout.Key.Elements().Except(layout.Select(field => field.XmlElement)).Any()
+            )
+                throw new InvalidOperationException(
+                    "Reset the entire layout to restore the built-in placement."
+                );
         using (BeginEdit(description))
         {
             foreach (ContentPackEditorField field in overridden)
