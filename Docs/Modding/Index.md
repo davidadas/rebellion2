@@ -301,13 +301,6 @@ owner's opponent gains support. Populated planets qualify only when the opposing
 support is below the beneficiary's `FixedCapitalOpposingSupportLimit`. Sector suppression
 applies separately to this shift. Mobile headquarters do not trigger it.
 
-### Mobile headquarters loss
-
-In `faction.xml`, set `Settings/Headquarters/LossPenalty` to the number of support points
-the faction loses on each populated planet in the sector when its mobile headquarters is
-destroyed. Moving the headquarters has no effect. Omit the setting or set it to `0` to
-disable the penalty.
-
 ### Capital ship mobility
 
 Completed capital ships need an operational hyperdrive to travel between planets. Ships
