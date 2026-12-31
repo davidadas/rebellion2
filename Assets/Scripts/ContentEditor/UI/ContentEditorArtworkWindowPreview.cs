@@ -193,6 +193,7 @@ public sealed class ContentEditorArtworkWindowPreview
     private RectTransform popupViewport;
 
     private readonly List<ContentPackEditorField> renderedFields = new();
+    private readonly Dictionary<RawImage, (string Button, string Faction)> finderTabSources = new();
     private readonly List<CanvasGroup> listsWithSuspendedInput = new();
 
     /// <summary>
@@ -209,6 +210,27 @@ public sealed class ContentEditorArtworkWindowPreview
     /// Gets the faction-theme fields currently represented by literal editable images.
     /// </summary>
     internal IReadOnlyList<ContentPackEditorField> RenderedFields => renderedFields;
+
+    /// <summary>
+    /// Finds the theme setting that supplies a visible tab, even when it uses prefab artwork.
+    /// </summary>
+    /// <param name="control">A layer or edit target on the rendered tab.</param>
+    /// <returns>The setting and whether another tab falls back to it, or null for other controls.</returns>
+    internal (string Button, string Faction, bool Shared)? GetFinderTab(Component control)
+    {
+        if (
+            finderTabSources.Count == 0
+            || control == null
+            || !control.TryGetComponent(out RawImage image)
+            || !finderTabSources.TryGetValue(image, out var source)
+        )
+            return null;
+        return (
+            source.Button,
+            source.Faction,
+            finderTabSources.Any(tab => tab.Key != image && tab.Value == source)
+        );
+    }
 
     /// <summary>
     /// Reports whether an exact gameplay-window preview is authored for a category.
@@ -866,6 +888,7 @@ public sealed class ContentEditorArtworkWindowPreview
                 group.blocksRaycasts = true;
         listsWithSuspendedInput.Clear();
         renderedFields.Clear();
+        finderTabSources.Clear();
         activeCategory = null;
         activeWindowName = null;
         RefreshCursor();
@@ -1052,9 +1075,6 @@ public sealed class ContentEditorArtworkWindowPreview
                         .gameObject
                 );
         }
-        Dictionary<string, ContentPackEditorField> fieldsByAddress = new(StringComparer.Ordinal);
-        foreach (ContentPackEditorField field in surfaceFields)
-            RegisterFieldAddress(field, assets, fieldsByAddress);
         bool filterSelector = window.TryGetComponent(out GalacticInformationDisplayView display);
         Dictionary<RawImage, ContentPackEditorField> displayIcons = filterSelector
             ? GetDisplayIconFields(display, surfaceFields)
@@ -1070,6 +1090,12 @@ public sealed class ContentEditorArtworkWindowPreview
             window.TryGetComponent(out BattleAlertWindowView battle)
             && battle.UsesPlanetaryResultLayout;
         bool encyclopedia = window.TryGetComponent<EncyclopediaWindowView>(out _);
+        // These two windows bind by control. Texture addresses can be shared even across states.
+        bool matchByTexture = finder == null && !encyclopedia;
+        Dictionary<string, ContentPackEditorField> fieldsByAddress = new(StringComparer.Ordinal);
+        if (matchByTexture)
+            foreach (ContentPackEditorField field in surfaceFields)
+                RegisterFieldAddress(field, assets, fieldsByAddress);
         bool fleet = window.TryGetComponent<FleetWindowView>(out _);
         bool status = window.TryGetComponent<StatusWindowView>(out _);
         foreach (RawImage image in window.GetComponentsInChildren<RawImage>(true))
@@ -1141,15 +1167,25 @@ public sealed class ContentEditorArtworkWindowPreview
             else if (displayIcons != null && displayIcons.TryGetValue(image, out var iconField))
                 releasedField = iconField;
             else if (finderTab)
-                releasedField = content.GetFinderTabField(
-                    finderTabs[tabIndex],
-                    tabIndex == 0,
-                    surfaceFields
+            {
+                var source = content.GetFinderTabSource(finderTabs[tabIndex]);
+                finderTabSources[image] = source;
+                releasedField = ContentEditorArtworkPreviewContent.GetButtonField(
+                    surfaceFields,
+                    nameof(StrategyWindowsTheme.Finder),
+                    source.Button,
+                    tabIndex == 0
+                        ? nameof(WindowButtonImageTheme.DownImagePath)
+                        : nameof(WindowButtonImageTheme.UpImagePath),
+                    source.Faction
                 );
+            }
             else
-                releasedField =
-                    ResolveBoundField(image, surfaceFields)
-                    ?? ResolveTextureField(releasedTexture, fieldsByAddress, assets);
+            {
+                releasedField = ResolveBoundField(image, surfaceFields);
+                if (matchByTexture)
+                    releasedField ??= ResolveTextureField(releasedTexture, fieldsByAddress, assets);
+            }
             ContentEditorArtworkPlacement advisorPlacement = ResolveAdvisorPlacement(
                 image,
                 themeFields
@@ -1160,7 +1196,7 @@ public sealed class ContentEditorArtworkWindowPreview
                 releasedField,
                 finderTab ? surfaceFields : themeFields
             );
-            if (!finderTab)
+            if (matchByTexture)
                 hoverField ??= ResolveTextureField(authoredHoverTexture, fieldsByAddress, assets);
             hoverField ??= releasedField;
             if (releasedField == null && hoverField == null && advisorPlacement == null)
@@ -2143,6 +2179,19 @@ public sealed class ContentEditorArtworkWindowPreview
         if (string.IsNullOrWhiteSpace(memberPath))
             return null;
         string[] members = memberPath.Split('.');
+        if (
+            members.Length == 4
+            && members[0] == nameof(FactionTheme.StrategyWindows)
+            && members[1]
+                is nameof(StrategyWindowsTheme.Finder)
+                    or nameof(StrategyWindowsTheme.Encyclopedia)
+        )
+            return ContentEditorArtworkPreviewContent.GetButtonField(
+                fields,
+                members[1],
+                members[2],
+                members[3]
+            );
         return fields.FirstOrDefault(candidate =>
         {
             if (candidate.MemberName != members[^1])

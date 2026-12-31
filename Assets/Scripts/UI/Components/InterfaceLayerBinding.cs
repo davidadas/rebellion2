@@ -49,6 +49,11 @@ public sealed class InterfaceLayerBinding : MonoBehaviour
     public int? AppliedOrder { get; private set; }
 
     /// <summary>
+    /// Gets whether the effective layer overrides any part of the control's source rectangle.
+    /// </summary>
+    public bool HasAppliedBounds => fields != Fields.None;
+
+    /// <summary>
     /// Captures a stable control identity and its authored position relative to its siblings.
     /// </summary>
     /// <param name="elementID">The generated identity shared by the editor and game.</param>

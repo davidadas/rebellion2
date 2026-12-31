@@ -7750,6 +7750,126 @@ namespace Rebellion.Tests.ContentEditor.UI
             );
         }
 
+        [TestCase("systems", "TargetButton", "LayoutTargetButtonImage", "UpImagePath")]
+        [TestCase("fleets", "ShipButton", "LayoutShipButtonImage", "UpImagePath")]
+        [TestCase("ships", "ShipButton", "LayoutShipButtonImage", "DownImagePath")]
+        [TestCase("officers", "PersonnelButton", "LayoutShipButtonImage", "DownImagePath")]
+        [TestCase(
+            "special forces",
+            "SpecialForcesButton",
+            "LayoutFleetButtonImage",
+            "DownImagePath"
+        )]
+        [TestCase("encyclopedia", "TopicButton", "LayoutTopicButtonImage", "UpImagePath")]
+        [TestCase("encyclopedia", "PersonnelButton", "PersonnelTabButtonImage", "UpImagePath")]
+        [TestCase("ships", "ShipButton", "LayoutShipButtonImage", "UpImagePath", true)]
+        [TestCase("encyclopedia", "TopicButton", "LayoutTopicButtonImage", "DownImagePath", true)]
+        public void Render_FinderButtonsSharingArtwork_BindsTheDisplayedCommandAndState(
+            string page,
+            string member,
+            string imageName,
+            string state,
+            bool singleState = false
+        )
+        {
+            const string picture = "Pack/Factions/Alliance/Strategy/Messages/Images/advice";
+            XElement ButtonImages(string name) =>
+                new(
+                    name,
+                    new XElement("UpImagePath", picture),
+                    new XElement("DownImagePath", picture)
+                );
+            bool encyclopedia = page == "encyclopedia";
+            XElement button = ButtonImages(member);
+            if (singleState)
+                button.Elements().Where(image => image.Name != state).Remove();
+            ConfigureInterfaceWindow(
+                encyclopedia ? "Encyclopedia" : ContentEditorContentSections.FinderCategory,
+                new XElement(
+                    encyclopedia ? "Encyclopedia" : "Finder",
+                    ButtonImages("CloseButton"),
+                    button
+                )
+            );
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(
+                navigation
+                    .Find("interfaces")
+                    .Children.Single(node => node.Caption == $"Finder window ({page})")
+            );
+
+            var target = view.GetComponentInChildren<ContentEditorArtworkWindowPreview>()
+                .GetComponentsInChildren<ContentEditorArtworkEditTarget>()
+                .Single(control => control.name.EndsWith(imageName, StringComparison.Ordinal));
+            Assert.That(target.Field.Container.Name.LocalName, Is.EqualTo(member));
+            Assert.That(target.Field.MemberName, Is.EqualTo(state));
+            Assert.That(target.CanMove && target.CanResize, Is.True);
+        }
+
+        [TestCase(ContentEditorContentSections.FinderCategory, "Finder", "TwoButtonStripImagePath")]
+        [TestCase("Encyclopedia", "Encyclopedia", "ButtonStripImagePath")]
+        public void Render_FinderStripSharingFrameArtwork_KeepsItsOwnPlacement(
+            string category,
+            string window,
+            string strip
+        )
+        {
+            const string picture = "Pack/Factions/Alliance/Strategy/Messages/Images/advice";
+            SelectPage(
+                ConfigureInterfaceWindow(
+                    category,
+                    new XElement(
+                        window,
+                        new XElement("OverlayFrameImagePath", picture),
+                        new XElement(strip, picture)
+                    )
+                )
+            );
+
+            var target = view.GetComponentInChildren<ContentEditorArtworkWindowPreview>()
+                .GetComponentsInChildren<ContentEditorArtworkEditTarget>()
+                .Single(control => control.name == "ButtonStripImage");
+            Assert.That(target.Field.MemberName, Is.EqualTo(strip));
+            Assert.That(target.CanMove && target.CanResize, Is.True);
+        }
+
+        [TestCase("LayoutShipButtonImage", "ShipButton")]
+        [TestCase("TabSlot0ButtonImage", "AllSystemsButton")]
+        public void Render_FinderWithoutButtonArtwork_MovingTheButtonOnlyWritesItsLayout(
+            string imageName,
+            string member
+        )
+        {
+            ConfigureInterfaceWindow(
+                ContentEditorContentSections.FinderCategory,
+                new XElement("Finder")
+            );
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(navigation.Find("interfaces/surfaces/finder/fleet-finder"));
+            var button = view.GetComponentInChildren<FinderWindowView>()
+                .GetComponentsInChildren<ContentEditorArtworkEditTarget>()
+                .Single(control => control.name.EndsWith(imageName, StringComparison.Ordinal));
+            ContentPackEditorDocument theme = button.Field.Document;
+            view.ArtworkPlacementSubmitted += changes =>
+            {
+                foreach (var change in changes)
+                    project.SetField(
+                        change.Field,
+                        change.Value.ToString(CultureInfo.InvariantCulture)
+                    );
+            };
+
+            Assert.That(button.Nudge(Vector2Int.left), Is.True);
+            XElement document = XElement.Parse(theme.Text);
+            Assert.That(
+                document.Descendants("Finder").Single().Element(member)?.Element("SourceLayout"),
+                Is.Not.Null
+            );
+            Assert.That(document.Descendants("InterfaceLayer"), Is.Empty);
+        }
+
         [Test]
         public void Render_FinderPageWithGalaxyMapFilters_ListsOnlyFinderArtwork()
         {

@@ -60,13 +60,30 @@ public sealed partial class ContentEditorFormView
             .ToArray();
 
     /// <summary>
-    /// Identifies Finder slots that display different tabs as the mode or faction roster changes.
+    /// Identifies Finder slots that display different tabs or commands across panels.
     /// </summary>
     /// <param name="binding">The rendered control's layer binding.</param>
-    /// <returns>Whether the layer identifies a reusable tab slot.</returns>
-    private static bool IsFinderTabSlot(InterfaceLayerBinding binding) =>
+    /// <returns>Whether the layer is shared by multiple controls.</returns>
+    private static bool IsReusedFinderSlot(InterfaceLayerBinding binding) =>
         binding.TryGetComponent(out RawImage image)
-        && image.GetComponentInParent<FinderWindowView>(true)?.GetTabIndex(image) >= 0;
+        && image.GetComponentInParent<FinderWindowView>(true) is { } finder
+        && (
+            finder.GetTabIndex(image) >= 0
+            || image.name.EndsWith("LayoutShipButtonImage", StringComparison.Ordinal)
+            || image.name.EndsWith("LayoutFleetButtonImage", StringComparison.Ordinal)
+        );
+
+    /// <summary>
+    /// Identifies the buttons and tabs in the Finder and Encyclopedia previews.
+    /// </summary>
+    /// <param name="binding">The rendered control's layer binding.</param>
+    /// <returns>True for a button belonging to one of the Finder pages.</returns>
+    private static bool IsFinderButton(InterfaceLayerBinding binding) =>
+        binding.TryGetComponent<Button>(out _)
+        && (
+            binding.GetComponentInParent<FinderWindowView>(true) != null
+            || binding.GetComponentInParent<EncyclopediaWindowView>(true) != null
+        );
 
     /// <summary>
     /// Provides a draw-order field for the selected graphic without writing a default override.
@@ -79,7 +96,7 @@ public sealed partial class ContentEditorFormView
         InterfaceLayerBinding binding
     )
     {
-        if (IsFinderTabSlot(binding))
+        if (IsReusedFinderSlot(binding))
             return null;
         var (layer, attach) = GetInterfaceLayer(record, binding.ID);
         return ContentPackEditorField.CreateOptional(
@@ -196,6 +213,72 @@ public sealed partial class ContentEditorFormView
     }
 
     /// <summary>
+    /// Keeps a button drawn with prefab artwork on the same layout as its themed counterpart.
+    /// </summary>
+    /// <param name="theme">The faction displaying the Finder window.</param>
+    /// <param name="binding">The rendered slot without an authored image field.</param>
+    /// <returns>The button's optional rectangle, or null for a control placed by its layer.</returns>
+    private ContentPackEditorField[] GetFinderButtonBounds(
+        ContentPackEditorRecord theme,
+        InterfaceLayerBinding binding
+    )
+    {
+        if (
+            !binding.TryGetComponent(out RawImage image)
+            || !image.TryGetComponent<Button>(out _)
+            || image.GetComponentInParent<FinderWindowView>() == null
+        )
+            return null;
+        RectInt rect = UILayout.GetSourceRect(image.rectTransform);
+        string member;
+        if (artworkWindowPreview.GetFinderTab(image) is { } source)
+        {
+            member = source.Button;
+            theme = GetInterfaceThemes()
+                .First(record =>
+                    record.Element.Element(nameof(FactionTheme.FactionInstanceID))?.Value
+                    == source.Faction
+                );
+            rect.position = Vector2Int.zero;
+        }
+        else
+        {
+            string path = image.GetComponent<ContentEditorThemeTextureBinding>()?.MemberPath;
+            if (path == null)
+                return null;
+            member = path.Split('.')[^2];
+        }
+        XElement windows =
+            theme.Element.Element(nameof(FactionTheme.StrategyWindows))
+            ?? new XElement(nameof(FactionTheme.StrategyWindows));
+        XElement settings =
+            windows.Element(nameof(StrategyWindowsTheme.Finder))
+            ?? new XElement(nameof(StrategyWindowsTheme.Finder));
+        XElement owner = settings.Element(member) ?? new XElement(member);
+        var fields = ContentEditorArtworkPlacement.CreateRectangleFields(
+            theme,
+            owner,
+            nameof(WindowButtonImageTheme.SourceLayout),
+            rect,
+            () =>
+            {
+                if (windows.Parent == null)
+                    theme.Element.Add(windows);
+                if (settings.Parent == null)
+                    windows.Add(settings);
+                if (owner.Parent == null)
+                    settings.Add(owner);
+            }
+        );
+        string caption =
+            member == nameof(FinderWindowTheme.SystemsButton)
+                ? GetInterfaceScopeName(theme) + " tab"
+                : ContentPackEditorField.FormatName(member);
+        layerCaptions[fields[0].Container] = (binding.ID, caption);
+        return fields;
+    }
+
+    /// <summary>
     /// Adds layout fields for the remaining controls, including whole scroll areas.
     /// </summary>
     /// <param name="surface">The preview subtree being edited.</param>
@@ -262,14 +345,22 @@ public sealed partial class ContentEditorFormView
         string selectedKey = null
     )
     {
+        // A missing faction button falls back to the player's button. The tabs then edit
+        // one rectangle unless a layer explicitly positions a particular slot.
+        (string ID, string Faction) PlacementKey(InterfaceLayerBinding binding) =>
+            !binding.HasAppliedBounds
+            && artworkWindowPreview?.GetFinderTab(binding) is { Shared: true } tab
+                ? (tab.Button, tab.Faction)
+                : (binding.ID, null);
+
         foreach (
             var group in surface
                 .GetComponentsInChildren<InterfaceLayerBinding>(true)
                 .Where(binding =>
                     binding.ID != null
                     && !ContentEditorArtworkWindowPreview.IsListDetail(binding.transform, surface)
-                    // Visible tabs without themed artwork still need a placement handle.
-                    && (binding.gameObject.activeInHierarchy || !IsFinderTabSlot(binding))
+                    // A raw placement on an inactive slot would override the visible button's layout.
+                    && (binding.gameObject.activeInHierarchy || !IsFinderButton(binding))
                     && (
                         binding.TryGetComponent<ScrollAreaView>(out _)
                         || binding.TryGetComponent<Graphic>(out _)
@@ -277,7 +368,7 @@ public sealed partial class ContentEditorFormView
                         || binding.TryGetComponent<ScrollRect>(out _)
                     )
                 )
-                .GroupBy(binding => binding.ID)
+                .GroupBy(PlacementKey)
         )
         {
             var controls = group
@@ -327,7 +418,12 @@ public sealed partial class ContentEditorFormView
             var existing = targets.FirstOrDefault(handle =>
                 handle is { CanMove: true, CanResize: true }
             );
-            if (!sharedBackground && existing != null)
+            // Explicit slot coordinates win over a button layout in the live window.
+            bool slotBounds = binding.HasAppliedBounds && IsFinderButton(binding);
+            // Keep the slot's coordinates separate from the other tab's shared artwork.
+            if (slotBounds && artworkWindowPreview.GetFinderTab(binding) is { Shared: true })
+                target?.Clear();
+            if (!sharedBackground && existing != null && !slotBounds)
             {
                 // Pooled instances with dynamic artwork use the same layout as the template.
                 foreach (var control in controls.Where(item => item.gameObject.activeInHierarchy))
@@ -347,7 +443,8 @@ public sealed partial class ContentEditorFormView
                 && target?.Field?.Record is { Kind: nameof(FactionTheme) } theme
                     ? theme
                     : record;
-            var bounds = GetLayerBoundsFields(owner, binding);
+            var buttonBounds = slotBounds ? null : GetFinderButtonBounds(owner, binding);
+            var bounds = buttonBounds ?? GetLayerBoundsFields(owner, binding);
             var position = new ContentEditorArtworkPlacement(
                 bounds[0],
                 bounds[1],
@@ -362,7 +459,7 @@ public sealed partial class ContentEditorFormView
                     position,
                     OpenWindowArtwork,
                     position.Size,
-                    useTopLeft: true
+                    useTopLeft: buttonBounds == null
                 );
             }
             yield return (binding, sharedBackground ? null : target, bounds);

@@ -282,7 +282,26 @@ public sealed class ContentPackEditorDocument
             element = new XElement(element);
             parent.Add(element);
         }
-        RestoreText(ContentXmlOverrides.Reset(overlay, element, attribute));
+        string reset = ContentXmlOverrides.Reset(overlay, element, attribute);
+        // Moving a prefab button can temporarily recreate a deleted Finder button with only
+        // a layout. An empty button would mask the fallback theme after the last coordinate resets.
+        if (
+            element.Parent?.Name == nameof(WindowButtonImageTheme.SourceLayout)
+            && element.Parent.Parent is { } button
+            && button.Parent?.Name == nameof(StrategyWindowsTheme.Finder)
+            && !button.Elements().Any(child => child != element.Parent)
+            && ContentXmlOverrides.FindEquivalent(button, InheritedRoot)?.HasElements == true
+        )
+        {
+            XElement effective = XElement.Parse(ResolveAuthoredText(reset));
+            XElement remaining = ContentXmlOverrides.FindEquivalent(button, effective);
+            if (remaining is { HasElements: false, HasAttributes: false })
+            {
+                remaining.Remove();
+                reset = ContentXmlOverrides.Update(inheritedText, effective.ToString(), reset);
+            }
+        }
+        RestoreText(reset);
     }
 
     /// <summary>

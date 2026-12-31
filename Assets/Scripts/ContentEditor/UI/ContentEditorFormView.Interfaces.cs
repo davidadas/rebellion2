@@ -941,6 +941,13 @@ public sealed partial class ContentEditorFormView
             return "Background";
         if (IsFinderFactionTab(fields[0]))
             return GetInterfaceScopeName(fields[0].Record) + " tab";
+        if (
+            fields[0].ContainerType == typeof(WindowButtonImageTheme)
+            && element?.Parent?.Name.LocalName
+                is nameof(StrategyWindowsTheme.Finder)
+                    or nameof(StrategyWindowsTheme.Encyclopedia)
+        )
+            return ContentPackEditorField.FormatName(element.Name.LocalName);
         if (ContentEditorContentSections.IsPlanetaryResultPositionField(fields[0]))
             return ContentPackEditorField.FormatName(element.Name.LocalName);
         if (
@@ -1489,6 +1496,11 @@ public sealed partial class ContentEditorFormView
                 .ToArray();
         bool region = regionFields != null;
         bool statusWindow = selectedPage.InterfaceCategory == "Status window";
+        ContentEditorArtworkEditTarget selectedTarget = artworkWindowPreview
+            .GetComponentsInChildren<ContentEditorArtworkEditTarget>()
+            .Concat(artworkSectorPreview.GetComponentsInChildren<ContentEditorArtworkEditTarget>())
+            .FirstOrDefault(target => RepresentsInterfaceElement(target, fields));
+        var selectedTab = artworkWindowPreview.GetFinderTab(selectedTarget);
         if (statusWindow)
         {
             if (region)
@@ -1508,11 +1520,22 @@ public sealed partial class ContentEditorFormView
             );
             y += PlaceLabel(
                 shared ? "Changes apply to all factions."
+                    : selectedTarget is { IsLayerPlacement: true }
+                    && selectedTarget.TryGetComponent(out InterfaceLayerBinding slot)
+                    && IsReusedFinderSlot(slot)
+                        ? "This layout applies to every control using this slot for "
+                            + GetInterfaceScopeName(GetInterfaceTheme())
+                            + "."
                     : fields.Any(field => GetButtonArtworkAddress(field) != null)
                         ? "Position applies to "
                             + GetInterfaceScopeName(GetInterfaceTheme())
                             + ". Artwork applies to all factions."
+                    : selectedTab is { Shared: true }
+                        ? "Changes apply to the "
+                            + GetInterfaceScopeName(fields[0].Record)
+                            + " tab and any tabs using its settings."
                     : IsFinderFactionTab(fields[0])
+                    || selectedTab is { Button: nameof(FinderWindowTheme.SystemsButton) }
                         ? "Edits the "
                             + GetInterfaceScopeName(fields[0].Record)
                             + " tab wherever it appears."
@@ -1524,10 +1547,6 @@ public sealed partial class ContentEditorFormView
                 false
             );
         }
-        ContentEditorArtworkEditTarget selectedTarget = artworkWindowPreview
-            .GetComponentsInChildren<ContentEditorArtworkEditTarget>()
-            .Concat(artworkSectorPreview.GetComponentsInChildren<ContentEditorArtworkEditTarget>())
-            .FirstOrDefault(target => RepresentsInterfaceElement(target, fields));
         InterfaceLayerBinding layerTarget =
             (
                 statusWindow && selectedRegion.Member == nameof(StatusWindowLayout.ImageArea)

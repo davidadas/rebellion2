@@ -1303,6 +1303,52 @@ namespace Rebellion.Tests.ContentEditor
         }
 
         [Test]
+        public void ResetFieldsToInherited_LayoutOnRemovedFinderButton_PreservesTheRemoval()
+        {
+            const string path = "Data/units.xml";
+            WriteFixtureFile(
+                path,
+                "<FactionThemes><FactionTheme><FactionInstanceID>FNEMP1</FactionInstanceID>"
+                    + "<StrategyWindows><Finder><SystemsButton><UpImagePath>Pack/tab</UpImagePath>"
+                    + "</SystemsButton></Finder></StrategyWindows></FactionTheme></FactionThemes>"
+            );
+            using ContentPackEditorProject project = CreateWorkingProject();
+            var document = project.Documents.Single(item => item.Address == "Pack/" + path);
+            var theme = XElement.Parse(document.Text);
+            XElement button = theme.Descendants("SystemsButton").Single();
+            button.Remove();
+            project.SetDocumentText(document, theme.ToString());
+            button.ReplaceNodes(
+                XElement.Parse(
+                    "<SourceLayout><X>5</X><Y>2</Y><Width>42</Width><Height>31</Height></SourceLayout>"
+                )
+            );
+            theme.Descendants("Finder").Single().Add(button);
+            project.SetDocumentText(document, theme.ToString());
+            var bounds = project
+                .GetCatalogs()
+                .Single(catalog => catalog.Document == document)
+                .Records.Single()
+                .GetFields()
+                .Where(field => field.Container?.Name == "SourceLayout")
+                .ToArray();
+
+            Assert.That(bounds.Length, Is.EqualTo(4));
+            project.ResetFieldsToInherited(bounds);
+            Assert.That(XElement.Parse(document.Text).Descendants("SystemsButton"), Is.Empty);
+            Assert.That(project.Undo(), Is.True);
+            Assert.That(
+                XElement
+                    .Parse(document.Text)
+                    .Descendants("SourceLayout")
+                    .Single()
+                    .Element("X")
+                    ?.Value,
+                Is.EqualTo("5")
+            );
+        }
+
+        [Test]
         public void ResetFieldToInherited_BuildingCategory_RestoresProductionAndUndoesTogether()
         {
             WriteFixtureFile(

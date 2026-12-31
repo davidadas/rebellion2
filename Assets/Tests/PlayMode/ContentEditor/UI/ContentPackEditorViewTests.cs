@@ -530,6 +530,178 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [UnityTest]
+        public IEnumerator RenderProject_FinderTabsSharingDefaults_SeparatesAnExplicitSlotOverride()
+        {
+            OpenFinder();
+            yield return null;
+            RawImage Tab(int index) =>
+                view.GetComponentInChildren<FinderWindowView>()
+                    .GetComponentsInChildren<RawImage>()
+                    .Single(image => image.name == $"TabSlot{index}ButtonImage");
+            int X(int index) => UILayout.GetSourceRect(Tab(index).rectTransform).x;
+
+            int first = X(1);
+            string id = Tab(2).GetComponent<InterfaceLayerBinding>().ID;
+            var home = FinderRow(nameof(InterfaceLayer.X)).Field.Document;
+            SelectFinderElement("Empire tab");
+            var rival = FinderRow(nameof(WindowButtonImageTheme.UpImagePath)).Field.Document;
+            string original = home.Text;
+            foreach (var document in new[] { home, rival })
+            {
+                XElement xml = XElement.Parse(document.Text);
+                xml.Descendants("Finder").Single().Element("SystemsButton").Remove();
+                project.SetDocumentText(document, xml.ToString());
+            }
+            workspace.RenderProject(project, assets);
+            SelectFinderPage("systems");
+            var picker = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceElement");
+            Assert.That(
+                picker.options.Count(option => option.text == "Alliance tab"),
+                Is.EqualTo(1)
+            );
+
+            XElement theme = XElement.Parse(original);
+            theme
+                .Descendants("FactionTheme")
+                .Single()
+                .Add(
+                    new XElement(
+                        "InterfaceLayers",
+                        new XElement(
+                            "InterfaceLayer",
+                            new XAttribute("ID", id),
+                            new XElement("X", 143)
+                        )
+                    )
+                );
+            project.SetDocumentText(home, theme.ToString());
+            workspace.RenderProject(project, assets);
+            SelectFinderPage("systems");
+            SelectFinderElement("Alliance tab");
+            EditFinderNumber(nameof(SourceRectLayout.X), "6");
+
+            Assert.That(X(1), Is.EqualTo(first + 6));
+            Assert.That(X(2), Is.EqualTo(143));
+        }
+
+        [UnityTest]
+        public IEnumerator RenderProject_FinderCommands_OnlyStableButtonsOfferDrawOrder()
+        {
+            OpenFinder("fleets");
+            yield return null;
+            foreach (
+                string command in new[]
+                {
+                    "Close button",
+                    "Target button",
+                    "Ship button",
+                    "Fleet button",
+                }
+            )
+            {
+                SelectFinderElement(command);
+                string[] members = view.GetComponentsInChildren<ContentEditorFieldView>()
+                    .Select(row => row.Field.MemberName)
+                    .ToArray();
+                Assert.That(members, Does.Contain(nameof(SourceRectLayout.X)), command);
+                Assert.That(
+                    members.Contains(nameof(InterfaceLayer.Order)),
+                    Is.EqualTo(command is "Close button" or "Target button"),
+                    command
+                );
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator RenderProject_FinderCommands_ExcludesInactiveButtonSlots()
+        {
+            OpenFinder();
+            yield return null;
+            var picker = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceElement");
+            Assert.That(
+                picker.options.Select(option => option.text),
+                Has.None.Contains("layout ship button image")
+            );
+        }
+
+        [UnityTest]
+        public IEnumerator RenderProject_FinderCommands_EditsTheLayerWhenItOverridesTheButton()
+        {
+            OpenFinder("fleets");
+            yield return null;
+            RawImage Ship() =>
+                view.GetComponentInChildren<FinderWindowView>()
+                    .GetComponentsInChildren<RawImage>()
+                    .Single(image =>
+                        image.name.EndsWith(
+                            "LayoutShipButtonImage",
+                            System.StringComparison.Ordinal
+                        )
+                    );
+            string id = Ship().GetComponent<InterfaceLayerBinding>().ID;
+            var document = FinderRow(nameof(InterfaceLayer.X)).Field.Document;
+            XElement xml = XElement.Parse(document.Text);
+            xml.Descendants("FactionTheme")
+                .Single()
+                .Add(
+                    new XElement(
+                        "InterfaceLayers",
+                        new XElement(
+                            "InterfaceLayer",
+                            new XAttribute("ID", id),
+                            new XElement("X", 370),
+                            new XElement("Order", 44)
+                        )
+                    )
+                );
+            project.SetDocumentText(document, xml.ToString());
+            workspace.RenderProject(project, assets);
+            SelectFinderPage("fleets");
+            SelectFinderElement("Ship button");
+            Assert.That(UILayout.GetSourceRect(Ship().rectTransform).x, Is.EqualTo(370));
+
+            EditFinderNumber(nameof(InterfaceLayer.X), "350");
+            Assert.That(UILayout.GetSourceRect(Ship().rectTransform).x, Is.EqualTo(350));
+            var layer = XElement.Parse(document.Text).Descendants("InterfaceLayer").Single();
+            Assert.That((int)layer.Element("X"), Is.EqualTo(350));
+            Assert.That((int)layer.Element("Order"), Is.EqualTo(44));
+        }
+
+        [UnityTest]
+        public IEnumerator RenderProject_FinderCommandsAfterReload_UsesThePrefabForMissingArtwork()
+        {
+            using (var previous = new ContentAssets(TestContent.Pack.FileResolver))
+            {
+                OpenFinder("fleets", previous);
+                var document = FinderRow(nameof(InterfaceLayer.X)).Field.Document;
+                SelectFinderPage("encyclopedia");
+                XElement xml = XElement.Parse(document.Text);
+                xml.Descendants("Finder").Single().Element("ShipButton").Remove();
+                xml.Descendants("Encyclopedia").Single().Element("TopicButton").Remove();
+                project.SetDocumentText(document, xml.ToString());
+                workspace.RenderProject(project, assets);
+            }
+            yield return null;
+
+            foreach (
+                var (page, button) in new[]
+                {
+                    ("fleets", "LayoutShipButtonImage"),
+                    ("encyclopedia", "LayoutTopicButtonImage"),
+                }
+            )
+            {
+                SelectFinderPage(page);
+                RawImage image = view.GetComponentInChildren<ContentEditorArtworkWindowPreview>()
+                    .GetComponentsInChildren<RawImage>()
+                    .Single(item => item.name.EndsWith(button, System.StringComparison.Ordinal));
+                Assert.That(image.texture != null, Is.True, page);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator RenderProject_FinderLayerOnlyEdit_ResetsPlacementAndOrderTogether()
         {
             OpenFinder();
@@ -789,7 +961,8 @@ namespace Rebellion.Tests.ContentEditor.UI
         /// Opens a Finder with inherited artwork and no local layout.
         /// </summary>
         /// <param name="subject">The subject of the Finder page.</param>
-        private void OpenFinder(string subject = "systems")
+        /// <param name="source">Optional artwork source for project reload tests.</param>
+        private void OpenFinder(string subject = "systems", ContentAssets source = null)
         {
             project = ContentPackEditorStorage.CreateInFolder(
                 TestContent.Pack.ContentRootPath,
@@ -800,7 +973,16 @@ namespace Rebellion.Tests.ContentEditor.UI
                 "1.0.0",
                 asMod: true
             );
-            workspace.RenderProject(project, assets);
+            workspace.RenderProject(project, source ?? assets);
+            SelectFinderPage(subject);
+        }
+
+        /// <summary>
+        /// Selects the requested Finder page in the current project.
+        /// </summary>
+        /// <param name="subject">The subject displayed in the navigation tree.</param>
+        private void SelectFinderPage(string subject)
+        {
             ContentEditorNavigation navigation = new();
             navigation.Render(project.GetCatalogs());
             SelectPage(
