@@ -251,6 +251,22 @@ namespace Rebellion.Game.Scripting
     }
 
     /// <summary>
+    /// Checks an officer's current command post.
+    /// </summary>
+    [PersistableObject(Name = "HasOfficerRank")]
+    public sealed class HasOfficerRankConditional : GameConditional
+    {
+        [PersistableAttribute]
+        public string OfficerInstanceID { get; set; }
+
+        [PersistableAttribute]
+        public string OfficerBinding { get; set; }
+
+        [PersistableAttribute]
+        public OfficerRank Rank { get; set; }
+    }
+
+    /// <summary>
     /// Compares one officer's effective Force rank with an authored threshold.
     /// </summary>
     [PersistableObject(Name = "HasForceRank")]

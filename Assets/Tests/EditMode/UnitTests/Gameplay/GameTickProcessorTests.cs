@@ -748,7 +748,7 @@ namespace Rebellion.Tests.Gameplay
             );
             bool commandObserved = false;
             bool combatObserved = false;
-            using IDisposable command = _session.Results.Subscribe<CommandKindChangedResult>(
+            using IDisposable command = _session.Results.Subscribe<OfficerRankChangedResult>(
                 results => commandObserved |= results.Any(result => result.Officer == officer)
             );
             using IDisposable combat = _session.Results.Observe<SpaceCombatResult>(_ =>
@@ -863,7 +863,7 @@ namespace Rebellion.Tests.Gameplay
                     }
                 }
             );
-            using IDisposable command = _session.Results.Subscribe<CommandKindChangedResult>(
+            using IDisposable command = _session.Results.Subscribe<OfficerRankChangedResult>(
                 results => commandObserved |= results.Any(result => result.Officer == officer)
             );
             using IDisposable combat = _session.Results.Observe<SpaceCombatResult>(_ =>

@@ -148,9 +148,9 @@ internal static class EventScriptDescriptions
                 "Checks this event when a planet's value changes, such as its energy or a faction's support.",
             ("BlockadeChanged", _) =>
                 "Checks this event when a blockade starts or is lifted. You can watch for either change.",
-            ("UprisingStarted", _) =>
+            ("PlanetUprisingStarted", _) =>
                 "Checks this event when a planet rises up. You can choose which faction started the uprising.",
-            ("UprisingEnded", _) => "Checks this event when an uprising ends on a planet.",
+            ("PlanetUprisingEnded", _) => "Checks this event when an uprising ends on a planet.",
             ("IntelligenceRevealed", _) =>
                 "Checks this event when a faction gains intel. Choose a faction or a specific piece of intel to watch for.",
             ("MaintenanceRequired", _) =>
@@ -169,16 +169,24 @@ internal static class EventScriptDescriptions
                 "Checks this event when an officer is taken prisoner or released. You can choose which change to watch for.",
             ("OfficerKilled", _) =>
                 "Checks this event when an officer dies. You can choose a specific officer.",
-            ("OfficerInjured", _) =>
-                "Checks this event when an officer is injured. You can use the severity elsewhere in the event.",
+            ("OfficerInjuryChanged", _) =>
+                "Checks this event when an officer is injured or fully recovers. Recovery has severity zero.",
             ("OfficerRecruited", _) =>
                 "Checks this event when an officer is recruited. You can watch for a specific recruit.",
+            ("ForceRankChanged", _) =>
+                "Checks this event when training or experience changes an officer's Force rank label. Gains within one rank are ignored.",
+            ("OfficerCommandChanged", _) =>
+                "Checks this event when an officer takes or leaves a post. Context identifies the affected fleet or planet.",
+            ("OfficerRankChanged", _) =>
+                "Checks this event when an officer takes, changes or leaves a command. Choose None for the new rank to watch for relief from command.",
+            ("HasOfficerRank", _) =>
+                "Checks the officer's current command rank. None means the officer has no command.",
             ("ForceDiscoveryChanged", _) =>
-                "Checks this event when an officer discovers a Force user or is discovered as one.",
+                "Checks this event when an officer starts searching for Force users or a Force user is discovered.",
             ("UnitOwnershipChanged", _) =>
                 "Checks this event when a unit changes factions. You can choose the old or new owner.",
-            ("UnitCreated", _) =>
-                "Checks this event when a unit is created. You can choose a specific unit to watch for.",
+            ("UnitQueuedForProduction", _) =>
+                "Checks this event when a unit enters a production queue.",
             ("UnitDestroyed", _) =>
                 "Checks this event when a unit is destroyed. You can watch for a cause such as sabotage.",
             ("UnitArrived", _) =>
@@ -191,8 +199,10 @@ internal static class EventScriptDescriptions
                 "Checks this event after a planetary assault. You can watch for success, failure, or shields blocking the assault.",
             ("DuelCompleted", _) =>
                 "Checks this event after a duel. You can choose which officers must take part.",
-            ("ManufacturingCompleted", _) =>
-                "Checks this event when a newly built unit is deployed. You can choose where it must be deployed.",
+            ("ManufacturingQueueEmptied", _) =>
+                "Checks this event when a production queue becomes empty.",
+            ("ManufacturingOrderPlaced", _) =>
+                "Checks this event when a manufacturing order is placed. Location is the intended destination.",
 
             ("Bind", "TriggerArgumentBindingType") =>
                 "Gives something from the trigger a name so you can use it in later blocks.",

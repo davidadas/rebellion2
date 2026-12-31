@@ -52,6 +52,48 @@ namespace Rebellion.Tests.Multiplayer
         }
 
         [Test]
+        public void ComputeSimulation_DifferentTriggerTypes_DetectsSubscriptionChange()
+        {
+            var first = CreateEventDefinition();
+            var second = CreateEventDefinition();
+            second.Triggers[0] = new UnitDestroyedTrigger();
+            _source.Game.GetEventPool().Add(first);
+            _restored.Game.GetEventPool().Add(second);
+            Assert.AreNotEqual(
+                MultiplayerStateFingerprint.ComputeSimulation(_source),
+                MultiplayerStateFingerprint.ComputeSimulation(_restored)
+            );
+        }
+
+        [Test]
+        public void ComputeSimulation_FilterValuesDiffer_DetectsChangeRegardlessOfAttributeOrder()
+        {
+            var first = CreateEventDefinition();
+            var second = CreateEventDefinition();
+            first.Triggers[0] = new BlockadeChangedTrigger
+            {
+                PlanetInstanceID = "p",
+                IsBlockaded = false,
+            };
+            second.Triggers[0] = new BlockadeChangedTrigger
+            {
+                IsBlockaded = false,
+                PlanetInstanceID = "p",
+            };
+            _source.Game.GetEventPool().Add(first);
+            _restored.Game.GetEventPool().Add(second);
+            Assert.AreEqual(
+                MultiplayerStateFingerprint.ComputeSimulation(_source),
+                MultiplayerStateFingerprint.ComputeSimulation(_restored)
+            );
+            ((BlockadeChangedTrigger)second.Triggers[0]).IsBlockaded = true;
+            Assert.AreNotEqual(
+                MultiplayerStateFingerprint.ComputeSimulation(_source),
+                MultiplayerStateFingerprint.ComputeSimulation(_restored)
+            );
+        }
+
+        [Test]
         public void ComputeSimulation_DifferentModState_RejectsMatch()
         {
             new ModData("raid").Set(_source.Game, "state", "returning");

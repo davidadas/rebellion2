@@ -229,10 +229,10 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.IsTrue(changed);
             Assert.AreEqual(OfficerRank.Commander, officer.CurrentRank);
-            Assert.AreEqual(1, published.OfType<CommandKindChangedResult>().Count());
+            Assert.AreEqual(1, published.OfType<OfficerRankChangedResult>().Count());
             Assert.AreSame(
                 _planet,
-                published.OfType<OfficerCommandingResult>().Single().CommandTarget
+                published.OfType<OfficerCommandChangedResult>().Single().CommandTarget
             );
         }
 

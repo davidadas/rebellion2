@@ -10,6 +10,43 @@ namespace Rebellion.Tests.Game.Scripting
     [TestFixture]
     public class GameTriggerTests
     {
+        [TestCase("UprisingStarted", "PlanetUprisingStarted")]
+        [TestCase("UprisingEnded", "PlanetUprisingEnded")]
+        [TestCase("UnitCreated", "UnitQueuedForProduction")]
+        [TestCase("ManufacturingCompleted", "ManufacturingOrderPlaced")]
+        [TestCase("OfficerInjured", "OfficerInjuryChanged")]
+        [TestCase("ManufacturingIdle", "ManufacturingQueueEmptied")]
+        public void Deserialize_DeprecatedName_WritesCanonicalName(string oldName, string name)
+        {
+            var definition = SerializationHelper.Deserialize<GameEvent>(
+                $"<GameEvent><Triggers><{oldName} SourceEventInstanceID='origin'/></Triggers></GameEvent>"
+            );
+            var trigger = definition.Triggers.Single();
+            Assert.AreEqual("origin", trigger.SourceEventInstanceID);
+            var xml = SerializationHelper.Serialize(definition);
+            StringAssert.Contains("<" + name + " ", xml);
+            StringAssert.DoesNotContain("<" + oldName + " ", xml);
+        }
+
+        [TestCase("1", "true")]
+        [TestCase("0", "false")]
+        [TestCase("True", "true")]
+        [TestCase("False", "false")]
+        public void Deserialize_BooleanFilter_RoundTripsSchemaValue(string input, string expected)
+        {
+            var definition = SerializationHelper.Deserialize<GameEvent>(
+                $"<GameEvent><Triggers><BlockadeChanged IsBlockaded='{input}'/></Triggers></GameEvent>"
+            );
+            Assert.AreEqual(
+                bool.Parse(expected),
+                ((BlockadeChangedTrigger)definition.Triggers.Single()).IsBlockaded
+            );
+            StringAssert.Contains(
+                $"IsBlockaded=\"{expected}\"",
+                SerializationHelper.Serialize(definition)
+            );
+        }
+
         [Test]
         public void Triggers_AuthoredContracts_RoundTripConcreteTypesAndBindings()
         {

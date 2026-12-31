@@ -40,6 +40,12 @@ namespace Rebellion.Gameplay.Scripting
                 BindingIncludesUnitConditional value => IsMet(value, context),
                 OfficerBooleanConditional value => IsMet(value, context),
                 HasOfficerTraitConditional value => IsMet(value, context),
+                HasOfficerRankConditional value => ResolveExclusiveNode<Officer>(
+                    context,
+                    value.OfficerInstanceID,
+                    value.OfficerBinding,
+                    "HasOfficerRank"
+                )?.CurrentRank == value.Rank,
                 HasForceRankConditional value => IsMet(value, context),
                 HasBuildingTypeConditional value => IsMet(value, context),
                 HasStarfighterTypesConditional value => IsMet(value, context),

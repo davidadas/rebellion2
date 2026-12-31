@@ -45,11 +45,15 @@ internal static class EventScriptNaming
             "AfterAll" => "After all selected events activate",
             "AfterAny" => "After any selected event activates",
             "UnitArrived" => "Unit arrives",
-            "UnitCreated" => "Unit is created",
+            "UnitQueuedForProduction" => "Unit enters production",
             "UnitDestroyed" => "Unit is destroyed",
             "UnitOwnershipChanged" => "Unit changes owner",
             "OfficerCaptureChanged" => "Officer capture status changes",
             "ForceDiscoveryChanged" => "Force discovery changes",
+            "ForceRankChanged" => "Force rank changes",
+            "OfficerCommandChanged" => "Officer command assignment changes",
+            "OfficerRankChanged" => "Officer command rank changes",
+            "HasOfficerRank" => "Officer holds a command rank",
             "PlanetOwnershipChanged" => "Planet changes owner",
             "PlanetStatChanged" => "Planet stat changes",
             "HeadquartersLost" => "Headquarters is lost",
@@ -221,28 +225,38 @@ internal static class EventScriptNaming
                 or "UnitOwnershipChanged"
                 or "IntelligenceRevealed"
                 or "HeadquartersLost" => "Factions",
-                "PlanetStatChanged" or "BlockadeChanged" or "UprisingStarted" or "UprisingEnded" =>
-                    "Planets",
+                "PlanetStatChanged"
+                or "BlockadeChanged"
+                or "PlanetUprisingStarted"
+                or "PlanetUprisingEnded" => "Planets",
                 "OfficerCaptureChanged"
                 or "OfficerKilled"
-                or "OfficerInjured"
-                or "OfficerRecruited" => "Officers",
-                "ForceDiscoveryChanged" => "The Force",
+                or "OfficerInjuryChanged"
+                or "OfficerRecruited"
+                or "OfficerCommandChanged"
+                or "OfficerRankChanged" => "Officers",
+                "ForceDiscoveryChanged" or "ForceRankChanged" => "The Force",
                 "SpaceCombatCompleted"
                 or "BombardmentCompleted"
                 or "PlanetaryAssaultCompleted"
                 or "DuelCompleted" => "Combat",
                 "MissionStarted" or "MissionCompleted" => "Missions",
-                "UnitCreated" or "UnitDestroyed" or "UnitArrived" => "Units",
+                "UnitDestroyed" or "UnitArrived" => "Units",
                 "MaintenanceRequired" => "Maintenance",
                 "ResearchAdvanced" => "Research",
-                "ManufacturingCompleted" => "Manufacturing",
+                "ManufacturingOrderPlaced"
+                or "ManufacturingQueueEmptied"
+                or "UnitQueuedForProduction" => "Manufacturing",
                 _ => "Other triggers",
             },
             "Conditionals" or "Until" or "All" or "Any" or "Not" or "Xor" => name switch
             {
                 "All" or "Any" or "Not" or "Xor" => "Combine conditions",
-                "IsCaptured" or "IsKilled" or "IsInjured" or "HasOfficerTrait" => "Officers",
+                "IsCaptured"
+                or "IsKilled"
+                or "IsInjured"
+                or "HasOfficerTrait"
+                or "HasOfficerRank" => "Officers",
                 "IsForceSensitive" or "HasForceRank" or "IsForceEligible" => "The Force",
                 "TickCount"
                 or "HasEventActivated"

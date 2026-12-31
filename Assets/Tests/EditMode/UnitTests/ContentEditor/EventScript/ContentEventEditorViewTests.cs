@@ -194,11 +194,11 @@ namespace Rebellion.Tests.ContentEditor.EventScript
             Choose("Unit arrives");
             Click("EventInspectorBack");
             Choose("Gameplay triggers", "Add");
-            Choose("Unit is created");
+            Choose("Unit enters production");
             Click("EventInspectorBack");
 
             CollectionAssert.IsSubsetOf(
-                new[] { "Unit arrives", "Unit is created" },
+                new[] { "Unit arrives", "Unit enters production" },
                 Editor.GetComponentsInChildren<SortableRowView>().Select(row => row.Title.text)
             );
         }
@@ -1253,7 +1253,9 @@ namespace Rebellion.Tests.ContentEditor.EventScript
                 .GetComponentInChildren<TMP_Dropdown>();
             Assert.That(
                 argument.options.Skip(1).Select(option => option.text.Split('·')[0].Trim()),
-                Is.EquivalentTo(new[] { "Unit", "Destination", "Movement group ID" })
+                Is.EquivalentTo(
+                    new[] { "Unit", "Destination", "Off map destination", "Movement group ID" }
+                )
             );
         }
 

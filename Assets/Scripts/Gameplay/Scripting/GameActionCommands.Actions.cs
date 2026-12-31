@@ -228,6 +228,7 @@ namespace Rebellion.Gameplay.Scripting
                 or BindingIncludesUnitConditional
                 or RollAgainstPopularSupportConditional
                 or null => false,
+                HasOfficerRankConditional rank => string.IsNullOrWhiteSpace(rank.OfficerBinding),
                 HasParentConditional value => string.IsNullOrEmpty(value.ParentBinding),
                 HasBuildingTypeConditional value => string.IsNullOrEmpty(value.PlanetBinding),
                 IsOwnedConditional value => string.IsNullOrEmpty(value.PlanetBinding),
@@ -705,7 +706,7 @@ namespace Rebellion.Gameplay.Scripting
                 )
             )
             {
-                context.StopAfterRejectedTransfer();
+                context.StopAfterRejectedAction();
                 return;
             }
 
@@ -1213,14 +1214,20 @@ namespace Rebellion.Gameplay.Scripting
         /// <param name="context">The context.</param>
         private static void Execute(SetOfficerImagesAction action, GameActionContext context)
         {
-            GameRoot game = context.Game;
-            Officer officer = game.GetSceneNodeByInstanceID<Officer>(
-                action.OfficerInstanceID,
-                includeDisabled: true
-            );
+            bool useBinding = !string.IsNullOrWhiteSpace(action.OfficerBinding);
+            if (useBinding == !string.IsNullOrWhiteSpace(action.OfficerInstanceID))
+                throw new InvalidOperationException(
+                    "SetOfficerImages requires exactly one OfficerInstanceID or OfficerBinding."
+                );
+            Officer officer = useBinding
+                ? context.Evaluation?.GetBindingReference<Officer>(action.OfficerBinding)
+                : context.Game.GetSceneNodeByInstanceID<Officer>(
+                    action.OfficerInstanceID,
+                    includeDisabled: true
+                );
             if (officer == null)
                 throw new InvalidOperationException(
-                    $"SetOfficerImages could not resolve officer '{action.OfficerInstanceID}'."
+                    $"SetOfficerImages could not resolve officer '{(useBinding ? action.OfficerBinding : action.OfficerInstanceID)}'."
                 );
             officer.ImageSet.MergeFrom(
                 new OfficerImageSet
@@ -2063,7 +2070,7 @@ namespace Rebellion.Gameplay.Scripting
                 if (destination == null)
                 {
                     if (tracksParent)
-                        context.StopAfterRejectedTransfer();
+                        context.StopAfterRejectedAction();
                     return;
                 }
                 List<GameResult> results = new();
@@ -2077,7 +2084,7 @@ namespace Rebellion.Gameplay.Scripting
                 if (accepted)
                     context.CommitEffects();
                 else if (tracksParent)
-                    context.StopAfterRejectedTransfer();
+                    context.StopAfterRejectedAction();
                 context.Record(results);
                 return;
             }
@@ -2152,7 +2159,7 @@ namespace Rebellion.Gameplay.Scripting
                 )
             )
             {
-                context.StopAfterRejectedTransfer();
+                context.StopAfterRejectedAction();
                 return;
             }
 
@@ -2178,7 +2185,7 @@ namespace Rebellion.Gameplay.Scripting
                     .Any(candidate => candidate.InstanceID == template.InstanceID)
             )
             {
-                context.StopAfterRejectedTransfer(arrivalRejected: true);
+                context.StopAfterRejectedAction(arrivalRejected: true);
                 return;
             }
 
@@ -2188,7 +2195,7 @@ namespace Rebellion.Gameplay.Scripting
                 .FirstOrDefault(f => f.InstanceID == officer.OwnerInstanceID);
             if (faction == null)
             {
-                context.StopAfterRejectedTransfer(arrivalRejected: true);
+                context.StopAfterRejectedAction(arrivalRejected: true);
                 return;
             }
             bool useHeadquarters = string.IsNullOrEmpty(action.PlanetInstanceID);
@@ -2202,7 +2209,7 @@ namespace Rebellion.Gameplay.Scripting
                     .FirstOrDefault();
             if (planet?.GetOwnerInstanceID() != officer.OwnerInstanceID)
             {
-                context.StopAfterRejectedTransfer(arrivalRejected: true);
+                context.StopAfterRejectedAction(arrivalRejected: true);
                 return;
             }
 

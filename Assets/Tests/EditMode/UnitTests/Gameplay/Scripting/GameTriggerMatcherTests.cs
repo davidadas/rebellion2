@@ -18,6 +18,100 @@ namespace Rebellion.Tests.Gameplay.Scripting
     public class GameTriggerMatcherTests
     {
         [Test]
+        public void Matches_OfficerRankChanged_UsesTypedRanksForMatchingAndBinding()
+        {
+            var trigger = SerializationHelper
+                .Deserialize<GameEvent>(
+                    "<GameEvent><Triggers><OfficerRankChanged OfficerInstanceID='pilot' PreviousRank='General' Rank='Admiral'/></Triggers></GameEvent>"
+                )
+                .Triggers.Single();
+            var result = new OfficerRankChangedResult
+            {
+                Officer = new Officer { InstanceID = "pilot" },
+                PreviousRank = OfficerRank.General,
+                Rank = OfficerRank.Admiral,
+            };
+            Assert.IsTrue(GameTriggerMatcher.Matches(trigger, result));
+            Assert.AreEqual(
+                OfficerRank.General,
+                GameTriggerArguments.Get(trigger.ResultType, "PreviousRank").Resolve(result)
+            );
+            Assert.AreEqual(
+                OfficerRank.Admiral,
+                GameTriggerArguments.Get(trigger.ResultType, "Rank").Resolve(result)
+            );
+            result.PreviousRank = OfficerRank.None;
+            Assert.IsFalse(GameTriggerMatcher.Matches(trigger, result));
+        }
+
+        [Test]
+        public void Matches_OfficerCommandChanged_PreservesPostOnRelief()
+        {
+            var trigger = SerializationHelper
+                .Deserialize<GameEvent>(
+                    "<GameEvent><Triggers><OfficerCommandChanged OfficerInstanceID='officer'/></Triggers></GameEvent>"
+                )
+                .Triggers.Single();
+            var post = new Planet { InstanceID = "post" };
+            var result = new OfficerCommandChangedResult
+            {
+                Officer = new Officer { InstanceID = "officer" },
+                CommandTarget = post,
+                Context = post,
+            };
+            Assert.IsTrue(GameTriggerMatcher.Matches(trigger, result));
+            Assert.AreSame(
+                post,
+                GameTriggerArguments.Get(trigger.ResultType, "CommandTarget").Resolve(result)
+            );
+            result.CommandTarget = null;
+            Assert.IsTrue(GameTriggerMatcher.Matches(trigger, result));
+            Assert.IsNull(
+                GameTriggerArguments.Get(trigger.ResultType, "CommandTarget").Resolve(result)
+            );
+            Assert.AreSame(
+                post,
+                GameTriggerArguments.Get(trigger.ResultType, "Context").Resolve(result)
+            );
+            result.Officer = new Officer { InstanceID = "other" };
+            Assert.IsFalse(GameTriggerMatcher.Matches(trigger, result));
+        }
+
+        [Test]
+        public void Matches_ManufacturingIdle_FiltersSourceAndEntityAndResolvesTypedArguments()
+        {
+            var trigger = new ManufacturingQueueEmptiedTrigger
+            {
+                ProductionPlanetInstanceID = "base",
+                ManufacturingType = ManufacturingType.Troop,
+                SourceEventInstanceID = "order",
+            };
+            var result = new ManufacturingIdleResult
+            {
+                ProductionPlanet = new Planet { InstanceID = "base" },
+                ManufacturingType = ManufacturingType.Troop,
+                SourceEventInstanceID = "order",
+            };
+            Assert.IsTrue(GameTriggerMatcher.Matches(trigger, result));
+            result.SourceEventInstanceID = "other";
+            Assert.IsFalse(GameTriggerMatcher.Matches(trigger, result));
+            result.SourceEventInstanceID = "order";
+            result.ManufacturingType = ManufacturingType.Ship;
+            Assert.IsFalse(GameTriggerMatcher.Matches(trigger, result));
+            trigger.ManufacturingType = null;
+            result.ProductionPlanet = null;
+            Assert.IsFalse(GameTriggerMatcher.Matches(trigger, result));
+            Assert.IsFalse(GameTriggerMatcher.Matches(trigger, new ManufacturingDeployedResult()));
+            var arguments = GameTriggerMatcher.GetBindingArguments(trigger);
+            Assert.AreEqual(typeof(Planet), arguments["ProductionPlanet"]);
+            Assert.AreEqual(typeof(ManufacturingType), arguments["ManufacturingType"]);
+            Assert.AreEqual(
+                ManufacturingType.Ship,
+                GameTriggerArguments.Get(trigger.ResultType, "ManufacturingType").Resolve(result)
+            );
+        }
+
+        [Test]
         public void Matches_PlanetOwnershipChangedTrigger_AppliesOwnershipFilters()
         {
             PlanetOwnershipChangedTrigger trigger = new PlanetOwnershipChangedTrigger

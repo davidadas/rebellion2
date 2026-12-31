@@ -900,7 +900,7 @@ namespace Rebellion.Tests.PlayerRequests
             Assert.IsTrue(result.Accepted);
             Assert.AreEqual(OfficerRank.None, incumbent.CurrentRank);
             Assert.AreEqual(OfficerRank.General, replacement.CurrentRank);
-            Assert.AreEqual(2, results.OfType<CommandKindChangedResult>().Count());
+            Assert.AreEqual(2, results.OfType<OfficerRankChangedResult>().Count());
         }
 
         [Test]

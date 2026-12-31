@@ -406,6 +406,11 @@ internal static class ContentEditorPackValidator
             }
             foreach (XElement owner in root.DescendantsAndSelf())
             {
+                if (
+                    SerializationMetadata.GetDeprecatedAliasReplacement(owner.Name.LocalName)
+                    != null
+                )
+                    warnings.Add(CreateDeprecatedFieldWarning(source, owner.Name.LocalName, owner));
                 if (!owner.HasElements && !owner.HasAttributes)
                     continue;
                 Type type =

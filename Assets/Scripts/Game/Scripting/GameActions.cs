@@ -423,6 +423,9 @@ namespace Rebellion.Game.Scripting
     public sealed class SetOfficerImagesAction : GameAction
     {
         [PersistableAttribute]
+        public string OfficerBinding { get; set; }
+
+        [PersistableAttribute]
         public string OfficerInstanceID { get; set; }
         public string DisplayImagePath { get; set; }
         public string SmallDisplayImagePath { get; set; }

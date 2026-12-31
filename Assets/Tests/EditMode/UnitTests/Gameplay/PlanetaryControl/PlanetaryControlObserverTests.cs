@@ -1542,10 +1542,12 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(wounded, defender.InjuryPoints > 0);
             Assert.AreEqual(wounded ? 10 : commanded, Strength());
             Assert.AreEqual(wounded ? OfficerRank.None : OfficerRank.Admiral, defender.CurrentRank);
-            Assert.AreEqual(wounded ? 1 : 0, results.OfType<CommandKindChangedResult>().Count());
+            Assert.AreEqual(wounded ? 1 : 0, results.OfType<OfficerRankChangedResult>().Count());
             if (wounded)
             {
-                OfficerCommandingResult change = results.OfType<OfficerCommandingResult>().Single();
+                OfficerCommandChangedResult change = results
+                    .OfType<OfficerCommandChangedResult>()
+                    .Single();
                 Assert.AreSame(defender, change.Officer);
                 Assert.AreSame(fleet, change.Context);
                 Assert.IsNull(change.CommandTarget);
@@ -1748,7 +1750,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreSame(escort, squadron.GetParent());
             Assert.AreSame(transferDefender ? ship : escort, defender.GetParent());
             Assert.AreEqual(OfficerRank.None, defender.CurrentRank);
-            Assert.AreSame(fleet, results.OfType<OfficerCommandingResult>().Single().Context);
+            Assert.AreSame(fleet, results.OfType<OfficerCommandChangedResult>().Single().Context);
             Assert.AreSame(origin, inbound.GetParent());
             Assert.IsNotNull(inbound.Movement);
             Assert.AreEqual(_empire.InstanceID, team.OwnerInstanceID);
@@ -2293,10 +2295,10 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(killed, officer.IsKilled);
             Assert.AreEqual(!evades && !killed, officer.IsCaptured);
             Assert.AreEqual(OfficerRank.None, officer.CurrentRank);
-            CommandKindChangedResult rank = results.OfType<CommandKindChangedResult>().Single();
-            Assert.AreEqual((int)OfficerRank.General, rank.Detail);
-            OfficerCommandingResult resignation = results
-                .OfType<OfficerCommandingResult>()
+            OfficerRankChangedResult rank = results.OfType<OfficerRankChangedResult>().Single();
+            Assert.AreEqual(OfficerRank.General, rank.PreviousRank);
+            OfficerCommandChangedResult resignation = results
+                .OfType<OfficerCommandChangedResult>()
                 .Single();
             Assert.AreSame(_targetPlanet, resignation.Context);
             Assert.IsNull(resignation.CommandTarget);
@@ -2399,7 +2401,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsTrue(session.Tick.IsSettled);
             Assert.AreEqual(enemyWins, waiting.IsCaptured);
             Assert.AreEqual(OfficerRank.None, waiting.CurrentRank);
-            Assert.AreEqual(1, results.OfType<OfficerCommandingResult>().Count());
+            Assert.AreEqual(1, results.OfType<OfficerCommandChangedResult>().Count());
             Officer other = restored.GetSceneNodeByInstanceID<Officer>(visitor.InstanceID);
             Assert.AreSame(planet, other.GetParent());
             Assert.IsFalse(other.IsCaptured);
@@ -2407,7 +2409,7 @@ namespace Rebellion.Tests.Gameplay
             if (!enemyWins)
                 Assert.IsInstanceOf<CapitalShip>(waiting.GetParent());
             session.Tick.ReconcileLoadedState();
-            Assert.AreEqual(1, results.OfType<OfficerCommandingResult>().Count());
+            Assert.AreEqual(1, results.OfType<OfficerCommandChangedResult>().Count());
             Assert.IsNull(waiting.PendingEvacuationPlanetInstanceID);
             StringAssert.DoesNotContain(
                 "PendingEvacuationPlanetInstanceID",
@@ -2541,7 +2543,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsNull(officer.PendingEvacuationPlanetInstanceID);
             Assert.AreEqual(OfficerRank.None, officer.CurrentRank);
             Assert.AreSame(captor, officer.GetParent());
-            var resignation = results.OfType<OfficerCommandingResult>().Single();
+            var resignation = results.OfType<OfficerCommandChangedResult>().Single();
             Assert.AreSame(officer, resignation.Officer);
             Assert.AreSame(_targetPlanet, resignation.Context);
         }

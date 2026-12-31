@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Rebellion.Game;
 using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.Missions;
@@ -22,9 +23,17 @@ namespace Rebellion.Gameplay.Scripting
         /// </summary>
         /// <param name="definition">The authored trigger and filters.</param>
         /// <param name="result">The existing simulation result.</param>
+        /// <param name="game">The campaign supplying thresholds for Force rank transitions.</param>
         /// <returns>Whether the result satisfies the trigger.</returns>
-        internal static bool Matches(GameTrigger definition, GameResult result) =>
-            definition switch
+        internal static bool Matches(
+            GameTrigger definition,
+            GameResult result,
+            GameRoot game = null
+        )
+        {
+            if (!MatchesInstanceID(definition.SourceEventInstanceID, result?.SourceEventInstanceID))
+                return false;
+            bool matches = definition switch
             {
                 PlanetOwnershipChangedTrigger value => Matches(value, result),
                 PlanetStatChangedTrigger value => Matches(value, result),
@@ -41,6 +50,9 @@ namespace Rebellion.Gameplay.Scripting
                 OfficerKilledTrigger value => Matches(value, result),
                 OfficerInjuredTrigger value => Matches(value, result),
                 OfficerRecruitedTrigger value => Matches(value, result),
+                OfficerCommandChangedTrigger value => Matches(value, result),
+                OfficerRankChangedTrigger value => Matches(value, result),
+                ForceRankChangedTrigger value => Matches(value, result, game),
                 ForceDiscoveryChangedTrigger value => Matches(value, result),
                 UnitOwnershipChangedTrigger value => Matches(value, result),
                 UnitCreatedTrigger value => Matches(value, result),
@@ -50,51 +62,24 @@ namespace Rebellion.Gameplay.Scripting
                 BombardmentCompletedTrigger value => Matches(value, result),
                 PlanetaryAssaultCompletedTrigger value => Matches(value, result),
                 DuelCompletedTrigger value => Matches(value, result),
+                ManufacturingQueueEmptiedTrigger value => Matches(value, result),
                 ManufacturingCompletedTrigger value => Matches(value, result),
-                null => throw new NullReferenceException(),
                 _ => throw new InvalidOperationException(
                     $"Unsupported trigger '{definition.GetType().Name}'."
                 ),
             };
+            if (!matches)
+                return false;
 
-        /// <summary>
-        /// Returns the result contract selected by an authored trigger.
-        /// </summary>
-        /// <param name="definition">The authored trigger.</param>
-        /// <returns>The existing simulation-result type consumed by the trigger.</returns>
-        internal static Type GetResultType(GameTrigger definition) =>
-            definition switch
+            // A discovery scan, for example, has no discoverer to bind yet.
+            foreach (GameBinding binding in definition.Bindings)
             {
-                PlanetOwnershipChangedTrigger => typeof(PlanetOwnershipChangedResult),
-                PlanetStatChangedTrigger => typeof(PlanetStatChangedResult),
-                BlockadeChangedTrigger => typeof(BlockadeChangedResult),
-                UprisingStartedTrigger => typeof(PlanetUprisingStartedResult),
-                UprisingEndedTrigger => typeof(PlanetUprisingEndedResult),
-                IntelligenceRevealedTrigger => typeof(IntelligenceRevealedResult),
-                MaintenanceRequiredTrigger => typeof(MaintenanceRequiredResult),
-                HeadquartersLostTrigger => typeof(HeadquartersLostResult),
-                ResearchAdvancedTrigger => typeof(ResearchOrderedResult),
-                MissionStartedTrigger => typeof(MissionStartedResult),
-                MissionCompletedTrigger => typeof(MissionCompletedResult),
-                OfficerCaptureChangedTrigger => typeof(OfficerCaptureStateResult),
-                OfficerKilledTrigger => typeof(OfficerKilledResult),
-                OfficerInjuredTrigger => typeof(OfficerInjuredResult),
-                OfficerRecruitedTrigger => typeof(OfficerRecruitedResult),
-                ForceDiscoveryChangedTrigger => typeof(ForceDiscoveryResult),
-                UnitOwnershipChangedTrigger => typeof(UnitOwnershipChangedResult),
-                UnitCreatedTrigger => typeof(GameObjectCreatedResult),
-                UnitDestroyedTrigger => typeof(GameObjectDestroyedResult),
-                UnitArrivedTrigger => typeof(UnitArrivedResult),
-                SpaceCombatCompletedTrigger => typeof(SpaceCombatResult),
-                BombardmentCompletedTrigger => typeof(BombardmentResult),
-                PlanetaryAssaultCompletedTrigger => typeof(PlanetaryAssaultResult),
-                DuelCompletedTrigger => typeof(DuelResult),
-                ManufacturingCompletedTrigger => typeof(ManufacturingDeployedResult),
-                null => throw new NullReferenceException(),
-                _ => throw new InvalidOperationException(
-                    $"Unsupported trigger '{definition.GetType().Name}'."
-                ),
-            };
+                var argument = GameTriggerArguments.Get(definition.ResultType, binding.Argument);
+                if (argument.ValueType == typeof(Officer) && argument.Resolve(result) == null)
+                    return false;
+            }
+            return true;
+        }
 
         /// <summary>
         /// Resolves the declared value type for an authored trigger argument.
@@ -103,7 +88,7 @@ namespace Rebellion.Gameplay.Scripting
         /// <param name="argument">The authored trigger argument name.</param>
         /// <returns>The declared argument type.</returns>
         internal static Type GetBindingType(GameTrigger definition, string argument) =>
-            GameTriggerArguments.Get(GetResultType(definition), argument).ValueType;
+            GameTriggerArguments.Get(definition.ResultType, argument).ValueType;
 
         /// <summary>
         /// Lists the result arguments that authors can bind for a given trigger.
@@ -112,7 +97,7 @@ namespace Rebellion.Gameplay.Scripting
         /// <returns>The names and declared value types of the available arguments.</returns>
         public static IReadOnlyDictionary<string, Type> GetBindingArguments(
             GameTrigger definition
-        ) => GameTriggerArguments.ForResult(GetResultType(definition));
+        ) => GameTriggerArguments.ForResult(definition.ResultType);
 
         /// <summary>
         /// Compares an optional authored instance ID with an actual instance ID.
@@ -123,15 +108,6 @@ namespace Rebellion.Gameplay.Scripting
         private static bool MatchesInstanceID(string expected, string actual) =>
             string.IsNullOrWhiteSpace(expected)
             || string.Equals(expected, actual, StringComparison.Ordinal);
-
-        /// <summary>
-        /// Compares an optional authored source-event ID with a simulation result.
-        /// </summary>
-        /// <param name="expected">The optional authored source-event ID.</param>
-        /// <param name="result">The simulation result.</param>
-        /// <returns>True when no source was authored or the source IDs match.</returns>
-        private static bool MatchesSource(string expected, GameResult result) =>
-            MatchesInstanceID(expected, result?.SourceEventInstanceID);
 
         /// <summary>
         /// Checks whether the value matches the required criteria.
@@ -147,8 +123,7 @@ namespace Rebellion.Gameplay.Scripting
                 changed.PreviousOwner?.InstanceID
             )
             && MatchesInstanceID(definition.NewOwnerFactionInstanceID, changed.NewOwner?.InstanceID)
-            && (!definition.Reason.HasValue || changed.Reason == definition.Reason.Value)
-            && MatchesSource(definition.SourceEventInstanceID, changed);
+            && (!definition.Reason.HasValue || changed.Reason == definition.Reason.Value);
 
         /// <summary>
         /// Checks whether the value matches the required criteria.
@@ -160,8 +135,7 @@ namespace Rebellion.Gameplay.Scripting
             result is PlanetStatChangedResult changed
             && MatchesInstanceID(definition.PlanetInstanceID, changed.Planet?.InstanceID)
             && MatchesInstanceID(definition.FactionInstanceID, changed.Faction?.InstanceID)
-            && (!definition.Category.HasValue || changed.Category == definition.Category.Value)
-            && MatchesSource(definition.SourceEventInstanceID, changed);
+            && (!definition.Category.HasValue || changed.Category == definition.Category.Value);
 
         /// <summary>
         /// Checks whether the value matches the required criteria.
@@ -175,8 +149,7 @@ namespace Rebellion.Gameplay.Scripting
             && (
                 !definition.IsBlockaded.HasValue
                 || changed.Blockaded == definition.IsBlockaded.Value
-            )
-            && MatchesSource(definition.SourceEventInstanceID, changed);
+            );
 
         /// <summary>
         /// Checks whether the value matches the required criteria.
@@ -190,8 +163,7 @@ namespace Rebellion.Gameplay.Scripting
             && MatchesInstanceID(
                 definition.InstigatorFactionInstanceID,
                 started.InstigatorFaction?.InstanceID
-            )
-            && MatchesSource(definition.SourceEventInstanceID, started);
+            );
 
         /// <summary>
         /// Checks whether the value matches the required criteria.
@@ -202,8 +174,7 @@ namespace Rebellion.Gameplay.Scripting
         private static bool Matches(UprisingEndedTrigger definition, GameResult result) =>
             result is PlanetUprisingEndedResult ended
             && MatchesInstanceID(definition.PlanetInstanceID, ended.Planet?.InstanceID)
-            && MatchesInstanceID(definition.FactionInstanceID, ended.Faction?.InstanceID)
-            && MatchesSource(definition.SourceEventInstanceID, ended);
+            && MatchesInstanceID(definition.FactionInstanceID, ended.Faction?.InstanceID);
 
         /// <summary>
         /// Checks whether the value matches the required criteria.
@@ -222,8 +193,7 @@ namespace Rebellion.Gameplay.Scripting
                 || revealed.Observations?.Any(observation =>
                     MatchesInstanceID(definition.ObservationInstanceID, observation?.InstanceID)
                 ) == true
-            )
-            && MatchesSource(definition.SourceEventInstanceID, revealed);
+            );
 
         /// <summary>
         /// Checks whether the value matches the required criteria.
@@ -233,8 +203,7 @@ namespace Rebellion.Gameplay.Scripting
         /// <returns>True when the value matches the required criteria; otherwise false.</returns>
         private static bool Matches(MaintenanceRequiredTrigger definition, GameResult result) =>
             result is MaintenanceRequiredResult required
-            && MatchesInstanceID(definition.FactionInstanceID, required.Faction?.InstanceID)
-            && MatchesSource(definition.SourceEventInstanceID, required);
+            && MatchesInstanceID(definition.FactionInstanceID, required.Faction?.InstanceID);
 
         /// <summary>
         /// Checks whether the value matches the required criteria.
@@ -250,8 +219,7 @@ namespace Rebellion.Gameplay.Scripting
             && (
                 !definition.Outcome.HasValue
                 || GetHeadquartersLossOutcome(lost) == definition.Outcome.Value
-            )
-            && MatchesSource(definition.SourceEventInstanceID, lost);
+            );
 
         /// <summary>
         /// Resolves the authored outcome represented by a headquarters-loss result.
@@ -288,8 +256,7 @@ namespace Rebellion.Gameplay.Scripting
             && MatchesInstanceID(
                 definition.TechnologyTypeID,
                 advanced.Technology?.Manufacturable?.GetTypeID()
-            )
-            && MatchesSource(definition.SourceEventInstanceID, advanced);
+            );
 
         /// <summary>
         /// Checks whether a mission satisfies the authored participant filter.
@@ -333,10 +300,6 @@ namespace Rebellion.Gameplay.Scripting
                     !definition.CompletionReason.HasValue
                     || completed.CompletionReason == definition.CompletionReason.Value
                 )
-                && MatchesInstanceID(
-                    definition.SourceEventInstanceID,
-                    completed.SourceEventInstanceID
-                )
                 && (
                     definition.Participants == null
                     || Matches(definition.Participants, completed.Participants, completed.Location)
@@ -354,10 +317,6 @@ namespace Rebellion.Gameplay.Scripting
             if (result is not MissionStartedResult started)
                 return false;
             return MatchesInstanceID(definition.MissionTypeID, started.MissionTypeID)
-                && MatchesInstanceID(
-                    definition.SourceEventInstanceID,
-                    started.SourceEventInstanceID
-                )
                 && (
                     definition.Participants == null
                     || Matches(definition.Participants, started.Participants, started.Location)
@@ -379,8 +338,7 @@ namespace Rebellion.Gameplay.Scripting
                 && (
                     !definition.IsCaptured.HasValue
                     || changed.IsCaptured == definition.IsCaptured.Value
-                )
-                && MatchesSource(definition.SourceEventInstanceID, changed);
+                );
         }
 
         /// <summary>
@@ -391,8 +349,7 @@ namespace Rebellion.Gameplay.Scripting
         /// <returns>True when the value matches the required criteria; otherwise false.</returns>
         private static bool Matches(OfficerKilledTrigger definition, GameResult result) =>
             result is OfficerKilledResult killed
-            && MatchesInstanceID(definition.OfficerInstanceID, killed.TargetOfficer?.InstanceID)
-            && MatchesSource(definition.SourceEventInstanceID, killed);
+            && MatchesInstanceID(definition.OfficerInstanceID, killed.TargetOfficer?.InstanceID);
 
         /// <summary>
         /// Checks whether the value matches the required criteria.
@@ -402,8 +359,7 @@ namespace Rebellion.Gameplay.Scripting
         /// <returns>True when the value matches the required criteria; otherwise false.</returns>
         private static bool Matches(OfficerInjuredTrigger definition, GameResult result) =>
             result is OfficerInjuredResult injured
-            && MatchesInstanceID(definition.OfficerInstanceID, injured.Officer?.InstanceID)
-            && MatchesSource(definition.SourceEventInstanceID, injured);
+            && MatchesInstanceID(definition.OfficerInstanceID, injured.Officer?.InstanceID);
 
         /// <summary>
         /// Checks whether the value matches the required criteria.
@@ -415,8 +371,17 @@ namespace Rebellion.Gameplay.Scripting
             result is OfficerRecruitedResult recruited
             && MatchesInstanceID(definition.OfficerInstanceID, recruited.Officer?.InstanceID)
             && MatchesInstanceID(definition.FactionInstanceID, recruited.Faction?.InstanceID)
-            && MatchesInstanceID(definition.PlanetInstanceID, recruited.Planet?.InstanceID)
-            && MatchesSource(definition.SourceEventInstanceID, recruited);
+            && MatchesInstanceID(definition.PlanetInstanceID, recruited.Planet?.InstanceID);
+
+        /// <summary>
+        /// Matches both appointment and relief for the selected officer.
+        /// </summary>
+        /// <param name="definition">The authored officer filter.</param>
+        /// <param name="result">The command change to test.</param>
+        /// <returns>Whether the command change matches the filter.</returns>
+        private static bool Matches(OfficerCommandChangedTrigger definition, GameResult result) =>
+            result is OfficerCommandChangedResult changed
+            && MatchesInstanceID(definition.OfficerInstanceID, changed.Officer?.InstanceID);
 
         /// <summary>
         /// Checks whether the value matches the required criteria.
@@ -424,12 +389,55 @@ namespace Rebellion.Gameplay.Scripting
         /// <param name="definition">The authored trigger or participant filter.</param>
         /// <param name="result">The result.</param>
         /// <returns>True when the value matches the required criteria; otherwise false.</returns>
+        private static bool Matches(OfficerRankChangedTrigger definition, GameResult result) =>
+            result is OfficerRankChangedResult changed
+            && changed.Officer != null
+            && changed.Rank != changed.PreviousRank
+            && MatchesInstanceID(definition.OfficerInstanceID, changed.Officer.InstanceID)
+            && (
+                !definition.PreviousRank.HasValue || definition.PreviousRank == changed.PreviousRank
+            )
+            && (!definition.Rank.HasValue || definition.Rank == changed.Rank);
+
+        /// <summary>
+        /// Compares the recorded ranks using campaign thresholds, even if the officer advanced again in the same batch.
+        /// </summary>
+        /// <param name="definition">The authored filters.</param>
+        /// <param name="result">The progression result.</param>
+        /// <param name="game">The campaign supplying rank thresholds.</param>
+        /// <returns>Whether the officer crossed a matching rank boundary.</returns>
+        private static bool Matches(
+            ForceRankChangedTrigger definition,
+            GameResult result,
+            GameRoot game
+        )
+        {
+            if (
+                result is not ForceProgressionResult changed
+                || changed.Officer == null
+                || changed.PreviousForceRank == changed.CurrentForceRank
+                || !MatchesInstanceID(definition.OfficerInstanceID, changed.Officer.InstanceID)
+            )
+                return false;
+            var jedi = (game ?? throw new ArgumentNullException(nameof(game))).GetConfig().Jedi;
+            ForceRankLabel previous = jedi.GetRankLabel(changed.PreviousForceRank);
+            ForceRankLabel current = jedi.GetRankLabel(changed.CurrentForceRank);
+            return previous != current
+                && (!definition.PreviousRank.HasValue || definition.PreviousRank == previous)
+                && (!definition.Rank.HasValue || definition.Rank == current);
+        }
+
+        /// <summary>
+        /// Matches the officer and discovery phase.
+        /// </summary>
+        /// <param name="definition">The authored filters.</param>
+        /// <param name="result">The discovery result.</param>
+        /// <returns>Whether the officer and phase match.</returns>
         private static bool Matches(ForceDiscoveryChangedTrigger definition, GameResult result) =>
             result is ForceDiscoveryResult changed
             && MatchesInstanceID(definition.OfficerInstanceID, changed.Officer?.InstanceID)
             && MatchesInstanceID(definition.DiscovererInstanceID, changed.Discoverer?.InstanceID)
-            && (!definition.EventType.HasValue || changed.EventType == definition.EventType.Value)
-            && MatchesSource(definition.SourceEventInstanceID, changed);
+            && (!definition.EventType.HasValue || changed.EventType == definition.EventType.Value);
 
         /// <summary>
         /// Checks whether the value matches the required criteria.
@@ -444,8 +452,10 @@ namespace Rebellion.Gameplay.Scripting
                 definition.PreviousOwnerFactionInstanceID,
                 changed.PreviousOwner?.InstanceID
             )
-            && MatchesInstanceID(definition.NewOwnerFactionInstanceID, changed.NewOwner?.InstanceID)
-            && MatchesSource(definition.SourceEventInstanceID, changed);
+            && MatchesInstanceID(
+                definition.NewOwnerFactionInstanceID,
+                changed.NewOwner?.InstanceID
+            );
 
         /// <summary>
         /// Checks whether the value matches the required criteria.
@@ -455,8 +465,7 @@ namespace Rebellion.Gameplay.Scripting
         /// <returns>True when the value matches the required criteria; otherwise false.</returns>
         private static bool Matches(UnitCreatedTrigger definition, GameResult result) =>
             result is GameObjectCreatedResult created
-            && MatchesInstanceID(definition.UnitInstanceID, created.GameObject?.InstanceID)
-            && MatchesSource(definition.SourceEventInstanceID, created);
+            && MatchesInstanceID(definition.UnitInstanceID, created.GameObject?.InstanceID);
 
         /// <summary>
         /// Checks whether the value matches the required criteria.
@@ -467,8 +476,7 @@ namespace Rebellion.Gameplay.Scripting
         private static bool Matches(UnitDestroyedTrigger definition, GameResult result) =>
             result is GameObjectDestroyedResult destroyed
             && MatchesInstanceID(definition.UnitInstanceID, destroyed.DestroyedObject?.InstanceID)
-            && (!definition.Reason.HasValue || destroyed.Reason == definition.Reason.Value)
-            && MatchesSource(definition.SourceEventInstanceID, destroyed);
+            && (!definition.Reason.HasValue || destroyed.Reason == definition.Reason.Value);
 
         /// <summary>
         /// Checks whether the value matches the required criteria.
@@ -484,10 +492,6 @@ namespace Rebellion.Gameplay.Scripting
                 && MatchesInstanceID(
                     definition.DestinationInstanceID,
                     arrived.OffMapDestination?.InstanceID ?? arrived.Destination?.InstanceID
-                )
-                && MatchesInstanceID(
-                    definition.SourceEventInstanceID,
-                    arrived.SourceEventInstanceID
                 );
         }
 
@@ -508,8 +512,7 @@ namespace Rebellion.Gameplay.Scripting
                 definition.DefenderFactionInstanceID,
                 combat.DefenderOwnerInstanceID
             )
-            && (!definition.Winner.HasValue || combat.Winner == definition.Winner.Value)
-            && MatchesSource(definition.SourceEventInstanceID, combat);
+            && (!definition.Winner.HasValue || combat.Winner == definition.Winner.Value);
 
         /// <summary>
         /// Checks whether the value matches the required criteria.
@@ -532,8 +535,7 @@ namespace Rebellion.Gameplay.Scripting
             && (
                 !definition.PlanetDestroyed.HasValue
                 || bombardment.PlanetDestroyed == definition.PlanetDestroyed.Value
-            )
-            && MatchesSource(definition.SourceEventInstanceID, bombardment);
+            );
 
         /// <summary>
         /// Checks whether the value matches the required criteria.
@@ -559,8 +561,7 @@ namespace Rebellion.Gameplay.Scripting
             && (
                 !definition.BlockedByShields.HasValue
                 || assault.BlockedByShields == definition.BlockedByShields.Value
-            )
-            && MatchesSource(definition.SourceEventInstanceID, assault);
+            );
 
         /// <summary>
         /// Checks whether the value matches the required criteria.
@@ -579,9 +580,29 @@ namespace Rebellion.Gameplay.Scripting
                 && MatchesInstanceID(
                     definition.SecondOfficerInstanceID,
                     duel.OpposingOfficer?.InstanceID
-                )
-                && MatchesInstanceID(definition.SourceEventInstanceID, duel.SourceEventInstanceID);
+                );
         }
+
+        /// <summary>
+        /// Checks which production queue became idle.
+        /// </summary>
+        /// <param name="definition">The authored queue filters.</param>
+        /// <param name="result">The result to test.</param>
+        /// <returns>Whether the queue matches all specified filters.</returns>
+        private static bool Matches(
+            ManufacturingQueueEmptiedTrigger definition,
+            GameResult result
+        ) =>
+            result is ManufacturingIdleResult idle
+            && MatchesInstanceID(
+                definition.ProductionPlanetInstanceID,
+                idle.ProductionPlanet?.InstanceID
+            )
+            && MatchesInstanceID(definition.FactionInstanceID, idle.Faction?.InstanceID)
+            && (
+                !definition.ManufacturingType.HasValue
+                || definition.ManufacturingType == idle.ManufacturingType
+            );
 
         /// <summary>
         /// Checks whether the value matches the required criteria.
@@ -593,8 +614,7 @@ namespace Rebellion.Gameplay.Scripting
             result is ManufacturingDeployedResult completed
             && MatchesInstanceID(definition.FactionInstanceID, completed.Faction?.InstanceID)
             && MatchesInstanceID(definition.UnitInstanceID, completed.DeployedObject?.InstanceID)
-            && MatchesInstanceID(definition.LocationInstanceID, completed.Location?.InstanceID)
-            && MatchesSource(definition.SourceEventInstanceID, completed);
+            && MatchesInstanceID(definition.LocationInstanceID, completed.Location?.InstanceID);
     }
 
     /// <summary>
@@ -851,6 +871,39 @@ namespace Rebellion.Gameplay.Scripting
             Add<OfficerRecruitedResult, Officer>(arguments, "Officer", result => result.Officer);
             Add<OfficerRecruitedResult, Faction>(arguments, "Faction", result => result.Faction);
             Add<OfficerRecruitedResult, Planet>(arguments, "Planet", result => result.Planet);
+            Add<OfficerCommandChangedResult, Officer>(
+                arguments,
+                "Officer",
+                result => result.Officer
+            );
+            Add<OfficerCommandChangedResult, IGameEntity>(
+                arguments,
+                "CommandTarget",
+                result => result.CommandTarget
+            );
+            Add<OfficerCommandChangedResult, IGameEntity>(
+                arguments,
+                "Context",
+                result => result.Context
+            );
+            Add<OfficerRankChangedResult, Officer>(arguments, "Officer", result => result.Officer);
+            Add<OfficerRankChangedResult, OfficerRank>(
+                arguments,
+                "PreviousRank",
+                result => result.PreviousRank
+            );
+            Add<OfficerRankChangedResult, OfficerRank>(arguments, "Rank", result => result.Rank);
+            Add<ForceProgressionResult, Officer>(arguments, "Officer", result => result.Officer);
+            Add<ForceProgressionResult, int>(
+                arguments,
+                "PreviousForceRank",
+                result => result.PreviousForceRank
+            );
+            Add<ForceProgressionResult, int>(
+                arguments,
+                "ForceRank",
+                result => result.CurrentForceRank
+            );
             Add<ForceDiscoveryResult, Officer>(arguments, "Officer", result => result.Officer);
             Add<ForceDiscoveryResult, Officer>(
                 arguments,
@@ -1035,6 +1088,17 @@ namespace Rebellion.Gameplay.Scripting
             );
             Add<DuelResult, string>(arguments, "ImagePath", result => result.ImagePath);
             Add<DuelResult, string>(arguments, "AudioPath", result => result.AudioPath);
+            Add<ManufacturingIdleResult, Planet>(
+                arguments,
+                "ProductionPlanet",
+                result => result.ProductionPlanet
+            );
+            Add<ManufacturingIdleResult, Faction>(arguments, "Faction", result => result.Faction);
+            Add<ManufacturingIdleResult, ManufacturingType>(
+                arguments,
+                "ManufacturingType",
+                result => result.ManufacturingType
+            );
             Add<ManufacturingDeployedResult, Faction>(
                 arguments,
                 "Faction",

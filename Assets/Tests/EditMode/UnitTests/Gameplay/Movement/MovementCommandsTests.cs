@@ -1590,14 +1590,14 @@ namespace Rebellion.Tests.Gameplay
             IReadOnlyList<GameResult> results = new MovementTickProcessor(movement).ProcessTick(
                 game
             );
-            CommandKindChangedResult rankResult = results
-                .OfType<CommandKindChangedResult>()
+            OfficerRankChangedResult rankResult = results
+                .OfType<OfficerRankChangedResult>()
                 .Single();
             Assert.AreSame(officer, rankResult.Officer);
-            Assert.AreEqual((int)OfficerRank.None, rankResult.CommandKind);
-            Assert.AreEqual((int)OfficerRank.Admiral, rankResult.Detail);
-            OfficerCommandingResult commandingResult = results
-                .OfType<OfficerCommandingResult>()
+            Assert.AreEqual(OfficerRank.None, rankResult.Rank);
+            Assert.AreEqual(OfficerRank.Admiral, rankResult.PreviousRank);
+            OfficerCommandChangedResult commandingResult = results
+                .OfType<OfficerCommandChangedResult>()
                 .Single();
             Assert.IsNull(commandingResult.CommandTarget);
             Assert.AreSame(fleet, commandingResult.Context);
@@ -1650,12 +1650,12 @@ namespace Rebellion.Tests.Gameplay
             IReadOnlyList<GameResult> results = new MovementTickProcessor(movement).ProcessTick(
                 game
             );
-            CommandKindChangedResult rankResult = results
-                .OfType<CommandKindChangedResult>()
+            OfficerRankChangedResult rankResult = results
+                .OfType<OfficerRankChangedResult>()
                 .Single();
             Assert.AreSame(relocated, rankResult.Officer);
-            Assert.AreEqual((int)OfficerRank.General, rankResult.Detail);
-            Assert.AreSame(origin, results.OfType<OfficerCommandingResult>().Single().Context);
+            Assert.AreEqual(OfficerRank.General, rankResult.PreviousRank);
+            Assert.AreSame(origin, results.OfType<OfficerCommandChangedResult>().Single().Context);
         }
 
         [Test]

@@ -47,11 +47,11 @@ namespace Rebellion.Tests.Gameplay
                 rank == OfficerRank.Admiral ? OfficerRank.None : rank,
                 incumbent.CurrentRank
             );
-            CommandKindChangedResult change = results.OfType<CommandKindChangedResult>().Single();
+            OfficerRankChangedResult change = results.OfType<OfficerRankChangedResult>().Single();
             Assert.AreSame(officer, change.Officer);
-            Assert.AreEqual((int)rank, change.Detail);
-            Assert.AreEqual((int)OfficerRank.None, change.CommandKind);
-            var resignation = results.OfType<OfficerCommandingResult>().Single();
+            Assert.AreEqual(rank, change.PreviousRank);
+            Assert.AreEqual(OfficerRank.None, change.Rank);
+            var resignation = results.OfType<OfficerCommandChangedResult>().Single();
             Assert.AreSame(scene.fleet, resignation.Context);
             Assert.IsNull(resignation.CommandTarget);
         }
@@ -72,7 +72,10 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.AreSame(ship, officer.GetParent());
             Assert.AreEqual(OfficerRank.None, officer.CurrentRank);
-            Assert.AreSame(scene.fleet, results.OfType<OfficerCommandingResult>().Single().Context);
+            Assert.AreSame(
+                scene.fleet,
+                results.OfType<OfficerCommandChangedResult>().Single().Context
+            );
         }
 
         [Test]
@@ -95,7 +98,7 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.AreSame(ship, officer.GetParent());
             Assert.AreEqual(OfficerRank.Admiral, officer.CurrentRank);
-            Assert.IsEmpty(results.OfType<CommandKindChangedResult>());
+            Assert.IsEmpty(results.OfType<OfficerRankChangedResult>());
         }
 
         [TestCase(true)]
@@ -116,7 +119,10 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsNotNull(officer.Movement);
             Assert.AreEqual(captured, officer.IsCaptured);
             Assert.AreEqual(OfficerRank.None, officer.CurrentRank);
-            Assert.AreSame(scene.fleet, results.OfType<OfficerCommandingResult>().Single().Context);
+            Assert.AreSame(
+                scene.fleet,
+                results.OfType<OfficerCommandChangedResult>().Single().Context
+            );
         }
 
         [TestCase(49, 80)]

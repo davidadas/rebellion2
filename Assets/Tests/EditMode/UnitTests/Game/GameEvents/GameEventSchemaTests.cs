@@ -11,6 +11,16 @@ namespace Rebellion.Tests.Game.GameEvents
     [Category("RequiresMedia")]
     public sealed class GameEventSchemaTests
     {
+        [TestCase("<GameResult/>")]
+        [TestCase("<ManufacturingQueueEmptied MinCount='1'/>")]
+        [TestCase("<OfficerRankChanged Tick='2'/>")]
+        public void Validate_UnknownTriggerOrFilter_RejectsDocument(string trigger)
+        {
+            string xml =
+                $"<GameEvents><GameEvent><InstanceID>EVENT</InstanceID><Triggers>{trigger}</Triggers></GameEvent></GameEvents>";
+            Assert.Throws<XmlSchemaValidationException>(() => Validate(xml));
+        }
+
         /// <summary>
         /// Verifies that the category is optional and accepts only supported classifications.
         /// </summary>

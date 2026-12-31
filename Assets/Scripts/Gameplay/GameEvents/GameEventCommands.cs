@@ -739,7 +739,7 @@ namespace Rebellion.Gameplay.GameEvents
                     if (
                         processedEvents.Contains(gameEvent)
                         || !_game.GetEventPool().Contains(gameEvent)
-                        || !GameTriggerMatcher.Matches(trigger, triggerResult)
+                        || !GameTriggerMatcher.Matches(trigger, triggerResult, _game)
                     )
                         continue;
                     processedEvents.Add(gameEvent);
@@ -814,13 +814,13 @@ namespace Rebellion.Gameplay.GameEvents
                 {
                     if (
                         !index.TryGetValue(
-                            GameTriggerMatcher.GetResultType(trigger),
+                            trigger.ResultType,
                             out List<(GameEvent, GameTrigger)> entries
                         )
                     )
                     {
                         entries = new List<(GameEvent, GameTrigger)>();
-                        index.Add(GameTriggerMatcher.GetResultType(trigger), entries);
+                        index.Add(trigger.ResultType, entries);
                     }
                     entries.Add((gameEvent, trigger));
                 }

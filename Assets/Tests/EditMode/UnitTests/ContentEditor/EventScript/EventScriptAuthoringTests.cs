@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Xml.Linq;
@@ -5,7 +7,9 @@ using System.Xml.Schema;
 using NUnit.Framework;
 using Rebellion.Game.GameEvents;
 using Rebellion.Game.Scripting;
+using Rebellion.Game.Units;
 using Rebellion.Gameplay.GameEvents;
+using Rebellion.Gameplay.Scripting;
 using Rebellion.Util.Serialization;
 
 namespace Rebellion.Tests.ContentEditor.EventScript
@@ -25,6 +29,122 @@ namespace Rebellion.Tests.ContentEditor.EventScript
         {
             schemas = EventScriptCatalog.LoadSchemas(TestContent.Pack.ContentRootPath);
             catalog = new EventScriptCatalog(schemas);
+        }
+
+        [Test]
+        public void ScalarFields_DeprecatedAlias_ExposesFiltersWithoutOfferingLegacyName()
+        {
+            var element = XElement.Parse(
+                "<GameEvent><Triggers><UnitCreated UnitInstanceID='pilot'/></Triggers></GameEvent>"
+            );
+            var draft = new EventScriptAuthoring(catalog, element);
+            var triggers = element.Element("Triggers");
+            var unit = triggers.Element("UnitCreated");
+            var choices = catalog.Fields(draft.TypeOf(triggers)).Select(field => field.Name);
+            CollectionAssert.Contains(choices, "UnitQueuedForProduction");
+            CollectionAssert.DoesNotContain(choices, "UnitCreated");
+            var id = draft.ScalarFields(unit).Single(field => field.Name == "UnitInstanceID");
+            Assert.AreEqual("pilot", EventScriptAuthoring.ReadValue(unit, id));
+            Assert.AreEqual("UnitCreated", unit.Name.LocalName);
+        }
+
+        [Test]
+        public void Fields_EventSchema_ExposesAllRuntimeBindingsAndAcceptsRankArguments()
+        {
+            var triggers = catalog.Child(catalog.EventType, "Triggers");
+            var argumentType = (XmlSchemaSimpleType)
+                schemas.GlobalTypes[new System.Xml.XmlQualifiedName("TriggerArgumentType")];
+            var names = ((XmlSchemaSimpleTypeRestriction)argumentType.Content)
+                .Facets.OfType<XmlSchemaEnumerationFacet>()
+                .Select(facet => facet.Value)
+                .ToArray();
+            var choices = catalog.Fields(triggers.Type);
+            var arguments = new HashSet<string>();
+            foreach (var choice in choices)
+            {
+                GameTrigger trigger = Deserialize(
+                    MakeDraft($"<Triggers><{choice.Name}/></Triggers>")
+                )
+                    .Triggers.Single();
+                Assert.AreEqual(
+                    choice.Name,
+                    SerializationMetadata.GetElementName(trigger.GetType())
+                );
+                arguments.UnionWith(GameTriggerMatcher.GetBindingArguments(trigger).Keys);
+            }
+            CollectionAssert.AreEquivalent(names, arguments);
+
+            var draft = MakeDraft(
+                "<Triggers><OfficerRankChanged Rank='Admiral'><Bindings>"
+                    + "<Bind Argument='Rank' As='$rank'/><Bind Argument='PreviousRank' As='$before'/>"
+                    + "</Bindings></OfficerRankChanged></Triggers>"
+            );
+            Assert.That(Deserialize(draft).Triggers.Single().Bindings.Count, Is.EqualTo(2));
+        }
+
+        [Test]
+        public void Fields_TriggerFilters_OfferSupportedEnumValues()
+        {
+            var triggers = catalog.Child(catalog.EventType, "Triggers");
+            foreach (var choice in catalog.Fields(triggers.Type))
+            {
+                var type = SerializationMetadata
+                    .GetTypes(choice.Name)
+                    .Single(typeof(GameTrigger).IsAssignableFrom);
+                foreach (var field in catalog.Fields(choice.Type))
+                {
+                    var path = $"{choice.Name}.{field.Name}";
+                    if (!field.IsAttribute)
+                    {
+                        Assert.IsNotNull(
+                            SerializationMetadata.GetMemberIdentity(type, field.Name),
+                            path
+                        );
+                        continue;
+                    }
+                    var declared = SerializationMetadata.GetAttributeType(type, field.Name);
+                    Assert.IsNotNull(declared, path);
+                    var valueType = Nullable.GetUnderlyingType(declared) ?? declared;
+                    if (!valueType.IsEnum)
+                        continue;
+                    // Only actual production categories have queues.
+                    var expected = Enum.GetNames(valueType)
+                        .Where(name =>
+                            valueType != typeof(ManufacturingType)
+                            || name != nameof(ManufacturingType.None)
+                        );
+                    CollectionAssert.AreEquivalent(expected, field.Options, path);
+                }
+            }
+        }
+
+        [Test]
+        public void Add_RankTriggers_OffersBothAndPreservesSharedOfficerBinding()
+        {
+            EventScriptAuthoring draft = MakeDraft(
+                "<Conditionals><HasOfficerRank OfficerBinding='$officer' Rank='Admiral'/></Conditionals>"
+                    + "<Actions><SetOfficerImages OfficerBinding='$officer'><DisplayImagePath>portrait</DisplayImagePath></SetOfficerImages></Actions>"
+            );
+            EventScriptField triggers = catalog.Child(catalog.EventType, "Triggers");
+            foreach (string name in new[] { "ForceRankChanged", "OfficerRankChanged" })
+            {
+                draft.SetActivation(triggers, catalog.Child(triggers.Type, name));
+                XElement trigger = draft.Event.Element("Triggers").Element(name);
+                trigger.SetAttributeValue(
+                    "Rank",
+                    name == "ForceRankChanged" ? "ForceKnight" : "Admiral"
+                );
+                trigger.Add(
+                    XElement.Parse("<Bindings><Bind Argument='Officer' As='$officer'/></Bindings>")
+                );
+            }
+
+            GameEvent result = Deserialize(draft);
+            Assert.That(result.Triggers.Count, Is.EqualTo(2));
+            Assert.That(
+                ((SetOfficerImagesAction)result.Actions.Single()).OfficerBinding,
+                Is.EqualTo("$officer")
+            );
         }
 
         [Test]

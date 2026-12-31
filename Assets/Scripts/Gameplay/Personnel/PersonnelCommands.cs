@@ -274,17 +274,17 @@ namespace Rebellion.Gameplay
             OfficerRank previousRank = officer.CurrentRank;
             officer.CurrentRank = rank;
             results.Add(
-                new CommandKindChangedResult
+                new OfficerRankChangedResult
                 {
                     Officer = officer,
-                    CommandKind = (int)rank,
-                    Detail = (int)previousRank,
+                    Rank = rank,
+                    PreviousRank = previousRank,
                     Tick = tick,
                     SourceEventInstanceID = sourceEventInstanceID,
                 }
             );
             results.Add(
-                new OfficerCommandingResult
+                new OfficerCommandChangedResult
                 {
                     Officer = officer,
                     CommandTarget = rank == OfficerRank.None ? null : commandTarget,

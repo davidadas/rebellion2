@@ -280,6 +280,8 @@ namespace Rebellion.Tests.Util.Serialization
         {
             yield return new TestCaseData("hello", typeof(string), "hello");
             yield return new TestCaseData("True", typeof(bool), true);
+            yield return new TestCaseData("1", typeof(bool), true);
+            yield return new TestCaseData("0", typeof(bool?), false);
             yield return new TestCaseData("8", typeof(byte), (byte)8);
             yield return new TestCaseData("-8", typeof(sbyte), (sbyte)-8);
             yield return new TestCaseData("-16", typeof(short), (short)-16);

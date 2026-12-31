@@ -28,7 +28,6 @@ namespace Rebellion.Gameplay.Scripting
             string sourceDescription
         )
         {
-            _ = GameTriggerMatcher.GetResultType(trigger);
             Dictionary<string, Type> triggerBindings = new(StringComparer.Ordinal);
             foreach (GameBinding binding in trigger.Bindings)
             {
@@ -102,7 +101,7 @@ namespace Rebellion.Gameplay.Scripting
             foreach (GameBinding binding in definition.Bindings)
             {
                 GameTriggerArgument argument = GameTriggerArguments.Get(
-                    GameTriggerMatcher.GetResultType(definition),
+                    definition.ResultType,
                     binding.Argument
                 );
                 context.Bind(binding.As, argument.Resolve(result));
@@ -241,6 +240,14 @@ namespace Rebellion.Gameplay.Scripting
                 return GetSourceValueType(binding.Sources[0]);
             return typeof(ISceneNode);
         }
+
+        /// <summary>
+        /// Accepts officers and selectors whose concrete scene node is only known at runtime.
+        /// </summary>
+        /// <param name="type">The binding's declared result type.</param>
+        /// <returns>Whether the binding can supply an officer.</returns>
+        public static bool IsOfficerBinding(Type type) =>
+            type == typeof(ISceneNode) || typeof(Officer).IsAssignableFrom(type);
 
         /// <summary>
         /// Identifies bindings that can supply a text value such as a faction ID or artwork address.

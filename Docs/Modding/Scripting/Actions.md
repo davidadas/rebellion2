@@ -847,7 +847,11 @@ Updates the images used to present an officer.
 
 **Required options**
 
-- `OfficerInstanceID` **[Required]:** The `InstanceID` of the officer whose images will be updated.
+- Officer source **[Required]:** Provide exactly one:
+  - `OfficerInstanceID`: The `InstanceID` of the officer whose images change.
+  - `OfficerBinding`: A binding that resolves to that officer.
+
+If the binding resolves to a non-officer, the game skips the selected action list containing the image change.
 
 **Optional options**
 

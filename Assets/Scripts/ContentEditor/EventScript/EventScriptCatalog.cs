@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Xml;
 using System.Xml.Schema;
+using Rebellion.Util.Serialization;
 
 /// <summary>
 /// Exposes the same event schema used when the project accepts a draft.
@@ -11,6 +12,7 @@ using System.Xml.Schema;
 internal sealed class EventScriptCatalog
 {
     private readonly Dictionary<XmlSchemaType, IReadOnlyList<EventScriptField>> fields = new();
+    private readonly Dictionary<(XmlSchemaType, string), EventScriptField> aliases = new();
 
     internal XmlSchemaType EventType { get; }
 
@@ -60,6 +62,23 @@ internal sealed class EventScriptCatalog
                 result.Add(new EventScriptField(attribute));
         int order = 0;
         ReadChildren(complex.ContentTypeParticle, result, ref order, false);
+
+        // Only hide a read alias if this same slot offers its current declaration.
+        foreach (var field in result.ToArray())
+        {
+            if (field.IsAttribute || field.IsScalar)
+                continue;
+            string name = SerializationMetadata.GetDeprecatedAliasReplacement(field.Name);
+            if (name == null)
+                continue;
+            var current = result.Find(other =>
+                other.Name == name && other.Type == field.Type && other.Order == field.Order
+            );
+            if (current == null)
+                continue;
+            aliases.Add((type, field.Name), current);
+            result.Remove(field);
+        }
         fields[type] = result;
         return result;
     }
@@ -70,8 +89,13 @@ internal sealed class EventScriptCatalog
     /// <param name="type">The owning type.</param>
     /// <param name="name">The child element name.</param>
     /// <returns>The matched declaration, or null.</returns>
-    internal EventScriptField Child(XmlSchemaType type, string name) =>
-        Fields(type).FirstOrDefault(field => !field.IsAttribute && field.Name == name);
+    internal EventScriptField Child(XmlSchemaType type, string name)
+    {
+        var children = Fields(type);
+        return aliases.TryGetValue((type, name), out var current)
+            ? current
+            : children.FirstOrDefault(field => !field.IsAttribute && field.Name == name);
+    }
 
     /// <summary>
     /// Identifies a single XML wrapper whose entire content occupies one authoring slot.

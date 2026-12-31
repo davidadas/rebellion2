@@ -5905,12 +5905,12 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.IsTrue(initiated);
             Assert.AreEqual(OfficerRank.None, officer.CurrentRank);
-            CommandKindChangedResult rankChanged = rankResults
-                .OfType<CommandKindChangedResult>()
+            OfficerRankChangedResult rankChanged = rankResults
+                .OfType<OfficerRankChangedResult>()
                 .Single();
-            Assert.AreEqual((int)OfficerRank.None, rankChanged.CommandKind);
-            Assert.AreEqual((int)OfficerRank.Commander, rankChanged.Detail);
-            Assert.IsNull(rankResults.OfType<OfficerCommandingResult>().Single().CommandTarget);
+            Assert.AreEqual(OfficerRank.None, rankChanged.Rank);
+            Assert.AreEqual(OfficerRank.Commander, rankChanged.PreviousRank);
+            Assert.IsNull(rankResults.OfType<OfficerCommandChangedResult>().Single().CommandTarget);
         }
 
         [Test]

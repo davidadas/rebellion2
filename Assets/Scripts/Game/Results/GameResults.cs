@@ -444,19 +444,19 @@ namespace Rebellion.Game.Results
     }
 
     /// <summary>
-    /// A character's command type changed.
+    /// An officer's military rank changed.
     /// </summary>
-    public class CommandKindChangedResult : GameResult
+    public class OfficerRankChangedResult : GameResult
     {
         public Officer Officer { get; set; }
-        public int CommandKind { get; set; }
-        public int Detail { get; set; }
+        public OfficerRank Rank { get; set; }
+        public OfficerRank PreviousRank { get; set; }
     }
 
     /// <summary>
-    /// A character is now commanding a target.
+    /// An officer took command or was relieved.
     /// </summary>
-    public class OfficerCommandingResult : GameResult
+    public class OfficerCommandChangedResult : GameResult
     {
         public Officer Officer { get; set; }
         public IGameEntity CommandTarget { get; set; }

@@ -45,6 +45,261 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             );
         }
 
+        [Test]
+        public void ProcessTriggeredEvents_UnselectedArtworkBranch_AllowsOtherUnitActions()
+        {
+            var definition = SerializationHelper.Deserialize<GameEvent>(
+                @"<GameEvent><InstanceID>ownership</InstanceID>
+                <Triggers><UnitOwnershipChanged><Bindings><Bind Argument='Unit' As='$unit'/></Bindings></UnitOwnershipChanged></Triggers>
+                <Actions><If><Conditionals><HasOfficerRank OfficerBinding='$unit' Rank='General'/></Conditionals>
+                <Actions><SetOfficerImages OfficerBinding='$unit'><SmallDisplayImagePath>general</SmallDisplayImagePath></SetOfficerImages></Actions>
+                </If></Actions></GameEvent>"
+            );
+            ((IfAction)definition.Actions.Single()).Else.Add(
+                new SetEventVariableAction { Key = "other", Operand = 1 }
+            );
+            _system.InstallDefinitions(new[] { definition });
+            _system.ProcessTriggeredEvents(
+                new[] { new UnitOwnershipChangedResult { Unit = new Regiment() } }
+            );
+            Assert.AreEqual(1, _game.EventRuntime.GetVariable("other"));
+        }
+
+        [Test]
+        public void ProcessTriggeredEvents_MixedUnitBinding_WaitsForOfficerBeforeChangingArtwork()
+        {
+            var outfit = SerializationHelper.Deserialize<GameEvent>(
+                @"<GameEvent MaximumActivations='1'><InstanceID>outfit</InstanceID>
+                <Triggers><UnitOwnershipChanged><Bindings><Bind Argument='Unit' As='$unit'/></Bindings></UnitOwnershipChanged></Triggers>
+                <Actions><SetOfficerImages OfficerBinding='$unit'><SmallDisplayImagePath>new</SmallDisplayImagePath></SetOfficerImages></Actions></GameEvent>"
+            );
+            outfit.Actions.Insert(0, new SetEventVariableAction { Key = "changed", Operand = 1 });
+            _system.InstallDefinitions(new[] { outfit });
+            _system.ProcessTriggeredEvents(
+                new[] { new UnitOwnershipChangedResult { Unit = new Regiment() } }
+            );
+            Assert.Zero(_game.EventRuntime.GetVariable("changed"));
+            Assert.AreEqual(0, _game.EventRuntime.GetState("outfit").ActivationCount);
+            var officer = EntityFactory.CreateOfficer("officer", "empire");
+            _system.ProcessTriggeredEvents(
+                new[] { new UnitOwnershipChangedResult { Unit = officer } }
+            );
+            Assert.AreEqual(1, _game.EventRuntime.GetVariable("changed"));
+            Assert.AreEqual("new", officer.SmallDisplayImagePath);
+        }
+
+        [TestCase(null, null)]
+        [TestCase("pilot", "$officer")]
+        public void OfficerTargets_BothOrNeither_RequireOneSourceAtExecution(
+            string id,
+            string binding
+        )
+        {
+            var rank = new HasOfficerRankConditional
+            {
+                OfficerInstanceID = id,
+                OfficerBinding = binding,
+            };
+            var images = new SetOfficerImagesAction
+            {
+                OfficerInstanceID = id,
+                OfficerBinding = binding,
+            };
+
+            Assert.Throws<InvalidOperationException>(() =>
+                GameConditionEvaluator.IsMet(rank, _game)
+            );
+            Assert.Throws<InvalidOperationException>(() => images.Execute(_game));
+        }
+
+        [Test]
+        public void ProcessTriggeredEvents_MissingDiscoverer_PreservesActivationForDiscovery()
+        {
+            GameEvent outfit = SerializationHelper.Deserialize<GameEvent>(
+                @"<GameEvent MaximumActivations='1'>
+                  <InstanceID>discovered</InstanceID>
+                  <Triggers><ForceDiscoveryChanged>
+                    <Bindings><Bind Argument='Discoverer' As='$discoverer'/></Bindings>
+                  </ForceDiscoveryChanged></Triggers>
+                  <Actions><SetOfficerImages OfficerBinding='$discoverer'>
+                    <SmallDisplayImagePath>discovered</SmallDisplayImagePath>
+                  </SetOfficerImages></Actions>
+                </GameEvent>"
+            );
+            _system.InstallDefinitions(new[] { outfit });
+            var result = new ForceDiscoveryResult
+            {
+                EventType = ForceEventType.DiscoveringForceUser,
+                Officer = EntityFactory.CreateOfficer("scanner", "empire"),
+            };
+            _system.ProcessTriggeredEvents(new[] { result });
+            var other = EntityFactory.CreateOfficer("other", "empire");
+            _system.ProcessTriggeredEvents(
+                new[]
+                {
+                    new ForceDiscoveryResult
+                    {
+                        Officer = other,
+                        Discoverer = result.Officer,
+                        EventType = ForceEventType.ForceUserDiscovered,
+                    },
+                }
+            );
+            Assert.AreEqual(
+                "discovered",
+                result.Officer.SmallDisplayImagePath,
+                "completed=" + _game.EventRuntime.GetState("discovered").IsComplete
+            );
+        }
+
+        [Test]
+        public void ProcessTriggeredEvents_Discovery_UpdatesOnlyDiscoveredOfficer()
+        {
+            GameEvent outfit = SerializationHelper.Deserialize<GameEvent>(
+                @"<GameEvent>
+                  <InstanceID>discovered</InstanceID>
+                  <Triggers><ForceDiscoveryChanged EventType='ForceUserDiscovered'>
+                    <Bindings><Bind Argument='Officer' As='$officer'/></Bindings>
+                  </ForceDiscoveryChanged></Triggers>
+                  <Actions><SetOfficerImages OfficerBinding='$officer'>
+                    <SmallDisplayImagePath>discovered</SmallDisplayImagePath>
+                  </SetOfficerImages></Actions>
+                </GameEvent>"
+            );
+            _system.InstallDefinitions(new[] { outfit });
+            Officer pilot = EntityFactory.CreateOfficer("pilot", "empire");
+            Officer trainer = EntityFactory.CreateOfficer("trainer", "empire");
+            ForceDiscoveryResult result = new()
+            {
+                Officer = pilot,
+                Discoverer = trainer,
+                EventType = ForceEventType.DiscoveringForceUser,
+            };
+            _system.ProcessTriggeredEvents(new[] { result });
+            Assert.AreNotEqual("discovered", pilot.SmallDisplayImagePath);
+            result.EventType = ForceEventType.ForceUserDiscovered;
+            _system.ProcessTriggeredEvents(new[] { result });
+            Assert.AreEqual("discovered", pilot.SmallDisplayImagePath);
+            Assert.AreNotEqual("discovered", trainer.SmallDisplayImagePath);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void ProcessTriggeredEvents_ForceRankBoundary_ChangesBoundAdmiralArtwork(
+            bool training
+        )
+        {
+            _game.GetConfig().Jedi.RankLabelByMinimumForceRank = new Dictionary<int, int>
+            {
+                [0] = (int)ForceRankLabel.Trainee,
+                [73] = (int)ForceRankLabel.ForceKnight,
+            };
+            GameEvent outfit = SerializationHelper.Deserialize<GameEvent>(
+                @"<GameEvent>
+                  <InstanceID>outfit</InstanceID>
+                  <Triggers><ForceRankChanged PreviousRank='Trainee' Rank='ForceKnight'>
+                    <Bindings><Bind Argument='Officer' As='$officer'/></Bindings>
+                  </ForceRankChanged></Triggers>
+                  <Conditionals><HasOfficerRank OfficerBinding='$officer' Rank='Admiral'/></Conditionals>
+                  <Actions><SetOfficerImages OfficerBinding='$officer'>
+                    <DisplayImagePath>knight-admiral</DisplayImagePath>
+                  </SetOfficerImages></Actions>
+                </GameEvent>"
+            );
+            _system.InstallDefinitions(new[] { outfit });
+            Officer officer = EntityFactory.CreateOfficer("pilot", "empire");
+            officer.CurrentRank = OfficerRank.Admiral;
+            ForceProgressionResult result = training
+                ? new ForceTrainingResult()
+                : new ForceExperienceResult();
+            result.Officer = officer;
+            result.PreviousForceRank = 70;
+            result.CurrentForceRank = 72;
+            _system.ProcessTriggeredEvents(new[] { result });
+            Assert.AreNotEqual("knight-admiral", officer.DisplayImagePath);
+            result.CurrentForceRank = 73;
+            officer.CurrentRank = OfficerRank.General;
+            _system.ProcessTriggeredEvents(new[] { result });
+            Assert.AreNotEqual("knight-admiral", officer.DisplayImagePath);
+            officer.CurrentRank = OfficerRank.Admiral;
+            _system.ProcessTriggeredEvents(new[] { result });
+            Assert.AreEqual("knight-admiral", officer.DisplayImagePath);
+        }
+
+        [Test]
+        public void ProcessTriggeredEvents_Appointment_UsesBoundOfficerAndOnlyChangesRequestedPaths()
+        {
+            Officer pilot = EntityFactory.CreateOfficer("pilot", "empire");
+            pilot.ImageSet.SmallDisplayImagePath = "small";
+            pilot.ApplyImageSet();
+            GameEvent outfit = new()
+            {
+                InstanceID = "admiral",
+                Triggers = new List<GameTrigger>
+                {
+                    new OfficerRankChangedTrigger
+                    {
+                        OfficerInstanceID = pilot.InstanceID,
+                        Rank = OfficerRank.Admiral,
+                        Bindings =
+                        {
+                            new GameBinding { Argument = "Officer", As = "$officer" },
+                        },
+                    },
+                },
+                Actions = new List<GameAction>
+                {
+                    new SetOfficerImagesAction
+                    {
+                        OfficerBinding = "$officer",
+                        DisplayImagePath = "admiral",
+                    },
+                },
+            };
+            _system.InstallDefinitions(new[] { outfit });
+            OfficerRankChangedResult result = new()
+            {
+                Officer = pilot,
+                PreviousRank = OfficerRank.Admiral,
+                Rank = OfficerRank.Admiral,
+            };
+            _system.ProcessTriggeredEvents(new[] { result });
+            Assert.AreNotEqual("admiral", pilot.DisplayImagePath);
+            result.PreviousRank = OfficerRank.None;
+            _system.ProcessTriggeredEvents(new[] { result });
+            Assert.AreEqual("admiral", pilot.DisplayImagePath);
+            Assert.AreEqual("small", pilot.SmallDisplayImagePath);
+        }
+
+        [Test]
+        public void ProcessTriggeredEvents_OfficerRelieved_MatchesRecordedRanksAndOfficer()
+        {
+            GameEvent outfit = SerializationHelper.Deserialize<GameEvent>(
+                @"<GameEvent>
+                  <InstanceID>relieved</InstanceID>
+                  <Triggers><OfficerRankChanged OfficerInstanceID='pilot' PreviousRank='Admiral' Rank='None'>
+                    <Bindings><Bind Argument='Officer' As='$officer'/></Bindings>
+                  </OfficerRankChanged></Triggers>
+                  <Actions><SetOfficerImages OfficerBinding='$officer'>
+                    <DisplayImagePath>civilian</DisplayImagePath>
+                  </SetOfficerImages></Actions>
+                </GameEvent>"
+            );
+            _system.InstallDefinitions(new[] { outfit });
+            Officer officer = EntityFactory.CreateOfficer("pilot", "empire");
+            OfficerRankChangedResult result = new()
+            {
+                Officer = officer,
+                PreviousRank = OfficerRank.Admiral,
+                Rank = OfficerRank.General,
+            };
+            _system.ProcessTriggeredEvents(new[] { result });
+            Assert.AreNotEqual("civilian", officer.DisplayImagePath);
+            result.Rank = OfficerRank.None;
+            _system.ProcessTriggeredEvents(new[] { result });
+            Assert.AreEqual("civilian", officer.DisplayImagePath);
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void ProcessScheduledEvents_RecurringDuplicateArrival_WaitsForNextInterval(

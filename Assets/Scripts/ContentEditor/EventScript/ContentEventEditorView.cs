@@ -2115,6 +2115,7 @@ public sealed partial class ContentEventEditorView : UIBehaviour
                         node,
                         field.Name switch
                         {
+                            "OfficerBinding" => GameBindingResolver.IsOfficerBinding,
                             "RecipientFactionBinding" =>
                                 GameBindingResolver.IsMessageRecipientBinding,
                             "Binding"

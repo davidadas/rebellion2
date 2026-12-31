@@ -110,10 +110,10 @@ namespace Rebellion.Gameplay.Scripting
         }
 
         /// <summary>
-        /// Stops the actions after a rejected transfer and undoes preparation when retry is safe.
+        /// Stops the actions after a rejected action and undoes preparation when retry is safe.
         /// </summary>
         /// <param name="arrivalRejected">Whether a recurring officer arrival must wait for its next interval.</param>
-        internal void StopAfterRejectedTransfer(bool arrivalRejected = false)
+        internal void StopAfterRejectedAction(bool arrivalRejected = false)
         {
             ArrivalRejected = arrivalRejected;
             StopRequested = true;

@@ -701,7 +701,9 @@ namespace Rebellion.Util.Serialization
 
                 if (attributeValue != null)
                 {
-                    string stringValue = TypeHelper.ConvertScalarToString(attributeValue);
+                    string stringValue = attributeValue is bool flag
+                        ? XmlConvert.ToString(flag)
+                        : TypeHelper.ConvertScalarToString(attributeValue);
                     string attributeName = !string.IsNullOrEmpty(persistableAttr.Name)
                         ? persistableAttr.Name
                         : attribute.Name;
