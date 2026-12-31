@@ -80,6 +80,120 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         }
 
         [Test]
+        public void ApplyPreset_RevertAndCommit_PreservesCustomKeysAndSelectedDefaults()
+        {
+            InputAction pause = _inputManager.Asset.FindAction("Strategy/PauseGame", true);
+            pause.ApplyBindingOverride(0, "<Keyboard>/j");
+            _session.Begin();
+            using OptionsBindingSession bindings = new(_inputManager);
+            bindings.Changed += _session.MarkInputChanged;
+            bindings.ApplyPreset(_session.Input, true);
+            Assert.IsTrue(_session.IsDirty);
+            _session.Revert();
+            Assert.IsFalse(_session.Input.OriginalControls);
+            Assert.AreEqual("<Keyboard>/j", pause.bindings[0].effectivePath);
+            bindings.ApplyPreset(_session.Input, true);
+            _session.Commit();
+            Assert.IsTrue(_userSettings.Settings.Input.OriginalControls);
+            bindings.ApplyPreset(_session.Input, false);
+            _session.Revert();
+            Assert.IsTrue(_session.Input.OriginalControls);
+            Assert.AreEqual("<Keyboard>/p", pause.bindings[2].effectivePath);
+            Assert.IsFalse(_session.IsDirty);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Commit_SettingsFileLocked_DiscardKeepsLastAppliedControls(bool original)
+        {
+            using var bindings = new OptionsBindingSession(_inputManager);
+            bindings.Changed += _session.MarkInputChanged;
+            bindings.ApplyPreset(_session.Input, original);
+            _session.Commit();
+            string previous = _inputManager.SaveBindingOverrides();
+            UserInputSettings camera = _userSettings.Settings.Input;
+
+            bindings.ApplyPreset(_session.Input, !original);
+            _session.ToggleTacticalCameraInversion(CameraInversionSetting.Zoom);
+            using (File.Open(_settingsPath, FileMode.Open, FileAccess.Read, FileShare.None))
+                Assert.Throws<IOException>(_session.Commit);
+
+            Assert.IsTrue(_session.IsDirty);
+            Assert.AreEqual(original, camera.OriginalControls);
+            Assert.IsFalse(camera.TacticalInvertZoom);
+            _session.Revert();
+            Assert.AreEqual(previous, _inputManager.SaveBindingOverrides());
+
+            // Shutdown saves the active settings again, even after the player chose Discard.
+            _userSettings.SaveActiveSettings();
+            UserInputSettings saved = _userSettings.Load().Input;
+            Assert.AreEqual(original, saved.OriginalControls);
+            Assert.AreEqual(previous, saved.BindingOverridesJson);
+            Assert.IsFalse(saved.TacticalInvertZoom);
+        }
+
+        [Test]
+        public void Commit_SettingsFileLocked_RetryAppliesThePendingChanges()
+        {
+            _userSettings.SaveActiveSettings();
+            using var bindings = new OptionsBindingSession(_inputManager);
+            bindings.Changed += _session.MarkInputChanged;
+            bindings.ApplyPreset(_session.Input, true);
+            _session.SetVolume(0, 0.25f);
+            string expected = _inputManager.SaveBindingOverrides();
+
+            using (File.Open(_settingsPath, FileMode.Open, FileAccess.Read, FileShare.None))
+                Assert.Throws<IOException>(_session.Commit);
+
+            Assert.AreEqual(1f, _userSettings.Settings.Audio.MasterVolume);
+            _session.Commit();
+            Assert.IsFalse(_session.IsDirty);
+            var saved = _userSettings.Load();
+            Assert.IsTrue(saved.Input.OriginalControls);
+            Assert.AreEqual(expected, saved.Input.BindingOverridesJson);
+            Assert.AreEqual(0.25f, saved.Audio.MasterVolume);
+        }
+
+        [Test]
+        public void Commit_ContentChangedWhileOptionsOpen_KeepsTheNewSelection()
+        {
+            _userSettings.Settings.Content.SetActivePack("other", "1.0.0", "scenario");
+            _session.ToggleTacticalCameraInversion(CameraInversionSetting.Zoom);
+
+            _session.Commit();
+
+            Assert.AreEqual("other", _userSettings.Settings.Content.ActivePackID);
+            var saved = _userSettings.Load();
+            Assert.AreEqual("other", saved.Content.ActivePackID);
+            Assert.AreEqual("scenario", saved.Content.ActiveScenarioID);
+            Assert.IsTrue(saved.Input.TacticalInvertZoom);
+        }
+
+        [Test]
+        public void Commit_RunningBattle_UpdatesCameraSettingsInPlace()
+        {
+            UserInputSettings battle = _userSettings.Settings.Input;
+            _session.SetTacticalCameraSpeed(CameraSpeedSetting.Zoom, 0);
+            _session.ToggleTacticalCameraInversion(CameraInversionSetting.Zoom);
+            Assert.AreEqual(1f, battle.TacticalZoomSpeed);
+            Assert.IsFalse(battle.TacticalInvertZoom);
+
+            _session.Commit();
+
+            Assert.AreSame(battle, _userSettings.Settings.Input);
+            Assert.AreEqual(0.25f, battle.TacticalZoomSpeed);
+            Assert.IsTrue(battle.TacticalInvertZoom);
+            _session.RestoreDefaults(OptionsMenuTab.Controls);
+            _session.Revert();
+            Assert.AreEqual(0.25f, battle.TacticalZoomSpeed);
+            Assert.IsTrue(battle.TacticalInvertZoom);
+            _session.RestoreDefaults(OptionsMenuTab.Controls);
+            _session.Commit();
+            Assert.AreEqual(1f, battle.TacticalZoomSpeed);
+            Assert.IsFalse(battle.TacticalInvertZoom);
+        }
+
+        [Test]
         public void TacticalCameraSettings_Changed_RevertSaveAndReset()
         {
             _session.SetTacticalCameraSpeed(CameraSpeedSetting.Pan, 1);
@@ -201,18 +315,22 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
             Assert.IsFalse(_session.IsDirty);
         }
 
-        [Test]
-        public void Commit_UnrecoverableInput_PreservesSavedBindings()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Commit_UnrecoverableInput_PreservesSavedBindingsAndPreset(bool original)
         {
+            using var bindings = new OptionsBindingSession(_inputManager);
+            bindings.Changed += _session.MarkInputChanged;
+            bindings.ApplyPreset(_session.Input, original);
             InputAction action = _inputManager.Asset.FindAction("Strategy/ShowTroopers", true);
             action.ApplyBindingOverride(0, "<Keyboard>/v");
-            _userSettings.Save();
-            _session.Begin();
+            _session.Commit();
             string saved = _userSettings.Settings.Input.BindingOverridesJson;
-            action.ApplyBindingOverride(0, "<Keyboard>/k");
+            bindings.ApplyPreset(_session.Input, !original);
             _inputManager.RequireInputRestart();
-            _session.SetVolume(2, 0.25f);
             _session.MarkInputChanged();
+            bool inputDirty = _session.IsDirty;
+            _session.SetVolume(2, 0.25f);
 
             Assert.DoesNotThrow(_session.Commit);
 
@@ -220,6 +338,8 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
                 File.ReadAllText(_settingsPath)
             );
             Assert.AreEqual(saved, persisted.Input.BindingOverridesJson);
+            Assert.AreEqual(original, persisted.Input.OriginalControls);
+            Assert.IsFalse(inputDirty);
             Assert.IsFalse(_session.IsDirty);
         }
 

@@ -913,8 +913,31 @@ public sealed class UserSettingsManager
     public void Save()
     {
         Settings ??= CreateDefaults();
-        CaptureRuntimeSettings();
+        CaptureRuntimeSettings(Settings);
         SaveToDisk(Settings);
+    }
+
+    /// <summary>
+    /// Publishes the Options draft before changing the settings used by gameplay and shutdown.
+    /// </summary>
+    /// <param name="draft">The pending options, including live audio and shortcut previews.</param>
+    internal void SaveOptions(UserSettings draft)
+    {
+        // The content selection and agreement can change while Options is open.
+        draft.Content = CopyContentSelection(Settings.Content);
+        draft.AcceptedAgreementVersion = Settings.AcceptedAgreementVersion;
+        CaptureRuntimeSettings(draft);
+        SaveToDisk(draft);
+
+        Settings.Gameplay = draft.Gameplay;
+        Settings.UserInterface = draft.UserInterface;
+        Settings.Audio = draft.Audio;
+        Settings.Video = draft.Video;
+        Settings.Analytics = draft.Analytics;
+        Settings.Content = draft.Content;
+        Settings.AcceptedAgreementVersion = draft.AcceptedAgreementVersion;
+        // A running battle keeps its reference to the camera settings.
+        JsonUtility.FromJsonOverwrite(JsonUtility.ToJson(draft.Input), Settings.Input);
     }
 
     /// <summary>
@@ -939,7 +962,7 @@ public sealed class UserSettingsManager
         try
         {
             Settings.AcceptedAgreementVersion = agreement.Version;
-            CaptureRuntimeSettings();
+            CaptureRuntimeSettings(Settings);
             SaveToDisk(Settings, agreement.Version);
         }
         catch
@@ -1152,7 +1175,15 @@ public sealed class UserSettingsManager
     /// </summary>
     /// <param name="content">The successfully loaded or saved selection.</param>
     private void RememberContentSelection(UserContentSettings content) =>
-        _savedContent = JsonUtility.FromJson<UserContentSettings>(JsonUtility.ToJson(content));
+        _savedContent = CopyContentSelection(content);
+
+    /// <summary>
+    /// Copies the selected pack and its mod preferences so normalization cannot edit live settings.
+    /// </summary>
+    /// <param name="content">The current selection.</param>
+    /// <returns>An independent copy of the selection.</returns>
+    private static UserContentSettings CopyContentSelection(UserContentSettings content) =>
+        JsonUtility.FromJson<UserContentSettings>(JsonUtility.ToJson(content));
 
     /// <summary>
     /// Compares nullable per-pack preferences by their recorded IDs and versions.
@@ -1175,24 +1206,25 @@ public sealed class UserSettingsManager
             );
 
     /// <summary>
-    /// Captures runtime settings into the active user settings object.
+    /// Captures the current volumes and binding overrides for a settings write.
     /// </summary>
-    private void CaptureRuntimeSettings()
+    /// <param name="settings">The settings being saved.</param>
+    private void CaptureRuntimeSettings(UserSettings settings)
     {
-        Settings ??= CreateDefaults();
         if (_audioManager != null)
         {
             UserAudioSettings audio = _audioManager.CreateSettingsSnapshot();
-            audio.ChatSoundsEnabled = Settings.Audio?.ChatSoundsEnabled ?? true;
-            Settings.Audio = audio;
+            audio.ChatSoundsEnabled = settings.Audio?.ChatSoundsEnabled ?? true;
+            settings.Audio = audio;
         }
-        if (
-            _inputManager != null
-            && _inputManager.TrySaveBindingOverrides(out string bindingOverrides)
-        )
-            Settings.Input.BindingOverridesJson = bindingOverrides;
+        if (_inputManager != null)
+            settings.Input.BindingOverridesJson = _inputManager.TrySaveBindingOverrides(
+                out string bindingOverrides
+            )
+                ? bindingOverrides
+                : Settings.Input.BindingOverridesJson;
 
-        Settings.Normalize();
+        settings.Normalize();
     }
 
     /// <summary>

@@ -150,6 +150,7 @@ namespace Rebellion.Tests.UI.SceneUI.Cutscenes
             CutscenePlayer player = GetField<CutscenePlayer>("activePlayer");
 
             Assert.IsNotNull(player);
+            Assert.IsTrue(UIInputFocus.BlocksShortcuts);
             Assert.AreEqual(0f, Time.timeScale);
             Assert.IsTrue(AudioListener.pause);
             Assert.AreSame(_clip, player.GetComponent<VideoPlayer>().clip);
@@ -236,6 +237,7 @@ namespace Rebellion.Tests.UI.SceneUI.Cutscenes
             _manager.Play((VideoClip)null, null);
 
             Assert.AreEqual(1, finishedCount);
+            Assert.IsFalse(UIInputFocus.BlocksShortcuts);
         }
 
         [UnityTest]

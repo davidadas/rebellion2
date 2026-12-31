@@ -64,6 +64,7 @@ public sealed class MessagesWindowController
     );
     private readonly Dictionary<MessagesWindowView, MessagesWindowSession> sessions =
         new Dictionary<MessagesWindowView, MessagesWindowSession>();
+    private readonly Func<bool> useOriginalControls;
     private readonly StrategyWindowLayerView windowLayer;
     private readonly UIWindowManager windowManager;
     private readonly MessagesPlayerActions messageActions;
@@ -73,6 +74,13 @@ public sealed class MessagesWindowController
     /// Gets whether a Messages window is currently registered.
     /// </summary>
     public bool IsOpen => FindWindow() != null;
+
+    /// <summary>
+    /// Gets whether the foreground report has a default action for Enter.
+    /// </summary>
+    internal bool OwnsSubmit => TryGetDetailAction(out _, out _);
+
+    private bool UsesOriginalControls => useOriginalControls?.Invoke() == true;
 
     /// <summary>
     /// Creates the Messages feature controller with current presentation-resource access.
@@ -87,6 +95,7 @@ public sealed class MessagesWindowController
     /// <param name="closeWindow">Closes a registered strategy window.</param>
     /// <param name="markDirty">Invalidates strategy presentation after window changes.</param>
     /// <param name="getSelectionModifiers">Returns the active list-selection modifiers.</param>
+    /// <param name="useOriginalControls">Whether the report list should start with a keyboard selection.</param>
     public MessagesWindowController(
         IPlayerRequestDispatcher playerRequests,
         Action<string> playSfx,
@@ -97,7 +106,8 @@ public sealed class MessagesWindowController
         Func<Vector2Int> getWindowPosition,
         Action<UIWindow> closeWindow,
         Action markDirty,
-        Func<SelectionModifierState> getSelectionModifiers
+        Func<SelectionModifierState> getSelectionModifiers,
+        Func<bool> useOriginalControls = null
     )
     {
         this.playSfx = playSfx ?? throw new ArgumentNullException(nameof(playSfx));
@@ -113,6 +123,7 @@ public sealed class MessagesWindowController
         this.markDirty = markDirty ?? throw new ArgumentNullException(nameof(markDirty));
         this.getSelectionModifiers =
             getSelectionModifiers ?? throw new ArgumentNullException(nameof(getSelectionModifiers));
+        this.useOriginalControls = useOriginalControls;
         messageActions = new MessagesPlayerActions(
             playerRequests,
             () => getUIContext()?.Game?.GetPlayerFaction()
@@ -149,6 +160,7 @@ public sealed class MessagesWindowController
         MessagesWindowSession session = new MessagesWindowSession(window);
         RefreshSession(session);
         sessions.Add(view, session);
+        view.ScrollReportText = useOriginalControls;
         view.CloseRequested += HandleCloseRequested;
         view.ContextRequested += HandleContextRequested;
         view.ControlPressed += HandleControlPressed;
@@ -200,8 +212,11 @@ public sealed class MessagesWindowController
 
         if (!IsCurrentSession(view, session) || generation != session.Generation)
             return;
-        session.SelectTab(requestedTab);
-        RefreshSession(session);
+        session.SelectTab(
+            requestedTab,
+            GetRows(GetPlayerFaction(), requestedTab),
+            preserveSelection: UsesOriginalControls
+        );
         session.MarkTabPresented();
     }
 
@@ -380,6 +395,49 @@ public sealed class MessagesWindowController
     internal bool IsDetailVisible(MessagesWindowView view)
     {
         return TryGetSession(view, out MessagesWindowSession session) && session.DetailVisible;
+    }
+
+    /// <summary>
+    /// Uses the same Continue or target command as the displayed report.
+    /// </summary>
+    /// <returns>Whether an active report accepted the key.</returns>
+    internal bool TrySubmitActiveWindow()
+    {
+        if (!TryGetDetailAction(out MessagesWindowView view, out bool continueMission))
+            return false;
+
+        if (continueMission)
+            HandleMissionContinueRequested(view);
+        else
+            HandleMessageTargetRequested(view);
+        return true;
+    }
+
+    /// <summary>
+    /// Resolves the current report again on submission, since it can change after key capture.
+    /// A pending continuation has priority over the mission's location.
+    /// </summary>
+    /// <param name="view">The active Messages view.</param>
+    /// <param name="continueMission">Whether Enter chooses Continue.</param>
+    /// <returns>Whether the report offers a default action.</returns>
+    private bool TryGetDetailAction(out MessagesWindowView view, out bool continueMission)
+    {
+        continueMission = false;
+        view = windowManager.ActiveWindow?.Content as MessagesWindowView;
+        if (!TryGetSession(view, out MessagesWindowSession session) || !session.DetailVisible)
+            return false;
+
+        Message message = session.GetSelectedMessage();
+        if (message?.MissionContinuationPending == true)
+        {
+            GameRoot game = GetRequiredUIContext().Game;
+            continueMission = CanChooseMissionContinuation(
+                game,
+                game?.GetPlayerFaction()?.InstanceID,
+                message
+            );
+        }
+        return continueMission || HasNavigationTarget(message);
     }
 
     /// <summary>
@@ -634,15 +692,14 @@ public sealed class MessagesWindowController
     /// Returns the requesting session to the message index.
     /// </summary>
     /// <param name="view">The requesting Messages view.</param>
-    private async void HandleIndexRequested(MessagesWindowView view)
+    internal async void HandleIndexRequested(MessagesWindowView view)
     {
-        if (!TryGetSession(view, out MessagesWindowSession session))
+        if (!TryGetSession(view, out MessagesWindowSession session) || !session.DetailVisible)
             return;
 
         FocusWindow(view);
         int generation = session.Generation;
-        if (session.DetailVisible)
-            await messageActions.ConsumeContinuationAsync(session.GetSelectedMessage());
+        await messageActions.ConsumeContinuationAsync(session.GetSelectedMessage());
         if (!IsCurrentSession(view, session) || generation != session.Generation)
             return;
         StopMessageDetailAudio();
@@ -678,18 +735,26 @@ public sealed class MessagesWindowController
             return;
 
         FocusWindow(view);
-        if (await messageActions.RemoveAsync(session.GetSelectedMessageIDs()))
+        int generation = session.Generation;
+        string selected = session.SelectedMessageId;
+        if (!await messageActions.RemoveAsync(session.GetSelectedMessageIDs()))
+            return;
+        if (!IsCurrentSession(view, session))
+            return;
+        if (generation != session.Generation || selected != session.SelectedMessageId)
         {
-            if (!IsCurrentSession(view, session))
-                return;
-            StopMessageDetailAudio();
-            session.SelectAdjacentMessage();
-            session.HideDetail();
+            // Another tab or report took focus while the removal was pending.
             RefreshSession(session);
-            await messageActions.MarkReadAsync(session.GetSelectedMessage());
+            RequestRender();
+            return;
         }
 
-        RequestRender();
+        StopMessageDetailAudio();
+        session.SelectAdjacentMessage(preferOlder: UsesOriginalControls);
+        if (!UsesOriginalControls || session.SelectedMessageId == null)
+            session.HideDetail();
+        RefreshSession(session);
+        await PresentSelectionAsync(view, session, moved: true);
     }
 
     /// <summary>
@@ -735,7 +800,10 @@ public sealed class MessagesWindowController
             return;
 
         session.Select(message, getSelectionModifiers());
-        await messageActions.MarkReadAsync(message);
+        // In the original list, selection only changes the available actions.
+        // Opening the report or visiting its subject marks it read.
+        if (!UsesOriginalControls)
+            await messageActions.MarkReadAsync(message);
         RequestRender();
     }
 
@@ -766,6 +834,8 @@ public sealed class MessagesWindowController
         if (!TryGetSession(view, out MessagesWindowSession session))
             return;
 
+        if (session.DetailVisible)
+            return;
         FocusWindow(view);
         session.SelectAll();
         RequestRender();
@@ -775,7 +845,7 @@ public sealed class MessagesWindowController
     /// Opens the strategy destination associated with the selected message.
     /// </summary>
     /// <param name="view">The requesting Messages view.</param>
-    private void HandleMessageTargetRequested(MessagesWindowView view)
+    private async void HandleMessageTargetRequested(MessagesWindowView view)
     {
         if (!TryGetSession(view, out MessagesWindowSession session))
             return;
@@ -785,7 +855,8 @@ public sealed class MessagesWindowController
             return;
 
         FocusWindow(view);
-        OpenMessageTarget(message);
+        if (OpenMessageTarget(message) && UsesOriginalControls && !session.DetailVisible)
+            await messageActions.MarkReadAsync(message);
     }
 
     /// <summary>
@@ -882,6 +953,26 @@ public sealed class MessagesWindowController
     }
 
     /// <summary>
+    /// Changes categories through the same acknowledgment path as a click.
+    /// </summary>
+    /// <param name="view">The active report window.</param>
+    /// <param name="forward">Whether to go to the next category.</param>
+    internal void ChangeTab(MessagesWindowView view, bool forward)
+    {
+        if (!TryGetSession(view, out MessagesWindowSession session) || session.DetailVisible)
+            return;
+
+        int index = UIWindowManager.GetAdjacentTabIndex(
+            (int)session.ActiveTab,
+            MessagesTabCatalog.Count,
+            forward
+        );
+        MessagesTab tab = MessagesTabCatalog.GetAt(index);
+        if (tab != session.ActiveTab)
+            HandleTabRequested(view, tab);
+    }
+
+    /// <summary>
     /// Applies an authored tab gesture to the requesting session.
     /// </summary>
     /// <param name="view">The requesting Messages view.</param>
@@ -912,6 +1003,7 @@ public sealed class MessagesWindowController
 
         StopMessageDetailAudio();
         Message continuation = session.DetailVisible ? session.GetSelectedMessage() : null;
+        view.ScrollReportText = null;
         view.CloseRequested -= HandleCloseRequested;
         view.ContextRequested -= HandleContextRequested;
         view.ControlPressed -= HandleControlPressed;
@@ -965,8 +1057,25 @@ public sealed class MessagesWindowController
         bool moved = session.MoveSelection(direction);
         if (moved && session.DetailVisible)
             await messageActions.ConsumeContinuationAsync(previousMessage);
+        await PresentSelectionAsync(view, session, moved);
+    }
+
+    /// <summary>
+    /// Applies the read, report and audio behavior shared by navigation and removal.
+    /// </summary>
+    /// <param name="view">The requesting window.</param>
+    /// <param name="session">The window's current selection.</param>
+    /// <param name="moved">Whether a different detail needs to be presented.</param>
+    /// <returns>A task that completes after the active report is updated.</returns>
+    private async Task PresentSelectionAsync(
+        MessagesWindowView view,
+        MessagesWindowSession session,
+        bool moved
+    )
+    {
         Message message = session.GetSelectedMessage();
-        await messageActions.MarkReadAsync(message);
+        if (session.DetailVisible || !UsesOriginalControls)
+            await messageActions.MarkReadAsync(message);
         if (!IsCurrentSession(view, session) || session.SelectedMessageId != message?.InstanceID)
             return;
         if (session.DetailVisible && moved)
