@@ -1238,7 +1238,7 @@ public sealed class StrategyController
 
         if (briefingActive)
         {
-            if (Input.GetKeyDown(KeyCode.Escape))
+            if (!CutsceneManager.HasInputFocus && Input.GetKeyDown(KeyCode.Escape))
             {
                 if (briefingSkipConfirmationOpen)
                 {
@@ -1257,7 +1257,8 @@ public sealed class StrategyController
         }
 
         if (
-            !UIInputFocus.IsTextEntryActive()
+            !CutsceneManager.HasInputFocus
+            && !UIInputFocus.IsTextEntryActive()
             && (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter))
         )
         {

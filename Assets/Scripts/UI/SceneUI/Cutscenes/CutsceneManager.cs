@@ -19,6 +19,7 @@ public sealed class CutsceneManager : MonoBehaviour
     private const float _runningTimeScale = 1f;
 
     private static readonly IDisposable _skippedPlayback = new PlaybackOwnership(null, null);
+    private static int _presentationCount;
 
     private bool videosDisabled;
     private GameObject cutscenePrefab;
@@ -36,6 +37,12 @@ public sealed class CutsceneManager : MonoBehaviour
     private bool ownsTimePause;
     private bool previousAudioPause;
     private float previousTimeScale = _runningTimeScale;
+
+    /// <summary>
+    /// Gets whether a full-screen movie owns input, including the frame when its player exits.
+    /// Direct keyboard polling and selected controls bypass the navigation event switch.
+    /// </summary>
+    internal static bool HasInputFocus => _presentationCount > 0;
 
     /// <summary>
     /// Occurs when full-screen video takes ownership of presentation.
@@ -327,6 +334,7 @@ public sealed class CutsceneManager : MonoBehaviour
             return;
 
         _presentationPauseApplied = true;
+        _presentationCount++;
         _shortcutSuppression = _inputManager?.SuppressApplicationShortcuts();
         // Space also submits the selected menu button. A pointer blocker cannot consume Submit.
         EventSystem events = EventSystem.current;
@@ -347,6 +355,7 @@ public sealed class CutsceneManager : MonoBehaviour
             return;
 
         _presentationPauseApplied = false;
+        _presentationCount--;
         _shortcutSuppression?.Dispose();
         _shortcutSuppression = null;
         if (_suspendedNavigation != null)

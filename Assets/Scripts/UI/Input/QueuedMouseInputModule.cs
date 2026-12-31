@@ -80,6 +80,13 @@ public sealed class QueuedMouseInputModule : StandaloneInputModule
     {
         if (!isActiveAndEnabled)
             return;
+        if (CutsceneManager.HasInputFocus)
+        {
+            // Both input paths update the selected control even with navigation disabled.
+            // Discard the movie's pointer transitions so they cannot replay on return.
+            ResetMouse(Mouse.current);
+            return;
+        }
         if (!_usingQueuedMouse)
         {
             _pending.Clear();

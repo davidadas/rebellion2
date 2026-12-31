@@ -5,6 +5,8 @@ using Rebellion.Tests.UI.Input;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
 using UnityEngine.TestTools;
 using UnityEngine.UI;
 using UnityEngine.Video;
@@ -61,6 +63,8 @@ namespace Rebellion.Tests.UI.SceneUI.Cutscenes
                 typeof(RectTransform)
             ).AddComponent<Button>();
             credits.transform.SetParent(_root.transform, false);
+            QueuedMouseTestPointer selected =
+                credits.gameObject.AddComponent<QueuedMouseTestPointer>();
             int starts = 0;
             int completions = 0;
             credits.onClick.AddListener(() =>
@@ -74,6 +78,7 @@ namespace Rebellion.Tests.UI.SceneUI.Cutscenes
             input.Submit = true;
             events.ProcessFrame();
             Assert.AreEqual(1, starts);
+            Assert.AreEqual(0, selected.SelectedUpdates);
             Assert.AreSame(credits.gameObject, events.currentSelectedGameObject);
             input.Submit = false;
             events.ProcessFrame();
@@ -84,16 +89,77 @@ namespace Rebellion.Tests.UI.SceneUI.Cutscenes
             events.ProcessFrame();
             Assert.AreEqual(1, starts);
             Assert.AreEqual(0, completions);
+            Assert.AreEqual(0, selected.SelectedUpdates);
 
             input.Submit = false;
             yield return null;
             Assert.AreEqual(1, completions);
             Assert.IsTrue(events.sendNavigationEvents);
             events.ProcessFrame();
+            Assert.AreEqual(1, selected.SelectedUpdates);
             input.Submit = true;
             events.ProcessFrame();
             Assert.AreEqual(2, starts);
             Assert.AreEqual(1, completions);
+        }
+
+        [UnityTest]
+        [Category("RequiresMedia")]
+        public IEnumerator Play_ActiveMessagesWindow_IgnoresKeyboardUntilMovieCloses()
+        {
+            GameObject window = UIComponentTestHelper.InstantiatePrefab(
+                "Assets/Prefabs/UI/StrategyView/MessagesWindow.prefab"
+            );
+            window.transform.SetParent(_root.transform, false);
+            window.SetActive(true);
+            window.GetComponent<UIWindow>().SetActiveWindow(true);
+            MessagesWindowView view = window.GetComponent<MessagesWindowView>();
+            int moves = 0;
+            int selections = 0;
+            int removals = 0;
+            view.MessageNextRequested += _ => moves++;
+            view.MessageSelectAllRequested += _ => selections++;
+            view.MessageRemovalRequested += _ => removals++;
+
+            InputTestFixture fixture = new InputTestFixture();
+            fixture.Setup();
+            try
+            {
+                Keyboard keyboard = InputSystem.AddDevice<Keyboard>();
+                _manager.Play(TestClip, null);
+                CutscenePlayer player = FindPlayer();
+                player.GetComponent<VideoPlayer>().Stop();
+                yield return PressMessageShortcuts(keyboard);
+                Assert.AreEqual((0, 0, 0), (moves, selections, removals));
+
+                player.Skip();
+                yield return null;
+                yield return PressMessageShortcuts(keyboard);
+                Assert.AreEqual((1, 1, 2), (moves, selections, removals));
+            }
+            finally
+            {
+                fixture.TearDown();
+            }
+        }
+
+        /// <summary>
+        /// Exercises navigation, selection and both removal keys on separate frames.
+        /// </summary>
+        /// <param name="keyboard">The keyboard controlled by the test.</param>
+        /// <returns>The frames that deliver each input to the active window.</returns>
+        private static IEnumerator PressMessageShortcuts(Keyboard keyboard)
+        {
+            InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.UpArrow));
+            yield return null;
+            InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.LeftCtrl, Key.A));
+            yield return null;
+            InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.Delete));
+            yield return null;
+            InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.Backspace));
+            yield return null;
+            InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+            yield return null;
         }
 
         [TestCase(true)]

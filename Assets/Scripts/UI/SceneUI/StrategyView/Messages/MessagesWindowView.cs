@@ -467,10 +467,10 @@ public sealed class MessagesWindowView : MonoBehaviour, ICancelable
     /// <summary>
     /// Returns whether the owning Messages window currently accepts keyboard navigation.
     /// </summary>
-    /// <returns>True when the window is active.</returns>
+    /// <returns>True when the active window has keyboard input.</returns>
     private bool CanNavigateRows()
     {
-        return windowShell.ActiveWindow;
+        return windowShell.ActiveWindow && !CutsceneManager.HasInputFocus;
     }
 
     /// <summary>
