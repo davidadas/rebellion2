@@ -260,22 +260,20 @@ internal sealed class LoadingScreenController : MonoBehaviour
     /// </summary>
     private void EnsurePresentation()
     {
-        if (_view != null)
-            return;
-
-        LoadingScreenView prefab = Resources.Load<LoadingScreenView>(_viewResourcePath);
-        if (prefab == null)
+        if (_view == null)
         {
-            throw new MissingReferenceException(
-                $"Loading-screen prefab is missing: {_viewResourcePath}"
-            );
-        }
+            LoadingScreenView prefab = Resources.Load<LoadingScreenView>(_viewResourcePath);
+            if (prefab == null)
+                throw new MissingReferenceException(
+                    $"Loading-screen prefab is missing: {_viewResourcePath}"
+                );
 
-        _view = Instantiate(prefab, transform, false);
-        _view.ContinueRequested += HandleContinueRequested;
+            _view = Instantiate(prefab, transform, false);
+            _view.ContinueRequested += HandleContinueRequested;
+            _view.SetVisible(false);
+        }
         if (Application.isPlaying && _bootstrap != null)
-            _view.Initialize(_bootstrap.GetContentPack().ContentRootPath);
-        _view.SetVisible(false);
+            _view.Initialize(_bootstrap.GetContentPack().FileResolver);
     }
 
     /// <summary>

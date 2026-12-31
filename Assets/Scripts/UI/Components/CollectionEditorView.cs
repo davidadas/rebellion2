@@ -67,7 +67,7 @@ public sealed class CollectionEditorView : MonoBehaviour
     /// </summary>
     /// <param name="title">The collection's purpose.</param>
     /// <param name="names">The entry captions.</param>
-    /// <param name="selected">The selected entry index.</param>
+    /// <param name="selected">The selected entry index, or minus one to prompt for a choice.</param>
     /// <param name="addCaption">The creation action, or null for a selection-only control.</param>
     /// <param name="compact">Whether to use the compact arrangement.</param>
     /// <param name="emptyCaption">The text displayed when the collection has no entries.</param>
@@ -97,9 +97,9 @@ public sealed class CollectionEditorView : MonoBehaviour
         removeLabel.text = removeCaption ?? (compact ? "Remove" : "Delete entry");
         entries.ClearOptions();
         entries.AddOptions(names.Count == 0 ? new List<string> { emptyCaption } : names.ToList());
-        SetSelectionWithoutNotify(selected);
+        SetSelectionWithoutNotify(names.Count == 0 ? 0 : selected);
         entries.interactable = names.Count > 0;
-        remove.interactable = names.Count > 0;
+        remove.interactable = names.Count > 0 && selected >= 0;
         const int padding = 4;
         const int gap = 8;
         const int controlHeight = 34;
@@ -170,7 +170,7 @@ public sealed class CollectionEditorView : MonoBehaviour
     /// <param name="index">The accepted entry index.</param>
     public void SetSelectionWithoutNotify(int index)
     {
-        entries.SetValueWithoutNotify(Math.Max(0, index));
+        entries.SetValueWithoutNotify(index);
         entries.RefreshShownValue();
     }
 

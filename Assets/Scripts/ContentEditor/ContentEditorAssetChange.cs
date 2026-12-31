@@ -144,6 +144,18 @@ internal sealed class ContentEditorAssetChange
     }
 
     /// <summary>
+    /// Identifies a file by its contents using the same key as the undo store.
+    /// </summary>
+    /// <param name="path">The file to observe without modifying it.</param>
+    /// <returns>The content key of the observed revision.</returns>
+    internal static string FileRevision(string path)
+    {
+        using SHA256 hash = SHA256.Create();
+        using FileStream input = File.OpenRead(path);
+        return BitConverter.ToString(hash.ComputeHash(input)).Replace("-", "");
+    }
+
+    /// <summary>
     /// Captures large media in a private file before deriving its immutable revision name.
     /// </summary>
     /// <param name="source">The complete source file.</param>
@@ -160,10 +172,7 @@ internal sealed class ContentEditorAssetChange
         {
             File.Copy(source, temporary);
             File.SetAttributes(temporary, FileAttributes.Normal);
-            using SHA256 hash = SHA256.Create();
-            string key;
-            using (FileStream input = File.OpenRead(temporary))
-                key = BitConverter.ToString(hash.ComputeHash(input)).Replace("-", "");
+            string key = FileRevision(temporary);
             string snapshot = System.IO.Path.Combine(snapshotDirectory, key);
             ContentEditorPaths.VerifyWritePath(project, snapshot);
             if (!File.Exists(snapshot))

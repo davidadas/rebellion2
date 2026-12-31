@@ -125,6 +125,92 @@ public sealed class ContentFileResolver
     }
 
     /// <summary>
+    /// Locates editable projects beside the installation and outside package management.
+    /// </summary>
+    /// <param name="contentRootPath">The installed Content directory.</param>
+    /// <returns>The absolute Projects directory.</returns>
+    public static string ResolveProjectsRootPath(string contentRootPath) =>
+        Path.Combine(Path.GetDirectoryName(ResolveModsRootPath(contentRootPath)), "Projects");
+
+    /// <summary>
+    /// Reads development copies for the Library and exact release selection. Unfinished
+    /// projects remain editable in Projects without affecting installed content.
+    /// </summary>
+    /// <param name="contentRootPath">The installed Content directory.</param>
+    /// <returns>Valid development manifests and their working folders.</returns>
+    internal static IEnumerable<(ContentModDefinition Mod, string Root)> GetDevelopmentMods(
+        string contentRootPath
+    )
+    {
+        string projects = ResolveProjectsRootPath(contentRootPath);
+        return ReadModFolders(projects)
+            .Select(entry => (entry.Mod.AsDevelopment(Path.GetFileName(entry.Root)), entry.Root));
+    }
+
+    /// <summary>
+    /// Lists readable manifests independently so one missing selection cannot hide another mod's requirements.
+    /// </summary>
+    /// <param name="contentRootPath">The installed Content directory.</param>
+    /// <returns>Installed, retained and development copies with their source identities.</returns>
+    internal static IEnumerable<ContentModDefinition> GetModInventory(string contentRootPath)
+    {
+        var installed = ResolveModsRootPath(contentRootPath);
+        return ReadModFolders(installed)
+            .Concat(ReadModManifests(GetArchivedPackageFolders(contentRootPath)))
+            .Concat(
+                ReadModManifests(
+                    ContentInstallationRegistry.GetRetainedReleaseFolders(contentRootPath)
+                )
+            )
+            .Concat(GetDevelopmentMods(contentRootPath))
+            .Select(entry => entry.Mod);
+    }
+
+    /// <summary>
+    /// Reads direct children of an optional mod directory.
+    /// </summary>
+    /// <param name="root">The directory to inspect.</param>
+    /// <returns>Readable mod manifests and their folders.</returns>
+    private static IEnumerable<(ContentModDefinition Mod, string Root)> ReadModFolders(
+        string root
+    ) =>
+        ReadModManifests(
+            Directory.Exists(root)
+                ? Directory.EnumerateDirectories(root)
+                : Enumerable.Empty<string>()
+        );
+
+    /// <summary>
+    /// Skips game packs and invalid drafts without requiring the entire installation to load.
+    /// </summary>
+    /// <param name="folders">Native content folders.</param>
+    /// <returns>The validated mods and their owning directories.</returns>
+    private static IEnumerable<(ContentModDefinition Mod, string Root)> ReadModManifests(
+        IEnumerable<string> folders
+    )
+    {
+        foreach (string folder in folders)
+        {
+            ContentModDefinition mod;
+            try
+            {
+                if (
+                    !ContentPackageManifest.Exists(folder)
+                    || ContentPackageManifest.ReadType(ContentPackageManifest.Find(folder))
+                        != ContentPackageType.Mod
+                )
+                    continue;
+                mod = ReadValidatedMod(folder);
+            }
+            catch (Exception exception) when (IsInvalidModDefinitionException(exception))
+            {
+                continue;
+            }
+            yield return (mod, folder);
+        }
+    }
+
+    /// <summary>
     /// Enumerates retained releases without making them active for new games.
     /// </summary>
     /// <param name="contentRootPath">The installed Content directory.</param>
@@ -185,7 +271,7 @@ public sealed class ContentFileResolver
     /// Creates a view that excludes local presentation layers from gameplay reads.
     /// </summary>
     /// <returns>The shared gameplay resolver, or this resolver when every layer is shared.</returns>
-    internal ContentFileResolver ForGameplay()
+    public ContentFileResolver ForGameplay()
     {
         if (GameplayMods.Count == Mods.Count)
             return this;
@@ -319,6 +405,9 @@ public sealed class ContentFileResolver
     /// <param name="clientMods">The local presentation selection to retain when opening saved gameplay.</param>
     /// <param name="preferredModVersions">Remembered releases aligned with the preferred order; null entries select the newest installed release.</param>
     /// <param name="reportedMissingModIDs">Selections to report as inventory issues when missing.</param>
+    /// <param name="modProjectFolders">Working directories aligned with the selected IDs, empty for installations.</param>
+    /// <param name="workingProjects">Development sources selected for authoring dependencies.</param>
+    /// <param name="workingBindings">Exact dependencies already resolved for an open project.</param>
     /// <returns>A resolver containing the compatible discovered mods.</returns>
     internal static ContentFileResolver Discover(
         string contentRootPath,
@@ -335,7 +424,10 @@ public sealed class ContentFileResolver
         ContentModDefinition workingModOverride = null,
         IReadOnlyList<ContentModDefinition> clientMods = null,
         IReadOnlyList<string> preferredModVersions = null,
-        IReadOnlyCollection<string> reportedMissingModIDs = null
+        IReadOnlyCollection<string> reportedMissingModIDs = null,
+        IReadOnlyList<string> modProjectFolders = null,
+        IReadOnlyDictionary<string, string> workingProjects = null,
+        ContentModBindings workingBindings = null
     )
     {
         string modsRoot = ResolveModsRootPath(contentRootPath);
@@ -361,6 +453,32 @@ public sealed class ContentFileResolver
                 )
             );
         }
+        var projects = GetProjectSelections(
+            saved?.ModIDs
+                ?? (
+                    appliedModVersions == null ? preferredModOrder ?? appliedModIDs : appliedModIDs
+                ),
+            saved?.ModProjectFolders ?? modProjectFolders,
+            saved == null ? null : clientMods
+        );
+        if (workingBindings != null)
+            workingProjects = workingBindings.WithPreferences(workingProjects);
+        if (workingProjects != null)
+            foreach (var pair in workingProjects)
+                if (pair.Key != workingMod?.ID)
+                    projects.Add(pair.Key, pair.Value);
+        string projectRoot = ResolveProjectsRootPath(contentRootPath);
+        if (projects.Count > 0)
+        {
+            // Match only enumerated children. Never interpret a saved name as a filesystem path.
+            var selectedFolders = projects.Values.ToHashSet(StringComparer.Ordinal);
+            if (Directory.Exists(projectRoot))
+                folders = folders.Concat(
+                    Directory
+                        .EnumerateDirectories(projectRoot)
+                        .Where(path => selectedFolders.Contains(Path.GetFileName(path)))
+                );
+        }
         foreach (string modRoot in folders)
         {
             if (!ContentPackageManifest.Exists(modRoot))
@@ -384,6 +502,30 @@ public sealed class ContentFileResolver
                     continue;
                 definition =
                     modRoot == workingModRoot ? workingMod : ReadModDefinition(definitionPath);
+                string projectFolder = null;
+                if (projects.Count > 0 && modRoot != workingModRoot)
+                {
+                    bool project = Path.GetDirectoryName(modRoot) == projectRoot;
+                    if (
+                        definition.ID != null
+                        && projects.TryGetValue(definition.ID, out projectFolder)
+                    )
+                    {
+                        if (project)
+                        {
+                            if (Path.GetFileName(modRoot) != projectFolder)
+                                continue;
+                        }
+                        else
+                        {
+                            if (workingMod == null)
+                                continue;
+                            projectFolder = null;
+                        }
+                    }
+                    else if (project)
+                        continue;
+                }
                 if (!definition.SupportsAllPacks)
                 {
                     if (string.IsNullOrWhiteSpace(definition.BasePackID))
@@ -396,6 +538,8 @@ public sealed class ContentFileResolver
                         continue;
                 }
                 ValidateDefinition(definition);
+                if (projectFolder != null)
+                    definition = definition.AsDevelopment(projectFolder);
                 string contentRoot = Path.Combine(modRoot, _modContentDirectoryName);
                 string packOverlay = ResolveModPath(contentRoot, "Pack/pack.xml");
                 if (definition.ExtendsPack && File.Exists(packOverlay))
@@ -432,6 +576,32 @@ public sealed class ContentFileResolver
                 if (!string.IsNullOrEmpty(version))
                     preferredVersions.TryAdd(id, version);
             }
+        // The Library follows the chosen working folder across edits. A campaign always
+        // requires both its recorded folder and its exact authored version.
+        if (saved == null && projects.Count > 0)
+        {
+            var versions = installations
+                .Where(entry => entry.Mod.ProjectFolder != null)
+                .ToDictionary(
+                    entry => entry.Mod.ID,
+                    entry => entry.Mod.Version,
+                    StringComparer.Ordinal
+                );
+            if (appliedModVersions == null)
+                foreach (var pair in versions)
+                    preferredVersions[pair.Key] = pair.Value;
+            else if (appliedModVersions.Count == appliedModIDs?.Count)
+                appliedModVersions = appliedModIDs
+                    .Select(
+                        (id, index) => versions.GetValueOrDefault(id, appliedModVersions[index])
+                    )
+                    .ToArray();
+        }
+        // The rule picker has no working manifest. Include retained releases for its bound
+        // dependencies while leaving new choices on the Library's current releases.
+        if (workingMod == null && workingBindings != null)
+            foreach (var pair in workingBindings.Versions)
+                preferredVersions[pair.Key] = pair.Value;
         var availableInstallations =
             preferredVersions.Count == 0 && workingMod == null
                 ? installations
@@ -439,7 +609,8 @@ public sealed class ContentFileResolver
                         contentRootPath,
                         basePackID,
                         basePackVersion,
-                        installations
+                        installations,
+                        workingMod == null ? projects : null
                     )
                     .Where(entry =>
                         (
@@ -457,6 +628,29 @@ public sealed class ContentFileResolver
                         )
                     )
                     .ToList();
+        if (workingBindings != null)
+            availableInstallations.RemoveAll(entry =>
+                entry.Mod.ID != workingMod?.ID && !workingBindings.Allows(entry.Mod)
+            );
+        if (workingMod != null && projects.Count > 0)
+        {
+            // The selected draft owns its release. Keep other versions for exact requirements,
+            // but never silently substitute an installation for a missing working folder.
+            var pins = availableInstallations
+                .SelectMany(entry => entry.Mod.Requires)
+                .Where(required => !string.IsNullOrEmpty(required.Version))
+                .Select(required => (required.ID, required.Version))
+                .ToHashSet();
+            availableInstallations.RemoveAll(entry =>
+                entry.Mod.ProjectFolder == null
+                && projects.ContainsKey(entry.Mod.ID)
+                && (
+                    !preferredVersions.TryGetValue(entry.Mod.ID, out string version)
+                    || entry.Mod.Version == version
+                    || !pins.Contains((entry.Mod.ID, entry.Mod.Version))
+                )
+            );
+        }
         foreach (
             string id in (preferredModOrder ?? Array.Empty<string>()).Distinct(
                 StringComparer.Ordinal
@@ -471,7 +665,13 @@ public sealed class ContentFileResolver
             )
                 continue;
             bool enabled = !disabledIDs.Contains(id) && appliedIDs?.Contains(id) != false;
-            var missing = new ContentModNotFoundException(id, version);
+            var missing = projects.TryGetValue(id, out string folder)
+                ? new ContentModNotFoundException(
+                    id,
+                    version,
+                    $"Could not load mod '{id}' from Projects/{folder}. Check the folder or select another copy in the Library."
+                )
+                : new ContentModNotFoundException(id, version);
             if (reportedMissingModIDs?.Contains(id) == true)
                 issues.Add(
                     new ContentModIssue(
@@ -519,15 +719,10 @@ public sealed class ContentFileResolver
                     (saved?.ModVersions ?? appliedModVersions)?.ElementAtOrDefault(index)
                     ?? selectedVersion;
             }
-            var copies =
-                workingMod == null
-                    ? choices.Where(copy => copy.Mod.Version == selectedVersion).ToArray()
-                    : choices;
-            if (
-                copies
-                    .GroupBy(copy => copy.Mod.Version, StringComparer.Ordinal)
-                    .Any(release => release.Count() > 1)
-            )
+            // Working projects choose their release after resolving all transitive requirements.
+            // SelectWorkingMods checks duplicates for that release alone.
+            var copies = choices.Where(copy => copy.Mod.Version == selectedVersion).ToArray();
+            if (workingMod == null && copies.Length > 1)
             {
                 string foldersWithVersions = string.Join(
                     ", ",
@@ -562,15 +757,7 @@ public sealed class ContentFileResolver
                             !disabledIDs.Contains(mod.ID) && appliedIDs?.Contains(mod.ID) != false
                         )
                         .ToArray()
-                    : SelectWorkingMods(
-                        workingMod,
-                        availableInstallations
-                            .Where(entry =>
-                                !issues.Any(issue => issue.IsDuplicate && issue.ID == entry.Mod.ID)
-                            )
-                            .ToArray(),
-                        rootsByID
-                    );
+                    : SelectWorkingMods(workingMod, availableInstallations, rootsByID);
             active = ContentModLoadOrder.Resolve(requested, issues, preferredModOrder);
             if (workingMod != null && !active.Any(mod => mod.ID == workingMod.ID))
                 throw new InvalidOperationException(
@@ -587,6 +774,7 @@ public sealed class ContentFileResolver
                 saved != null ? saved.ModIDs : appliedModIDs,
                 saved != null ? saved.ModVersions : appliedModVersions,
                 installations,
+                projects,
                 rootsByID
             );
             if (saved != null)
@@ -607,6 +795,7 @@ public sealed class ContentFileResolver
                     requestedClients.Select(mod => mod.ID).ToArray(),
                     requestedClients.Select(mod => mod.Version).ToArray(),
                     installations,
+                    projects,
                     rootsByID
                 );
                 if (local.Any(mod => !mod.ClientOnly))
@@ -665,6 +854,33 @@ public sealed class ContentFileResolver
     }
 
     /// <summary>
+    /// Predicts the selected layer and format after a single file change without writing to disk.
+    /// </summary>
+    /// <param name="address">The content address to resolve.</param>
+    /// <param name="path">The physical file the editor plans to write or remove.</param>
+    /// <param name="present">Whether the file will exist after the edit.</param>
+    /// <param name="extensions">The suffixes used by the consumer, in priority order.</param>
+    /// <param name="pathComparer">The working volume's path comparison for proposed aliases.</param>
+    /// <returns>The resulting file path, or null if the address would no longer resolve.</returns>
+    public string ResolveFileAfterChange(
+        string address,
+        string path,
+        bool present,
+        string[] extensions,
+        StringComparer pathComparer = null
+    )
+    {
+        string target = Path.GetFullPath(path);
+        pathComparer ??= StringComparer.Ordinal;
+        return ResolveFile(
+            NormalizeAddress(address),
+            extensions,
+            null,
+            candidate => pathComparer.Equals(candidate, target) ? present : File.Exists(candidate)
+        );
+    }
+
+    /// <summary>
     /// Checks that the active layers do not create a cycle in artwork resolution.
     /// </summary>
     internal void ValidateArtworkAliases()
@@ -679,11 +895,13 @@ public sealed class ContentFileResolver
     /// <param name="normalizedAddress">The scoped address being resolved.</param>
     /// <param name="extensions">The image extensions to probe.</param>
     /// <param name="visited">The addresses followed during this resolution.</param>
+    /// <param name="exists">An optional file probe for a proposed change.</param>
     /// <returns>The selected image or other content file, or null when missing.</returns>
     private string ResolveFile(
         string normalizedAddress,
         string[] extensions,
-        HashSet<string> visited
+        HashSet<string> visited,
+        Func<string, bool> exists = null
     )
     {
         if (visited?.Add(normalizedAddress) == false)
@@ -700,15 +918,29 @@ public sealed class ContentFileResolver
                 return ResolveFile(
                     alias,
                     extensions.Length == 0 ? _artworkExtensions : extensions,
-                    visited ?? new HashSet<string>(StringComparer.Ordinal) { normalizedAddress }
+                    visited ?? new HashSet<string>(StringComparer.Ordinal) { normalizedAddress },
+                    exists
                 );
-            string resolved = ResolveFromRoot(
-                modContentRoots[index],
-                normalizedAddress,
-                extensions
+            string resolved = FindFile(
+                ResolveModPath(modContentRoots[index], normalizedAddress),
+                extensions,
+                exists
             );
             if (resolved != null)
                 return resolved;
+        }
+
+        // Game packs keep application recordings under their own Application folder.
+        // Explicit mod files above still win. Other application assets remain installation-owned.
+        if (normalizedAddress.StartsWith(_applicationAddressPrefix, StringComparison.Ordinal))
+        {
+            foreach (string path in ResolveBasePaths(normalizedAddress, extensions))
+            {
+                string match = FindFile(path, extensions, exists);
+                if (match != null)
+                    return match;
+            }
+            return null;
         }
 
         foreach (string root in packRoots)
@@ -720,20 +952,17 @@ public sealed class ContentFileResolver
                 return ResolveFile(
                     alias,
                     extensions.Length == 0 ? _artworkExtensions : extensions,
-                    visited ?? new HashSet<string>(StringComparer.Ordinal) { normalizedAddress }
+                    visited ?? new HashSet<string>(StringComparer.Ordinal) { normalizedAddress },
+                    exists
                 );
             string basePath = ResolveScopedPath(
                 Path.Combine(ContentRootPath, _applicationScopeName),
                 root,
                 normalizedAddress
             );
-            if (File.Exists(basePath))
-                return basePath;
-            foreach (string extension in extensions)
-            {
-                if (File.Exists(basePath + extension))
-                    return basePath + extension;
-            }
+            string match = FindFile(basePath, extensions, exists);
+            if (match != null)
+                return match;
         }
         return null;
     }
@@ -742,14 +971,16 @@ public sealed class ContentFileResolver
     /// Finds every existing version of one file in base-to-override order.
     /// </summary>
     /// <param name="address">The logical content address.</param>
+    /// <param name="extensions">Optional media formats, probed in playback order within each layer.</param>
     /// <returns>The existing files in application order.</returns>
-    public IReadOnlyList<string> ResolveFileLayers(string address)
+    public IReadOnlyList<string> ResolveFileLayers(string address, params string[] extensions)
     {
         string normalized = NormalizeAddress(address);
-        return ResolveBasePaths(normalized)
+        return ResolveBasePaths(normalized, extensions)
             .Reverse()
             .Concat(modContentRoots.Select(root => ResolveModPath(root, normalized)))
-            .Where(File.Exists)
+            .Select(path => FindFile(path, extensions))
+            .Where(path => path != null)
             .Distinct(StringComparer.Ordinal)
             .ToArray();
     }
@@ -784,7 +1015,8 @@ public sealed class ContentFileResolver
     )
     {
         var byID = available
-            .OrderByDescending(entry => entry.Mod.Version, ContentPackageManifest.VersionComparer)
+            .OrderByDescending(entry => entry.Mod.ProjectFolder != null)
+            .ThenByDescending(entry => entry.Mod.Version, ContentPackageManifest.VersionComparer)
             .ToLookup(entry => entry.Mod.ID, entry => entry.Mod, StringComparer.Ordinal);
         var selected = new Dictionary<string, ContentModDefinition>(StringComparer.Ordinal)
         {
@@ -800,21 +1032,22 @@ public sealed class ContentFileResolver
             )
         )
             throw new InvalidOperationException(workingMod.DisplayName + ": " + issue);
-        foreach (
-            var entry in available.Where(entry =>
-                selected.TryGetValue(entry.Mod.ID, out ContentModDefinition mod)
-                && ReferenceEquals(mod, entry.Mod)
+        // A pin can select a different release from the Library. Verify uniqueness
+        // against the chosen release before assigning any of its files to the editor.
+        foreach (var entry in available)
+        {
+            if (
+                !selected.TryGetValue(entry.Mod.ID, out var mod)
+                || entry.Mod.Version != mod.Version
             )
-        )
+                continue;
+            if (!ReferenceEquals(mod, entry.Mod))
+                throw new InvalidOperationException(
+                    $"Multiple folders provide {mod.DisplayName} version {mod.Version}. Keep one copy of this release."
+                );
             rootsByID[entry.Mod.ID] = Path.Combine(entry.Root, _modContentDirectoryName);
-        return available
-            .Where(entry =>
-                selected.TryGetValue(entry.Mod.ID, out ContentModDefinition mod)
-                && ReferenceEquals(mod, entry.Mod)
-            )
-            .Select(entry => entry.Mod)
-            .OrderBy(mod => mod.ID, StringComparer.Ordinal)
-            .ToArray();
+        }
+        return selected.Values.OrderBy(mod => mod.ID, StringComparer.Ordinal).ToArray();
     }
 
     /// <summary>
@@ -837,6 +1070,23 @@ public sealed class ContentFileResolver
         issue = string.Empty;
         if (pending.Count == 0)
         {
+            // A pin can be discovered later in a different branch. Only an exact requirement
+            // in the chosen graph may displace a Library draft during backtracking.
+            foreach (var mod in selected.Values)
+                if (
+                    mod.ProjectFolder == null
+                    && available[mod.ID].FirstOrDefault()?.ProjectFolder != null
+                    && !selected.Values.Any(parent =>
+                        parent.Requires.Any(required =>
+                            required.ID == mod.ID && required.Version == mod.Version
+                        )
+                    )
+                )
+                {
+                    issue =
+                        $"The selected working copy of '{mod.ID}' cannot load with this project.";
+                    return false;
+                }
             var conflicts = new List<ContentModIssue>();
             var resolved = ContentModLoadOrder.Resolve(selected.Values.ToArray(), conflicts, null);
             if (resolved.Count == selected.Count)
@@ -849,7 +1099,7 @@ public sealed class ContentFileResolver
         ContentModRequirement[] remaining = pending.Skip(1).ToArray();
         if (selected.TryGetValue(requirement.ID, out ContentModDefinition chosen))
         {
-            if (requirement.MatchesRelease(chosen.ID, chosen.Version))
+            if (requirement.MatchesRelease(chosen))
                 return TrySelectWorkingRequirements(
                     remaining,
                     allPacks,
@@ -872,7 +1122,7 @@ public sealed class ContentFileResolver
             + " is not installed.";
         foreach (
             ContentModDefinition candidate in available[requirement.ID]
-                .Where(mod => requirement.MatchesRelease(mod.ID, mod.Version))
+                .Where(mod => requirement.MatchesRelease(mod))
         )
         {
             if (allPacks && !candidate.SupportsAllPacks)
@@ -898,6 +1148,37 @@ public sealed class ContentFileResolver
     }
 
     /// <summary>
+    /// Identifies the selected source of each working mod before resolving release versions.
+    /// </summary>
+    /// <param name="ids">Applied mod IDs in selection order.</param>
+    /// <param name="folders">The corresponding project folder names, if any.</param>
+    /// <param name="clients">Local presentation mods retained while loading a save.</param>
+    /// <returns>Project directories keyed by native ID. Other IDs use installed releases.</returns>
+    private static Dictionary<string, string> GetProjectSelections(
+        IReadOnlyList<string> ids,
+        IReadOnlyList<string> folders,
+        IReadOnlyList<ContentModDefinition> clients
+    )
+    {
+        var result = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (folders is { Count: > 0 })
+        {
+            if (folders.Count != ids?.Count)
+                throw new InvalidDataException(
+                    "The selected mods and project folders do not match."
+                );
+            for (int index = 0; index < folders.Count; index++)
+                if (!string.IsNullOrEmpty(folders[index]))
+                    result.Add(ids[index], folders[index]);
+        }
+        if (clients != null)
+            foreach (var client in clients)
+                if (client.ClientOnly && client.ProjectFolder != null)
+                    result.Add(client.ID, client.ProjectFolder);
+        return result;
+    }
+
+    /// <summary>
     /// Selects the exact installed or retained releases in recorded order.
     /// </summary>
     /// <param name="contentRootPath">The installation whose retained versions can be used.</param>
@@ -906,6 +1187,7 @@ public sealed class ContentFileResolver
     /// <param name="ids">The recorded mod IDs.</param>
     /// <param name="versions">The recorded mod versions.</param>
     /// <param name="installations">All compatible installations, including duplicate IDs.</param>
+    /// <param name="projects">Mod IDs reserved for working folders.</param>
     /// <param name="rootsByID">Receives the roots of the exact releases selected by the save.</param>
     /// <returns>The exact recorded mod stack.</returns>
     private static IReadOnlyList<ContentModDefinition> SelectExactMods(
@@ -915,6 +1197,7 @@ public sealed class ContentFileResolver
         IReadOnlyList<string> ids,
         IReadOnlyList<string> versions,
         IReadOnlyList<(ContentModDefinition Mod, string Root)> installations,
+        IReadOnlyDictionary<string, string> projects,
         IDictionary<string, string> rootsByID
     )
     {
@@ -929,7 +1212,8 @@ public sealed class ContentFileResolver
             contentRootPath,
             basePackID,
             basePackVersion,
-            installations
+            installations,
+            projects
         );
         var selected = new List<ContentModDefinition>(ids.Count);
         var byID = releases.ToLookup(entry => entry.Mod.ID, StringComparer.Ordinal);
@@ -951,6 +1235,12 @@ public sealed class ContentFileResolver
                 );
             if (copies.Length == 0)
             {
+                if (projects.TryGetValue(id, out string folder))
+                    throw new ContentModNotFoundException(
+                        id,
+                        version,
+                        $"Could not load mod '{id}' version '{version}' from Projects/{folder}. Check the working copy."
+                    );
                 string found = byID.Contains(id)
                     ? " Available versions: "
                         + string.Join(
@@ -982,12 +1272,14 @@ public sealed class ContentFileResolver
     /// <param name="basePackID">The selected base pack.</param>
     /// <param name="basePackVersion">The selected base pack release.</param>
     /// <param name="installations">The compatible top-level installations.</param>
+    /// <param name="projects">Reserved working folders, or null when authoring may require other releases.</param>
     /// <returns>The compatible releases and their package roots.</returns>
     private static IReadOnlyList<(ContentModDefinition Mod, string Root)> GetCompatibleModReleases(
         string contentRootPath,
         string basePackID,
         string basePackVersion,
-        IReadOnlyList<(ContentModDefinition Mod, string Root)> installations
+        IReadOnlyList<(ContentModDefinition Mod, string Root)> installations,
+        IReadOnlyDictionary<string, string> projects
     )
     {
         var releases = new List<(ContentModDefinition Mod, string Root)>(installations);
@@ -1012,7 +1304,10 @@ public sealed class ContentFileResolver
                     continue;
                 ContentModDefinition mod = ReadModDefinition(path);
                 ValidateDefinition(mod);
-                if (mod.SupportsPack(basePackID, basePackVersion))
+                if (
+                    projects?.ContainsKey(mod.ID) != true
+                    && mod.SupportsPack(basePackID, basePackVersion)
+                )
                 {
                     bool newRelease = knownReleases.Add((mod.ID, mod.Version));
                     if (!managed || newRelease)
@@ -1035,101 +1330,128 @@ public sealed class ContentFileResolver
     public IEnumerable<string> EnumerateFileAddresses(string directoryAddress)
     {
         string normalizedAddress = NormalizeAddress(directoryAddress).TrimEnd('/');
-        Dictionary<string, string> files = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (string basePath in ResolveBasePaths(normalizedAddress).Reverse())
-            AddFiles(files, basePath);
-        foreach (string modContentRoot in modContentRoots)
-            AddFiles(files, ResolveModPath(modContentRoot, normalizedAddress));
-        return files
-            .OrderBy(pair => pair.Key, StringComparer.Ordinal)
-            .Select(pair => normalizedAddress + "/" + pair.Key);
+        return DirectoryLayers(normalizedAddress)
+            .SelectMany(layer => LayerFiles(layer.Path, layer.AudioOnly))
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(relative => relative, StringComparer.Ordinal)
+            .Select(relative => normalizedAddress + "/" + relative)
+            .ToArray();
     }
 
     /// <summary>
-    /// Checks whether a logical directory exists in any content layer.
+    /// Checks whether a logical directory exists in a layer visible to this scope.
     /// </summary>
     /// <param name="directoryAddress">The application- or pack-scoped directory address.</param>
-    /// <returns>True when at least one layer contains the directory.</returns>
-    public bool DirectoryExists(string directoryAddress)
+    /// <returns>Whether a directory or a pack-provided application recording exists.</returns>
+    public bool DirectoryExists(string directoryAddress) =>
+        DirectoryLayers(NormalizeAddress(directoryAddress).TrimEnd('/'))
+            .Any(layer =>
+                layer.AudioOnly ? LayerFiles(layer.Path, true).Any() : Directory.Exists(layer.Path)
+            );
+
+    /// <summary>
+    /// Includes mod directories and applies the same scope restrictions as individual file lookup.
+    /// </summary>
+    /// <param name="address">The normalized directory address.</param>
+    /// <returns>Each directory and whether only recordings are visible there.</returns>
+    private IEnumerable<(string Path, bool AudioOnly)> DirectoryLayers(string address)
     {
-        string normalizedAddress = NormalizeAddress(directoryAddress).TrimEnd('/');
-        if (modContentRoots.Any(root => Directory.Exists(ResolveModPath(root, normalizedAddress))))
-            return true;
-        return ResolveBasePaths(normalizedAddress).Any(Directory.Exists);
+        foreach (string root in modContentRoots)
+            yield return (ResolveModPath(root, address), false);
+        foreach ((string Path, bool AudioOnly) layer in BaseLayers(address))
+            yield return layer;
     }
 
     /// <summary>
-    /// Adds every file beneath one layer to the logical-address index.
+    /// Enumerates files a content layer can supply for the requested directory.
     /// </summary>
-    /// <param name="files">The indexed files, keyed by relative logical address.</param>
-    /// <param name="directoryPath">The absolute layer directory to enumerate.</param>
-    private static void AddFiles(IDictionary<string, string> files, string directoryPath)
+    /// <param name="directory">The physical layer directory.</param>
+    /// <param name="audioOnly">Whether the layer can only supply recordings.</param>
+    /// <returns>Relative addresses under the directory.</returns>
+    private static IEnumerable<string> LayerFiles(string directory, bool audioOnly)
     {
-        if (!Directory.Exists(directoryPath))
-            return;
-
+        if (!Directory.Exists(directory))
+            yield break;
         foreach (
-            string filePath in Directory.EnumerateFiles(
-                directoryPath,
-                "*",
-                SearchOption.AllDirectories
-            )
+            string file in Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories)
         )
-        {
-            string relativePath = Path.GetRelativePath(directoryPath, filePath).Replace('\\', '/');
-            files[relativePath] = filePath;
-        }
+            if (!audioOnly || IsAudioExtension(Path.GetExtension(file)))
+                yield return Path.GetRelativePath(directory, file).Replace('\\', '/');
     }
 
     /// <summary>
-    /// Resolves an address and its optional extensions beneath one mod content root.
+    /// Probes a single content layer, preferring an exact filename.
     /// </summary>
-    /// <param name="rootPath">The absolute mod content root.</param>
-    /// <param name="normalizedAddress">The normalized scoped content address.</param>
-    /// <param name="extensions">The optional file extensions to probe.</param>
-    /// <returns>The first existing absolute file path, or null.</returns>
-    private static string ResolveFromRoot(
-        string rootPath,
-        string normalizedAddress,
-        IEnumerable<string> extensions
+    /// <param name="candidate">The scoped file path in this layer.</param>
+    /// <param name="extensions">The allowed suffixes in playback order.</param>
+    /// <param name="exists">An optional file probe for a proposed change.</param>
+    /// <returns>The first existing file, or null when the layer has no match.</returns>
+    private static string FindFile(
+        string candidate,
+        IEnumerable<string> extensions,
+        Func<string, bool> exists = null
     )
     {
-        string candidate = ResolveModPath(rootPath, normalizedAddress);
-        if (File.Exists(candidate))
+        if (exists?.Invoke(candidate) ?? File.Exists(candidate))
             return candidate;
         foreach (string extension in extensions)
         {
-            if (File.Exists(candidate + extension))
-                return candidate + extension;
+            string path = candidate + extension;
+            if (exists?.Invoke(path) ?? File.Exists(path))
+                return path;
         }
         return null;
     }
 
     /// <summary>
+    /// Identifies recordings that the audio loader can play from a pack or mod layer.
+    /// </summary>
+    /// <param name="extension">The file extension including its leading dot.</param>
+    /// <returns>Whether this is a supported recording format.</returns>
+    public static bool IsAudioExtension(string extension) =>
+        extension?.ToLowerInvariant() is ".wav" or ".ogg" or ".mp3";
+
+    /// <summary>
     /// Resolves a normalized address through the application root or selected pack inheritance chain.
     /// </summary>
     /// <param name="normalizedAddress">The normalized scoped content address.</param>
-    /// <returns>The absolute candidate paths in overriding-to-fallback order.</returns>
-    private IEnumerable<string> ResolveBasePaths(string normalizedAddress)
+    /// <param name="extensions">The optional media suffixes being probed.</param>
+    /// <returns>Candidate files in descending layer priority.</returns>
+    private IEnumerable<string> ResolveBasePaths(
+        string normalizedAddress,
+        string[] extensions = null
+    )
     {
-        if (normalizedAddress.StartsWith(_applicationAddressPrefix, StringComparison.Ordinal))
-        {
-            yield return ResolveScopedPath(
-                Path.Combine(ContentRootPath, _applicationScopeName),
-                PackRootPath,
-                normalizedAddress
-            );
-            yield break;
-        }
+        bool audio =
+            IsAudioExtension(Path.GetExtension(normalizedAddress))
+            || !Path.HasExtension(normalizedAddress)
+                && extensions is { Length: > 0 }
+                && extensions.All(IsAudioExtension);
+        foreach ((string Path, bool AudioOnly) layer in BaseLayers(normalizedAddress))
+            if (!layer.AudioOnly || audio)
+                yield return layer.Path;
+    }
 
-        foreach (string packRoot in packRoots)
-        {
-            yield return ResolveScopedPath(
-                Path.Combine(ContentRootPath, _applicationScopeName),
-                packRoot,
-                normalizedAddress
+    /// <summary>
+    /// Maps each base layer to its visible scope. Packs can supply application audio only.
+    /// </summary>
+    /// <param name="address">The normalized scoped file or directory address.</param>
+    /// <returns>Physical paths in descending priority and the media restriction of each layer.</returns>
+    private IEnumerable<(string Path, bool AudioOnly)> BaseLayers(string address)
+    {
+        bool application =
+            address == _applicationScopeName
+            || address.StartsWith(_applicationAddressPrefix, StringComparison.Ordinal);
+        string installed = Path.Combine(ContentRootPath, _applicationScopeName);
+        foreach (string root in packRoots)
+            yield return (
+                application
+                    ? ResolveModPath(root, address)
+                    : ResolveScopedPath(installed, root, address),
+                application
             );
-        }
+        if (application)
+            yield return (ResolveScopedPath(installed, PackRootPath, address), false);
     }
 
     /// <summary>
@@ -1210,7 +1532,7 @@ public sealed class ContentFileResolver
     /// <param name="rootPath">The absolute allowed content root.</param>
     /// <param name="relativePath">The relative content path.</param>
     /// <returns>The resolved absolute path within the root.</returns>
-    internal static string ResolveWithinRoot(string rootPath, string relativePath)
+    public static string ResolveWithinRoot(string rootPath, string relativePath)
     {
         string absoluteRoot = Path.GetFullPath(rootPath);
         string nativeRelativePath = relativePath.Replace('/', Path.DirectorySeparatorChar);

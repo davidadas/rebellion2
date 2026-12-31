@@ -8,10 +8,8 @@ using System.Threading.Tasks;
 using System.Xml.Linq;
 using NUnit.Framework;
 using TMPro;
-using UnityEditor;
 using UnityEngine;
 using UnityEngine.EventSystems;
-using UnityEngine.Rendering;
 using UnityEngine.TestTools;
 using UnityEngine.UI;
 
@@ -629,16 +627,6 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.IsNull(generator.Element("Position"));
 
             var preview = view.GetComponentInChildren<ContentEditorShipModelPreview>(true);
-            using (var serialized = new SerializedObject(preview))
-            {
-                SerializedProperty reference = serialized.FindProperty("camera");
-                var original = (Camera)reference.objectReferenceValue;
-                Camera camera = UnityEngine.Object.Instantiate(original, view.transform);
-                if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
-                    camera.gameObject.SetActive(false);
-                reference.objectReferenceValue = camera;
-                serialized.ApplyModifiedPropertiesWithoutUndo();
-            }
             ButtonNamed("ModelTab").onClick.Invoke();
             string modelPath = TestContent
                 .Pack.GameData.CapitalShips.Single(unit => unit.TypeID == "CSAL009")

@@ -13,7 +13,6 @@ public sealed class ContentPackEditorDocument
     private readonly string inheritedText;
     private readonly string legacyRulesDefaults;
     private readonly Dictionary<string, string> observedFiles = new(StringComparer.Ordinal);
-    private string savedText;
     private string text;
     private string authoredText;
     private string savedAuthoredText;
@@ -40,9 +39,15 @@ public sealed class ContentPackEditorDocument
     internal string AuthoredText => authoredText;
     internal bool IsApplicationRulesOverride { get; }
     internal bool IsModPackOverlay { get; }
+    internal XElement GameplayThemes { get; }
     internal bool IsModManifest => Address == ContentPackageManifest.FileName;
     internal bool IsRemoved => authoredText == null;
-    internal string SavedText => savedText;
+
+    /// <summary>
+    /// Gets the effective XML at the save point, including settings inherited by a sparse override.
+    /// </summary>
+    internal string SavedText { get; private set; }
+
     internal bool InheritsAll =>
         authoredText != null && UsesSettingOverrides && ContentXmlOverrides.IsEmpty(authoredText);
     private bool UsesSettingOverrides => usesSettingOverrides;
@@ -93,6 +98,7 @@ public sealed class ContentPackEditorDocument
     /// <param name="isApplicationRulesOverride">Whether only application rules exist beneath this rules path.</param>
     /// <param name="legacyRulesDefaults">The resolved application baseline used by legacy sparse rules.</param>
     /// <param name="isModPackOverlay">Whether this document stores changes to a mod's base game pack.</param>
+    /// <param name="gameplayThemes">The combat scheduler's source for a client-only theme document.</param>
     internal ContentPackEditorDocument(
         string address,
         string sourcePath,
@@ -102,7 +108,8 @@ public sealed class ContentPackEditorDocument
         IReadOnlyDictionary<string, string> sources,
         bool isApplicationRulesOverride = false,
         string legacyRulesDefaults = null,
-        bool isModPackOverlay = false
+        bool isModPackOverlay = false,
+        XElement gameplayThemes = null
     )
     {
         Address = address ?? throw new ArgumentNullException(nameof(address));
@@ -116,6 +123,7 @@ public sealed class ContentPackEditorDocument
         this.legacyRulesDefaults = legacyRulesDefaults;
         IsApplicationRulesOverride = isApplicationRulesOverride;
         IsModPackOverlay = isModPackOverlay;
+        GameplayThemes = gameplayThemes;
         string relative = address.StartsWith("Pack/", StringComparison.Ordinal)
             ? address[5..]
             : address;
@@ -123,7 +131,8 @@ public sealed class ContentPackEditorDocument
         int separator = relative.IndexOf('/');
         Group = separator < 0 ? "Pack" : relative[..separator];
         IsInherited = !string.Equals(SourcePath, TargetPath, StringComparison.OrdinalIgnoreCase);
-        savedText = sourceText ?? throw new ArgumentNullException(nameof(sourceText));
+        if (sourceText == null)
+            throw new ArgumentNullException(nameof(sourceText));
         authoredText =
             IsInherited && inheritedText != null
                 ? ContentXmlOverrides.Create(inheritedText)
@@ -132,6 +141,7 @@ public sealed class ContentPackEditorDocument
         lastValidAuthoredText = authoredText;
         usesSettingOverrides = ContentXmlOverrides.IsOverlay(authoredText);
         text = ResolveAuthoredText(authoredText);
+        SavedText = text;
         if (sources != null)
             foreach (var source in sources)
                 observedFiles[source.Key] = source.Value;
@@ -155,6 +165,17 @@ public sealed class ContentPackEditorDocument
     }
 
     /// <summary>
+    /// Finds the saved counterpart of a displayed setting before discarding this draft.
+    /// For ordered entries the caller must also verify the identifying values at that position.
+    /// </summary>
+    /// <param name="element">The setting in the current catalog.</param>
+    /// <returns>The setting at the save point, or null for a missing path or unsaved document.</returns>
+    internal XElement FindSavedElement(XElement element) =>
+        SavedText == null ? null
+        : !IsDirty ? element
+        : ContentXmlOverrides.FindEquivalent(element, XElement.Parse(SavedText));
+
+    /// <summary>
     /// Checks whether one displayed field has an independently inherited value.
     /// </summary>
     /// <param name="element">The displayed member.</param>
@@ -175,10 +196,25 @@ public sealed class ContentPackEditorDocument
             return false;
         XElement owner = element.Parent ?? container ?? element;
         XElement root = InheritedRoot;
-        return ContentXmlOverrides.FindEquivalent(owner, root) != null
-            || owner.Name.LocalName == nameof(FactionTheme.ColorScheme)
-                && owner.Parent?.Name.LocalName == nameof(FactionTheme)
-                && ContentXmlOverrides.FindEquivalent(owner.Parent, root) != null;
+        if (ContentXmlOverrides.FindEquivalent(owner, root) != null)
+            return true;
+
+        // Reset can prune an optional owner created by this layer. A tactical cue is
+        // keyed by name and has only one editable setting, its list of paths.
+        XElement theme = owner.Name.LocalName switch
+        {
+            nameof(FactionTheme.ColorScheme) => owner.Parent,
+            "Cue"
+                when element.Name == "Paths"
+                    && owner.Parent?.Name.LocalName is "SoundEffects" or "VoiceSet"
+                    && owner.Parent.Parent?.Name == nameof(FactionTheme.SpaceCombat) => owner
+                .Parent
+                .Parent
+                .Parent,
+            _ => null,
+        };
+        return theme?.Name == nameof(FactionTheme)
+            && ContentXmlOverrides.FindEquivalent(theme, root) != null;
     }
 
     /// <summary>
@@ -191,6 +227,18 @@ public sealed class ContentPackEditorDocument
         inheritedText == null
             ? null
             : ContentXmlOverrides.FindEquivalent(record, InheritedRoot)?.Element(member)?.Value;
+
+    /// <summary>
+    /// Reads the inherited slots of a collection whose owner has a stable XML identity.
+    /// </summary>
+    /// <param name="field">The effective list displayed by the editor.</param>
+    /// <returns>The original values in order, including silent slots, or an empty list.</returns>
+    internal string[] GetInheritedList(ContentPackEditorField field) =>
+        inheritedText == null
+            ? Array.Empty<string>()
+            : field.ReadListValues(
+                ContentXmlOverrides.FindEquivalent(field.XmlElement, InheritedRoot)
+            );
 
     /// <summary>
     /// Reads inherited references even when the working records stop using them.
@@ -365,7 +413,7 @@ public sealed class ContentPackEditorDocument
         observedFiles[TargetPath] = pending.observedFiles[pending.TargetPath];
         IsInherited = pending.IsInherited;
         RestoreText(pending.savedAuthoredText);
-        savedText = IsInherited ? text : pending.savedText;
+        SavedText = text;
         savedAuthoredText = authoredText;
         IsDirty = false;
         ContentPackEditorDocumentState saved = CaptureState();
@@ -394,16 +442,31 @@ public sealed class ContentPackEditorDocument
     {
         foreach (var source in observedFiles)
         {
-            string diskText = File.Exists(source.Key) ? File.ReadAllText(source.Key) : null;
             string expected =
                 overwrite?.Document == this
                 && overwrite.CanOverwrite
                 && source.Key == overwrite.FilePath
                     ? overwrite.DiskText
                     : source.Value;
-            if (diskText != expected)
-                throw new ContentPackEditorFileConflict(this, source.Key, diskText).CreateError();
+            VerifyRevision(source.Key, expected);
         }
+    }
+
+    /// <summary>
+    /// Checks the authored file before staging a snapshot. Inherited files are resolved from the selected releases.
+    /// </summary>
+    internal void VerifyUnchangedTarget() => VerifyRevision(TargetPath, observedFiles[TargetPath]);
+
+    /// <summary>
+    /// Reports a conflict if a tracked file was created, changed or removed outside the editor.
+    /// </summary>
+    /// <param name="path">The tracked file.</param>
+    /// <param name="expected">The observed contents, or null for an absent file.</param>
+    private void VerifyRevision(string path, string expected)
+    {
+        string diskText = File.Exists(path) ? File.ReadAllText(path) : null;
+        if (diskText != expected)
+            throw new ContentPackEditorFileConflict(this, path, diskText).CreateError();
     }
 
     /// <summary>
@@ -413,7 +476,7 @@ public sealed class ContentPackEditorDocument
     {
         IsInherited = InheritsAll;
         observedFiles[TargetPath] = IsRemoved || InheritsAll ? null : authoredText;
-        savedText = authoredText;
+        SavedText = text;
         savedAuthoredText = authoredText;
         IsDirty = false;
     }

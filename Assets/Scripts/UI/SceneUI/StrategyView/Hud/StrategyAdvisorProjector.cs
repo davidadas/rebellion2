@@ -136,10 +136,7 @@ internal sealed class StrategyAdvisorProjector
             }
         }
 
-        string voice = audio ?? animation.Audio;
-        string audioPath = animation.AudioPath;
-        if (string.IsNullOrWhiteSpace(audioPath))
-            audioPath = string.IsNullOrWhiteSpace(voice) ? null : theme.GetAudioPath(voice);
+        string audioPath = theme.GetAnimationAudioPath(animation, audio);
         float duration = GetDuration(audioPath);
 
         if (clip != null)

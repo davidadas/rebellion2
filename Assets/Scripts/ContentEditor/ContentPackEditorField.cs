@@ -31,6 +31,8 @@ public sealed class ContentPackEditorField
 
     public string Name { get; }
     public string Caption { get; }
+    internal bool IsRecording => RecordingGroup != ContentEditorAudioGroup.Other;
+    internal ContentEditorAudioGroup RecordingGroup { get; }
 
     internal bool IsRequiredShipRole =>
         (record.Kind, MemberName) is ("Starfighter", "Role") or ("CapitalShip", "Roles");
@@ -47,7 +49,10 @@ public sealed class ContentPackEditorField
     public bool IsNumber => numeric;
     public bool IsList => list;
     public bool CanInherit =>
-        !IsIdentity && Document.CanInherit(element, Container, attribute?.Name);
+        !IsRecording
+        && !IsFixedCue
+        && !IsIdentity
+        && Document.CanInherit(element, Container, attribute?.Name);
     public bool IsInherited =>
         CanInherit && Document.IsSettingInherited(element, attribute?.Name, Container);
 
@@ -89,12 +94,35 @@ public sealed class ContentPackEditorField
     internal bool IsIdentity =>
         ContentPackEditorCatalog.IsIdentityName(MemberName)
         && (attribute != null ? element == record.Element : element.Parent == record.Element);
+
+    /// <summary>
+    /// Explicit paths take precedence over named recordings. Only responses use variants.
+    /// </summary>
+    internal bool IsInactiveAdvisorAssignment
+    {
+        get
+        {
+            if (
+                MemberName is not ("Audio" or "AudioOptions")
+                || Group != nameof(FactionTheme.StrategyAdvisor)
+            )
+                return false;
+            if (!string.IsNullOrWhiteSpace(Container.Element("AudioPath")?.Value))
+                return true;
+            if (Container.Parent?.Name == nameof(StrategyAdvisorNotificationTheme))
+                return MemberName == "AudioOptions";
+            return MemberName == "Audio" && Container.Element("AudioOptions")?.HasElements == true;
+        }
+    }
+
     internal string MediaRoot =>
-        MediaType == ContentPackEditorMediaType.Audio && MemberName == "AudioOptions"
+        MediaType == ContentPackEditorMediaType.Audio && MemberName is "Audio" or "AudioOptions"
             ? element
                 .Ancestors()
                 .Select(parent => parent.Element("AudioRoot")?.Value)
                 .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value))
+                ?.Trim()
+                .Replace('\\', '/')
             : null;
     public string Group =>
         groupOverride
@@ -110,8 +138,18 @@ public sealed class ContentPackEditorField
         : (list ? ContentPackEditorFieldSchema.GetItemType(valueType) : valueType)?.IsEnum == true
             ? Enum.GetNames(list ? ContentPackEditorFieldSchema.GetItemType(valueType) : valueType)
         : Array.Empty<string>();
-    public IReadOnlyList<string> Values =>
-        list ? element.Elements().Select(child => child.Value).ToArray() : new[] { Value };
+    public IReadOnlyList<string> Values => list ? ReadListValues(element) : new[] { Value };
+
+    internal bool IsStrategyPlaylist => IsList && ContainerType == typeof(StrategyMusicTheme);
+
+    internal bool IsTacticalCue =>
+        MemberName == "Paths" && ContainerType == typeof(Rebellion.Content.TacticalCombatCue);
+    internal bool IsFixedCue => IsTacticalCue && Document.GameplayThemes != null;
+    internal bool IsNamedRecording =>
+        IsRecording || IsFixedCue || IsMediaDirectory || MediaRoot != null;
+    internal bool IsOnlyRequiredAudioClip =>
+        (IsTacticalCue || IsStrategyPlaylist) && !element.Elements().Skip(1).Any();
+
     public bool IsMedia => MediaType != ContentPackEditorMediaType.None;
     public ContentPackEditorMediaType MediaType { get; }
     public string[] MediaExtensions =>
@@ -126,14 +164,51 @@ public sealed class ContentPackEditorField
     public string Section { get; }
 
     /// <summary>
+    /// Reads the displayed or inherited collection, including a single value authored under an alias.
+    /// </summary>
+    /// <param name="collection">The XML member in the selected content layer.</param>
+    /// <returns>All authored slots in source order.</returns>
+    internal string[] ReadListValues(XElement collection)
+    {
+        if (collection == null)
+            return Array.Empty<string>();
+        if (
+            !collection.HasElements
+            && SerializationMetadata.GetSingleItemCollectionName(
+                ContainerType,
+                collection.Name.LocalName
+            ) != null
+        )
+            return collection.IsEmpty ? Array.Empty<string>() : new[] { collection.Value };
+        return collection.Elements().Select(child => child.Value).ToArray();
+    }
+
+    /// <summary>
     /// Resolves a media value using its declared root when the format stores a clip name.
     /// </summary>
     /// <param name="value">The authored media value.</param>
     /// <returns>The content address used by the game.</returns>
     public string GetMediaAddress(string value)
     {
-        return string.IsNullOrWhiteSpace(MediaRoot) ? value : MediaRoot.TrimEnd('/') + "/" + value;
+        return MediaRoot is string root
+            ? StrategyAdvisorTheme.ResolveAudioPath(root, value)
+            : value;
     }
+
+    /// <summary>
+    /// Identifies a field across inspector renders. Fixed recordings have no XML node in
+    /// the document, so their owner, control and playback address identify the assignment.
+    /// </summary>
+    /// <param name="other">The candidate field in the current inspector.</param>
+    /// <returns>Whether both fields identify the same assignment.</returns>
+    internal bool SameAssignment(ContentPackEditorField other) =>
+        IsRecording && other.IsRecording
+            ? Record.Key == other.Record.Key
+                && RecordingGroup == other.RecordingGroup
+                && Group == other.Group
+                && Caption == other.Caption
+                && Value == other.Value
+            : XmlElement == other.XmlElement && XmlAttributeName == other.XmlAttributeName;
 
     /// <summary>
     /// Creates a typed field whose XML is materialized only when a value is committed.
@@ -179,6 +254,59 @@ public sealed class ContentPackEditorField
             parentOverride: owner,
             containerTypeOverride: containerTypeOverride
         );
+    }
+
+    /// <summary>
+    /// Wraps a tactical variant list, optionally attaching a new assignment on its first edit.
+    /// </summary>
+    /// <param name="theme">The owning theme.</param>
+    /// <param name="paths">The cue's ordered paths, including silent slots.</param>
+    /// <param name="attach">The action for a new, editable cue.</param>
+    /// <returns>The audio list field for the cue.</returns>
+    internal static ContentPackEditorField CombatCue(
+        ContentPackEditorRecord theme,
+        XElement paths,
+        Action attach = null
+    ) =>
+        new(
+            theme,
+            paths,
+            (string)paths.Parent.Attribute("Name"),
+            attach: attach,
+            valueTypeOverride: typeof(List<string>),
+            groupOverride: nameof(FactionTheme.SpaceCombat),
+            itemNameOverride: SerializationMetadata.GetCollectionItemName(
+                typeof(Rebellion.Content.TacticalCombatCue),
+                paths.Name.LocalName
+            ),
+            containerTypeOverride: typeof(Rebellion.Content.TacticalCombatCue)
+        );
+
+    /// <summary>
+    /// Represents an existing file in the audio table without attaching a setting to the manifest.
+    /// </summary>
+    /// <param name="owner">The project record used to verify edit ownership.</param>
+    /// <param name="address">The fixed content address of the recording.</param>
+    /// <param name="group">The audio table heading.</param>
+    /// <param name="caption">The cue label.</param>
+    /// <param name="category">The playback category of the recording.</param>
+    internal ContentPackEditorField(
+        ContentPackEditorRecord owner,
+        string address,
+        string group,
+        string caption,
+        ContentEditorAudioGroup category
+    )
+        : this(
+            owner,
+            new XElement("AudioPath", address),
+            caption,
+            valueTypeOverride: typeof(string),
+            groupOverride: group,
+            caption: caption
+        )
+    {
+        RecordingGroup = category;
     }
 
     /// <summary>
@@ -263,6 +391,8 @@ public sealed class ContentPackEditorField
     /// <param name="values">The proposed scalar or list values.</param>
     internal void ValidateValues(IEnumerable<string> values)
     {
+        if (IsStrategyPlaylist && (!values.Any() || values.Any(string.IsNullOrWhiteSpace)))
+            throw new ArgumentException("Choose at least one track and fill every playlist slot.");
         if (IsRequiredShipRole && !values.Any(value => !string.IsNullOrWhiteSpace(value)))
             throw new ArgumentException(IsList ? "Choose at least one role." : "Choose a role.");
         Type type = list ? ContentPackEditorFieldSchema.GetItemType(valueType) : valueType;
@@ -310,6 +440,10 @@ public sealed class ContentPackEditorField
     /// <param name="values">The complete ordered item collection.</param>
     internal void SetListValues(IEnumerable<string> values)
     {
+        if (IsFixedCue)
+            throw new InvalidOperationException(
+                "Client-only mods can only replace existing combat recordings."
+            );
         if (!list || itemName == null)
             throw new InvalidOperationException(
                 "This member is not a supported scalar collection."
@@ -328,6 +462,9 @@ public sealed class ContentPackEditorField
             return;
         }
         AttachOptionalMember();
+        string name = SerializationMetadata.GetSingleItemCollectionName(ContainerType, MemberName);
+        if (name != null)
+            element.Name = name;
         element.ReplaceNodes(replacement.Select(value => new XElement(itemName, value)));
         record.Catalog.Commit();
     }

@@ -13,6 +13,163 @@ namespace Rebellion.Tests.ContentEditor.Publishing
     [TestFixture]
     public sealed class ThunderstorePackageExporterTests : ContentPackEditorTestBase
     {
+        [TestCase("mod.xml")]
+        [TestCase("pack.xml")]
+        public async Task WriteArchiveAsync_NestedProject_KeepsExistingArchiveUntouched(
+            string manifest
+        )
+        {
+            using var project = CreateLoadableProject();
+            string nested = Path.Combine(project.ProjectRootPath, "drafts", "next");
+            Directory.CreateDirectory(
+                Path.Combine(nested, ContentEditorPublishingStorage.DirectoryName)
+            );
+            File.Copy(
+                Path.Combine(project.ProjectRootPath, "pack.xml"),
+                Path.Combine(nested, manifest)
+            );
+            File.WriteAllText(
+                Path.Combine(nested, ContentEditorPublishingStorage.DirectoryName, "settings.json"),
+                "{}"
+            );
+            string destination = Path.Combine(contentRoot, "release.zip");
+            File.WriteAllText(destination, "previous release");
+
+            var error = await ExpectFailureAsync<IOException>(() =>
+                ThunderstorePackageExporter.WriteArchiveAsync(
+                    project,
+                    CreateSettings(project),
+                    destination
+                )
+            );
+
+            Assert.That(error.Message, Does.Contain(nested));
+            Assert.That(File.ReadAllText(destination), Is.EqualTo("previous release"));
+        }
+
+        [TestCase(".publishing")]
+        [TestCase("draft/.rebellion2-editor")]
+        [TestCase(".git")]
+        public async Task WriteArchiveAsync_ReferencedDocumentInPrivateFolder_RejectsExportAsync(
+            string directory
+        )
+        {
+            using var project = CreateLoadableProject();
+            string relative = directory + "/buildings.xml";
+            string target = Path.Combine(project.ProjectRootPath, relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(target));
+            var buildings = project.Documents.Single(item =>
+                item.Address == "Pack/" + project.Definition.BuildingsPath
+            );
+            File.WriteAllText(target, buildings.Text);
+            string path = Path.Combine(project.ProjectRootPath, "pack.xml");
+            var manifest = XElement.Load(path);
+            manifest.SetElementValue("BuildingsPath", relative);
+            manifest.Save(path);
+            using var reopened = ContentPackEditorStorage.OpenFolder(
+                contentRoot,
+                project.ProjectRootPath
+            );
+            string destination = Path.Combine(contentRoot, "release.zip");
+
+            var error = await ExpectFailureAsync<IOException>(() =>
+                ThunderstorePackageExporter.WriteArchiveAsync(
+                    reopened,
+                    CreateSettings(reopened),
+                    destination
+                )
+            );
+
+            Assert.That(error.Message, Does.Contain("private folder"));
+            Assert.That(File.Exists(destination), Is.False);
+        }
+
+        [Test]
+        public async Task WriteArchiveAsync_ChangedPackManifest_ReportsDiskConflictAsync()
+        {
+            using var project = CreateLoadableProject();
+            string path = Path.Combine(project.ProjectRootPath, "pack.xml");
+            var manifest = XElement.Load(path);
+            manifest.SetElementValue("Version", "4.2.1");
+            manifest.Save(path);
+
+            var error = await ExpectFailureAsync<IOException>(() =>
+                ThunderstorePackageExporter.WriteArchiveAsync(
+                    project,
+                    CreateSettings(project),
+                    Path.Combine(contentRoot, "release.zip")
+                )
+            );
+
+            Assert.That(
+                ContentPackEditorFileConflict.FromException(error)?.FilePath,
+                Is.EqualTo(path)
+            );
+        }
+
+        [Test]
+        public async Task WriteArchiveAsync_EditedReleaseVersion_UsesSameVersionInBothManifests()
+        {
+            using var project = CreateLoadableProject();
+            project.SetReleaseVersion("2.3.4");
+            string destination = Path.Combine(contentRoot, "release.zip");
+
+            await ThunderstorePackageExporter.WriteArchiveAsync(
+                project,
+                CreateSettings(project),
+                destination
+            );
+
+            using var archive = ZipFile.OpenRead(destination);
+            using var listing = new StreamReader(archive.GetEntry("manifest.json").Open());
+            using var native = archive.GetEntry("Mods/" + project.ID + "/pack.xml").Open();
+            Assert.That(
+                JsonUtility.FromJson<Manifest>(listing.ReadToEnd()).version_number,
+                Is.EqualTo("2.3.4")
+            );
+            Assert.That(XDocument.Load(native).Root.Element("Version")?.Value, Is.EqualTo("2.3.4"));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task WriteArchiveAsync_DraftVersion_UpdatesOnlyReleaseManifestsAsync(
+            bool addOn
+        )
+        {
+            using var pack = CreateLoadableProject();
+            using var mod = addOn
+                ? ContentPackEditorStorage.CreateInFolder(
+                    contentRoot,
+                    pack.BasePackID,
+                    Path.Combine(contentRoot, "working-mod"),
+                    "working-mod",
+                    "Working mod",
+                    "1.0.0",
+                    asMod: true
+                )
+                : null;
+            var project = mod ?? pack;
+            var source = Path.Combine(project.ProjectRootPath, "pack.xml");
+            var before = File.ReadAllText(source);
+            string version = project.Version;
+            var settings = CreateSettings(project);
+            settings.ReleaseVersion = "5.4.3";
+            string destination = Path.Combine(contentRoot, "draft-release.zip");
+
+            await ThunderstorePackageExporter.WriteArchiveAsync(project, settings, destination);
+
+            using var archive = ZipFile.OpenRead(destination);
+            using var listing = new StreamReader(archive.GetEntry("manifest.json").Open());
+            using var native = archive.GetEntry("Mods/" + project.ID + "/pack.xml").Open();
+            Assert.That(
+                JsonUtility.FromJson<Manifest>(listing.ReadToEnd()).version_number,
+                Is.EqualTo("5.4.3")
+            );
+            Assert.That(XDocument.Load(native).Root.Element("Version")?.Value, Is.EqualTo("5.4.3"));
+            Assert.That(project.Version, Is.EqualTo(version));
+            Assert.That(File.ReadAllText(source), Is.EqualTo(before));
+        }
+
         [TestCase(true)]
         [TestCase(false)]
         public async Task WriteArchiveAsync_BackupSource_InstallsWithoutShippingSourceAsync(
@@ -305,6 +462,266 @@ namespace Rebellion.Tests.ContentEditor.Publishing
             using var manifestReader = new StreamReader(archive.GetEntry("manifest.json").Open());
             Manifest manifest = JsonUtility.FromJson<Manifest>(manifestReader.ReadToEnd());
             Assert.That(manifest.version_number, Is.EqualTo("3.2.1"));
+        }
+
+        [Test]
+        public async Task WriteArchiveAsync_ClientOnlyApplicationRecording_PackagesOnlyTheMediaOverrideAsync()
+        {
+            using var baseline = CreateLoadableProject();
+            using var mod = ContentPackEditorStorage.CreateInFolder(
+                contentRoot,
+                baseline.BasePackID,
+                Path.Combine(contentRoot, "authoring-mod"),
+                "menu-sounds",
+                "Menu sounds",
+                "1.0.0",
+                asMod: true,
+                clientOnly: true
+            );
+            ContentEditorNavigation navigation = new();
+            navigation.Render(mod.GetCatalogs(), true);
+            var clip = new ContentEditorAudioCatalog(mod)
+                .GetClips(navigation.Find("audio/main-menu").Fields)
+                .Single(item => item.Address == ApplicationSounds.Select);
+            string tone = Path.Combine(contentRoot, "Application", "Audio", "tone.wav");
+            ContentEditorAudioEdits.Import(mod, clip, tone, false);
+            string destination = Path.Combine(contentRoot, "menu-sounds.zip");
+
+            await ThunderstorePackageExporter.WriteArchiveAsync(
+                mod,
+                CreateSettings(mod),
+                destination
+            );
+
+            using ZipArchive archive = ZipFile.OpenRead(destination);
+            CollectionAssert.AreEquivalent(
+                new[] { "Mods/menu-sounds/Content/" + ApplicationSounds.Select + ".wav" },
+                archive
+                    .Entries.Select(file => file.FullName)
+                    .Where(path =>
+                        path.StartsWith("Mods/menu-sounds/Content/", StringComparison.Ordinal)
+                    )
+            );
+        }
+
+        [TestCase(false, false)]
+        [TestCase(false, true)]
+        [TestCase(true, false)]
+        [TestCase(true, true)]
+        public async Task WriteArchiveAsync_ClientCombatRecording_ReplacesTheScheduledFileAsync(
+            bool voice,
+            bool allPacks
+        )
+        {
+            using var baseline = CreateLoadableProject();
+            string path = voice
+                ? "Factions/Alliance/Strategy/UI/theme.xml"
+                : "Shared/Strategy/UI/Neutral/theme.xml";
+            string theme = Path.Combine(contentRoot, "Packs", "BasePack", path);
+            var xml = XDocument.Load(theme);
+            string bank = voice ? "VoiceSet" : "SoundEffects";
+            string cue = voice ? "FleetReady" : "SmallExplosion";
+            const string address = "Application/Audio/tone";
+            xml.Root.Element("FactionTheme")
+                .Add(
+                    new XElement(
+                        "SpaceCombat",
+                        new XElement(
+                            bank,
+                            new XElement(
+                                "Cue",
+                                new XAttribute("Name", cue),
+                                new XElement("Paths", new XElement("Path", address))
+                            )
+                        )
+                    )
+                );
+            xml.Save(theme);
+            using var mod = ContentPackEditorStorage.CreateInFolder(
+                contentRoot,
+                baseline.BasePackID,
+                Path.Combine(contentRoot, "authoring-mod"),
+                "combat-sounds",
+                "Combat sounds",
+                "1.0.0",
+                asMod: true,
+                clientOnly: true,
+                allPacks: allPacks
+            );
+            ContentEditorNavigation navigation = new();
+            navigation.Render(mod.GetCatalogs(), true);
+            var clip = new ContentEditorAudioCatalog(mod)
+                .GetClips(navigation.Find("audio/tactical").Fields)
+                .Single(item => (string)item.Field.Container.Attribute("Name") == cue);
+            string recording = Path.Combine(contentRoot, "replacement.wav");
+            byte[] samples = File.ReadAllBytes(Path.Combine(contentRoot, address + ".wav"));
+            samples[^1] ^= 1;
+            File.WriteAllBytes(recording, samples);
+            ContentEditorAudioEdits.Import(mod, clip, recording, false);
+            string destination = Path.Combine(contentRoot, "combat.zip");
+
+            await ThunderstorePackageExporter.WriteArchiveAsync(
+                mod,
+                CreateSettings(mod),
+                destination
+            );
+
+            string extracted = Path.Combine(contentRoot, "extracted");
+            ZipFile.ExtractToDirectory(destination, extracted);
+            var loaded = ContentPackLoader.OpenFolder(
+                contentRoot,
+                Path.Combine(extracted, "Mods", mod.ID),
+                previewPackID: baseline.BasePackID
+            );
+            using var audio = Rebellion.Tactical.TacticalCombatAudio.CreateFactory(
+                loaded.GameData.CombatAudioThemes
+            )("FNALL1", new Rebellion.Util.Random.LinearCongruentialRandomProvider(7), () => false);
+            string scheduled = audio
+                .GetClipPaths(Array.Empty<Rebellion.Game.ShipComponents.WeaponBank>())
+                .Single(item => item == address);
+            CollectionAssert.AreEqual(
+                samples,
+                File.ReadAllBytes(loaded.FileResolver.ResolveFile(scheduled, ".wav"))
+            );
+        }
+
+        [Test]
+        public async Task WriteArchiveAsync_InvalidMenuRecording_RejectsTheOverrideAsync()
+        {
+            using var project = CreateLoadableProject();
+            string target = Path.Combine(project.PackRootPath, ApplicationSounds.Select + ".wav");
+            Directory.CreateDirectory(Path.GetDirectoryName(target));
+            File.WriteAllText(target, "invalid audio");
+            string destination = Path.Combine(contentRoot, "invalid.zip");
+            UnityEngine.TestTools.LogAssert.Expect(
+                LogType.Error,
+                new System.Text.RegularExpressions.Regex("Cannot create FMOD::Sound")
+            );
+
+            var error = await ExpectFailureAsync<InvalidDataException>(() =>
+                ThunderstorePackageExporter.WriteArchiveAsync(
+                    project,
+                    CreateSettings(project),
+                    destination
+                )
+            );
+
+            Assert.That(error.Message, Does.Contain(ApplicationSounds.Select));
+            Assert.That(
+                ContentEditorValidationIssue.FromException(error)?.MediaAddress,
+                Is.EqualTo(ApplicationSounds.Select)
+            );
+            Assert.That(File.Exists(destination), Is.False);
+        }
+
+        [TestCase("Application/Voices")]
+        [TestCase("Pack/Voices")]
+        public async Task WriteArchiveAsync_AdvisorRecordingInPackFolder_IncludesTheRecordingAsync(
+            string root
+        )
+        {
+            using var project = CreateLoadableProject();
+            var theme = project.Documents.Single(item =>
+                item.Address.EndsWith(
+                    "Factions/Alliance/Strategy/UI/theme.xml",
+                    StringComparison.Ordinal
+                )
+            );
+            var xml = XElement.Parse(theme.Text);
+            xml.Descendants("StrategyAdvisor")
+                .Single()
+                .Add(
+                    new XElement("AudioRoot", root),
+                    XElement.Parse(
+                        "<PlanetaryGarrisonManagementEnabled><Audio>enabled</Audio></PlanetaryGarrisonManagementEnabled>"
+                    )
+                );
+            project.SetDocumentText(theme, xml.ToString());
+            string relative = root.Replace("Pack/", "") + "/enabled.wav";
+            string file = Path.Combine(project.PackRootPath, relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(file));
+            File.Copy(Path.Combine(contentRoot, "Application/Audio/tone.wav"), file);
+            string destination = Path.Combine(contentRoot, "voices.zip");
+
+            await ThunderstorePackageExporter.WriteArchiveAsync(
+                project,
+                CreateSettings(project),
+                destination
+            );
+
+            using var zip = ZipFile.OpenRead(destination);
+            Assert.That(
+                zip.Entries.Any(item =>
+                    item.FullName.EndsWith("/" + relative, StringComparison.Ordinal)
+                ),
+                Is.True
+            );
+        }
+
+        [Test]
+        public async Task WriteArchiveAsync_ExplicitAdvisorPath_IgnoresUnusedNamesAsync()
+        {
+            using var project = CreateLoadableProject();
+            var theme = project.Documents.Single(item =>
+                item.Address.EndsWith(
+                    "Factions/Alliance/Strategy/UI/theme.xml",
+                    StringComparison.Ordinal
+                )
+            );
+            var xml = XElement.Parse(theme.Text);
+            xml.Descendants("StrategyAdvisor")
+                .Single()
+                .Add(
+                    new XElement("AudioRoot", "Application/Audio"),
+                    XElement.Parse(
+                        "<InvalidOrderRejected><AudioPath>Application/Audio/tone</AudioPath>"
+                            + "<Audio>unused</Audio><AudioOptions><Audio>unused-option</Audio></AudioOptions></InvalidOrderRejected>"
+                    )
+                );
+            project.SetDocumentText(theme, xml.ToString());
+            string destination = Path.Combine(contentRoot, "voices.zip");
+
+            await ThunderstorePackageExporter.WriteArchiveAsync(
+                project,
+                CreateSettings(project),
+                destination
+            );
+
+            Assert.That(File.Exists(destination), Is.True);
+        }
+
+        [Test]
+        public async Task WriteArchiveAsync_ReloadedCompatibility_ExportsTheDiskManifestAsync()
+        {
+            using var baseline = CreateLoadableProject();
+            using var mod = ContentPackEditorStorage.CreateInFolder(
+                contentRoot,
+                baseline.BasePackID,
+                Path.Combine(contentRoot, "authoring-mod"),
+                "release-mod",
+                "Release mod",
+                "1.0.0",
+                asMod: true,
+                clientOnly: true
+            );
+            var settings = CreateSettings(mod);
+            string destination = Path.Combine(contentRoot, "release.zip");
+            string path = mod.ModManifest.TargetPath;
+            XElement disk = XElement.Load(path);
+            disk.Elements("BasePackID").Remove();
+            disk.Elements("BasePackVersion").Remove();
+            disk.Save(path);
+            var error = await ExpectFailureAsync<IOException>(() =>
+                ThunderstorePackageExporter.WriteArchiveAsync(mod, settings, destination)
+            );
+            var conflict = ContentPackEditorFileConflict.FromException(error);
+
+            ContentPackEditorStorage.ReloadDocument(mod, conflict.Document);
+            await ThunderstorePackageExporter.WriteArchiveAsync(mod, settings, destination);
+
+            using var archive = ZipFile.OpenRead(destination);
+            using var manifest = archive.GetEntry("Mods/release-mod/pack.xml").Open();
+            Assert.That(XNode.DeepEquals(XElement.Load(manifest), disk), Is.True);
         }
 
         [Test]

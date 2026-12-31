@@ -61,6 +61,7 @@ internal static class SaveContentResolver
                 ScenarioID = summary.ScenarioID,
                 ModIDs = summary.ModIDs,
                 ModVersions = summary.ModVersions,
+                ModProjectFolders = summary.ModProjectFolders,
                 ModCodeHashes = summary.ModCodeHashes,
             },
             preferences
@@ -105,10 +106,14 @@ internal static class SaveContentResolver
                 );
         }
 
+        // A save or host owns the source for each gameplay ID, including installed releases
+        // that have no project folder. Only merge local artwork and audio for other IDs.
         ContentPack requiredPack = ContentPackLoader.OpenSaved(
             activePack.ContentRootPath,
             metadata,
             GetLocalMods(activePack, metadata, preferences)
+                .Where(mod => !requiredModIDSet.Contains(mod.ID))
+                .ToArray()
         );
         string[] disabledModIDs = requiredPack
             .FileResolver.AvailableMods.Where(mod =>
@@ -139,7 +144,7 @@ internal static class SaveContentResolver
     /// <param name="metadata">The release requested by the save or lobby.</param>
     /// <param name="preferences">The player's local per-release selections.</param>
     /// <returns>Installed presentation mods in the player's applied order.</returns>
-    private static IReadOnlyList<ContentModDefinition> GetLocalMods(
+    private static IEnumerable<ContentModDefinition> GetLocalMods(
         ContentPack activePack,
         GameMetadata metadata,
         UserContentSettings preferences
@@ -148,7 +153,7 @@ internal static class SaveContentResolver
         string id = metadata.PackID;
         string version = metadata.PackVersion;
         if (activePack.Definition.ID == id && activePack.Definition.Version == version)
-            return activePack.FileResolver.Mods.Where(mod => mod.ClientOnly).ToArray();
+            return activePack.FileResolver.Mods.Where(mod => mod.ClientOnly);
 
         IReadOnlyList<string> order = preferences?.GetModLoadOrder(id, version);
         if (order == null || order.Count == 0)
@@ -162,11 +167,12 @@ internal static class SaveContentResolver
             appliedModIDs: order,
             packVersion: version,
             preferredModVersions: preferences.GetModVersions(id, version),
+            modProjectFolders: preferences.GetModProjectFolders(id, version),
             reportedMissingModIDs: order
         );
         var local = installed
             .AvailableMods.Where(mod => mod.ClientOnly)
             .ToDictionary(mod => mod.ID, StringComparer.Ordinal);
-        return order.Where(local.ContainsKey).Select(modID => local[modID]).ToArray();
+        return order.Where(local.ContainsKey).Select(modID => local[modID]);
     }
 }

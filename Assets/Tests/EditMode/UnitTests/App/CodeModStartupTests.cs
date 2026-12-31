@@ -64,6 +64,37 @@ namespace Rebellion.Tests.App
 
         [TestCase(false)]
         [TestCase(true)]
+        public void FilterSelection_UnapprovedCode_KeepsUnrelatedProjectSource(bool installedCopy)
+        {
+            ContentPack pack = TestPackFixture.Install(Path.Combine(_profile, "Content"));
+            TestPackFixture.WriteAssembly(AddMod(pack, "raid"), "unapproved");
+            AddMod(pack, "independent");
+            string installed = Path.Combine(
+                ContentFileResolver.ResolveModsRootPath(pack.ContentRootPath),
+                "independent"
+            );
+            string projects = ContentFileResolver.ResolveProjectsRootPath(pack.ContentRootPath);
+            Directory.CreateDirectory(projects);
+            Directory.Move(installed, Path.Combine(projects, "draft"));
+            if (installedCopy)
+                AddMod(pack, "independent");
+            var chosen = ContentPackLoader.OpenDefaultScenario(
+                pack.ContentRootPath,
+                pack.Definition.ID,
+                Array.Empty<string>(),
+                new[] { "raid", "independent" },
+                appliedModVersions: new[] { "1.0.0", "1.0.0" },
+                modProjectFolders: new[] { "", "draft" }
+            );
+
+            var filtered = _startup.FilterSelection(chosen);
+
+            Assert.That(filtered.FileResolver.Mods.Single().ProjectFolder, Is.EqualTo("draft"));
+            Assert.IsEmpty(filtered.CodeMods);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
         public async Task FilterSelection_InstalledAssemblyMissing_RejectsOnlyIncompleteModAsync(
             bool removeDirectory
         )

@@ -261,7 +261,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             );
 
             CollectionAssert.AreEqual(
-                new[] { "Factions", "Interfaces", "Starting setup", "Pack settings" },
+                new[] { "Factions", "Audio", "Interfaces", "Starting setup", "Pack settings" },
                 navigation.GetRows(string.Empty).Select(node => node.Caption)
             );
         }
@@ -596,6 +596,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                     "Units",
                     "Officer traits",
                     "Game events",
+                    "Audio",
                     "Interfaces",
                     "Pack settings",
                 },

@@ -82,9 +82,14 @@ The first phase of the project (parity with the original game + QoL upgrades) is
 
 ## Documentation
 
-- [Development setup](Docs/Development.md)
-- [Modding and content packs](Docs/Modding/Index.md)
-- [Creating game events](Docs/Modding/Scripting/Events/Index.md)
+Browse the [community wiki](https://github.com/davidadas/rebellion2/wiki). Sign in to GitHub and choose **Edit** to improve a guide.
+
+- **Play** · [First campaign](https://github.com/davidadas/rebellion2/wiki/Your-first-campaign) · [Multiplayer](https://github.com/davidadas/rebellion2/wiki/Multiplayer)
+- **Use mods** · [Install mods](https://github.com/davidadas/rebellion2/wiki/Installing-mods) · [Resolve conflicts](https://github.com/davidadas/rebellion2/wiki/Mod-conflicts) · [Load a modded save](https://github.com/davidadas/rebellion2/wiki/Loading-a-modded-save)
+- **Create mods** · [Modding guide](https://github.com/davidadas/rebellion2/wiki/Modding) · [First mod](https://github.com/davidadas/rebellion2/wiki/Creating-a-mod) · [Game packs](https://github.com/davidadas/rebellion2/wiki/Creating-a-game-pack)
+- **Script events** · [First event](https://github.com/davidadas/rebellion2/wiki/Creating-an-event) · [XML reference](https://github.com/davidadas/rebellion2/wiki/Event-XML) · [Examples](https://github.com/davidadas/rebellion2/wiki/Event-examples)
+- **Write C# mods** · [Build a DLL](https://github.com/davidadas/rebellion2/wiki/Building-a-code-mod) · [API](https://github.com/davidadas/rebellion2/wiki/Code-mod-API) · [Examples](https://github.com/davidadas/rebellion2/wiki/Code-mod-examples)
+- **Get help** · [Troubleshooting](https://github.com/davidadas/rebellion2/wiki/Troubleshooting) · [Report a bug](https://github.com/davidadas/rebellion2/wiki/Reporting-a-bug)
 
 Game assets and generated UI artifacts live outside this source repository. Development checkouts
 use the separate `rebellion2-media` repository and the ignored asset directories described in the

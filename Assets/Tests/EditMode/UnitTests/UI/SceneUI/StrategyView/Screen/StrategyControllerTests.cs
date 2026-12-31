@@ -31,6 +31,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Screen
         [TestCase(Key.UpArrow, "<Keyboard>/upArrow")]
         [TestCase(Key.DownArrow, "<Keyboard>/downArrow")]
         [TestCase(Key.A, "<Keyboard>/a")]
+        [Category("RequiresMedia")]
         public void QuickLoad_ReboundToMessageKey_OnlyRunsAfterClosingMessages(Key key, string path)
         {
             InputTestFixture fixture = new();
@@ -110,6 +111,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Screen
 
         [TestCase(Key.Enter)]
         [TestCase(Key.NumpadEnter)]
+        [Category("RequiresMedia")]
         public void QuickLoad_ReboundToEnter_LeavesSubmitToTheFocusedRow(Key key)
         {
             InputTestFixture fixture = new();
@@ -171,6 +173,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Screen
         [TestCase("NavigateDown", Key.K, -1)]
         [TestCase("NavigateUp", Key.DownArrow, 1)]
         [TestCase("NavigateDown", Key.UpArrow, -1)]
+        [Category("RequiresMedia")]
         public void NavigateMessages_ReboundKey_MovesOnceInTheRequestedDirection(
             string command,
             Key key,
@@ -348,6 +351,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Screen
         [TestCase(false, false)]
         [TestCase(true, false)]
         [TestCase(true, true)]
+        [Category("RequiresMedia")]
         public void WireStrategyInputActions_Pause_RespectsPresetAndSession(
             bool original,
             bool replaceGame

@@ -43,17 +43,24 @@ internal sealed class GameContentBinding
         GameSummary summary = game.Summary;
         if (!_contentPack.MatchesContentIdentity(summary))
         {
+            var active = _contentPack.FileResolver.GameplayMods;
             if (
-                summary.ModIDs?.SequenceEqual(
-                    _contentPack.FileResolver.GameplayMods.Select(mod => mod.ID)
-                ) == true
+                summary.ModIDs?.SequenceEqual(active.Select(mod => mod.ID)) == true
                 && _contentPack.CodeMismatch(summary.ModCodeHashes) is string error
             )
                 throw new InvalidOperationException(error);
-            string requiredMods = FormatModIdentity(summary.ModIDs, summary.ModVersions);
+            string[] activeFolders = ContentModDefinition.GetProjectFolders(active);
+            bool showSources = summary.ModProjectFolders.Length > 0 || activeFolders.Length > 0;
+            string requiredMods = FormatModIdentity(
+                summary.ModIDs,
+                summary.ModVersions,
+                showSources ? summary.ModProjectFolders : null
+            );
+
             string activeMods = FormatModIdentity(
-                _contentPack.FileResolver.GameplayMods.Select(mod => mod.ID).ToArray(),
-                _contentPack.FileResolver.GameplayMods.Select(mod => mod.Version).ToArray()
+                active.Select(mod => mod.ID).ToArray(),
+                active.Select(mod => mod.Version).ToArray(),
+                showSources ? activeFolders : null
             );
             throw new InvalidOperationException(
                 $"Save requires game pack '{summary.PackID}' version '{summary.PackVersion}' "
@@ -190,14 +197,26 @@ internal sealed class GameContentBinding
     /// </summary>
     /// <param name="modIDs">The ordered mod identifiers.</param>
     /// <param name="modVersions">The versions corresponding to the identifiers.</param>
+    /// <param name="folders">Project folders in load order, or null to omit sources for installed-only comparisons.</param>
     /// <returns>A comma-separated ordered mod identity.</returns>
-    private static string FormatModIdentity(string[] modIDs, string[] modVersions)
+    private static string FormatModIdentity(string[] modIDs, string[] modVersions, string[] folders)
     {
         string[] ids = modIDs ?? Array.Empty<string>();
         string[] versions = modVersions ?? Array.Empty<string>();
         return string.Join(
             ", ",
-            ids.Select((id, index) => $"{id}@{(index < versions.Length ? versions[index] : "?")}")
+            ids.Select(
+                (id, index) =>
+                {
+                    string release = $"{id}@{(index < versions.Length ? versions[index] : "?")}";
+                    if (folders == null)
+                        return release;
+                    string folder = folders.ElementAtOrDefault(index);
+                    return string.IsNullOrEmpty(folder)
+                        ? release + " (Installed)"
+                        : $"{release} (Projects/{folder})";
+                }
+            )
         );
     }
 }

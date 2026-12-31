@@ -12,6 +12,29 @@ using Microsoft.Win32.SafeHandles;
 internal static class ContentEditorPaths
 {
     /// <summary>
+    /// Reads the working volume's case rules without creating a probe file. The same
+    /// comparison must work while an override is absent between Restore and Undo.
+    /// </summary>
+    /// <param name="folder">The working project folder.</param>
+    /// <returns>The comparer for paths in the writable project.</returns>
+    internal static StringComparer GetFilePathComparer(string folder)
+    {
+        string current = Resolve(folder);
+        while (Path.GetDirectoryName(current) is string parent)
+        {
+            string name = Path.GetFileName(current);
+            string alternate =
+                name == name.ToLowerInvariant() ? name.ToUpperInvariant() : name.ToLowerInvariant();
+            if (alternate != name && Directory.Exists(current))
+                return Resolve(Path.Combine(parent, alternate)) == current
+                    ? StringComparer.OrdinalIgnoreCase
+                    : StringComparer.Ordinal;
+            current = parent;
+        }
+        return StringComparer.Ordinal;
+    }
+
+    /// <summary>
     /// Resolves existing links while retaining the relative suffix of a new destination.
     /// </summary>
     /// <param name="path">The existing or proposed filesystem path.</param>
@@ -70,6 +93,51 @@ internal static class ContentEditorPaths
     }
 
     /// <summary>
+    /// Locates shared application recordings inside the working project.
+    /// </summary>
+    /// <param name="project">The local pack or mod.</param>
+    /// <returns>The application's media layer in this project.</returns>
+    internal static string ApplicationRoot(ContentPackEditorProject project) =>
+        Path.Combine(
+            project.Mod == null
+                ? project.PackRootPath
+                : Path.Combine(project.ProjectRootPath, "Content"),
+            "Application"
+        );
+
+    /// <summary>
+    /// Prevents a new authoring project from sharing another project's deletion boundary.
+    /// </summary>
+    /// <param name="folder">The chosen parent directory for the new project.</param>
+    internal static void VerifyProjectParent(string folder)
+    {
+        for (
+            var parent = new DirectoryInfo(Resolve(folder));
+            parent != null;
+            parent = parent.Parent
+        )
+            if (ContentPackageManifest.Exists(parent.FullName))
+                throw new IOException(
+                    "Choose a folder outside the existing project at " + parent.FullName + "."
+                );
+    }
+
+    /// <summary>
+    /// Keeps working projects outside both bundled content and package manager storage.
+    /// </summary>
+    /// <param name="contentRoot">The installed content directory.</param>
+    /// <param name="folder">The existing or proposed working project.</param>
+    internal static void VerifyProjectLocation(string contentRoot, string folder)
+    {
+        VerifyWritableLocation(contentRoot, folder);
+        foreach (string owned in ModPackageStore.GetManagedDirectories(contentRoot))
+            if (Contains(owned, folder))
+                throw new IOException(
+                    "This is an installed package. Choose an editable project folder."
+                );
+    }
+
+    /// <summary>
     /// Verifies that a write stays within the physical working pack and outside installed content.
     /// </summary>
     /// <param name="project">The owner of the write.</param>
@@ -82,10 +150,89 @@ internal static class ContentEditorPaths
     )
     {
         string root = projectFolder ? project.ProjectRootPath : project.PackRootPath;
+        if (
+            !projectFolder
+            && project.Mod != null
+            && IsWithin(ApplicationRoot(project), Path.GetFullPath(path))
+        )
+        {
+            root = ApplicationRoot(project);
+            if (
+                !Contains(project.ProjectRootPath, root)
+                || !ContentFileResolver.IsAudioExtension(Path.GetExtension(path))
+            )
+                throw new IOException(
+                    "Only audio files inside the mod's Application folder can be replaced."
+                );
+        }
         VerifyWritableLocation(project.ContentRootPath, root);
         VerifyWritableLocation(project.ContentRootPath, path);
         if (!Contains(root, path))
             throw new IOException("The destination resolves outside the writable project folder.");
+    }
+
+    /// <summary>
+    /// Identifies a private project entry at any depth, including metadata written by the editor.
+    /// </summary>
+    /// <param name="name">One path component.</param>
+    /// <returns>Whether the entry must stay out of content snapshots.</returns>
+    internal static bool IsPrivateEntry(string name) =>
+        name.Equals(".git", StringComparison.OrdinalIgnoreCase)
+        || name.Equals(
+            ContentEditorPublishingStorage.DirectoryName,
+            StringComparison.OrdinalIgnoreCase
+        )
+        || name.Equals(
+            ContentEditorAssetChange.EditorDirectory,
+            StringComparison.OrdinalIgnoreCase
+        );
+
+    /// <summary>
+    /// Checks project ownership before deletion or copying. Only a mod's own pack overlay
+    /// may contain another manifest. Snapshots omit private directories at every depth.
+    /// </summary>
+    /// <param name="root">The project folder.</param>
+    /// <param name="isMod">Whether the project owns a pack overlay.</param>
+    /// <param name="copy">Receives each publishable source path. Omit to check the entire tree for deletion.</param>
+    internal static void VisitProjectFiles(string root, bool isMod, Action<string> copy = null)
+    {
+        string overlay = isMod ? Path.Combine(root, "Content", "Pack") : null;
+        var comparison =
+            Path.DirectorySeparatorChar == '\\'
+                ? StringComparison.OrdinalIgnoreCase
+                : StringComparison.Ordinal;
+        Stack<string> pending = new();
+        pending.Push(root);
+        while (pending.TryPop(out string directory))
+        {
+            if (directory != root && ContentPackageManifest.Exists(directory))
+            {
+                if (
+                    !string.Equals(directory, overlay, comparison)
+                    || File.Exists(Path.Combine(directory, "mod.xml"))
+                )
+                    throw new IOException(
+                        $"This folder contains another project at {directory}. Move it out before continuing."
+                    );
+                ContentPackLoader.ValidateModPackOverlay(
+                    File.ReadAllText(Path.Combine(directory, ContentPackageManifest.FileName))
+                );
+            }
+            foreach (string entry in Directory.EnumerateFileSystemEntries(directory))
+            {
+                if (copy != null && IsPrivateEntry(Path.GetFileName(entry)))
+                    continue;
+                FileAttributes attributes = File.GetAttributes(entry);
+                if ((attributes & FileAttributes.ReparsePoint) != 0)
+                    throw new IOException(
+                        $"This project contains a filesystem link at {entry}. Remove the link before continuing."
+                    );
+                if ((attributes & FileAttributes.Directory) != 0)
+                    pending.Push(entry);
+                else
+                    copy?.Invoke(entry);
+            }
+        }
     }
 
     /// <summary>

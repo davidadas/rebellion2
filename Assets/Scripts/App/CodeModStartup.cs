@@ -62,6 +62,7 @@ public sealed class CodeModStartup
             active.Select(mod => mod.ID).ToArray(),
             requireValidSelection: true,
             appliedModVersions: active.Select(mod => mod.Version).ToArray(),
+            modProjectFolders: ContentModDefinition.GetProjectFolders(active),
             packVersion: pack.Definition.Version
         );
         if (

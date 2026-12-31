@@ -222,6 +222,15 @@ public sealed partial class ContentEditorFormView
             }
             y = PlaceSections(sections, previous, ref labelIndex, x + 4, y, width - 8);
             previous = sections;
+            if (
+                field.MediaType == ContentPackEditorMediaType.Audio
+                && field.IsList
+                && !field.IsMediaDirectory
+            )
+            {
+                y += _audioLibrary.PlaceInline(project, field, x, y, width);
+                continue;
+            }
             if (color)
             {
                 y += PlaceProjectileColor(field, x, y, width);

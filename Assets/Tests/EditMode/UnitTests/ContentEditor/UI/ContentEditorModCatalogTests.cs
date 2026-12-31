@@ -48,6 +48,91 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(entry.Version, Is.EqualTo("1.0.9"));
         }
 
+        [TestCase(true, "Installed add-on", "old.png")]
+        [TestCase(false, "New game pack", "new.png")]
+        public void Find_InstalledVersionDiffersFromLatest_ShowsMatchingReleaseMetadata(
+            bool library,
+            string description,
+            string icon
+        )
+        {
+            var listing = Listing("Remote");
+            listing.versions = new[]
+            {
+                new ThunderstorePackageVersion
+                {
+                    version_number = "2.0.0",
+                    description = "New game pack",
+                    icon = "new.png",
+                },
+                new ThunderstorePackageVersion
+                {
+                    version_number = "1.0.0",
+                    description = "Installed add-on",
+                    icon = "old.png",
+                },
+            };
+            var installed = Installation(listing.full_name, false);
+
+            var entry = ContentEditorModCatalog
+                .Find(
+                    new[] { listing },
+                    new[] { installed },
+                    library,
+                    string.Empty,
+                    new ContentEditorModFilterOptions(),
+                    ContentEditorModSort.Name
+                )
+                .Single();
+
+            Assert.That((entry.Description, entry.IconUrl), Is.EqualTo((description, icon)));
+        }
+
+        [Test]
+        public void Find_InstalledReleaseMissingFromCatalog_UsesReceiptDescription()
+        {
+            var listing = Listing("Remote");
+            var installed = Installation(listing.full_name, false);
+            installed.Version = "0.9.0";
+            installed.Description = "Earlier release";
+
+            var entry = ContentEditorModCatalog
+                .Find(
+                    new[] { listing },
+                    new[] { installed },
+                    true,
+                    string.Empty,
+                    new ContentEditorModFilterOptions(),
+                    ContentEditorModSort.Name
+                )
+                .Single();
+
+            Assert.That(entry.Description, Is.EqualTo(installed.Description));
+        }
+
+        [Test]
+        public void Find_NewerWorkingCopy_PreservesUpdateForInstalledRelease()
+        {
+            var listing = Listing("Remote");
+            listing.versions[0].version_number = "1.1.0";
+            var installed = Installation(listing.full_name, false);
+            var project = Installation("local", true);
+            project.Version = "2.0.0";
+            project.InstalledPackageID = installed.PackageID;
+            project.Content = new[] { new InstalledModContent { ProjectRoot = "example" } };
+
+            var entries = ContentEditorModCatalog.Find(
+                new[] { listing },
+                new[] { project, installed },
+                true,
+                string.Empty,
+                new ContentEditorModFilterOptions(),
+                ContentEditorModSort.Name
+            );
+
+            Assert.That(entries.Single().HasUpdate, Is.True);
+        }
+
         [Test]
         public void Find_PackAcronym_ReturnsTheFullPackageName()
         {

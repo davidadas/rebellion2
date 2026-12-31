@@ -1051,11 +1051,13 @@ namespace Rebellion.Util.Serialization
         /// <param name="type">The type of collection to read.</param>
         /// <param name="reader">The XmlReader to use.</param>
         /// <param name="settings">The serializer settings that control deserialization.</param>
+        /// <param name="singleItem">Whether the current element supplies one collection item.</param>
         /// <returns>The read collection.</returns>
         private static object ReadCollection(
             Type type,
             XmlReader reader,
-            GameSerializerSettings settings
+            GameSerializerSettings settings,
+            bool singleItem = false
         )
         {
             Type elementType = GetCollectionElementType(type);
@@ -1065,7 +1067,7 @@ namespace Rebellion.Util.Serialization
             if (type.IsArray)
             {
                 List<object> tempList = new List<object>();
-                ReadCollectionElements(reader, elementType, tempList, settings);
+                ReadCollectionElements(reader, elementType, tempList, settings, singleItem);
                 Array array = Array.CreateInstance(elementType, tempList.Count);
                 for (int i = 0; i < tempList.Count; i++)
                 {
@@ -1080,7 +1082,7 @@ namespace Rebellion.Util.Serialization
                 // Try IList first (List<T>, ArrayList, etc.)
                 if (instance is IList list)
                 {
-                    ReadCollectionElements(reader, elementType, list, settings);
+                    ReadCollectionElements(reader, elementType, list, settings, singleItem);
                     return list;
                 }
                 // Fall back to ICollection<T> for HashSet, SortedSet, etc.
@@ -1088,7 +1090,7 @@ namespace Rebellion.Util.Serialization
                 {
                     // Use a temporary list, then copy to the collection.
                     List<object> tempList = new List<object>();
-                    ReadCollectionElements(reader, elementType, tempList, settings);
+                    ReadCollectionElements(reader, elementType, tempList, settings, singleItem);
 
                     // Use reflection to call Add method.
                     MethodInfo addMethod = type.GetMethod("Add");
@@ -1134,17 +1136,25 @@ namespace Rebellion.Util.Serialization
         /// <param name="elementType">The type of elements in the collection.</param>
         /// <param name="collection">The collection to add elements to.</param>
         /// <param name="settings">The serializer settings that control deserialization.</param>
+        /// <param name="singleItem">Whether to consume the current element directly as an item.</param>
         private static void ReadCollectionElements(
             XmlReader reader,
             Type elementType,
             IList collection,
-            GameSerializerSettings settings
+            GameSerializerSettings settings,
+            bool singleItem
         )
         {
             // Self-closing element (e.g. <UnrecruitedOfficers />), consume and return empty.
             if (reader.IsEmptyElement)
             {
                 reader.Read();
+                return;
+            }
+
+            if (singleItem)
+            {
+                collection.Add(ReadValue(elementType, reader, settings));
                 return;
             }
 
@@ -1491,14 +1501,18 @@ namespace Rebellion.Util.Serialization
         )
         {
             Type type = ReflectionHelper.GetMemberType(info);
-
-            // Validate scalar types.
-            if (TypeHelper.IsScalar(type) && reader.HasAttributes)
+            bool singleItem =
+                TypeHelper.IsEnumerable(type)
+                && SerializationMetadata.IsSingleItemAlias(info, reader.Name);
+            Type valueType = singleItem ? GetCollectionElementType(type) : type;
+            if (TypeHelper.IsScalar(valueType) && reader.HasAttributes)
             {
                 throw new InvalidOperationException(
-                    $"Element '{reader.Name}' cannot have attributes when deserializing scalar type '{type.Name}'."
+                    $"Element '{reader.Name}' cannot have attributes when deserializing scalar type '{valueType.Name}'."
                 );
             }
+            if (singleItem)
+                return ReadCollection(type, reader, settings, singleItem: true);
 
             // Validate persistable objects.
             if (
