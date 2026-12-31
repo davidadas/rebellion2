@@ -9,28 +9,26 @@ Open **New project** from **Projects** or the **File** menu.
 
 - **Campaign or challenge** gives players a separate campaign with its own starting conditions,
   objectives and rules.
-- **Add-on** lets players enable extra ships, balance changes or artwork in an existing game pack.
-- **Game universe** lets you start from scratch or build on an installed game pack.
+- **Mod** adds ships, balance changes or artwork to an existing game pack.
+- **Game pack** lets you start from scratch or build on an installed game pack.
 
 ## Creating a mod
 
 A Rebellion 2 mod is a folder containing a `pack.xml` manifest and a `Content` folder. It can
 replace art, audio, video, configuration, or game-data files without rebuilding the game.
 
-In the Content Pack Editor, choose **New project > Add-on** and pick the game pack it works
-with. New mods go in `Projects/<mod-id>` beside `Mods`. To play your edits, open the mod in
-**Library** and choose **Use this version**. If you also have the published release, choose
-**Manage**, pick **(Development)** or **(Installed)** in the version list, then select
-**Use this version**. Only one copy is active at a time. For new games, the development
-selection follows the chosen project folder when you change its version. Installed releases
-stay at the version you selected.
+Choose **New project > Mod** and pick a compatible game pack. The default location is
+`Projects/<mod-id>`. You can edit and publish from other locations, but the **Library**
+only finds mods directly inside `Projects` and `Mods`. Choose **Use Projects folder**
+to return to the default location during creation.
 
-A development save requires the matching project version and reads its current files. Use the
-installed release for campaigns you want to keep separate from ongoing edits.
+To test your edits, open the mod in **Library**. If **Copy to use** appears, select your
+project folder. Click **Use project**. To switch back, select the installed release
+and click **Use installed copy**. Only one copy is active at a time.
 
-The Library finds add-ons directly inside `Projects` and `Mods`. Other locations work for
-editing and publishing. Choose **Use Projects folder** during creation to make the add-on
-available in the Library as a development copy.
+New games follow the selected project folder across version changes. Installed copies stay
+at the version you selected. A save made with a project requires the same folder and version
+and reads its current files. Use the installed release to keep a campaign separate from edits.
 
 Use **Export** to share a ZIP. Mods can add units, factions, or scenarios.
 **Open project** supports both mods and game packs.
@@ -239,9 +237,9 @@ in Custom Game when there is more than one available.
 
 ## Creating a game pack
 
-**Game universe** defaults to **None** for the base game pack. This creates an independent
-draft in `Projects/<pack-id>` with empty catalogs, a neutral theme and a scenario to configure.
-The first two factions you add to a new universe join its starting scenario. The first is
+Choose **New project > Game pack** and leave the base game pack set to **None** to start
+an independent draft in `Projects/<pack-id>` with empty catalogs, a neutral theme and a
+scenario to configure. The first two factions you add join its starting scenario. The first is
 the default player. Adding factions to an existing campaign leaves its roster unchanged.
 Add your planets, rules and assets, then validate the pack before playing or publishing.
 

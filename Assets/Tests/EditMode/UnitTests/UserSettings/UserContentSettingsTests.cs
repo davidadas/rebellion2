@@ -25,6 +25,42 @@ namespace Rebellion.Tests.UserSettings
             );
         }
 
+        [Test]
+        public void GetModProjectFolders_IncompleteFolderList_KeepsRecordedProjectWithItsMod()
+        {
+            UserContentSettings settings = new();
+            settings.SetModLoadOrder(
+                "pack",
+                new[] { "a", "b" },
+                packVersion: "1.0.0",
+                modProjectFolders: new[] { "work" }
+            );
+
+            var folders = settings.GetModProjectFolders("pack", "1.0.0", new[] { "b", "a", "c" });
+
+            Assert.That(folders, Is.EqualTo(new[] { "", "work", "" }));
+        }
+
+        [Test]
+        public void GetModProjectFolders_MissingModIDs_DoesNotAssignAnOrphanedFolder()
+        {
+            UserContentSettings settings = new()
+            {
+                ModLoadOrders = new[]
+                {
+                    new ContentModOrderPreference
+                    {
+                        PackID = "pack",
+                        ModProjectFolders = new[] { "work" },
+                    },
+                },
+            };
+
+            var folders = settings.GetModProjectFolders("pack", "1.0.0", new[] { "a" });
+
+            Assert.That(folders, Is.EqualTo(new[] { "" }));
+        }
+
         [TestCase("1.0.7")]
         [TestCase("1.0.8")]
         public void SetActivePack_SwitchAwayAndRoundTrip_RemembersLastSelectedRelease(

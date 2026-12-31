@@ -94,11 +94,12 @@ public sealed class UserContentSettings
             return Array.Empty<string>();
         if (modIDs == null)
             return folders;
+        var savedIDs = order.ModIDs ?? Array.Empty<string>();
         return modIDs
             .Select(id =>
             {
-                int index = Array.IndexOf(order.ModIDs, id);
-                return index < 0 ? string.Empty : folders[index];
+                int index = Array.IndexOf(savedIDs, id);
+                return folders.ElementAtOrDefault(index) ?? string.Empty;
             })
             .ToArray();
     }
