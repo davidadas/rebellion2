@@ -11,6 +11,7 @@ using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.LowLevel;
 using UnityEngine.TestTools;
 using UnityEngine.UI;
+using UnityEngine.Video;
 using InputSystemMouseState = UnityEngine.InputSystem.LowLevel.MouseState;
 using Object = UnityEngine.Object;
 
@@ -563,6 +564,43 @@ namespace Rebellion.Tests.UI.Input
 
             Assert.AreEqual(1, firstClicks);
             Assert.AreEqual(0, secondClicks);
+        }
+
+        [UnityTest]
+        public IEnumerator Process_ClickStartsMovie_DiscardsLaterClicksInSameFrame()
+        {
+            CutsceneManager movies = _root.AddComponent<CutsceneManager>();
+            movies.Initialize(CutscenePlayerFixture.Create(_root.transform));
+            VideoClip clip = AssetDatabase.LoadAssetAtPath<VideoClip>(
+                "Assets/Tests/EditMode/UnitTests/UI/SceneUI/Cutscenes/CutsceneTestClip.webm"
+            );
+            Button credits = CreateButton("Credits", 30);
+            Button settings = CreateButton("Settings", 160);
+            int starts = 0;
+            int changes = 0;
+            credits.onClick.AddListener(() => movies.Play(clip, null));
+            movies.PlaybackStarting += () => starts++;
+            settings.onClick.AddListener(() => changes++);
+            yield return null;
+
+            // A long frame can collect a double click and another menu action before dispatch.
+            QueueMouse(Position(credits), true);
+            QueueMouse(Position(credits), false);
+            QueueMouse(Position(credits), true);
+            QueueMouse(Position(credits), false);
+            QueueMouse(Position(settings), true);
+            QueueMouse(Position(settings), false);
+            ProcessFrame();
+
+            Assert.AreEqual(1, starts);
+            Assert.AreEqual(0, changes);
+            movies.Play((VideoClip)null, null);
+            ProcessFrame();
+            Assert.AreEqual(0, changes);
+            QueueMouse(Position(settings), true);
+            QueueMouse(Position(settings), false);
+            ProcessFrame();
+            Assert.AreEqual(1, changes);
         }
 
         [UnityTest]

@@ -78,15 +78,8 @@ public sealed class QueuedMouseInputModule : StandaloneInputModule
     /// </summary>
     public override void Process()
     {
-        if (!isActiveAndEnabled)
+        if (!isActiveAndEnabled || DiscardMovieInput())
             return;
-        if (CutsceneManager.HasInputFocus)
-        {
-            // Both input paths update the selected control even with navigation disabled.
-            // Discard the movie's pointer transitions so they cannot replay on return.
-            ResetMouse(Mouse.current);
-            return;
-        }
         if (!_usingQueuedMouse)
         {
             _pending.Clear();
@@ -96,7 +89,7 @@ public sealed class QueuedMouseInputModule : StandaloneInputModule
         }
 
         bool used = SendUpdateEventToSelectedObject();
-        if (!isActiveAndEnabled || _resetRequested)
+        if (!isActiveAndEnabled || _resetRequested || DiscardMovieInput())
             return;
         if (input.mousePresent)
         {
@@ -118,7 +111,7 @@ public sealed class QueuedMouseInputModule : StandaloneInputModule
                     )
                         continue;
                     ProcessMouseEvent();
-                    if (!isActiveAndEnabled || _resetRequested)
+                    if (!isActiveAndEnabled || _resetRequested || DiscardMovieInput())
                         return;
                 }
                 _pending.Clear();
@@ -145,6 +138,20 @@ public sealed class QueuedMouseInputModule : StandaloneInputModule
             if (!used)
                 SendSubmitEventToSelectedObject();
         }
+    }
+
+    /// <summary>
+    /// Discards input while a movie owns the screen. A selected control or an earlier
+    /// mouse sample can start a movie in the middle of the same update.
+    /// </summary>
+    /// <returns>True if dispatch should stop for the rest of this frame.</returns>
+    private bool DiscardMovieInput()
+    {
+        if (!CutsceneManager.HasInputFocus)
+            return false;
+
+        ResetMouse(Mouse.current);
+        return true;
     }
 
     /// <summary>
