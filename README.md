@@ -91,7 +91,9 @@ Browse the [community wiki](https://github.com/davidadas/rebellion2/wiki). Sign 
 - **Write C# mods** · [Build a DLL](https://github.com/davidadas/rebellion2/wiki/Building-a-code-mod) · [API](https://github.com/davidadas/rebellion2/wiki/Code-mod-API) · [Examples](https://github.com/davidadas/rebellion2/wiki/Code-mod-examples)
 - **Get help** · [Troubleshooting](https://github.com/davidadas/rebellion2/wiki/Troubleshooting) · [Report a bug](https://github.com/davidadas/rebellion2/wiki/Reporting-a-bug)
 
-[Development setup](Docs/Development.md)
+Game assets and generated UI artifacts live outside this source repository. Development checkouts
+use the separate `rebellion2-media` repository and the ignored asset directories described in the
+[development guide](Docs/Development.md). CI installs its media checkout automatically.
 
 ## Contributing and reporting bugs
 
