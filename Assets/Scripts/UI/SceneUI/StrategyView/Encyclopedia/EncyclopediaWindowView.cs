@@ -134,7 +134,11 @@ public sealed class EncyclopediaWindowView : MonoBehaviour
     /// </summary>
     private void Update()
     {
-        if (lastData?.Frame?.ActiveWindow != true || !lastData.Panel)
+        if (
+            CutsceneManager.HasInputFocus
+            || lastData?.Frame?.ActiveWindow != true
+            || !lastData.Panel
+        )
             return;
 
         Keyboard keyboard = Keyboard.current;

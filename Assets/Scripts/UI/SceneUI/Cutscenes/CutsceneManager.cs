@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.Video;
 
 /// <summary>
@@ -18,11 +19,15 @@ public sealed class CutsceneManager : MonoBehaviour
     private const float _runningTimeScale = 1f;
 
     private static readonly IDisposable _skippedPlayback = new PlaybackOwnership(null, null);
+    private static int _presentationCount;
 
     private bool videosDisabled;
     private GameObject cutscenePrefab;
     private ContentAssets contentAssets;
     private AudioManager audioManager;
+    private InputManager _inputManager;
+    private IDisposable _shortcutSuppression;
+    private EventSystem _suspendedNavigation;
 
     private CutscenePlayer activePlayer;
     private Coroutine pendingCompletion;
@@ -32,6 +37,12 @@ public sealed class CutsceneManager : MonoBehaviour
     private bool ownsTimePause;
     private bool previousAudioPause;
     private float previousTimeScale = _runningTimeScale;
+
+    /// <summary>
+    /// Gets whether a full-screen movie owns input, including the frame when its player exits.
+    /// Direct keyboard polling and selected controls bypass the navigation event switch.
+    /// </summary>
+    internal static bool HasInputFocus => _presentationCount > 0;
 
     /// <summary>
     /// Occurs when full-screen video takes ownership of presentation.
@@ -75,6 +86,15 @@ public sealed class CutsceneManager : MonoBehaviour
     }
 
     /// <summary>
+    /// Binds the shortcut owner so movie controls cannot also operate the underlying screen.
+    /// </summary>
+    /// <param name="manager">The application's input manager.</param>
+    internal void InitializeInput(InputManager manager)
+    {
+        _inputManager = manager ?? throw new ArgumentNullException(nameof(manager));
+    }
+
+    /// <summary>
     /// Cancels active playback and restores application state on destruction.
     /// </summary>
     private void OnDestroy()
@@ -92,7 +112,16 @@ public sealed class CutsceneManager : MonoBehaviour
     /// </summary>
     /// <param name="clipAddress">The video content address.</param>
     /// <param name="onFinished">The callback invoked after playback completes.</param>
-    public void Play(string clipAddress, Action onFinished)
+    public void Play(string clipAddress, Action onFinished) =>
+        Play(clipAddress, onFinished, CutsceneSkipInput.HoldToSkip);
+
+    /// <summary>
+    /// Plays an addressed video with the skip controls selected by the caller.
+    /// </summary>
+    /// <param name="clipAddress">The video content address.</param>
+    /// <param name="onFinished">The callback invoked after playback completes.</param>
+    /// <param name="skipInput">How the player may skip this video.</param>
+    internal void Play(string clipAddress, Action onFinished, CutsceneSkipInput skipInput)
     {
         CancelPlayback();
         if (videosDisabled || string.IsNullOrWhiteSpace(clipAddress))
@@ -106,7 +135,7 @@ public sealed class CutsceneManager : MonoBehaviour
                 "CutsceneManager has not been initialized with a content asset store."
             );
 
-        StartPlayback(contentAssets.GetVideoUrl(clipAddress), onFinished);
+        StartPlayback(contentAssets.GetVideoUrl(clipAddress), onFinished, skipInput);
     }
 
     /// <summary>
@@ -119,7 +148,7 @@ public sealed class CutsceneManager : MonoBehaviour
     public IDisposable PlayOwned(
         string clipAddress,
         Action onFinished,
-        CutsceneSkipInput skipInput = CutsceneSkipInput.AnyInput
+        CutsceneSkipInput skipInput = CutsceneSkipInput.HoldToSkip
     )
     {
         CancelPlayback();
@@ -219,11 +248,7 @@ public sealed class CutsceneManager : MonoBehaviour
     /// <param name="videoUrl">The local video file URL.</param>
     /// <param name="onFinished">The callback invoked after playback completes.</param>
     /// <param name="skipInput">The inputs admitted by the video's skip control.</param>
-    private void StartPlayback(
-        string videoUrl,
-        Action onFinished,
-        CutsceneSkipInput skipInput = CutsceneSkipInput.AnyInput
-    )
+    private void StartPlayback(string videoUrl, Action onFinished, CutsceneSkipInput skipInput)
     {
         if (cutscenePrefab == null)
             throw new InvalidOperationException("CutsceneManager has not been initialized.");
@@ -280,16 +305,14 @@ public sealed class CutsceneManager : MonoBehaviour
         DestroyActivePlayer();
         RestoreApplicationAudio();
         RestoreTimeScale();
-        RestorePresentation();
 
-        if (onFinished != null)
-            pendingCompletion = StartCoroutine(CompleteAfterPlayerRelease(onFinished));
-        else
-            playbackOwner = null;
+        // Keep input captured until the player is gone. Submit can still run later this frame
+        // and restart Credits before its completion callback restores the menu music.
+        pendingCompletion = StartCoroutine(CompleteAfterPlayerRelease(onFinished));
     }
 
     /// <summary>
-    /// Completes playback after Unity has destroyed the stopped video player at the frame boundary.
+    /// Releases menu input and completes playback after Unity has destroyed the stopped player.
     /// </summary>
     /// <param name="onFinished">The callback supplied with the playback request.</param>
     /// <returns>An enumerator that waits for the stopped player to be released.</returns>
@@ -298,7 +321,8 @@ public sealed class CutsceneManager : MonoBehaviour
         yield return null;
         pendingCompletion = null;
         playbackOwner = null;
-        onFinished();
+        RestorePresentation();
+        onFinished?.Invoke();
     }
 
     /// <summary>
@@ -310,6 +334,15 @@ public sealed class CutsceneManager : MonoBehaviour
             return;
 
         _presentationPauseApplied = true;
+        _presentationCount++;
+        _shortcutSuppression = _inputManager?.SuppressApplicationShortcuts();
+        // Space also submits the selected menu button. A pointer blocker cannot consume Submit.
+        EventSystem events = EventSystem.current;
+        if (events && events.sendNavigationEvents)
+        {
+            _suspendedNavigation = events;
+            events.sendNavigationEvents = false;
+        }
         PlaybackStarting?.Invoke();
     }
 
@@ -322,6 +355,12 @@ public sealed class CutsceneManager : MonoBehaviour
             return;
 
         _presentationPauseApplied = false;
+        _presentationCount--;
+        _shortcutSuppression?.Dispose();
+        _shortcutSuppression = null;
+        if (_suspendedNavigation != null)
+            _suspendedNavigation.sendNavigationEvents = true;
+        _suspendedNavigation = null;
         PlaybackFinished?.Invoke();
     }
 
