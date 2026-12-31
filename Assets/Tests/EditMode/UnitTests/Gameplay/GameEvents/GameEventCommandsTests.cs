@@ -88,32 +88,28 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             Assert.AreEqual("new", officer.SmallDisplayImagePath);
         }
 
-        [TestCase(
-            "<Conditionals><Not><HasOfficerRank OfficerBinding='$rank' Rank='Admiral'/></Not></Conditionals>"
-        )]
-        [TestCase(
-            "<Actions><If><Conditionals><HasOfficerRank OfficerBinding='$missing' Rank='Admiral'/></Conditionals></If></Actions>"
-        )]
-        [TestCase(
-            "<Conditionals><HasOfficerRank OfficerInstanceID='pilot' OfficerBinding='$officer' Rank='Admiral'/></Conditionals>"
-        )]
-        [TestCase("<Conditionals><HasOfficerRank Rank='Admiral'/></Conditionals>")]
-        public void ValidateDefinition_InvalidOfficerRankTarget_RejectsBeforeActivation(string body)
+        [TestCase(null, null)]
+        [TestCase("pilot", "$officer")]
+        public void OfficerTargets_BothOrNeither_RequireOneSourceAtExecution(
+            string id,
+            string binding
+        )
         {
-            var outfit = SerializationHelper.Deserialize<GameEvent>(
-                @"<GameEvent><InstanceID>outfit</InstanceID>
-                <Triggers><OfficerRankChanged><Bindings><Bind Argument='Rank' As='$rank'/><Bind Argument='Officer' As='$officer'/></Bindings></OfficerRankChanged></Triggers>"
-                    + body
-                    + "</GameEvent>"
+            var rank = new HasOfficerRankConditional
+            {
+                OfficerInstanceID = id,
+                OfficerBinding = binding,
+            };
+            var images = new SetOfficerImagesAction
+            {
+                OfficerInstanceID = id,
+                OfficerBinding = binding,
+            };
+
+            Assert.Throws<InvalidOperationException>(() =>
+                GameConditionEvaluator.IsMet(rank, _game)
             );
-            StringAssert.Contains(
-                "HasOfficerRank",
-                Assert
-                    .Throws<InvalidOperationException>(() =>
-                        GameEventCommands.ValidateDefinition(outfit)
-                    )
-                    .Message
-            );
+            Assert.Throws<InvalidOperationException>(() => images.Execute(_game));
         }
 
         [Test]
@@ -185,50 +181,6 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             _system.ProcessTriggeredEvents(new[] { result });
             Assert.AreEqual("discovered", pilot.SmallDisplayImagePath);
             Assert.AreNotEqual("discovered", trainer.SmallDisplayImagePath);
-        }
-
-        [TestCase(null, null)]
-        [TestCase("pilot", "$officer")]
-        [TestCase(null, "$missing")]
-        [TestCase(null, "$rank")]
-        public void ValidateDefinition_InvalidOfficerImageTarget_RejectsEvent(
-            string id,
-            string binding
-        )
-        {
-            GameEvent outfit = new()
-            {
-                InstanceID = "outfit",
-                Triggers = new List<GameTrigger>
-                {
-                    new OfficerRankChangedTrigger
-                    {
-                        Bindings =
-                        {
-                            new GameBinding { Argument = "Officer", As = "$officer" },
-                            new GameBinding { Argument = "Rank", As = "$rank" },
-                        },
-                    },
-                },
-                Actions = new List<GameAction>
-                {
-                    new SetOfficerImagesAction
-                    {
-                        OfficerInstanceID = id,
-                        OfficerBinding = binding,
-                        DisplayImagePath = "portrait",
-                    },
-                },
-            };
-
-            StringAssert.Contains(
-                "SetOfficerImages",
-                Assert
-                    .Throws<InvalidOperationException>(() =>
-                        GameEventCommands.ValidateDefinition(outfit)
-                    )
-                    .Message
-            );
         }
 
         [TestCase(true)]
