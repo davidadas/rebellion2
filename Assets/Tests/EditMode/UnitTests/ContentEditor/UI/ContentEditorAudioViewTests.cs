@@ -226,6 +226,46 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(clip.UsesDefault, Is.True);
         }
 
+        [TestCase(1)]
+        [TestCase(2)]
+        public void Render_RemovingADefaultEffect_KeepsItOutOfTheNextFactionOverride(int faction)
+        {
+            OpenGameplayMod();
+            SelectPage(AudioPage("tactical"));
+            ChooseGroup("Small explosion");
+            var row = Rows().Single(item => item.Clip.Index == 1);
+            var expected = row.Clip.Field.Values.Where((_, index) => index != 1).ToArray();
+            row.transform.Find("Remove").GetComponent<Button>().onClick.Invoke();
+
+            Library
+                .GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceScope")
+                .value = faction;
+            var inherited = Rows().First().Clip;
+            string added = Path.Combine(folder, "new-explosion.wav");
+            File.WriteAllText(added, "sample");
+            ContentEditorAudioEdits.Import(project, inherited, added, true);
+            ContentPackEditorStorage.Save(project);
+
+            using var reopened = ContentPackEditorStorage.OpenFolder(
+                TestContent.Pack.ContentRootPath,
+                project.ProjectRootPath
+            );
+            var saved = reopened
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .Single(record => record.Key == inherited.Field.Record.Key)
+                .GetFields()
+                .Single(field =>
+                    field.IsTacticalCue
+                    && ContentEditorAudioFiles.CueName(field.Container) == "SmallExplosion"
+                );
+            CollectionAssert.AreEqual(
+                expected.Select(Path.GetFileName).Append(Path.GetFileName(added)),
+                saved.Values.Select(Path.GetFileName)
+            );
+        }
+
         [Test]
         public void Render_FilteredExplosion_OffersOneAddActionOnTheGroup()
         {

@@ -4332,8 +4332,10 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
             if (!CommitFields())
                 return;
             RequestAudioClipRemoval(clip.Field, clip.Index);
-            RefreshInspector();
-            UpdateResetSectionPresentation();
+            // Audio pages also hold the default variants offered on each unedited faction.
+            RefreshNavigationAfterEdit();
+            RenderFields();
+            RefreshProjectState();
         }
         else
             AudioActionRequested?.Invoke(clip, action);
