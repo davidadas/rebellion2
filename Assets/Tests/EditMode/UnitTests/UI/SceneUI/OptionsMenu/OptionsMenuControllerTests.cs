@@ -1166,6 +1166,52 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
             Assert.IsTrue(_controller.IsOpen);
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        [Timeout(30000)]
+        public async Task HandleApply_CanceledModCheck_AllowsImmediateRetryAsync(bool escape)
+        {
+            OptionsMenuView view = OpenCodeMod(out Button toggle, out var dialog);
+            var accept = GetField<Button>(dialog, "confirmButton");
+            var apply = GetField<Button>(view, "_applyButton");
+            toggle.onClick.Invoke();
+            accept.onClick.Invoke();
+            apply.onClick.Invoke();
+            accept.onClick.Invoke();
+
+            StringAssert.Contains(
+                "Checking mods",
+                dialog.MessageAreaTransform.GetComponent<TMP_Text>().text
+            );
+            if (escape)
+                Assert.IsTrue(_controller.TryCancel());
+            else
+                accept.onClick.Invoke();
+            Assert.IsFalse(dialog.gameObject.activeSelf);
+
+            apply.onClick.Invoke();
+            Assert.IsTrue(dialog.gameObject.activeSelf);
+            File.AppendAllText(
+                Path.Combine(_testModDirectoryPath, "Assemblies", "Mod.dll"),
+                "changed"
+            );
+            accept.onClick.Invoke();
+            while (dialog.gameObject.activeSelf)
+                await Task.Yield();
+
+            _controller.RenderWindows();
+            StringAssert.Contains(
+                "code changed",
+                GetField<TextMeshProUGUI>(view, "_settingsStatusTextField").text
+            );
+            Assert.IsTrue(_controller.IsOpen);
+            Assert.IsEmpty(
+                _bootstrap
+                    .GetUserSettingsManager()
+                    .Settings.Content.GetModLoadOrder(_bootstrap.GetContentPack().Definition.ID)
+            );
+        }
+
         [Test]
         public void HandleModToggle_CompatibleMod_PreservesDisabledModsForOtherPacks()
         {

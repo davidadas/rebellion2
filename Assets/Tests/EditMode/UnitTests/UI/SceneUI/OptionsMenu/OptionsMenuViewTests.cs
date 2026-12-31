@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using NUnit.Framework;
+using Rebellion.Modding;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -1450,8 +1451,9 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
             Assert.AreEqual(classicBaseline, value.textInfo.characterInfo[0].baseLine, 0.001f);
         }
 
-        [Test]
-        public void ShowCodeApproval_LongModName_FitsTheAuthoredDialog()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ShowCodeApproval_LongModName_FitsTheAuthoredDialog(bool duplicate)
         {
             _root.AddComponent<Canvas>();
             _view.InitializeContent(TestContent.Assets);
@@ -1459,8 +1461,22 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
             var dialog = GetField<ConfirmationDialogView>("_confirmDialog");
             var text = dialog.MessageAreaTransform.GetComponent<TextMeshProUGUI>();
             float originalSize = text.fontSize;
+            string name = new string('W', 40);
+            var selection = Enumerable
+                .Range(1, duplicate ? 2 : 1)
+                .Select(index =>
+                    ContentModDefinition.Create(
+                        name + index,
+                        "1.0.0",
+                        name,
+                        TestContent.Pack.Definition
+                    )
+                )
+                .ToArray();
+            var mod = new CodeMod(selection.Last(), typeof(ContentPack).Assembly.Location);
+            var approval = new CodeModApproval(CodeModApprovals.Player, mod, selection);
             _view.ShowCodeApproval(
-                $"\u201c{new string('W', 31)}\u2026\u201d contains executable code.\nDo you want to enable it?",
+                CodeModApprovalPrompt.Format(approval),
                 TestContent.Pack.ContentRootPath
             );
             Canvas.ForceUpdateCanvases();
@@ -1468,6 +1484,8 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
             Assert.Greater(text.textInfo.characterCount, 0);
             Assert.IsFalse(text.isTextOverflowing);
             Assert.IsFalse(text.isTextTruncated);
+            Assert.LessOrEqual(text.textBounds.size.y, text.rectTransform.rect.height);
+            Assert.LessOrEqual(text.textBounds.size.x, text.rectTransform.rect.width);
             Assert.IsFalse(text.richText);
             _view.HideConfirm();
             Assert.AreEqual(originalSize, text.fontSize);

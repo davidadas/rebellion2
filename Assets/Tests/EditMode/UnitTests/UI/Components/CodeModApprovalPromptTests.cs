@@ -7,6 +7,29 @@ namespace Rebellion.Tests.UI.Components
 {
     public sealed class CodeModApprovalPromptTests
     {
+        private string _profile;
+        private CodeModApprovals _approvals;
+
+        /// <summary>
+        /// Isolates each approval sequence from the player's decisions.
+        /// </summary>
+        [SetUp]
+        public void SetUp()
+        {
+            _profile = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(_profile);
+            _approvals = new CodeModApprovals(_profile);
+        }
+
+        /// <summary>
+        /// Removes the test's saved decisions.
+        /// </summary>
+        [TearDown]
+        public void TearDown()
+        {
+            Directory.Delete(_profile, true);
+        }
+
         [Test]
         public void Format_ManifestWithExtraLines_ShowsOnlyTheModNameAndEnableQuestion()
         {
@@ -45,24 +68,65 @@ namespace Rebellion.Tests.UI.Components
             StringAssert.DoesNotContain("\u2028", prompt);
         }
 
+        [TestCase("Patrol", "Patrol")]
+        [TestCase("Patrol\nShips", "Patrol Ships")]
+        [TestCase(
+            "Campaign overhaul expanded test edition - library",
+            "Campaign overhaul expanded test edition - gameplay"
+        )]
+        public void Format_MatchingVisibleNames_IdentifiesEachReleaseAcrossApprovals(
+            string dependency,
+            string parent
+        )
+        {
+            var mods = new[] { Mod("patrol-dependency", dependency), Mod("patrol", parent) };
+            var first = _approvals.Pending(mods);
+            StringAssert.EndsWith(
+                "Enable \u201cpatrol-dependency\u201d?",
+                CodeModApprovalPrompt.Format(first)
+            );
+            first.Approve();
+
+            var next = _approvals.Pending(mods);
+            StringAssert.EndsWith("Enable \u201cpatrol\u201d?", CodeModApprovalPrompt.Format(next));
+        }
+
+        [Test]
+        public void Format_MatchingTruncatedIds_DistinguishesBothChoices()
+        {
+            string prefix = new string('a', 40);
+            var mods = new[] { Mod(prefix + "a", "Patrol"), Mod(prefix + "b", "Patrol") };
+            string first = CodeModApprovalPrompt.Format(_approvals.Pending(mods));
+            _approvals.Remember(mods[0]);
+            string second = CodeModApprovalPrompt.Format(_approvals.Pending(mods));
+            Assert.AreNotEqual(first, second);
+        }
+
         /// <summary>
         /// Creates a pending decision without reading the player's profile.
         /// </summary>
         /// <param name="name">The display name supplied by the mod.</param>
         /// <returns>The unapproved release.</returns>
-        private static CodeModApproval Request(string name)
+        private CodeModApproval Request(string name)
+        {
+            return _approvals.Pending(new[] { Mod("raid", name) });
+        }
+
+        /// <summary>
+        /// Creates an inspected release with a test name and identifier.
+        /// </summary>
+        /// <param name="id">The stable mod ID.</param>
+        /// <param name="name">The display name supplied by the author.</param>
+        /// <returns>A code mod backed by an existing managed assembly.</returns>
+        private static CodeMod Mod(string id, string name)
         {
             var manifest = ContentModDefinition.Create(
-                "raid",
+                id,
                 "1.0.0",
                 name,
                 new ContentPackDefinition { ID = "base", Version = "1.0.0" }
             );
-            var profile = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
-            var approvals = new CodeModApprovals(profile);
-            return approvals.Pending(
-                new[] { new CodeMod(manifest, typeof(CodeMod).Assembly.Location) }
-            );
+            return new CodeMod(manifest, typeof(CodeMod).Assembly.Location);
         }
     }
 }

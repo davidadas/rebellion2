@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Rebellion.Modding;
 
 /// <summary>
@@ -8,16 +9,23 @@ public sealed class CodeModApproval
     private readonly CodeModApprovals _approvals;
 
     internal CodeMod Mod { get; }
+    internal IReadOnlyList<ContentModDefinition> Selection { get; }
 
     /// <summary>
     /// Keeps the approved bytes stable while the player considers the prompt.
     /// </summary>
     /// <param name="approvals">The shared game profile.</param>
     /// <param name="mod">The candidate awaiting approval.</param>
-    internal CodeModApproval(CodeModApprovals approvals, CodeMod mod)
+    /// <param name="selection">All selected code manifests, including already approved releases.</param>
+    internal CodeModApproval(
+        CodeModApprovals approvals,
+        CodeMod mod,
+        IReadOnlyList<ContentModDefinition> selection
+    )
     {
         _approvals = approvals;
         Mod = mod;
+        Selection = selection;
     }
 
     /// <summary>

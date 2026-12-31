@@ -1,4 +1,6 @@
+using System;
 using System.Globalization;
+using System.Linq;
 using System.Text.RegularExpressions;
 
 /// <summary>
@@ -14,10 +16,36 @@ public static class CodeModApprovalPrompt
     public static string Format(CodeModApproval approval)
     {
         var manifest = approval.Mod.Manifest;
+        string name = DisplayName(manifest);
+        string warning = $"\u201c{name}\u201d contains executable code.\n";
+        var matches = approval
+            .Selection.Where(item =>
+                string.Equals(DisplayName(item), name, StringComparison.OrdinalIgnoreCase)
+            )
+            .ToArray();
+        if (matches.Length == 1)
+            return warning + "Do you want to enable it?";
+
+        string id = Label(manifest.ID);
+        if (
+            matches.Any(item =>
+                item != manifest
+                && string.Equals(Label(item.ID), id, StringComparison.OrdinalIgnoreCase)
+            )
+        )
+            id = $"{id} (#{Array.IndexOf(matches, manifest) + 1})";
+        return warning + $"Enable \u201c{id}\u201d?";
+    }
+
+    /// <summary>
+    /// Resolves the visible label before comparing names for ambiguity.
+    /// </summary>
+    /// <param name="manifest">The selected code mod.</param>
+    /// <returns>The displayed name or its identifier when the name is blank.</returns>
+    private static string DisplayName(ContentModDefinition manifest)
+    {
         string name = Label(manifest.DisplayName);
-        if (name.Length == 0)
-            name = Label(manifest.ID);
-        return $"\u201c{name}\u201d contains executable code.\nDo you want to enable it?";
+        return name.Length == 0 ? Label(manifest.ID) : name;
     }
 
     /// <summary>

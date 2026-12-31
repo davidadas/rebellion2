@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Rebellion.Game;
 using Rebellion.Modding;
@@ -41,7 +42,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
     private Action _pendingConfirmAction;
     private Action _pendingDeclineAction;
     private bool _pendingConfirmKeepsVisible;
-    private ContentLoadOperation _pendingRestart;
+    private CancellationTokenSource _pendingRestart;
     private OptionsMenuView _view;
     private UIWindow _window;
     private OptionsMenuTab _activeTab = OptionsMenuTab.Gameplay;
@@ -261,7 +262,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         _pendingConfirmAction = null;
         _pendingDeclineAction = null;
         _pendingConfirmKeepsVisible = false;
-        _pendingRestart = null;
+        CancelPendingRestart();
         _bindingSession.CancelRebind();
         if (_bindingSession.HasPendingConflict)
             _bindingSession.ResolveConflict(false);
@@ -844,7 +845,8 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
     private async void SaveModsAndQuit(InstalledContentPack pack, string codeIdentity)
     {
         ContentLoadOperation operation = _bootstrap.CreateContentLoadOperation();
-        _pendingRestart = operation;
+        using var pending = new CancellationTokenSource();
+        _pendingRestart = pending;
         try
         {
             _view.ShowProgress("Checking mods...");
@@ -853,9 +855,10 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
                 _selectedDisabledModIDs,
                 GetPendingModOrder(pack.ID),
                 pack.Definition?.Version,
-                codeIdentity
+                codeIdentity,
+                pending.Token
             );
-            if (_pendingRestart != operation)
+            if (pending.IsCancellationRequested)
                 return;
             if (!_bootstrap.CanReloadContent)
             {
@@ -867,17 +870,27 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         }
         catch (Exception exception)
         {
-            if (_pendingRestart == operation)
+            if (!pending.IsCancellationRequested)
                 SetStatus(exception.Message, true);
         }
         finally
         {
-            if (_pendingRestart == operation)
+            if (_pendingRestart == pending)
             {
                 _pendingRestart = null;
                 _view.HideConfirm();
             }
         }
+    }
+
+    /// <summary>
+    /// Stops checking a dismissed selection and allows an immediate retry.
+    /// </summary>
+    private void CancelPendingRestart()
+    {
+        CancellationTokenSource pending = _pendingRestart;
+        _pendingRestart = null;
+        pending?.Cancel();
     }
 
     /// <summary>
@@ -1582,7 +1595,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
     /// </summary>
     private void HandleConfirmDeclined()
     {
-        _pendingRestart = null;
+        CancelPendingRestart();
         _view?.HideConfirm();
         if (_bindingSession.HasPendingConflict)
         {

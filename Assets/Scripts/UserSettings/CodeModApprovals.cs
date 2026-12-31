@@ -24,7 +24,9 @@ internal sealed class CodeModApprovals
             return null;
         var isApproved = ReadSnapshot();
         CodeMod mod = mods.FirstOrDefault(item => !isApproved(item));
-        return mod == null ? null : new CodeModApproval(this, mod);
+        return mod == null
+            ? null
+            : new CodeModApproval(this, mod, mods.Select(item => item.Manifest).ToArray());
     }
 
     /// <summary>

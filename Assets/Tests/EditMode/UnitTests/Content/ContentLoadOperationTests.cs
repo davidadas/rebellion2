@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Xml.Linq;
 using NUnit.Framework;
@@ -237,6 +238,87 @@ namespace Rebellion.Tests.Content
             StringAssert.Contains("code changed", error.Message);
             Assert.AreSame(_previous, operation.Pack);
             CollectionAssert.AreEqual(before, File.ReadAllBytes(_settingsPath));
+        }
+
+        [TestCase(true, true)]
+        [TestCase(true, false)]
+        [TestCase(false, true)]
+        public async Task Complete_CodeChangesAfterReview_PreservesPreviousSelectionAsync(
+            bool hadCode,
+            bool hasCode
+        )
+        {
+            CreateMod("patrol");
+            string folder = Path.Combine(_modDirectory, "Assemblies");
+            Directory.CreateDirectory(folder);
+            string file = Path.Combine(folder, "Mod.dll");
+            if (hadCode)
+                TestPackFixture.WriteAssembly(file, "reviewed");
+            string identity = CodeMod.Identity(OpenModSelection().CodeMods);
+            var operation = CreateOperation();
+            byte[] before = File.ReadAllBytes(_settingsPath);
+            await operation.PrepareContentReloadAsync(
+                _fixturePack.Definition.ID,
+                Array.Empty<string>(),
+                restartCodeIdentity: identity
+            );
+
+            if (hasCode)
+                TestPackFixture.WriteAssembly(file, "replacement");
+            else
+                File.Delete(file);
+            var error = Assert.Throws<InvalidOperationException>(() =>
+                operation.Complete(operation.Pack, _settings)
+            );
+
+            StringAssert.Contains("code changed", error.Message);
+            Assert.IsFalse(operation.HasCommittedContent);
+            Assert.AreEqual("previous", _settings.Settings.Content.ActivePackID);
+            CollectionAssert.AreEqual(before, File.ReadAllBytes(_settingsPath));
+        }
+
+        [Test]
+        public async Task Complete_ReviewedReleaseRemoved_RejectsReplacementVersionAsync()
+        {
+            CreateMod("patrol");
+            string folder = Path.Combine(_modDirectory, "Assemblies");
+            Directory.CreateDirectory(folder);
+            TestPackFixture.WriteAssembly(Path.Combine(folder, "Mod.dll"), "reviewed");
+            var operation = CreateOperation();
+            await operation.PrepareContentReloadAsync(
+                _fixturePack.Definition.ID,
+                Array.Empty<string>(),
+                restartCodeIdentity: CodeMod.Identity(OpenModSelection().CodeMods)
+            );
+
+            string path = ContentPackageManifest.Find(_modDirectory);
+            var manifest = XDocument.Load(path);
+            manifest.Root.Element("Version").Value = "2.0.0";
+            manifest.Save(path);
+
+            Assert.Throws<ContentModNotFoundException>(() =>
+                operation.Complete(operation.Pack, _settings)
+            );
+            Assert.AreEqual("previous", _settings.Settings.Content.ActivePackID);
+        }
+
+        [Test]
+        public void PrepareContentReloadAsync_CanceledCheck_DoesNotStageContent()
+        {
+            var operation = CreateOperation();
+            Assert.CatchAsync<OperationCanceledException>(() =>
+                operation.PrepareContentReloadAsync(
+                    _fixturePack.Definition.ID,
+                    Array.Empty<string>(),
+                    restartCodeIdentity: string.Empty,
+                    cancellationToken: new CancellationToken(canceled: true)
+                )
+            );
+
+            Assert.AreSame(_previous, operation.Pack);
+            Assert.Throws<InvalidOperationException>(() =>
+                operation.Complete(operation.Pack, _settings)
+            );
         }
 
         [Test]
