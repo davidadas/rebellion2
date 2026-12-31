@@ -335,7 +335,7 @@ internal sealed class ContentLoadOperation
                     );
                 try
                 {
-                    settings.Save();
+                    settings.Save(_isContentReload ? _previousSettings : null);
                 }
                 catch
                 {
@@ -417,7 +417,8 @@ internal sealed class ContentLoadOperation
             _disabledModIDs,
             appliedModIDs: mods.Select(mod => mod.ID).ToArray(),
             appliedModVersions: mods.Select(mod => mod.Version).ToArray(),
-            packVersion: _candidate.Definition.Version
+            packVersion: _candidate.Definition.Version,
+            modProjectFolders: ContentModDefinition.GetProjectFolders(mods)
         );
         if (CodeMod.Identity(CodeMod.Read(current)) != _restartCodeIdentity)
             throw new InvalidOperationException(_codeChangedMessage);

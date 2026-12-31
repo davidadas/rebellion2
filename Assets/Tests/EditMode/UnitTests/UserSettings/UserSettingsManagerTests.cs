@@ -1846,6 +1846,77 @@ namespace Rebellion.Tests.Managers
         }
 
         [Test]
+        public void Save_OnlyDisabledModMoves_PersistsItsNewPosition()
+        {
+            WithSettingsFile(path =>
+            {
+                var settings = new UserSettingsManager(null, CreateDisplayManager(), null, path);
+                var content = settings.Load().Content;
+                string[] enabled = { "first", "second" };
+                string[] versions = { "1.0.0", "2.0.0" };
+                content.SetModLoadOrder(
+                    "pack",
+                    enabled,
+                    versions,
+                    "1.0.0",
+                    new[] { "first", "disabled", "second" }
+                );
+                settings.Save();
+
+                string[] moved = { "disabled", "first", "second" };
+                settings.Settings.Content.SetModLoadOrder(
+                    "pack",
+                    enabled,
+                    versions,
+                    "1.0.0",
+                    moved
+                );
+                settings.Save();
+
+                var reopened = settings.Load().Content;
+                Assert.That(reopened.GetPreferredModOrder("pack", "1.0.0"), Is.EqualTo(moved));
+                Assert.That(reopened.GetModLoadOrder("pack", "1.0.0"), Is.EqualTo(enabled));
+            });
+        }
+
+        [Test]
+        public void Save_OnlyPriorityChanges_PreservesConcurrentModSelection()
+        {
+            WithSettingsFile(path =>
+            {
+                var game = new UserSettingsManager(null, CreateDisplayManager(), null, path);
+                var editor = new UserSettingsManager(null, CreateDisplayManager(), null, path);
+                string[] enabled = { "first", "second" };
+                game.Load()
+                    .Content.SetModLoadOrder(
+                        "pack",
+                        enabled,
+                        preferredModIDs: new[] { "first", "disabled", "second" }
+                    );
+                game.Save();
+                editor
+                    .Load()
+                    .Content.SetModLoadOrder(
+                        "pack",
+                        new[] { "first" },
+                        new[] { "2.0.0" },
+                        modProjectFolders: new[] { "draft" }
+                    );
+                editor.Save();
+
+                string[] moved = { "disabled", "first", "second" };
+                game.Settings.Content.SetModLoadOrder("pack", enabled, preferredModIDs: moved);
+                game.Save();
+
+                var saved = game.Load().Content;
+                Assert.That(saved.GetModLoadOrder("pack"), Is.EqualTo(new[] { "first" }));
+                Assert.That(saved.GetModVersions("pack"), Is.EqualTo(new[] { "2.0.0" }));
+                Assert.That(saved.GetModProjectFolders("pack"), Is.EqualTo(new[] { "draft" }));
+                Assert.That(saved.GetPreferredModOrder("pack", ""), Is.EqualTo(moved));
+            });
+        }
+
+        [Test]
         public void Save_ConcurrentPackReleaseSelections_PreservesBothOrders()
         {
             WithSettingsFile(path =>

@@ -216,6 +216,49 @@ namespace Rebellion.Tests.Content
             );
         }
 
+        [Test]
+        public async Task Complete_ReviewedProjectWithInstalledCopy_RechecksTheProjectAsync()
+        {
+            string id = CreateMod("patrol");
+            var pack = _fixturePack.Definition;
+            string root = _fixturePack.ContentRootPath;
+            string project = Path.Combine(
+                ContentFileResolver.ResolveProjectsRootPath(root),
+                "draft"
+            );
+            Directory.CreateDirectory(Path.Combine(project, "Assemblies"));
+            File.Copy(Path.Combine(_modDirectory, "mod.xml"), Path.Combine(project, "mod.xml"));
+            TestPackFixture.WriteAssembly(Path.Combine(project, "Assemblies", "Mod.dll"), "draft");
+            string[] ids = { id };
+            string[] folders = { "draft" };
+            _settings.Settings.Content.SetModLoadOrder(
+                pack.ID,
+                ids,
+                new[] { "1.0.0" },
+                pack.Version,
+                modProjectFolders: folders
+            );
+            var reviewed = ContentPackLoader.DiscoverModResolver(
+                root,
+                pack.ID,
+                Array.Empty<string>(),
+                ids,
+                packVersion: pack.Version,
+                modProjectFolders: folders
+            );
+            var operation = CreateOperation();
+            await operation.PrepareContentReloadAsync(
+                pack.ID,
+                Array.Empty<string>(),
+                restartCodeIdentity: CodeMod.Identity(CodeMod.Read(reviewed))
+            );
+
+            operation.Complete(operation.Pack, _settings);
+
+            var saved = CreateSettings(_settingsPath).Settings.Content;
+            Assert.That(saved.GetModProjectFolders(pack.ID, pack.Version), Is.EqualTo(folders));
+        }
+
         [TestCase(null)]
         [TestCase("")]
         public void PrepareContentReloadAsync_UnexpectedCode_RejectsTheSelection(string expected)
@@ -442,6 +485,43 @@ namespace Rebellion.Tests.Content
                 reloaded.Settings.Content.GetModVersions(_fixturePack.Definition.ID),
                 Is.EqualTo(operation.Pack.FileResolver.Mods.Select(mod => mod.Version))
             );
+        }
+
+        [Test]
+        public async Task Complete_EditorDisablesModDuringReorder_KeepsItDisabledAfterReloadAsync()
+        {
+            string enabled = CreateMod("enabled");
+            string disabled = CreateMod("disabled");
+            var pack = _fixturePack.Definition;
+            var content = _settings.Settings.Content;
+            content.SetActivePack(pack.ID, pack.Version, _fixturePack.Scenario.ID);
+            content.DisabledModIDs = new[] { disabled };
+            content.SetModLoadOrder(
+                pack.ID,
+                new[] { enabled },
+                new[] { "1.0.0" },
+                pack.Version,
+                new[] { enabled, disabled }
+            );
+            _settings.Save();
+            string[] moved = { disabled, enabled };
+            var operation = CreateOperation();
+            await operation.PrepareContentReloadAsync(pack.ID, new[] { disabled }, moved);
+
+            var editor = CreateSettings(_settingsPath);
+            editor.Settings.Content.DisabledModIDs = moved;
+            editor.Settings.Content.SetModLoadOrder(
+                pack.ID,
+                Array.Empty<string>(),
+                packVersion: pack.Version
+            );
+            editor.Save();
+            operation.Complete(operation.Pack, CreateSettings(_settingsPath));
+
+            var saved = CreateSettings(_settingsPath).Settings.Content;
+            Assert.That(saved.GetModLoadOrder(pack.ID, pack.Version), Is.Empty);
+            Assert.That(saved.DisabledModIDs, Is.EquivalentTo(moved));
+            Assert.That(saved.GetPreferredModOrder(pack.ID, pack.Version), Is.EqualTo(moved));
         }
 
         [Test]

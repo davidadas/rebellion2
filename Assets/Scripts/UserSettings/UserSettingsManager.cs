@@ -1179,11 +1179,18 @@ public sealed class UserSettingsManager
     /// <summary>
     /// Captures current runtime settings and writes them to disk.
     /// </summary>
-    public void Save()
+    public void Save() => Save(null);
+
+    /// <summary>
+    /// Saves changes relative to the mod selection the player edited, even if the
+    /// settings manager was rebuilt during a content reload.
+    /// </summary>
+    /// <param name="previousMods">The selection before the reload, or null for a regular save.</param>
+    internal void Save(UserContentSettings previousMods)
     {
         Settings ??= CreateDefaults();
         CaptureRuntimeSettings(Settings);
-        SaveToDisk(Settings);
+        SaveToDisk(Settings, previousMods: previousMods);
     }
 
     /// <summary>
@@ -1299,7 +1306,12 @@ public sealed class UserSettingsManager
     /// </summary>
     /// <param name="settings">The runtime settings.</param>
     /// <param name="acceptedAgreementVersion">An explicitly accepted agreement, if any.</param>
-    private void SaveToDisk(UserSettings settings, string acceptedAgreementVersion = null)
+    /// <param name="previousMods">The mod selection when the player started editing.</param>
+    private void SaveToDisk(
+        UserSettings settings,
+        string acceptedAgreementVersion = null,
+        UserContentSettings previousMods = null
+    )
     {
         settings ??= CreateDefaults();
         settings.Normalize();
@@ -1313,7 +1325,11 @@ public sealed class UserSettingsManager
                 persisted = JsonUtility.FromJson<UserSettings>(JsonUtility.ToJson(settings));
                 persisted.AcceptedAgreementVersion =
                     acceptedAgreementVersion ?? latest.AcceptedAgreementVersion;
-                persisted.Content = MergeContentSelection(settings.Content, latest.Content);
+                persisted.Content = MergeContentSelection(
+                    settings.Content,
+                    latest.Content,
+                    previousMods ?? _savedContent
+                );
                 return JsonUtility.ToJson(persisted, true);
             }
         );
@@ -1356,10 +1372,12 @@ public sealed class UserSettingsManager
     /// </summary>
     /// <param name="current">This instance's pending selection.</param>
     /// <param name="latest">The selection currently on disk.</param>
+    /// <param name="previousMods">The mod selection before the pending changes.</param>
     /// <returns>The merged next-startup selection.</returns>
     private UserContentSettings MergeContentSelection(
         UserContentSettings current,
-        UserContentSettings latest
+        UserContentSettings latest,
+        UserContentSettings previousMods
     )
     {
         bool changedPack =
@@ -1368,23 +1386,40 @@ public sealed class UserSettingsManager
             || current.ActiveScenarioID != _savedContent.ActiveScenarioID;
         HashSet<string> disabled = new(latest.DisabledModIDs, StringComparer.Ordinal);
         disabled.ExceptWith(
-            _savedContent.DisabledModIDs.Except(current.DisabledModIDs, StringComparer.Ordinal)
+            previousMods.DisabledModIDs.Except(current.DisabledModIDs, StringComparer.Ordinal)
         );
         disabled.UnionWith(
-            current.DisabledModIDs.Except(_savedContent.DisabledModIDs, StringComparer.Ordinal)
+            current.DisabledModIDs.Except(previousMods.DisabledModIDs, StringComparer.Ordinal)
         );
         var currentOrders = current
             .ModLoadOrders.Where(order => order != null)
             .ToLookup(order => (order.PackID, Version: order.PackVersion ?? string.Empty));
+        // Only the selected release was edited before the reload. Keep the saved
+        // baseline for other releases and treat an unsaved first order as new.
+        var original = previousMods.ModLoadOrders.FirstOrDefault(order =>
+            order != null
+            && order.PackID == current.ActivePackID
+            && order.PackVersion == current.ActivePackVersion
+        );
         var savedOrders = _savedContent
             .ModLoadOrders.Where(order => order != null)
+            .Select(order =>
+                original != null
+                && order.PackID == original.PackID
+                && order.PackVersion == original.PackVersion
+                    ? original
+                    : order
+            )
             .ToLookup(order => (order.PackID, Version: order.PackVersion ?? string.Empty));
         var changedOrderIDs = currentOrders
             .Select(order => order.Key)
             .Union(savedOrders.Select(order => order.Key))
             .Where(id => !string.IsNullOrEmpty(id.PackID))
             .Where(id =>
-                !SameModOrder(currentOrders[id].FirstOrDefault(), savedOrders[id].FirstOrDefault())
+                !SameEnabledMods(
+                    currentOrders[id].FirstOrDefault(),
+                    savedOrders[id].FirstOrDefault()
+                )
             )
             .ToHashSet();
         var currentVersions = current.PackVersions.ToDictionary(
@@ -1435,6 +1470,28 @@ public sealed class UserSettingsManager
                 )
                 .ToArray(),
         };
+        // Moving a disabled mod changes priority without changing the enabled releases.
+        // Preserve any selection the editor saved while Options was open.
+        foreach (var order in merged.ModLoadOrders)
+        {
+            var key = (order.PackID, order.PackVersion ?? string.Empty);
+            if (
+                changedOrderIDs.Contains(key)
+                || currentOrders[key].FirstOrDefault()?.PreferredModIDs is not { } priority
+            )
+                continue;
+
+            var previous = savedOrders[key].FirstOrDefault();
+            if (priority.SequenceEqual(previous?.PreferredModIDs ?? Array.Empty<string>()))
+                continue;
+
+            order.PreferredModIDs = SameEnabledMods(order, previous)
+                ? priority
+                : ContentModLoadOrder.MergePriority(
+                    order.ModIDs ?? Array.Empty<string>(),
+                    priority
+                );
+        }
         merged.Normalize();
         return merged;
     }
@@ -1455,12 +1512,12 @@ public sealed class UserSettingsManager
         JsonUtility.FromJson<UserContentSettings>(JsonUtility.ToJson(content));
 
     /// <summary>
-    /// Compares nullable per-pack preferences by their recorded IDs and versions.
+    /// Compares the ordered IDs, versions and project folders of enabled mods.
     /// </summary>
     /// <param name="left">The order to compare.</param>
     /// <param name="right">The prior order.</param>
-    /// <returns>Whether both describe the same persisted selection.</returns>
-    private static bool SameModOrder(
+    /// <returns>Whether both describe the same enabled releases.</returns>
+    private static bool SameEnabledMods(
         ContentModOrderPreference left,
         ContentModOrderPreference right
     ) =>
