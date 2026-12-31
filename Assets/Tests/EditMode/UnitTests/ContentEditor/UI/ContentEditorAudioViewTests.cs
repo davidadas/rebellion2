@@ -226,6 +226,35 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(clip.UsesDefault, Is.True);
         }
 
+        [Test]
+        public void Render_RemovingAnInlineWeaponSound_KeepsTheInspectorPosition()
+        {
+            OpenGameplayMod();
+            var ship = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .First(record => record.Kind == "CapitalShip" && record.GetShipHardpoints().Any());
+            SelectRecord(ship);
+            ShowTab(ContentEditorContentSections.ComponentsSection);
+            string path = Path.Combine(folder, "test.wav");
+            File.WriteAllText(path, "sample");
+            ContentEditorAudioEdits.Import(project, Rows().First().Clip, path, true);
+            view.RefreshInspector();
+            var row = Rows().First(item => item.Clip.CanRemove);
+            var field = row.Clip.Field;
+            int count = field.Values.Count;
+            var area = row.GetComponentInParent<ScrollAreaView>();
+            float top = -((RectTransform)row.transform).anchoredPosition.y;
+            area.AlignContentTop(top - 24);
+            float before = area.ContentRoot.anchoredPosition.y;
+            Assert.That(before, Is.GreaterThan(0));
+
+            row.transform.Find("Remove").GetComponent<Button>().onClick.Invoke();
+
+            Assert.That(field.Values.Count, Is.EqualTo(count - 1));
+            Assert.That(area.ContentRoot.anchoredPosition.y, Is.EqualTo(before).Within(1));
+        }
+
         [TestCase(1)]
         [TestCase(2)]
         public void Render_RemovingADefaultEffect_KeepsItOutOfTheNextFactionOverride(int faction)

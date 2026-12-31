@@ -4331,10 +4331,12 @@ public sealed class ContentPackEditorView : MonoBehaviour, ICancelable
         {
             if (!CommitFields())
                 return;
+            ContentEditorFormView.ScrollPosition scrollPosition = new(form);
             RequestAudioClipRemoval(clip.Field, clip.Index);
             // Audio pages also hold the default variants offered on each unedited faction.
             RefreshNavigationAfterEdit();
             RenderFields();
+            scrollPosition.Restore(form);
             RefreshProjectState();
         }
         else
