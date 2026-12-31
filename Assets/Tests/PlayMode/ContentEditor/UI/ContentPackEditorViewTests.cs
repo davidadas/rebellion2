@@ -394,6 +394,62 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [UnityTest]
+        public IEnumerator HandleKeyboardShortcut_DraggedFinderCommand_AcceptsRepeatedNudges()
+        {
+            OpenFinder("fleets");
+            yield return null;
+            GameObject testEvents =
+                EventSystem.current == null
+                    ? new GameObject("Finder events", typeof(EventSystem))
+                    : null;
+            EventSystem events = EventSystem.current;
+            GameObject previousSelection = events.currentSelectedGameObject;
+            try
+            {
+                var preview = view.GetComponentInChildren<ContentEditorArtworkWindowPreview>();
+                RectTransform ship = preview
+                    .GetComponentsInChildren<RawImage>()
+                    .Single(image => image.name == "FourButtonLayoutShipButtonImage")
+                    .rectTransform;
+                int original = UILayout.GetSourceRect(ship).x;
+                Vector2 start = RectTransformUtility.WorldToScreenPoint(
+                    null,
+                    ship.TransformPoint(ship.rect.center)
+                );
+                PointerEventData drag = new(events) { pressPosition = start, position = start };
+                preview.OnBeginDrag(drag);
+                drag.position += Vector2.left * 12;
+                preview.OnDrag(drag);
+                preview.OnEndDrag(drag);
+                yield return null;
+                int moved = UILayout.GetSourceRect(ship).x;
+                Assert.That(moved, Is.LessThan(original));
+                for (int step = 1; step <= 2; step++)
+                {
+                    Assert.That(events.currentSelectedGameObject, Is.SameAs(ship.gameObject));
+                    Assert.That(
+                        view.HandleKeyboardShortcut(
+                            new Event { type = EventType.KeyDown, keyCode = KeyCode.LeftArrow }
+                        ),
+                        Is.True
+                    );
+                    yield return null;
+                    Assert.That(UILayout.GetSourceRect(ship).x, Is.EqualTo(moved - step));
+                    Assert.That(
+                        FinderRow(nameof(SourceRectLayout.X)).Field.Value,
+                        Is.EqualTo((moved - step).ToString())
+                    );
+                }
+            }
+            finally
+            {
+                events.SetSelectedGameObject(previousSelection);
+                if (testEvents != null)
+                    Object.Destroy(testEvents);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator HandleKeyboardShortcut_ZoomWhileEditingFinder_KeepsCoordinateAndFocus()
         {
             OpenFinder();
@@ -672,6 +728,11 @@ namespace Rebellion.Tests.ContentEditor.UI
         [UnityTest]
         public IEnumerator RenderProject_FinderCommandsAfterReload_UsesThePrefabForMissingArtwork()
         {
+            var preview = view.GetComponentsInChildren<ContentEditorArtworkWindowPreview>(true)
+                .Single(surface => surface.name == "ArtworkWindowPreview");
+            foreach (var slot in preview.GetComponentsInChildren<RawImagePressVisual>(true))
+                if (slot.name is "FourButtonLayoutShipButtonImage" or "LowerLayoutTopicButtonImage")
+                    slot.SetTextures(Texture2D.whiteTexture, null);
             using (var previous = new ContentAssets(TestContent.Pack.FileResolver))
             {
                 OpenFinder("fleets", previous);
@@ -697,7 +758,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 RawImage image = view.GetComponentInChildren<ContentEditorArtworkWindowPreview>()
                     .GetComponentsInChildren<RawImage>()
                     .Single(item => item.name.EndsWith(button, System.StringComparison.Ordinal));
-                Assert.That(image.texture != null, Is.True, page);
+                Assert.That(image.texture, Is.SameAs(Texture2D.whiteTexture), page);
             }
         }
 

@@ -4,6 +4,7 @@ using System.Linq;
 using System.Xml.Linq;
 using Rebellion.Game.Messages;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 /// <summary>
@@ -770,7 +771,19 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
 
         if (window.TryGetComponent(out FinderWindowView finder))
         {
+            // Finder briefly disables its buttons, clearing the editor's keyboard selection.
+            // Check the slot itself because the parent is hidden during layout measurement.
+            GameObject focused = EventSystem.current?.currentSelectedGameObject;
             RenderFinder(finder, content, theme, assets, previewPanel);
+            if (
+                focused
+                && EventSystem.current?.currentSelectedGameObject == null
+                && focused.activeSelf
+                && focused.transform.IsChildOf(window)
+                && focused.TryGetComponent(out ContentEditorArtworkEditTarget target)
+                && target.enabled
+            )
+                ContentEditorArtworkEditTarget.Select(target);
             return;
         }
 
@@ -788,6 +801,20 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
             EncyclopediaWindowTab activeTab = _encyclopediaTabs
                 .FirstOrDefault(item => item.Button == selectedField?.Container?.Name.LocalName)
                 .Tab;
+            EncyclopediaTabRenderData PreviewTab(EncyclopediaWindowTab tab)
+            {
+                EncyclopediaTabRenderData State(bool pressed) =>
+                    EncyclopediaTabRenderData.FromTheme(
+                        windowTheme,
+                        tab,
+                        pressed,
+                        path => GetTexture(assets, path)
+                    );
+
+                var displayed = State(tab == activeTab);
+                return displayed.Texture != null ? displayed : State(tab != activeTab);
+            }
+
             encyclopedia.Render(
                 new EncyclopediaWindowRenderData(
                     showTopic,
@@ -829,14 +856,7 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
                         Enumerable
                             .Range(0, EncyclopediaWindowTabCatalog.Count)
                             .Select(index => EncyclopediaWindowTabCatalog.GetTab(index))
-                            .Select(tab =>
-                                EncyclopediaTabRenderData.FromTheme(
-                                    windowTheme,
-                                    tab,
-                                    tab == activeTab,
-                                    path => GetTexture(assets, path)
-                                )
-                            )
+                            .Select(PreviewTab)
                             .ToArray(),
                         new[]
                         {
@@ -1800,13 +1820,49 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
             );
         FinderWindowTheme finderTheme = theme.StrategyWindows?.Finder;
         IReadOnlyList<FinderWindowTab> tabs = content.GetFinderTabs(mode);
-        IReadOnlyList<FinderWindowDialogButtonRenderData> commands =
+        FinderWindowTabRenderData PreviewTab(FinderWindowTab tab, int index)
+        {
+            FinderWindowTabRenderData State(bool pressed) =>
+                FinderWindowProjector.CreateTab(
+                    finderTheme,
+                    tab,
+                    pressed,
+                    id => content.GetFactionTheme(id)?.StrategyWindows?.Finder,
+                    path => GetTexture(assets, path)
+                );
+
+            var displayed = State(index == 0);
+            return displayed.Texture != null ? displayed : State(index != 0);
+        }
+
+        IReadOnlyList<FinderWindowDialogButtonRenderData> Buttons(bool panel) =>
             FinderWindowProjector.CreateDialogButtons(
                 path => GetTexture(assets, path),
                 finderTheme,
                 mode,
-                alternate
+                panel
             );
+
+        // A mod can supply just one state. Keep that image editable even in the standalone
+        // editor, where the prefab has no development textures to fill in missing states.
+        var commands = Buttons(alternate);
+        if (commands.Any(button => button.Texture == null))
+        {
+            var other = Buttons(!alternate);
+            commands = commands
+                .Select(
+                    (button, index) =>
+                        button.Texture != null
+                            ? button
+                            : new FinderWindowDialogButtonRenderData(
+                                button.Command,
+                                button.PressedTexture ?? other[index].Texture,
+                                button.PressedTexture,
+                                button.SourceRect
+                            )
+                )
+                .ToArray();
+        }
         string strip =
             theme.UseUpperButtonLayout ? null
             : commands.Count == 4 ? finderTheme?.FourButtonStripImagePath
@@ -1856,17 +1912,7 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
                     GetTexture(assets, strip),
                     commands
                 ),
-                tabs.Select(
-                        (tab, index) =>
-                            FinderWindowProjector.CreateTab(
-                                finderTheme,
-                                tab,
-                                index == 0,
-                                id => content.GetFactionTheme(id)?.StrategyWindows?.Finder,
-                                path => GetTexture(assets, path)
-                            )
-                    )
-                    .ToArray(),
+                tabs.Select(PreviewTab).ToArray(),
                 new[]
                 {
                     new FinderWindowRowRenderData(
@@ -1931,7 +1977,9 @@ internal static class ContentEditorArtworkWindowPreviewRenderer
         bool active = false
     )
     {
-        Texture texture = GetTexture(assets, theme?.GetImagePath(active));
+        Texture texture =
+            GetTexture(assets, theme?.GetImagePath(active))
+            ?? GetTexture(assets, theme?.GetImagePath(!active));
         return new EncyclopediaDialogButtonRenderData(
             command,
             texture,

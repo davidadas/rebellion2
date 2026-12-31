@@ -165,6 +165,12 @@ public sealed class ContentEditorArtworkWindowPreview
     [SerializeField]
     private TMP_Text zoomLabel;
 
+    [SerializeField]
+    private RectTransform finderThumbnailPrefab;
+
+    [SerializeField]
+    private RectTransform encyclopediaThumbnailPrefab;
+
     private Texture2D grabCursor;
     private Texture2D grabbingCursor;
     private Texture2D appliedCursor;
@@ -643,7 +649,15 @@ public sealed class ContentEditorArtworkWindowPreview
             return null;
         string previewPanel = panel ?? names[0];
         string name = GetPreviewWindowName(previewPanel);
-        if (transform.Find(name) is not RectTransform template)
+        // These windows reuse button slots. Cloning the live preview would make the last
+        // panel's textures and positions the defaults for a different page or project.
+        RectTransform template = category switch
+        {
+            ContentEditorContentSections.FinderCategory => finderThumbnailPrefab,
+            "Encyclopedia" => encyclopediaThumbnailPrefab,
+            _ => transform.Find(name) as RectTransform,
+        };
+        if (template == null)
             return null;
 
         RectTransform window = Instantiate(template, parent, false);

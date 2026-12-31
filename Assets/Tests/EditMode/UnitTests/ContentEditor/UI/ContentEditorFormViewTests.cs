@@ -7763,13 +7763,39 @@ namespace Rebellion.Tests.ContentEditor.UI
         [TestCase("encyclopedia", "TopicButton", "LayoutTopicButtonImage", "UpImagePath")]
         [TestCase("encyclopedia", "PersonnelButton", "PersonnelTabButtonImage", "UpImagePath")]
         [TestCase("ships", "ShipButton", "LayoutShipButtonImage", "UpImagePath", true)]
+        [TestCase("fleets", "ShipButton", "LayoutShipButtonImage", "DownImagePath", true)]
+        [TestCase(
+            "officers",
+            "PersonnelButton",
+            "LayoutShipButtonImage",
+            "UpImagePath",
+            true,
+            true
+        )]
+        [TestCase(
+            "systems",
+            "TargetButton",
+            "LayoutTargetButtonImage",
+            "DownImagePath",
+            true,
+            true
+        )]
+        [TestCase("systems", "AllSystemsButton", "TabSlot0ButtonImage", "UpImagePath", true)]
         [TestCase("encyclopedia", "TopicButton", "LayoutTopicButtonImage", "DownImagePath", true)]
+        [TestCase(
+            "encyclopedia",
+            "PersonnelButton",
+            "PersonnelTabButtonImage",
+            "DownImagePath",
+            true
+        )]
         public void Render_FinderButtonsSharingArtwork_BindsTheDisplayedCommandAndState(
             string page,
             string member,
             string imageName,
             string state,
-            bool singleState = false
+            bool singleState = false,
+            bool emptyPath = false
         )
         {
             const string picture = "Pack/Factions/Alliance/Strategy/Messages/Images/advice";
@@ -7782,7 +7808,13 @@ namespace Rebellion.Tests.ContentEditor.UI
             bool encyclopedia = page == "encyclopedia";
             XElement button = ButtonImages(member);
             if (singleState)
-                button.Elements().Where(image => image.Name != state).Remove();
+            {
+                XElement unused = button.Elements().Single(image => image.Name != state);
+                if (emptyPath)
+                    unused.Value = string.Empty;
+                else
+                    unused.Remove();
+            }
             ConfigureInterfaceWindow(
                 encyclopedia ? "Encyclopedia" : ContentEditorContentSections.FinderCategory,
                 new XElement(
@@ -7804,6 +7836,10 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .Single(control => control.name.EndsWith(imageName, StringComparison.Ordinal));
             Assert.That(target.Field.Container.Name.LocalName, Is.EqualTo(member));
             Assert.That(target.Field.MemberName, Is.EqualTo(state));
+            Assert.That(
+                target.GetComponent<RawImage>().texture,
+                Is.SameAs(assets.GetTexture(picture))
+            );
             Assert.That(target.CanMove && target.CanResize, Is.True);
         }
 
@@ -7834,7 +7870,7 @@ namespace Rebellion.Tests.ContentEditor.UI
             Assert.That(target.CanMove && target.CanResize, Is.True);
         }
 
-        [TestCase("LayoutShipButtonImage", "ShipButton")]
+        [TestCase("FourButtonLayoutShipButtonImage", "ShipButton")]
         [TestCase("TabSlot0ButtonImage", "AllSystemsButton")]
         public void Render_FinderWithoutButtonArtwork_MovingTheButtonOnlyWritesItsLayout(
             string imageName,
@@ -7845,12 +7881,19 @@ namespace Rebellion.Tests.ContentEditor.UI
                 ContentEditorContentSections.FinderCategory,
                 new XElement("Finder")
             );
+            // A runtime build strips the development textures. Supply a known prefab default.
+            var image = view.GetComponentsInChildren<ContentEditorArtworkWindowPreview>(true)
+                .Single(surface => surface.name == "ArtworkWindowPreview")
+                .GetComponentInChildren<FinderWindowView>(true)
+                .GetComponentsInChildren<RawImage>(true)
+                .Single(item => item.name == imageName);
+            image.GetComponent<RawImagePressVisual>().SetTextures(Texture2D.whiteTexture, null);
             ContentEditorNavigation navigation = new();
             navigation.Render(project.GetCatalogs());
             SelectPage(navigation.Find("interfaces/surfaces/finder/fleet-finder"));
-            var button = view.GetComponentInChildren<FinderWindowView>()
-                .GetComponentsInChildren<ContentEditorArtworkEditTarget>()
-                .Single(control => control.name.EndsWith(imageName, StringComparison.Ordinal));
+            Assert.That(image.gameObject.activeInHierarchy, Is.True);
+            Assert.That(image.texture, Is.SameAs(Texture2D.whiteTexture));
+            var button = image.GetComponent<ContentEditorArtworkEditTarget>();
             ContentPackEditorDocument theme = button.Field.Document;
             view.ArtworkPlacementSubmitted += changes =>
             {
@@ -8065,6 +8108,75 @@ namespace Rebellion.Tests.ContentEditor.UI
                 .GetComponentsInChildren<RawImage>()
                 .Single(image => image.name == "FrameImage");
             Assert.That(frame.texture, Is.SameAs(assets.GetTexture(resultFrame)));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void CreateInterfaceThumbnail_FinderAfterMovingPersonnel_PreservesTheShipButton(
+            bool customShip
+        )
+        {
+            const string artwork = "Pack/Factions/Alliance/Strategy/Messages/Images/advice";
+            XElement finder = new(
+                "Finder",
+                new XElement(
+                    "PersonnelButton",
+                    new XElement("DownImagePath", artwork),
+                    XElement.Parse(
+                        "<SourceLayout><X>132</X><Y>108</Y><Width>49</Width><Height>30</Height></SourceLayout>"
+                    )
+                )
+            );
+            if (customShip)
+                finder.Add(new XElement("ShipButton", new XElement("UpImagePath", artwork)));
+            ConfigureInterfaceWindow(ContentEditorContentSections.FinderCategory, finder);
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            var pages = navigation.Find("interfaces").Children;
+            var fleets = pages.Single(node => node.Caption == "Finder window (fleets)");
+            RawImage ShipSlot(Component root) =>
+                root.GetComponentsInChildren<RawImage>(true)
+                    .Single(image => image.name == "FourButtonLayoutShipButtonImage");
+            RawImage Thumbnail() =>
+                ShipSlot(view.CreateInterfaceThumbnail(fleets, canvas.transform, project, assets));
+
+            RawImage original = Thumbnail();
+            SelectPage(pages.Single(node => node.Caption == "Finder window (officers)"));
+            RawImage personnel = ShipSlot(view.GetComponentInChildren<FinderWindowView>());
+            Assert.That(UILayout.GetSourceRect(personnel.rectTransform).x, Is.EqualTo(132));
+
+            RawImage after = Thumbnail();
+            Assert.That(after.gameObject.activeSelf, Is.EqualTo(original.gameObject.activeSelf));
+            if (original.gameObject.activeSelf)
+                Assert.That(after.texture, Is.SameAs(original.texture));
+            Assert.That(
+                UILayout.GetSourceRect(after.rectTransform),
+                Is.EqualTo(UILayout.GetSourceRect(original.rectTransform))
+            );
+        }
+
+        [Test]
+        public void CreateInterfaceThumbnail_EncyclopediaAfterThemeChange_RestoresTheTopicButton()
+        {
+            ContentEditorTreeNode Page(XElement button = null) =>
+                ConfigureInterfaceWindow("Encyclopedia", new XElement("Encyclopedia", button));
+            RawImage Topic(Component root) =>
+                root.GetComponentsInChildren<RawImage>(true)
+                    .Single(image => image.name == "LowerLayoutTopicButtonImage");
+            RawImage Thumbnail() =>
+                Topic(view.CreateInterfaceThumbnail(Page(), canvas.transform, project, assets));
+
+            RawImage original = Thumbnail();
+            const string artwork = "Pack/Factions/Alliance/Strategy/Messages/Images/advice";
+            SelectPage(Page(new XElement("TopicButton", new XElement("UpImagePath", artwork))));
+            RawImage edited = Topic(view.GetComponentInChildren<EncyclopediaWindowView>());
+            Assert.That(edited.texture, Is.SameAs(assets.GetTexture(artwork)));
+            Assert.That(edited.texture, Is.Not.SameAs(original.texture));
+
+            RawImage after = Thumbnail();
+            Assert.That(after.gameObject.activeSelf, Is.EqualTo(original.gameObject.activeSelf));
+            if (original.gameObject.activeSelf)
+                Assert.That(after.texture, Is.SameAs(original.texture));
         }
 
         [Test]

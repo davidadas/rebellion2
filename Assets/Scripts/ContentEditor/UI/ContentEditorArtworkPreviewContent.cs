@@ -182,7 +182,11 @@ internal sealed class ContentEditorArtworkPreviewContent
                         == faction
                 )
             )
-            .OrderByDescending(field => field.MemberName == state)
+            .OrderByDescending(field => !string.IsNullOrWhiteSpace(field.Value))
+            .ThenByDescending(field => field.MemberName == state)
+            .ThenByDescending(field =>
+                field.MemberName != nameof(WindowButtonImageTheme.DisabledImagePath)
+            )
             .FirstOrDefault();
     }
 
