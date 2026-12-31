@@ -169,12 +169,23 @@ public sealed class ListView<TRowView>
     {
         if (index < 0 || index > rows.Count)
             throw new ArgumentOutOfRangeException(nameof(index));
-        ClearFocus(index);
+        ClearFocusFrom(index);
         for (int i = index; i < rows.Count; i++)
             ReleaseRow(rows[i]);
         rows.RemoveRange(index, rows.Count - index);
         if (index == 0)
             nextRowNumber = 0;
+    }
+
+    /// <summary>
+    /// Clears focus only for rows at or after the first affected slot.
+    /// </summary>
+    /// <param name="first">The first affected slot.</param>
+    private void ClearFocusFrom(int first)
+    {
+        TRowView focused = GetFocusedRow();
+        if (focused != null && (first == 0 || rows.IndexOf(focused) >= first))
+            EventSystem.current.SetSelectedGameObject(null);
     }
 
     /// <summary>
@@ -202,14 +213,11 @@ public sealed class ListView<TRowView>
     }
 
     /// <summary>
-    /// Clears focus owned by a list that is being hidden or cleared.
+    /// Clears focus only when the selected object belongs to this list.
     /// </summary>
-    /// <param name="first">The first row being hidden or released.</param>
-    private void ClearFocus(int first = 0)
+    internal void ClearFocus()
     {
-        TRowView focused = GetFocusedRow();
-        if (focused != null && (first == 0 || rows.IndexOf(focused) >= first))
-            EventSystem.current.SetSelectedGameObject(null);
+        ClearFocusFrom(0);
     }
 
     /// <summary>
