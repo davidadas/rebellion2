@@ -683,7 +683,7 @@ namespace Rebellion.Tests.Tactical
         }
 
         [Test]
-        public void AdvanceClocked_ArrivalOwnsFrameTime_DoesNotSampleSchedulerUntilEntryCompletes()
+        public void AdvanceClocked_NewBattle_DoesNotSampleSchedulerUntilPlayerResumes()
         {
             uint now = 1000;
             int reads = 0;
@@ -711,6 +711,13 @@ namespace Rebellion.Tests.Tactical
             session.AdvanceClocked(500);
 
             Assert.IsFalse(session.IsArriving);
+            Assert.IsTrue(session.IsPaused);
+            Assert.AreEqual(0, reads);
+
+            now += 60000;
+            session.IsPaused = false;
+            session.AdvanceClocked(0);
+
             Assert.AreEqual(3, session.SystemTime);
             Assert.Greater(reads, 0);
         }
@@ -817,13 +824,12 @@ namespace Rebellion.Tests.Tactical
         }
 
         [Test]
-        public void Advance_PausedDuringArrival_CompletesPresentationWhileRetainingPause()
+        public void Advance_ArrivalComplete_AcceptsOrdersBeforeCombatStarts()
         {
             TacticalCombatSession session = CreateSession(
                 CreateShip("a", 100, 0),
                 CreateShip("b", 100, 0)
             );
-            session.IsPaused = true;
             session.BeginArrival(
                 TacticalCombatArrival.CreateFor(session, new ArrivalPresentation())
             );
@@ -831,9 +837,21 @@ namespace Rebellion.Tests.Tactical
             for (int frame = 0; frame < 9; frame++)
                 session.Advance(500);
 
-            Assert.IsFalse(session.IsArriving);
-            Assert.IsTrue(session.IsPaused);
+            CombatUnit ship = session.GetUnit("a");
+            session.Selection.QueueObject(ship);
+            session.Advance(500);
+            session.Selection.RequestOrder(TacticalCombatOrder.HoldFire);
+            session.Advance(500);
+
+            TacticalCombatGroup group = session.GetRequestedGroup(ship);
+            Assert.AreEqual(TacticalCombatOrder.HoldFire, group.Order);
+            Assert.AreEqual(TacticalCombatOrder.None, group.ActiveOrder);
             Assert.AreEqual(3, session.SystemTime);
+
+            session.IsPaused = false;
+            AdvanceSeconds(session, 8);
+
+            Assert.AreEqual(TacticalCombatOrder.HoldFire, group.ActiveOrder);
         }
 
         [TestCase(HardpointWeaponType.LaserCannon, true)]

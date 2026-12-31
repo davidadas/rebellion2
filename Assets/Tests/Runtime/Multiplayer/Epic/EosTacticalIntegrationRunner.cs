@@ -627,6 +627,11 @@ namespace Rebellion.Tests.MultiplayerIntegration
                 || _driver.ReplicaPlayback.TryGetPose(session.Units[0].InstanceID, out _, out _);
             if (!authoritativeState)
                 return;
+            if (session.IsReplica && !_report.authoritativeStateObserved)
+            {
+                Require(session.IsPaused, "The first shared battle snapshot must be paused.");
+                session.IsPaused = false;
+            }
             _report.authoritativeStateObserved = true;
             Require(
                 !session.GetSide(CombatSide.Attacker).IsAutomated

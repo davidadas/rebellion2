@@ -99,7 +99,7 @@ namespace Rebellion.Tactical
     public sealed partial class TacticalCombatSession
     {
         /// <summary>
-        /// Holds battle admission until the local arrival reports completion.
+        /// Plays the arrival and starts combat paused so players can issue their opening orders.
         /// </summary>
         /// <param name="entry">The view sequence that releases battle admission.</param>
         public void BeginArrival(ITacticalCombatEntry entry)
@@ -111,6 +111,7 @@ namespace Rebellion.Tactical
 
             _arrival = entry ?? throw new ArgumentNullException(nameof(entry));
             _arrivalStarting = true;
+            _userPaused = true;
         }
 
         /// <summary>
