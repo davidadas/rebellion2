@@ -68,6 +68,20 @@ namespace Rebellion.Tests.ContentEditor
         }
 
         [Test]
+        public void GetFilePathComparer_AbsentRecording_MatchesTheWorkingVolume()
+        {
+            string path = Path.Combine(directory, "voice.wav");
+            string alias = Path.Combine(directory, "VOICE.WAV");
+            File.WriteAllText(path, "recording");
+            bool sameFile = File.Exists(alias);
+            File.Delete(path);
+
+            var comparer = ContentEditorPaths.GetFilePathComparer(directory);
+
+            Assert.That(comparer.Equals(path, alias), Is.EqualTo(sameFile));
+        }
+
+        [Test]
         public void Resolve_NewDestinationUnderAnAlias_RetainsTheSuffixOnThePhysicalParent()
         {
             string physical = Path.Combine(directory, "Physical");

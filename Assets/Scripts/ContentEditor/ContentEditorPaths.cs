@@ -12,6 +12,29 @@ using Microsoft.Win32.SafeHandles;
 internal static class ContentEditorPaths
 {
     /// <summary>
+    /// Reads the working volume's case rules without creating a probe file. The same
+    /// comparison must work while an override is absent between Restore and Undo.
+    /// </summary>
+    /// <param name="folder">The working project folder.</param>
+    /// <returns>The comparer for paths in the writable project.</returns>
+    internal static StringComparer GetFilePathComparer(string folder)
+    {
+        string current = Resolve(folder);
+        while (Path.GetDirectoryName(current) is string parent)
+        {
+            string name = Path.GetFileName(current);
+            string alternate =
+                name == name.ToLowerInvariant() ? name.ToUpperInvariant() : name.ToLowerInvariant();
+            if (alternate != name && Directory.Exists(current))
+                return Resolve(Path.Combine(parent, alternate)) == current
+                    ? StringComparer.OrdinalIgnoreCase
+                    : StringComparer.Ordinal;
+            current = parent;
+        }
+        return StringComparer.Ordinal;
+    }
+
+    /// <summary>
     /// Resolves existing links while retaining the relative suffix of a new destination.
     /// </summary>
     /// <param name="path">The existing or proposed filesystem path.</param>
@@ -70,6 +93,19 @@ internal static class ContentEditorPaths
     }
 
     /// <summary>
+    /// Locates shared application recordings inside the working project.
+    /// </summary>
+    /// <param name="project">The local pack or mod.</param>
+    /// <returns>The application's media layer in this project.</returns>
+    internal static string ApplicationRoot(ContentPackEditorProject project) =>
+        Path.Combine(
+            project.Mod == null
+                ? project.PackRootPath
+                : Path.Combine(project.ProjectRootPath, "Content"),
+            "Application"
+        );
+
+    /// <summary>
     /// Prevents a new authoring project from sharing another project's deletion boundary.
     /// </summary>
     /// <param name="folder">The chosen parent directory for the new project.</param>
@@ -114,6 +150,21 @@ internal static class ContentEditorPaths
     )
     {
         string root = projectFolder ? project.ProjectRootPath : project.PackRootPath;
+        if (
+            !projectFolder
+            && project.Mod != null
+            && IsWithin(ApplicationRoot(project), Path.GetFullPath(path))
+        )
+        {
+            root = ApplicationRoot(project);
+            if (
+                !Contains(project.ProjectRootPath, root)
+                || !ContentFileResolver.IsAudioExtension(Path.GetExtension(path))
+            )
+                throw new IOException(
+                    "Only audio files inside the mod's Application folder can be replaced."
+                );
+        }
         VerifyWritableLocation(project.ContentRootPath, root);
         VerifyWritableLocation(project.ContentRootPath, path);
         if (!Contains(root, path))

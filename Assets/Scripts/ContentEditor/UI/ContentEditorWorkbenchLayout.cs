@@ -9,6 +9,7 @@ using UnityEngine.EventSystems;
 public sealed class ContentEditorWorkbenchLayout : UIBehaviour
 {
     private const float _readableScale = 0.9f;
+    private const float _maximumZoom = 1.75f;
 
     [SerializeField]
     private RectTransform explorer;
@@ -62,11 +63,24 @@ public sealed class ContentEditorWorkbenchLayout : UIBehaviour
     public void SetZoom(float scale)
     {
         float previous = Zoom;
-        Zoom = Mathf.Clamp(scale, 0.65f, 1.75f);
+        Zoom = Mathf.Clamp(scale, 0.65f, _maximumZoom);
         ApplyLayout();
         if (!Mathf.Approximately(previous, Zoom))
             Changed?.Invoke();
     }
+
+    /// <summary>
+    /// Sizes the centered Projects, Library and Browse pages. Each side leaves room for the
+    /// eight-unit scrollbar and its eight-unit gap even at maximum zoom.
+    /// </summary>
+    /// <param name="available">The canvas area below the application menu.</param>
+    /// <param name="zoom">The current content scale.</param>
+    /// <returns>The usable page dimensions before scaling.</returns>
+    internal static Vector2 PageSize(Rect available, float zoom) =>
+        new(
+            Mathf.Min(1120, Mathf.Max(1, available.width - 2 * 16 * _maximumZoom) / zoom),
+            Mathf.Max(1, available.height - 64) / zoom
+        );
 
     /// <summary>
     /// Keeps the Components workspace readable when the window shrinks.

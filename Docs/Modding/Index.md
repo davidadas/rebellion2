@@ -302,6 +302,18 @@ sector icons and overlays for the selected theme.
 **Planet window header** and **Confirmation window** also apply to all factions. Drag a control
 in the preview to move it, or select it and use the arrow keys or WASD.
 
+### Audio
+
+Open **Audio > Strategy screen** to edit music, sound effects or voice lines. Choose a faction
+when the selector appears. **Replace…** changes one assignment. **Replace all…** changes the
+recording wherever it is used. Hover over the button to see which assignments share it.
+
+Restoring a shared file removes the local recording. The editor shows how many assignments
+will change and asks for confirmation. You can undo the restore.
+
+In **Audio > Tactical screen**, client-only mods can replace existing clips. To add or remove
+variants, use a game pack or a gameplay mod.
+
 ### Cutscenes
 
 Open **Cutscenes** to edit the startup videos or a faction's videos. Each entry shows a still

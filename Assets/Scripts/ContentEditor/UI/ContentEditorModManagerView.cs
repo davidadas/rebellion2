@@ -387,10 +387,7 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
         if (panel == null || !bound || !gameObject.activeInHierarchy)
             return;
         Rect available = ((RectTransform)transform).rect;
-        Vector2 size = new(
-            Mathf.Min(1120, Mathf.Max(1, available.width - 40) / contentZoom),
-            Mathf.Max(1, available.height - 64) / contentZoom
-        );
+        Vector2 size = ContentEditorWorkbenchLayout.PageSize(available, contentZoom);
         if (panel.sizeDelta != size || !Mathf.Approximately(panel.localScale.x, contentZoom))
         {
             filters.TryCancel();
@@ -491,10 +488,19 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
     {
         library = installed;
         libraryModCount = installed ? items.Count(entry => !entry.IsGamePack) : 0;
-        LayoutResults(items.Count, resetScroll);
+        pageTitle.text = installed ? "Library" : "Browse";
+        _cleanupButton.gameObject.SetActive(installed && !browseLocked);
+        defaultPackControls.SetActive(installed);
+        search.gameObject.SetActive(!installed);
+        sorting.gameObject.SetActive(!installed);
+        filterButton.gameObject.SetActive(!installed);
+        clearSearchButton.gameObject.SetActive(!installed && search.text.Length > 0);
+        if (installed)
+            filterPanel.SetActive(false);
+        importButton.gameObject.SetActive(!browseLocked);
         packageList.Render(
             items,
-            Mathf.CeilToInt(packages.ScrollArea.ContentRoot.rect.height),
+            LayoutResultArea(items.Count),
             38,
             resetScroll,
             _cardHeight,
@@ -512,17 +518,7 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
                 ),
             installed ? null : (entry, _) => entry.ID == selectedPackageID
         );
-        pageTitle.text = installed ? "Library" : "Browse";
-        _cleanupButton.gameObject.SetActive(installed && !browseLocked);
-        defaultPackControls.SetActive(installed);
-        search.gameObject.SetActive(!installed);
-        sorting.gameObject.SetActive(!installed);
-        filterButton.gameObject.SetActive(!installed);
-        clearSearchButton.gameObject.SetActive(!installed && search.text.Length > 0);
-        if (installed)
-            filterPanel.SetActive(false);
-        importButton.gameObject.SetActive(!browseLocked);
-        LayoutResults(items.Count, resetScroll);
+        PositionCards();
         if (installed && !browseLocked && !detailOverlay.activeSelf)
         {
             ContentEditorModCardView selected = Rows.FirstOrDefault(row =>
@@ -554,6 +550,17 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
     /// <param name="count">The number of matching cards.</param>
     /// <param name="resetScroll">Whether to return the results to the top.</param>
     private void LayoutResults(int count, bool resetScroll = false)
+    {
+        packages.SetContentHeight(LayoutResultArea(count), resetScroll);
+        PositionCards();
+    }
+
+    /// <summary>
+    /// Places the filters, status and headings before the list applies its scroll extent.
+    /// </summary>
+    /// <param name="count">The number of matching cards.</param>
+    /// <returns>The full scrollable height, including any inline filters and headings.</returns>
+    private int LayoutResultArea(int count)
     {
         bool hasFilters = !library && filterPanel.activeSelf;
         int expandedTop =
@@ -606,7 +613,7 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
         gamePacksHeading.gameObject.SetActive(library && count > libraryModCount);
         int modsHeight = modsHeading.gameObject.activeSelf ? _sectionHeadingHeight : 0;
         int gamePacksHeight = gamePacksHeading.gameObject.activeSelf ? _sectionHeadingHeight : 0;
-        int widthAvailable = Mathf.FloorToInt(packages.ScrollArea.ViewportWidth);
+        int widthAvailable = Mathf.FloorToInt(packages.AvailableWidth);
         UILayout.SetSourceRect(modsHeading.rectTransform, 0, 0, widthAvailable, 28);
         UILayout.SetSourceRect(
             gamePacksHeading.rectTransform,
@@ -615,17 +622,17 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
             widthAvailable,
             28
         );
-        packages.SetContentHeight(
-            inlineFilterHeight
-                + modsHeight
-                + gamePacksHeight
-                + (
-                    inlineFilterHeight > 0 && count == 0
-                        ? 208
-                        : Mathf.Max(0, count * _cardHeight - 16)
-                ),
-            resetScroll
-        );
+        return inlineFilterHeight
+            + modsHeight
+            + gamePacksHeight
+            + (inlineFilterHeight > 0 && count == 0 ? 208 : Mathf.Max(0, count * _cardHeight - 16));
+    }
+
+    /// <summary>
+    /// Positions each package card below the controls and heading for its section.
+    /// </summary>
+    private void PositionCards()
+    {
         for (int index = 0; index < Rows.Count; index++)
         {
             RectTransform rect = (RectTransform)Rows[index].transform;

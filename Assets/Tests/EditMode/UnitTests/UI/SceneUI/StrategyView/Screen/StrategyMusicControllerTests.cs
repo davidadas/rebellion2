@@ -60,6 +60,40 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Screen
             Assert.AreEqual(_strongAdvantageTrack, _selectNextTrack());
         }
 
+        [TestCase(3, 1, "strong-second")]
+        [TestCase(2, 1, "ahead-second")]
+        [TestCase(1, 2, "behind-second")]
+        public void Resume_MultipleTracksForPlanetRatio_PicksWithinTheMatchingPlaylist(
+            int owned,
+            int opposing,
+            string expected
+        )
+        {
+            _theme.StrongAdvantageTrackPaths.Add("strong-second");
+            _theme.AdvantageTrackPaths.Add("ahead-second");
+            _theme.DisadvantageTrackPaths.Add("behind-second");
+            AddColonizedPlanets(_playerFactionId, owned);
+            AddColonizedPlanets(_opponentFactionId, opposing);
+            _randomIndices.Enqueue(1);
+
+            _controller.Resume();
+
+            Assert.AreEqual(expected, _selectNextTrack());
+        }
+
+        [Test]
+        public void Resume_SingleStrategicTrack_PreservesRandomChoiceForTheNextBackgroundTrack()
+        {
+            AddColonizedPlanets(_playerFactionId, 2);
+            AddColonizedPlanets(_opponentFactionId, 1);
+            _randomIndices.Enqueue(2);
+            _controller.Resume();
+
+            _selectNextTrack();
+
+            Assert.AreEqual("neutral-3", _selectNextTrack());
+        }
+
         [Test]
         public void Selection_AfterStrategicTrack_PlaysThreeNeutralTracks()
         {

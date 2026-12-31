@@ -20,6 +20,11 @@ namespace Rebellion.Util.Serialization
         public bool Deprecated { get; set; }
 
         /// <summary>
+        /// Reads the aliased element as one item of a collection instead of a collection wrapper.
+        /// </summary>
+        public bool SingleItem { get; set; }
+
+        /// <summary>
         /// Declares an additional XML name accepted only during deserialization.
         /// </summary>
         /// <param name="name">The nonblank XML name to accept.</param>

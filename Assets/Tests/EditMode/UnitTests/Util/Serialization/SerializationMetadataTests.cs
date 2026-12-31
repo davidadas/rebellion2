@@ -9,6 +9,21 @@ namespace Rebellion.Tests.Util.Serialization
     [TestFixture]
     public sealed class SerializationMetadataTests
     {
+        [TestCase("AdvantageTrackPath", "AdvantageTrackPaths")]
+        [TestCase("AdvantageTrackPaths", null)]
+        [TestCase("NeutralTrackPaths", null)]
+        [TestCase("PlanetRatioScale", null)]
+        public void GetSingleItemCollectionName_StrategyMusic_IdentifiesOnlyTheSingleItemAlias(
+            string name,
+            string expected
+        )
+        {
+            Assert.AreEqual(
+                expected,
+                SerializationMetadata.GetSingleItemCollectionName(typeof(StrategyMusicTheme), name)
+            );
+        }
+
         [Test]
         public void GetElementType_SerializedAlias_UsesTheSerializerMemberContract()
         {

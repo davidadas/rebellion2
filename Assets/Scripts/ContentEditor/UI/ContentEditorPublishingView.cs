@@ -280,6 +280,48 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
     {
         BindControls();
         SetPackagePage(null);
+        BindRelease(project, receipts);
+        _selectedTeam = settings.TeamName;
+        RenderConnection(_teams);
+        _packageName.SetTextWithoutNotify(settings.PackageName ?? string.Empty);
+        _description.SetTextWithoutNotify(settings.Description ?? string.Empty);
+        _website.SetTextWithoutNotify(settings.WebsiteUrl ?? string.Empty);
+        _readme.SetTextWithoutNotify(settings.Readme ?? string.Empty);
+        _dependencies.Show(settings.GetDependencies());
+        _changelog.SetTextWithoutNotify(settings.Changelog ?? string.Empty);
+        _version.SetTextWithoutNotify(settings.GetReleaseVersion(project));
+        SetIcon(settings.IconPath, null);
+        ShowStatus(string.Empty);
+        gameObject.SetActive(true);
+        SetStep(0);
+        OnRectTransformDimensionsChange();
+        transform.SetAsLastSibling();
+    }
+
+    /// <summary>
+    /// Updates the displayed pack requirements after a disk reload without replacing the release draft.
+    /// </summary>
+    /// <param name="project">The reloaded project.</param>
+    /// <param name="receipts">Installed releases that can supply the required packs.</param>
+    internal void RefreshRelease(
+        ContentPackEditorProject project,
+        IReadOnlyList<InstalledModPackage> receipts
+    )
+    {
+        BindRelease(project, receipts);
+        RefreshRequirements();
+    }
+
+    /// <summary>
+    /// Reads the project identity and required packs independently of the editable publishing fields.
+    /// </summary>
+    /// <param name="project">The project to publish.</param>
+    /// <param name="receipts">Installed releases that can supply the required packs.</param>
+    private void BindRelease(
+        ContentPackEditorProject project,
+        IReadOnlyList<InstalledModPackage> receipts
+    )
+    {
         _release = (project.ID, project.Mod?.SupportsAllPacks == true);
         var packs = project.GetRequiredPacks();
         var providers = ContentEditorModCatalog.IndexPackSources(
@@ -296,22 +338,7 @@ public sealed class ContentEditorPublishingView : MonoBehaviour, ICancelable
                 )
             )
             .ToArray();
-        _selectedTeam = settings.TeamName;
-        RenderConnection(_teams);
-        _packageName.SetTextWithoutNotify(settings.PackageName ?? string.Empty);
-        _description.SetTextWithoutNotify(settings.Description ?? string.Empty);
-        _website.SetTextWithoutNotify(settings.WebsiteUrl ?? string.Empty);
-        _readme.SetTextWithoutNotify(settings.Readme ?? string.Empty);
-        _dependencies.Show(settings.GetDependencies());
-        _changelog.SetTextWithoutNotify(settings.Changelog ?? string.Empty);
-        _version.SetTextWithoutNotify(settings.GetReleaseVersion(project));
         _identity.text = project.DisplayName + (project.Mod == null ? " · Game pack" : " · Mod");
-        SetIcon(settings.IconPath, null);
-        ShowStatus(string.Empty);
-        gameObject.SetActive(true);
-        SetStep(0);
-        OnRectTransformDimensionsChange();
-        transform.SetAsLastSibling();
     }
 
     /// <summary>

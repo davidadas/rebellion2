@@ -13,6 +13,37 @@ namespace Rebellion.Util.Serialization
     public static class SerializationMetadata
     {
         /// <summary>
+        /// Looks up the collection name for a read alias that supplied a single value.
+        /// </summary>
+        /// <param name="type">The type that owns the collection.</param>
+        /// <param name="name">The authored XML element name.</param>
+        /// <returns>The collection's write name for a single-item alias, otherwise null.</returns>
+        public static string GetSingleItemCollectionName(Type type, string name)
+        {
+            if (
+                type == null
+                || TypeHelper.IsEnumerable(type)
+                || !ReflectionHelper
+                    .GetElementMemberLookup(type)
+                    .TryGetValue(name, out MemberInfo member)
+                || !IsSingleItemAlias(member, name)
+            )
+                return null;
+            return member.GetCustomAttribute<PersistableMemberAttribute>()?.Name ?? member.Name;
+        }
+
+        /// <summary>
+        /// Checks whether an element uses an explicitly declared single-item spelling.
+        /// </summary>
+        /// <param name="member">The persisted collection.</param>
+        /// <param name="name">The XML element being read.</param>
+        /// <returns>True when the element holds one item directly.</returns>
+        internal static bool IsSingleItemAlias(MemberInfo member, string name) =>
+            ReflectionHelper
+                .GetReadAliases(member)
+                .Any(alias => alias.SingleItem && alias.Name == name);
+
+        /// <summary>
         /// Resolves element and attribute aliases to one persisted member identity.
         /// </summary>
         /// <param name="type">The containing object type.</param>

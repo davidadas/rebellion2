@@ -164,6 +164,14 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     [SerializeField]
     private ScrollAreaLayout fieldScroll;
 
+    private (string Group, int Index, int Count)? _inspectedEntry;
+    private int? _modelDetailTop;
+    private (int CardHeight, bool HullActions, Vector2Int ViewerSize) _retainedModelLayout;
+
+    [SerializeField]
+    private ContentEditorAudioView _audioLibrary;
+    internal ContentEditorAudioView AudioLibrary => _audioLibrary;
+
     [SerializeField]
     private ContentEditorFieldView fieldTemplate;
 
@@ -342,6 +350,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         || interfaceStateSelector.IsExpanded
         || traitModifierTypes.Any(type => type.gameObject.activeSelf && type.IsExpanded)
         || componentFilterDropdown.IsExpanded
+        || _audioLibrary.HasOpenChoice
         || setupCollections.Any(view => view.gameObject.activeSelf && view.HasOpenChoice)
         || collectionDropdown.IsExpanded
         || shipDesignDropdown.IsExpanded
@@ -420,6 +429,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             || tableRowTemplate == null
             || articleImageTemplate == null
             || fieldScroll == null
+            || _audioLibrary == null
             || fieldTemplate == null
             || colorPickerTemplate == null
             || artworkPanelTemplate == null
@@ -589,8 +599,15 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         if (value != project || record?.Key != selectedRecord?.Key)
         {
             selectedModelDetail = 0;
+            _retainedModelLayout = default;
+            artworkStateSize = 0;
             componentPanel = ComponentPanel.Banks;
         }
+        else if (
+            record?.Kind is nameof(CapitalShip) or nameof(Starfighter)
+            && record.Element != selectedRecord.Element
+        )
+            RestoreReloadedDetail(record);
         if (record != selectedRecord)
         {
             selectedComponent = null;
@@ -599,10 +616,13 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             showOutputArtworkBackground = true;
             showIllustrationBackground = true;
             showStateArtworkBackground = true;
-            artworkStateSize = 0;
         }
         if (value != project || page?.Key != selectedPage?.Key)
+        {
+            _messageDocument = null;
+            selectedCollection = null;
             messageSearch.SetTextWithoutNotify(string.Empty);
+        }
         if (page?.MissionID != null && missionScopePageKey != page.Key)
             SetMissionScope(page, null);
         if (selectedPage != null && page?.Key != selectedPage.Key)
@@ -616,7 +636,11 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             ?? Array.Empty<ContentEditorMissionPresentation>();
         catalogs = value.GetCatalogs();
         section = sectionName;
-        RenderFields(rebind);
+        // The deferred validation layout must keep the field that FocusField just aligned.
+        if (!rebind && fieldScroll.ScrollArea.VerticalScroll.AlignedTop.HasValue)
+            Refresh(rebind: false);
+        else
+            RenderFields(rebind);
     }
 
     /// <summary>
@@ -660,6 +684,10 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// <returns>The distinct inheritable fields with local values in the active section.</returns>
     public IReadOnlyList<ContentPackEditorField> GetOverriddenFields()
     {
+        if (_audioLibrary.gameObject.activeSelf)
+            return _audioLibrary
+                .Fields.Where(field => !field.IsMediaDirectory && field.CanResetToDefault)
+                .ToArray();
         if (section == ContentEditorContentSections.ModelSection)
             return new[] { GetShipModelField() }
                 .Concat(
@@ -670,7 +698,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
 
         IEnumerable<ContentPackEditorField> fields = fieldViews
             .Where(view => view.gameObject.activeSelf && view.Field != null)
-            .Select(view => view.Field);
+            .Select(view => view.Field)
+            .Concat(_audioLibrary.InlineFields);
         if (probabilityGrid != null)
             fields = fields
                 .Where(field => !probabilityGrid.ContainsTableField(field))
@@ -715,22 +744,47 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     }
 
     /// <summary>
-    /// Releases project bindings before hiding or replacing a project.
+    /// Releases the current controls and assets before hiding or rebuilding the inspector.
     /// </summary>
-    /// <param name="preserveMissionSelection">Whether the same project is being refreshed.</param>
-    public void Clear(bool preserveMissionSelection = false)
+    /// <param name="preserveSelection">Whether the same project is being refreshed.</param>
+    public void Clear(bool preserveSelection = false)
     {
+        // Keep the card and hull actions in place until the new preview resolves. Shrinking
+        // either can move Clear bounds under the pointer or temporarily remove the scrollbar.
+        _retainedModelLayout =
+            preserveSelection && _modelDetailTop.HasValue
+                ? (
+                    modelCard.transform.parent == fieldScroll.ScrollArea.ContentRoot
+                        ? UILayout.GetSourceRect(modelCard.RectTransform).height
+                        : 0,
+                    _retainedModelLayout.HullActions
+                        || modelPreview.CanShowBounds(component: false),
+                    MeasureShipViewer().Bounds.size
+                )
+                : default;
+        _audioLibrary.Hide();
         HideInterfaceWorkspace();
         HideMessageBrowser();
         HideComponentsWorkspace();
-        if (!preserveMissionSelection)
+        // Render compares logical record and page keys before binding the refreshed fields.
+        // Keep those owners across a refresh even when history has rebuilt the XML.
+        if (!preserveSelection)
         {
             missionScopePageKey = null;
             missionThemeKey = null;
             showMissionReports = false;
             selectedMissionReportKey = null;
+            project = null;
+            selectedRecord = null;
+            selectedPage = null;
+            _messageDocument = null;
+            selectedCollection = null;
+            messageSearch.SetTextWithoutNotify(string.Empty);
+            interfaceSelectionOwner = null;
+            interfaceElements = Array.Empty<ContentPackEditorField[]>();
         }
-        messageSearch.SetTextWithoutNotify(string.Empty);
+        if (!preserveSelection || catalogs != project?.GetCatalogs())
+            interfacePreviewContext = null;
         videoStills?.Clear();
         videoResolutions = null;
         ClearMainMenuPreview();
@@ -769,7 +823,6 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         missionReportsToggle.gameObject.SetActive(false);
         removeMessageButton.gameObject.SetActive(false);
         collectionItems = Array.Empty<XElement>();
-        selectedCollection = null;
         curveGraphic.gameObject.SetActive(false);
         curveDropdown.gameObject.SetActive(false);
         scoreInput.gameObject.SetActive(false);
@@ -779,14 +832,10 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             button.onClick.RemoveAllListeners();
             button.gameObject.SetActive(false);
         }
-        project = null;
         assets = null;
-        selectedRecord = null;
-        selectedPage = null;
         catalogs = Array.Empty<ContentPackEditorCatalog>();
         interfaceThemes = Array.Empty<ContentPackEditorRecord>();
         interfaceThemeKey = null;
-        interfaceElements = Array.Empty<ContentPackEditorField[]>();
         interfaceSharedControls = Array.Empty<InterfaceSharedControl>();
         interfaceRegions = Array.Empty<(
             string,
@@ -800,7 +849,6 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             target.Clear();
             target.gameObject.SetActive(false);
         }
-        interfaceSelectionOwner = null;
         probabilityGrid = null;
     }
 
@@ -819,8 +867,13 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// </summary>
     /// <param name="field">The field to edit.</param>
     /// <param name="validationError">The current-value failure to display beside the field.</param>
+    /// <param name="mediaAddress">The failed recording within the field, if known.</param>
     /// <returns>Whether the field has a visible control in the current form.</returns>
-    public bool FocusField(ContentPackEditorField field, string validationError = null)
+    public bool FocusField(
+        ContentPackEditorField field,
+        string validationError = null,
+        string mediaAddress = null
+    )
     {
         if (selectedRecord?.Kind == nameof(GameGenerationConfig) && field.Container != null)
             ShowGenerationField(field);
@@ -880,6 +933,11 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 messageSearch.SetTextWithoutNotify(string.Empty);
             RenderFields(true);
         }
+        if (
+            field.MediaType == ContentPackEditorMediaType.Audio
+            && _audioLibrary.Reveal(field, validationError, address: mediaAddress)
+        )
+            return true;
         ContentEditorFieldView row = fieldViews.SingleOrDefault(item =>
             item.gameObject.activeSelf
             && (
@@ -1187,10 +1245,11 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// Reuses typed form rows for the current section.
     /// </summary>
     /// <param name="rebind">Whether to bind new values instead of only reflowing existing controls.</param>
-    private void RenderFields(bool rebind)
+    /// <param name="requestedPanel">The interface panel explicitly chosen in the picker, if any.</param>
+    private void RenderFields(bool rebind, string requestedPanel = null)
     {
         nextInspectorCard = 0;
-        RenderInspector(rebind);
+        RenderInspector(rebind, requestedPanel);
         for (int i = nextInspectorCard; i < inspectorCards.Count; i++)
             inspectorCards[i].gameObject.SetActive(false);
     }
@@ -1199,8 +1258,15 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// Reuses active cards and their controls so resizing does not change keyboard focus.
     /// </summary>
     /// <param name="rebind">Whether the selected content changed.</param>
-    private void RenderInspector(bool rebind)
+    /// <param name="requestedPanel">The interface panel explicitly chosen in the picker, if any.</param>
+    private void RenderInspector(bool rebind, string requestedPanel)
     {
+        _inspectedEntry = null;
+        _modelDetailTop = null;
+        bool audio =
+            selectedRecord != null && (selectedPage?.IsAudio == true || section == "Audio");
+        if (!audio)
+            _audioLibrary.Hide();
         if (section != ContentEditorContentSections.CutscenesSection)
         {
             videoStills?.Clear();
@@ -1278,7 +1344,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         activeInspectorCard = null;
         if (selectedRecord?.Kind == "GameEvent")
             return;
-        if (rebind)
+        if (rebind && !audio)
             fieldScroll.SetContentHeight(0);
         reflowingFields = !rebind;
         if (rebind)
@@ -1289,6 +1355,31 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         }
         if (selectedRecord == null || section == "Advanced")
             return;
+        if (audio)
+        {
+            previewPane.SetActive(false);
+            ContentPackEditorRecord theme =
+                selectedPage?.IsAudio == true ? GetInterfaceTheme() : null;
+            if (theme != null)
+                BindInterfaceScope(theme, (RectTransform)_audioLibrary.transform);
+            IEnumerable<ContentPackEditorField> audioFields =
+                selectedPage?.IsAudio == true
+                    ? selectedPage.Fields.Where(field =>
+                        (theme == null || field.Record == theme)
+                        && ContentEditorAudioCatalog.Section(field) == section
+                    )
+                    : ContentEditorInspectorLayout
+                        .GetFields(selectedRecord)
+                        .Where(field => field.MediaType == ContentPackEditorMediaType.Audio);
+            _audioLibrary.Render(
+                project,
+                (selectedPage?.Key ?? selectedRecord.Key) + "/" + section,
+                audioFields.ToArray(),
+                rebind,
+                theme == null ? null : interfaceScopeGroup
+            );
+            return;
+        }
         if (section == ContentEditorContentSections.CutscenesSection)
         {
             RenderCutsceneFields();
@@ -1317,7 +1408,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         }
         if (selectedPage?.InterfaceCategory != null)
         {
-            RenderInterfaceWorkspace();
+            RenderInterfaceWorkspace(requestedPanel);
             return;
         }
         if (selectedRecord.Kind == "PlanetSectors")
@@ -1385,11 +1476,6 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             selectedPage?.Fields ?? ContentEditorInspectorLayout.GetFields(selectedRecord);
         bool unit = ContentEditorUnitFactory.CanCreate(selectedRecord.Kind);
         ContentPackEditorField[] fields = pageFields.Where(IsInCurrentSection).ToArray();
-        if (selectedRecord.Kind == "Officer" && section == "Audio")
-        {
-            RenderOfficerAudioFields(fields);
-            return;
-        }
         if (selectedPage?.MissionID != null && section == "Rules")
         {
             RenderMissionRules();
@@ -1611,32 +1697,6 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     }
 
     /// <summary>
-    /// Shows all supported officer responses as compact file selectors, including empty categories.
-    /// </summary>
-    /// <param name="fields">The officer's authored and optional voice response lists.</param>
-    private void RenderOfficerAudioFields(IReadOnlyList<ContentPackEditorField> fields)
-    {
-        previewPane.SetActive(false);
-        float panelWidth = fieldScroll.ScrollArea.ViewportWidth;
-        float width = ContentEditorInspectorLayout.ContentWidth(panelWidth);
-        int y = BeginInspectorCard("VoiceLines", 0, panelWidth);
-        y += PlaceLabel("Voice lines", 0, _inspectorPadding + 4, y, width - 8, true);
-        y +=
-            PlaceLabel(
-                "Add clips for each response. One assigned clip is chosen when the response plays.",
-                1,
-                _inspectorPadding + 4,
-                y,
-                width - 8,
-                false
-            ) + 4;
-        int index = 0;
-        foreach (ContentPackEditorField field in fields)
-            y += PlaceField(field, index++, _inspectorPadding, y, width, _captionWidth);
-        fieldScroll.SetContentHeight(CompleteInspectorCard(y), !reflowingFields);
-    }
-
-    /// <summary>
     /// Places the common article controls for entity, reference, faction, and mission pages.
     /// </summary>
     /// <param name="fields">The article fields in presentation order.</param>
@@ -1801,6 +1861,91 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             : null;
 
     /// <summary>
+    /// Keeps the position of a history entry if the list size and either the entry itself
+    /// or every sibling stayed unchanged. A disk reload requires an independent identity match.
+    /// </summary>
+    /// <param name="selected">The selected entry before undo or redo.</param>
+    /// <param name="index">Its position among entries of the same kind.</param>
+    /// <param name="entries">The restored entries in that collection.</param>
+    /// <returns>Whether the same position still identifies the selection.</returns>
+    private static bool HasSameHistoryPosition(
+        XElement selected,
+        int index,
+        IReadOnlyList<XElement> entries
+    )
+    {
+        var previous = selected.Parent.Elements(selected.Name);
+        return previous.Count() == entries.Count
+            && (
+                XNode.DeepEquals(selected, entries[index])
+                || previous
+                    .Select((old, i) => old == selected || XNode.DeepEquals(old, entries[i]))
+                    .All(unchanged => unchanged)
+            );
+    }
+
+    /// <summary>
+    /// Finds the unique entry whose identifying values survived a history or disk reload.
+    /// Disk reloads also require a match at the save point before local edits.
+    /// </summary>
+    /// <param name="selected">The entry selected in the discarded draft.</param>
+    /// <param name="saved">The saved entry for disk reloads, or the selected entry for history.</param>
+    /// <param name="entries">Entries in the corresponding reloaded collection.</param>
+    /// <param name="members">The authored values that identify the entry.</param>
+    /// <returns>The surviving entry, or null when the user must select one.</returns>
+    private static XElement FindReloadedEntry(
+        XElement selected,
+        XElement saved,
+        IEnumerable<XElement> entries,
+        params string[] members
+    )
+    {
+        if (saved?.Parent == null || selected.Parent == null)
+            return null;
+        Func<XElement, bool> matches = entry =>
+            members.All(member => (string)entry.Element(member) == (string)saved.Element(member));
+        if (
+            !matches(selected)
+            || selected.Parent.Elements(selected.Name).Count(matches) != 1
+            || saved != selected && saved.Parent.Elements(saved.Name).Count(matches) != 1
+        )
+            return null;
+        XElement[] candidates = entries.Where(matches).Take(2).ToArray();
+        return candidates.Length == 1 ? candidates[0] : null;
+    }
+
+    /// <summary>
+    /// Follows a detail level when undo, redo or a disk reload replaces the ship's XML.
+    /// </summary>
+    /// <param name="record">The same ship from the newly loaded document.</param>
+    private void RestoreReloadedDetail(ContentPackEditorRecord record)
+    {
+        XElement selected = selectedRecord
+            .Element.Element(nameof(CapitalShip.Model))
+            ?.Element(nameof(ShipModel.LevelOfDetails))
+            ?.Elements()
+            .ElementAtOrDefault(selectedModelDetail);
+        XElement levels = record
+            .Element.Element(nameof(CapitalShip.Model))
+            ?.Element(nameof(ShipModel.LevelOfDetails));
+        if (selected == null || levels?.HasElements != true)
+            return;
+        ContentPackEditorDocument previous = selectedRecord.Catalog.Document;
+        bool reloaded = previous != record.Catalog.Document;
+        XElement[] entries = levels.Elements().ToArray();
+        if (!reloaded && HasSameHistoryPosition(selected, selectedModelDetail, entries))
+            return;
+        XElement match = FindReloadedEntry(
+            selected,
+            reloaded ? previous.FindSavedElement(selected) : selected,
+            entries,
+            nameof(LevelOfDetail.MaxScreenHeight),
+            nameof(LevelOfDetail.Scene)
+        );
+        selectedModelDetail = match?.ElementsBeforeSelf().Count() ?? -1;
+    }
+
+    /// <summary>
     /// Sizes the model card and loads the selected file without moving its controls.
     /// </summary>
     /// <param name="resetScroll">Whether to return the inspector to its top.</param>
@@ -1825,8 +1970,11 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         );
         var entries = lods.Entries;
         if (entries.Count > 0)
-            selectedModelDetail = Mathf.Clamp(selectedModelDetail, 0, entries.Count - 1);
-        XElement level = entries.Count > 0 ? entries[selectedModelDetail] : null;
+            selectedModelDetail = Math.Min(selectedModelDetail, entries.Count - 1);
+        else if (selectedModelDetail < 0)
+            selectedModelDetail = 0;
+        _inspectedEntry = (lods.Key, selectedModelDetail, entries.Count);
+        XElement level = entries.ElementAtOrDefault(selectedModelDetail);
         ContentPackEditorField[] settings = ContentEditorInspectorLayout
             .GetShipModelSettings(selectedRecord)
             .ToArray();
@@ -1874,6 +2022,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         }
         else
         {
+            _retainedModelLayout = default;
             modelPreview.Clear();
             HideModelControls();
         }
@@ -1894,7 +2043,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 ref fieldCount,
                 ref imageIndex,
                 ref labelIndex,
-                useSourceDimensions: true
+                billboards: true
             );
             bottom = CompleteInspectorCard(y);
         }
@@ -1917,6 +2066,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
 
         if (showModel)
         {
+            _modelDetailTop = bottom;
             var picker = PlaceCollectionEditor(
                 0,
                 bottom,
@@ -1955,7 +2105,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             };
             picker.RemoveRequested += () =>
             {
-                if (Commit())
+                if (level != null && Commit())
                     CollectionRemoveRequested?.Invoke(lods, selectedModelDetail);
             };
             bottom += Mathf.CeilToInt(((RectTransform)picker.transform).rect.height) + 8;
@@ -2109,7 +2259,8 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         string address = string.IsNullOrWhiteSpace(model?.Value)
             ? null
             : model.GetMediaAddress(model.Value);
-        ShipModel artwork = model?.Record.ReadShipModel();
+        bool needsLevel = !editingComponents && selectedModelDetail < 0;
+        ShipModel artwork = needsLevel ? null : model?.Record.ReadShipModel();
         string billboard =
             editingComponents && (address == null || SuperlaserSelected)
                 ? artwork?.BillboardImagePath
@@ -2123,19 +2274,30 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                     ? scale
                     : 1
                 : null;
+        if (
+            editingComponents
+            || assets == null
+            || artwork == null
+            || _retainedModelLayout.CardHeight > 0 && _retainedModelLayout.ViewerSize != bounds.size
+        )
+            _retainedModelLayout = default;
         modelPreview.Show(
             assets,
             artwork,
-            editingComponents ? 0 : selectedModelDetail,
+            editingComponents || needsLevel ? 0 : selectedModelDetail,
             fighter,
             () =>
             {
+                // A sprite hides the model controls. Let it use the space from any wrapped
+                // buttons so the next import stays in place until the viewer is resized.
+                if (address == null || modelPreview.SpriteAddress == null)
+                    _retainedModelLayout = default;
                 if (componentViewToRestore is { } view)
                 {
                     componentViewToRestore = null;
                     modelPreview.RestoreView(view);
                 }
-                RenderFields(false);
+                Refresh(rebind: false);
             },
             ShowModelPreviewError,
             modelScale,
@@ -2187,17 +2349,29 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             columns--;
         int rows = (actions.Length + columns - 1) / columns;
         int actionsHeight = rows * actionHeight + (rows - 1) * actionGap;
+        // A sprite can replace the GLB preview for just one level. Keep the model's
+        // frame in that case and reserve the compact frame even for an empty sprite list.
+        bool spritesOnly =
+            !editingComponents
+            && fighter
+            && address == null
+            && artwork?.LevelOfDetails is { Count: > 0 };
         bool showHint = ready || showSprite;
         int helpHeight =
-            !showHint ? 0
+            !showHint && !spritesOnly ? 0
             : previewWidth >= 420 ? 26
             : 44;
         modelCard.Begin(bounds.x + left, bounds.y, width);
         int cardChromeHeight = 2 * inset + headerHeight + gap + actionsHeight + helpHeight;
         int previewHeight =
-            showSprite ? 180
+            spritesOnly ? 180
             : address == null && !ready ? 108
             : Mathf.Max(editingComponents ? 180 : 144, bounds.height - bottom - cardChromeHeight);
+        if (_retainedModelLayout.CardHeight > 0)
+            previewHeight = Mathf.Max(
+                previewHeight,
+                _retainedModelLayout.CardHeight - cardChromeHeight
+            );
         modelCard.Complete(cardChromeHeight + previewHeight);
         modelFileName.gameObject.SetActive(true);
         modelCard.SetChildRect(
@@ -2242,13 +2416,13 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
             : Vector2.zero;
         modelStatus.gameObject.SetActive(!modelImage.enabled);
         modelStatus.text =
-            address == null && billboard == null
-                ? editingComponents
-                    ? "Add a 3D model in the Model tab to place components."
+            needsLevel ? "Select a detail level to preview it."
+            : address == null && billboard == null
+                ? editingComponents ? "Add a 3D model in the Model tab to place components."
+                    : spritesOnly ? "Add a sprite or import a GLB to preview this level."
                     : "Import a GLB to preview this ship."
-                : modelPreview.LoadFailed
-                    ? "Could not open this model. Choose another GLB."
-                    : "Loading model...";
+            : modelPreview.LoadFailed ? "Could not open this model. Choose another GLB."
+            : "Loading model...";
         resetModelViewButton.interactable = ready;
         resetModelViewLabel.text = editingComponents ? "Fit ship" : "Reset view";
         changeModelButton.interactable = model != null;
@@ -2435,8 +2609,9 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// <param name="message">The model loader's error.</param>
     private void ShowModelPreviewError(string message)
     {
+        _retainedModelLayout = default;
         ReportValidationError(message);
-        RenderFields(false);
+        Refresh(rebind: false);
     }
 
     /// <summary>
@@ -2580,8 +2755,6 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// <returns>Whether the field belongs in the active inspector tab.</returns>
     private bool IsInCurrentSection(ContentPackEditorField field)
     {
-        if (selectedPage?.Key.StartsWith("audio/", StringComparison.Ordinal) == true)
-            return field.MediaType == ContentPackEditorMediaType.Audio;
         if (field.MemberName == nameof(BaseGameEntity.ArtworkLayerOrder))
             return false;
         if (field.Record.Kind == "ContentPack" && field.Group == "Preloads")
@@ -3240,7 +3413,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// <param name="fieldIndex">The next reusable field view.</param>
     /// <param name="imageIndex">The next reusable preview image.</param>
     /// <param name="labelIndex">The next reusable label.</param>
-    /// <param name="useSourceDimensions">Whether to show the source artwork at its authored aspect ratio.</param>
+    /// <param name="billboards">Whether to fit ship billboards into stable square drop targets.</param>
     /// <returns>The first position below the complete output gallery.</returns>
     private int PlaceArtworkOutputGallery(
         IReadOnlyList<ContentPackEditorField> fields,
@@ -3251,22 +3424,16 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         ref int fieldIndex,
         ref int imageIndex,
         ref int labelIndex,
-        bool useSourceDimensions = false
+        bool billboards = false
     )
     {
         var outputs = fields
             .Select(field =>
             {
                 Texture2D texture = ResolveArtworkTexture(field);
-                bool found = TryGetArtworkDimensions(field, out Vector2Int dimensions);
-                if (useSourceDimensions)
-                {
-                    dimensions =
-                        texture == null
-                            ? Vector2Int.one
-                            : new Vector2Int(texture.width, texture.height);
-                    found = true;
-                }
+                // Fit each billboard inside its slot without moving the next drop target.
+                Vector2Int dimensions = Vector2Int.one;
+                bool found = billboards || TryGetArtworkDimensions(field, out dimensions);
                 return new
                 {
                     Field = field,
@@ -3326,7 +3493,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
                 int imageY = y + labelHeight + 4;
                 Texture2D entity = output.Texture;
                 var gameplayBackground =
-                    !useSourceDimensions && showOutputArtworkBackground
+                    !billboards && showOutputArtworkBackground
                         ? GetGameplayArtworkBackground(output.Field)
                         : default;
                 PlaceArtworkComposition(
@@ -3439,7 +3606,7 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// <param name="x">The button's left edge.</param>
     /// <param name="y">The button's top edge.</param>
     /// <param name="width">The available width.</param>
-    /// <param name="action">The action to run on click.</param>
+    /// <param name="action">The action to run on click, or null to disable the button while loading.</param>
     private void PlaceInspectorAction(
         string key,
         string caption,
@@ -3456,7 +3623,9 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
         Button button = inspectorActionButtons[inspectorActionCount++];
         button.name = key;
         button.GetComponentInChildren<TMP_Text>().text = caption;
-        button.onClick.AddListener(() => action());
+        button.interactable = action != null;
+        if (action != null)
+            button.onClick.AddListener(() => action());
         SetFormRect((RectTransform)button.transform, x, y, width, 32);
         button.gameObject.SetActive(true);
     }
@@ -7126,15 +7295,14 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     }
 
     /// <summary>
-    /// Refreshes structural edits while retaining the current scroll position.
+    /// Refreshes structural edits while retaining the offset for the same entry.
     /// </summary>
     /// <param name="rebind">Whether to rebuild bindings or keep pending form rows.</param>
     public void Refresh(bool rebind = true)
     {
-        ScrollAreaView scroll = fieldScroll.ScrollArea;
-        float offset = scroll.ContentRoot.anchoredPosition.y;
+        ScrollPosition position = new(this);
         RenderFields(rebind);
-        scroll.RevealContentRect(offset, scroll.ViewportHeight);
+        position.Restore(this);
     }
 
     /// <summary>
@@ -7432,4 +7600,62 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// <param name="field">The member to check.</param>
     private void ValidateField(ContentPackEditorField field) =>
         FieldValidationRequested?.Invoke(field);
+
+    /// <summary>
+    /// Keeps the displayed fields in place across both project reloads and preview layout changes.
+    /// </summary>
+    internal readonly struct ScrollPosition
+    {
+        private readonly (string Group, int Index, int Count)? _entry;
+        private readonly int? _detailTop;
+        private readonly (string Filter, (float, float, float?) Scroll)? _messages;
+        private readonly float _offset;
+        private readonly float _pendingDelta;
+        private readonly float? _alignedTop;
+
+        /// <summary>
+        /// Records the displayed entry before changes to its list can shift sibling positions.
+        /// </summary>
+        /// <param name="form">The form before its controls are rebuilt.</param>
+        internal ScrollPosition(ContentEditorFormView form)
+        {
+            _entry = form._inspectedEntry;
+            _detailTop = form._modelDetailTop;
+            _messages = form.IsFactionMessages
+                ? (form.messageSearch.text, form.messageListScroll.ScrollArea.VerticalScroll)
+                : null;
+            (_offset, _pendingDelta, _alignedTop) = form.fieldScroll.ScrollArea.VerticalScroll;
+        }
+
+        /// <summary>
+        /// Anchors a scrolled inspector to the settings below a resizing preview. If the list
+        /// changed, show the level picker instead of transferring the offset to another level.
+        /// </summary>
+        /// <param name="form">The rebound form on the same record and tab.</param>
+        internal void Restore(ContentEditorFormView form)
+        {
+            ScrollAreaView area = form.fieldScroll.ScrollArea;
+            if (_entry != form._inspectedEntry)
+            {
+                if (form._modelDetailTop is int picker)
+                    area.VerticalScroll = (picker, 0, null);
+                return;
+            }
+            // The list reveals its selection on bind. A refresh of the same message and
+            // filter should leave the reader's independent list position alone.
+            if (
+                _messages is { } list
+                && form.IsFactionMessages
+                && form.messageSearch.text == list.Filter
+            )
+                form.messageListScroll.ScrollArea.VerticalScroll = list.Scroll;
+            float top = _offset;
+            if (_detailTop is int before && form._modelDetailTop is int after && before != after)
+            {
+                // Keep the same fraction of the preview or the same distance into the settings.
+                top = _offset < before ? _offset * after / before : after + (_offset - before);
+            }
+            area.VerticalScroll = (top, _pendingDelta, _alignedTop);
+        }
+    }
 }

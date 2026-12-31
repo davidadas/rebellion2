@@ -294,8 +294,9 @@ internal static class ContentEditorControlBuilder
     /// </summary>
     /// <param name="name">The instance name.</param>
     /// <param name="parent">The owning form.</param>
+    /// <param name="placeholder">Optional prompt when no entry is selected.</param>
     /// <returns>The shared selector.</returns>
-    internal static TMP_Dropdown Dropdown(string name, Transform parent)
+    internal static TMP_Dropdown Dropdown(string name, Transform parent, string placeholder = null)
     {
         TMP_Dropdown dropdown = MenuControlPrefabBuilder.CreateDropdown(
             parent,
@@ -333,6 +334,16 @@ internal static class ContentEditorControlBuilder
         outline.useGraphicAlpha = false;
         BindColor(dropdown.targetGraphic, ContentEditorColorRole.Input, dropdown);
         Stretch(dropdown.captionText.rectTransform, 12, 0, 40, 0);
+        if (placeholder != null)
+        {
+            TMP_Text prompt = Object.Instantiate(
+                dropdown.captionText,
+                dropdown.captionText.transform.parent
+            );
+            prompt.name = "Placeholder";
+            prompt.text = placeholder;
+            dropdown.placeholder = prompt;
+        }
         return dropdown;
     }
 

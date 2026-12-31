@@ -46,9 +46,6 @@ public static class MainMenuPrefabBuilder
     );
 
     // Resource paths for the SFX cues authored on pointer event triggers.
-    private const string _selectSfxPath = "Application/MainMenu/Audio/select";
-    private const string _galaxySizeSelectSfxPath = "Application/MainMenu/Audio/galaxysize-select";
-    private const string _exitSelectSfxPath = "Application/MainMenu/Audio/faction-select";
 
     private const float _medallionTurnDegreesPerSecond = 240f;
     private const float _difficultyTurnDegreesPerSecond = 180f;
@@ -612,22 +609,22 @@ public static class MainMenuPrefabBuilder
     {
         (string Name, EventTriggerType EventType, string ResourcePath)[] order =
         {
-            ("EasyDifficultyToggle", EventTriggerType.PointerUp, _selectSfxPath),
-            ("MediumDifficultyToggle", EventTriggerType.PointerUp, _selectSfxPath),
-            ("HardDifficultyToggle", EventTriggerType.PointerUp, _selectSfxPath),
-            ("SmallGalaxyToggle", EventTriggerType.PointerUp, _galaxySizeSelectSfxPath),
-            ("MediumGalaxyToggle", EventTriggerType.PointerUp, _galaxySizeSelectSfxPath),
-            ("LargeGalaxyToggle", EventTriggerType.PointerUp, _galaxySizeSelectSfxPath),
-            ("GalaxySizeLever", EventTriggerType.PointerUp, _galaxySizeSelectSfxPath),
-            ("ExitButton", EventTriggerType.PointerDown, _exitSelectSfxPath),
-            ("CreditsButton", EventTriggerType.PointerUp, _selectSfxPath),
-            ("VictoryConditionButton", EventTriggerType.PointerUp, _selectSfxPath),
-            ("VictoryConditionIcon", EventTriggerType.PointerUp, _selectSfxPath),
-            ("NewGameSettingsButton", EventTriggerType.PointerUp, _selectSfxPath),
+            ("EasyDifficultyToggle", EventTriggerType.PointerUp, ApplicationSounds.Select),
+            ("MediumDifficultyToggle", EventTriggerType.PointerUp, ApplicationSounds.Select),
+            ("HardDifficultyToggle", EventTriggerType.PointerUp, ApplicationSounds.Select),
+            ("SmallGalaxyToggle", EventTriggerType.PointerUp, ApplicationSounds.GalaxySizeSelect),
+            ("MediumGalaxyToggle", EventTriggerType.PointerUp, ApplicationSounds.GalaxySizeSelect),
+            ("LargeGalaxyToggle", EventTriggerType.PointerUp, ApplicationSounds.GalaxySizeSelect),
+            ("GalaxySizeLever", EventTriggerType.PointerUp, ApplicationSounds.GalaxySizeSelect),
+            ("ExitButton", EventTriggerType.PointerDown, ApplicationSounds.FactionSelect),
+            ("CreditsButton", EventTriggerType.PointerUp, ApplicationSounds.Select),
+            ("VictoryConditionButton", EventTriggerType.PointerUp, ApplicationSounds.Select),
+            ("VictoryConditionIcon", EventTriggerType.PointerUp, ApplicationSounds.Select),
+            ("NewGameSettingsButton", EventTriggerType.PointerUp, ApplicationSounds.Select),
             (
                 "MultiplayerButton",
                 EventTriggerType.PointerDown,
-                "Application/MainMenu/Audio/multiplayer-select"
+                ApplicationSounds.MultiplayerSelect
             ),
         };
 
@@ -1527,7 +1524,7 @@ public static class MainMenuPrefabBuilder
         AddPointerTrigger(
             buttonObject.GetComponent<EventTrigger>(),
             EventTriggerType.PointerDown,
-            _exitSelectSfxPath
+            ApplicationSounds.FactionSelect
         );
     }
 
@@ -1791,7 +1788,7 @@ public static class MainMenuPrefabBuilder
     /// <param name="trigger">The event trigger to populate.</param>
     private static void AddPointerUpTrigger(EventTrigger trigger)
     {
-        AddPointerUpTrigger(trigger, _selectSfxPath);
+        AddPointerUpTrigger(trigger, ApplicationSounds.Select);
     }
 
     /// <summary>

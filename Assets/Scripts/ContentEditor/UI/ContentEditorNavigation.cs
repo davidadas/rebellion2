@@ -456,9 +456,8 @@ public sealed class ContentEditorNavigation
                     )
                 );
 
-            if (presentationOnly)
-                AddPresentationPages(pack, interfaceThemes, factions);
-            else
+            AddPresentationPages(pack, interfaceThemes, factions, catalogs);
+            if (!presentationOnly)
                 factions.Children.Add(
                     new ContentEditorTreeNode(
                         "factions/add",
@@ -476,64 +475,49 @@ public sealed class ContentEditorNavigation
     /// <param name="pack">The game pack supplying the main menu.</param>
     /// <param name="themes">The faction themes supplying visual and audio settings.</param>
     /// <param name="factions">The branch containing the faction appearance pages.</param>
+    /// <param name="catalogs">Resolved records supplying client-side media files.</param>
     private void AddPresentationPages(
         ContentPackEditorCatalog pack,
-        IEnumerable<ContentPackEditorRecord> themes,
-        ContentEditorTreeNode factions
+        IReadOnlyList<ContentPackEditorRecord> themes,
+        ContentEditorTreeNode factions,
+        IReadOnlyList<ContentPackEditorCatalog> catalogs
     )
     {
-        ContentEditorTreeNode audio = new("audio", "Audio", 0);
-        foreach (var record in themes.Prepend(pack.DocumentRecord))
-        {
-            string id = (string)record.Element.Element(nameof(FactionTheme.FactionInstanceID));
-            string caption =
-                record.Catalog == pack ? "Main menu"
-                : FactionThemes.IsNeutral(id) ? "Neutral"
-                : factionNames.GetValueOrDefault(id, record.Catalog.Faction);
-            if (record.Catalog != pack && !FactionThemes.IsNeutral(id))
-            {
-                var appearance = record
-                    .GetFields()
-                    .Where(field => field.Group == nameof(FactionTheme.ColorScheme))
-                    .Concat(ContentEditorContentSections.FactionArtworkFields(record))
-                    .Concat(ContentEditorContentSections.FactionCutsceneFields(record))
-                    .ToArray();
-                factions.Children.Add(
-                    new ContentEditorTreeNode(
-                        "factions/" + id,
-                        caption,
-                        1,
-                        record,
-                        record.Catalog,
-                        appearance,
-                        new[] { record }
-                    )
-                );
-            }
-            var clips = record
-                .GetFields()
-                .Where(field =>
-                    field.MediaType == ContentPackEditorMediaType.Audio
-                    && (
-                        record.Catalog != pack
-                        || field.MemberName == nameof(ContentPackDefinition.MainMenuMusicPath)
-                    )
-                )
-                .ToArray();
-            if (clips.Length > 0)
-                audio.Children.Add(
-                    new ContentEditorTreeNode(
-                        "audio/" + record.Key,
-                        caption,
-                        1,
-                        record,
-                        record.Catalog,
-                        clips
-                    )
-                );
-        }
+        ContentEditorTreeNode audio = ContentEditorAudioPages.Create(
+            pack.DocumentRecord,
+            themes,
+            catalogs,
+            factionNames,
+            presentationOnly
+        );
         if (audio.Children.Count > 0)
             roots.Add(audio);
+        if (!presentationOnly)
+            return;
+
+        foreach (ContentPackEditorRecord record in themes)
+        {
+            string id = (string)record.Element.Element(nameof(FactionTheme.FactionInstanceID));
+            if (FactionThemes.IsNeutral(id))
+                continue;
+            ContentPackEditorField[] appearance = record
+                .GetFields()
+                .Where(field => field.Group == nameof(FactionTheme.ColorScheme))
+                .Concat(ContentEditorContentSections.FactionArtworkFields(record))
+                .Concat(ContentEditorContentSections.FactionCutsceneFields(record))
+                .ToArray();
+            factions.Children.Add(
+                new ContentEditorTreeNode(
+                    "factions/" + id,
+                    factionNames.GetValueOrDefault(id, record.Catalog.Faction),
+                    1,
+                    record,
+                    record.Catalog,
+                    appearance,
+                    new[] { record }
+                )
+            );
+        }
     }
 
     /// <summary>
@@ -882,18 +866,17 @@ public sealed class ContentEditorNavigation
     {
         if (field == null)
             throw new ArgumentNullException(nameof(field));
-        string artworkPage =
-            ContentEditorContentSections.IsFactionMissionIcon(field) ? "missions/"
+        string pagePrefix =
+            field.MediaType == ContentPackEditorMediaType.Audio ? "audio/"
+            : ContentEditorContentSections.IsFactionMissionIcon(field) ? "missions/"
             : ContentPackEditorFieldMetadata.IsMapMarker(field)
                 ? ContentEditorContentSections.MapMarkersPageKey
             : null;
         return GetRowsForAll()
             .FirstOrDefault(node =>
-                (artworkPage == null || node.Key.StartsWith(artworkPage, StringComparison.Ordinal))
+                (pagePrefix == null || node.Key.StartsWith(pagePrefix, StringComparison.Ordinal))
                 && node.Fields?.Any(candidate =>
-                    candidate.Record.Key == field.Record.Key
-                    && candidate.XmlElement == field.XmlElement
-                    && candidate.XmlAttributeName == field.XmlAttributeName
+                    candidate.Record.Key == field.Record.Key && candidate.SameAssignment(field)
                 ) == true
             );
     }
@@ -1334,7 +1317,8 @@ public sealed class ContentEditorNavigation
             }
         );
         foreach (ContentEditorTreeNode row in rows)
-            SortRows(row.Children);
+            if (row.Key != "audio")
+                SortRows(row.Children);
     }
 
     /// <summary>
@@ -1478,6 +1462,7 @@ public sealed class ContentEditorTreeNode
     private readonly Func<string> thumbnailAddress;
 
     public string Key { get; }
+    internal bool IsAudio => Key.StartsWith("audio/", StringComparison.Ordinal);
     public string Caption { get; }
     public int Depth { get; }
     public ContentPackEditorRecord Record { get; }

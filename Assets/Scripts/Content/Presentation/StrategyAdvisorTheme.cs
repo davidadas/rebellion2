@@ -157,7 +157,7 @@ public class StrategyBriefingTheme
     /// <returns>The external content address for the voice clip.</returns>
     public string GetAudioPath(string audio)
     {
-        return $"{AudioRoot}/{audio}";
+        return StrategyAdvisorTheme.ResolveAudioPath(AudioRoot, audio);
     }
 
     /// <summary>
@@ -366,6 +366,74 @@ public class StrategyAdvisorTheme
     /// <returns>The advisor audio resource path.</returns>
     public string GetAudioPath(string audio)
     {
-        return $"{AudioRoot}/{audio}";
+        return ResolveAudioPath(AudioRoot, audio);
+    }
+
+    /// <summary>
+    /// Resolves a named advisor or briefing recording, preserving scoped content addresses.
+    /// </summary>
+    /// <param name="root">The optional directory for named recordings.</param>
+    /// <param name="audio">The recording name or content address.</param>
+    /// <returns>The address used for editing, preloading and playback.</returns>
+    public static string ResolveAudioPath(string root, string audio)
+    {
+        string name = audio?.Trim().Replace('\\', '/');
+        if (
+            string.IsNullOrWhiteSpace(root)
+            || string.IsNullOrEmpty(name)
+            || name.StartsWith("Pack/", StringComparison.Ordinal)
+            || name.StartsWith("Application/", StringComparison.Ordinal)
+        )
+            return name;
+        return root.Trim().Replace('\\', '/').TrimEnd('/') + "/" + name;
+    }
+
+    /// <summary>
+    /// Resolves the explicit path, selected response variant or single notification clip.
+    /// </summary>
+    /// <param name="cue">The advisor animation that owns the recording.</param>
+    /// <param name="option">The variant selected for a response, if any.</param>
+    /// <returns>The playback address, or null for a silent cue.</returns>
+    internal string GetAnimationAudioPath(StrategyAdvisorAnimationTheme cue, string option = null)
+    {
+        if (!string.IsNullOrWhiteSpace(cue?.AudioPath))
+            return cue.AudioPath.Trim();
+        string name = option ?? cue?.Audio;
+        return string.IsNullOrWhiteSpace(name) ? null : GetAudioPath(name);
+    }
+
+    /// <summary>
+    /// Enumerates every recording selectable by a response without choosing a variant.
+    /// </summary>
+    /// <param name="cue">The management or rejected-order response.</param>
+    /// <returns>The effective nonempty playback addresses.</returns>
+    internal IEnumerable<string> GetResponseAudioPaths(StrategyAdvisorAnimationTheme cue)
+    {
+        if (cue?.AudioOptions?.Count > 0 && string.IsNullOrWhiteSpace(cue.AudioPath))
+        {
+            foreach (string option in cue.AudioOptions)
+                if (GetAnimationAudioPath(cue, option) is string path)
+                    yield return path;
+        }
+        else if (GetAnimationAudioPath(cue) is string single)
+            yield return single;
+    }
+
+    /// <summary>
+    /// Enumerates the response recordings used by the management toggles.
+    /// </summary>
+    /// <returns>The management recording addresses in control order.</returns>
+    internal IEnumerable<string> GetManagementAudioPaths()
+    {
+        StrategyAdvisorAnimationTheme[] responses =
+        {
+            PlanetaryGarrisonManagementEnabled,
+            PlanetaryGarrisonManagementDisabled,
+            ResourceProductionManagementEnabled,
+            ResourceProductionManagementDisabled,
+        };
+        foreach (StrategyAdvisorAnimationTheme response in responses)
+        foreach (string path in GetResponseAudioPaths(response))
+            yield return path;
     }
 }

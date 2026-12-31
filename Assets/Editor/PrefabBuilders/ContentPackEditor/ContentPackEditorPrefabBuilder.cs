@@ -311,9 +311,7 @@ public static class ContentPackEditorPrefabBuilder
         UILayout.SetTopRightRect((RectTransform)resetSection.transform, 220, 36, 124, 32);
         resetSection
             .gameObject.AddComponent<HelpTooltipView>()
-            .Configure(
-                "Clear the overrides shown here and use the inherited or built-in defaults."
-            );
+            .Configure("Reset this section to its inherited or built-in defaults.");
         resetSection.gameObject.SetActive(false);
         Button delete = PlainButton("Delete", editor, "Delete");
         Rect((RectTransform)delete.transform, 0, 36, 84, 32);
@@ -371,6 +369,7 @@ public static class ContentPackEditorPrefabBuilder
             ContentEditorContentSections.ModelSection,
             ContentEditorContentSections.ComponentsSection,
         };
+        sections = sections.Concat(ContentPackEditorView.AudioSections).ToArray();
         Button[] tabButtons = new Button[sections.Length];
         for (int i = 0; i < sections.Length; i++)
         {
@@ -412,6 +411,10 @@ public static class ContentPackEditorPrefabBuilder
         tabButtons[14].name = "ComponentsTab";
         Assign(view, "componentsTab", tabButtons[14]);
         tabButtons[14].gameObject.SetActive(false);
+        Button[] audioTabs = tabButtons.Skip(15).ToArray();
+        foreach (Button tab in audioTabs)
+            tab.gameObject.SetActive(false);
+        Assign(view, "_audioTabs", audioTabs);
         Button[] generationTabs = ContentPackEditorView
             .GenerationSections.Select(
                 (caption, index) =>
@@ -449,6 +452,7 @@ public static class ContentPackEditorPrefabBuilder
         ContentEditorFieldView fieldTemplate = BuildField(fields.ScrollArea.ContentRoot);
         fieldTemplate.gameObject.SetActive(false);
         Assign(form, "fieldScroll", fields);
+        Assign(form, "_audioLibrary", ContentEditorAudioBuilder.Build(fields));
         ContentEditorColorPickerView colorPickerTemplate = BuildColorPicker(
             fields.ScrollArea.ContentRoot
         );
@@ -1289,7 +1293,7 @@ public static class ContentPackEditorPrefabBuilder
         TextMeshProUGUI scopeLabel = Label("Label", scopeGroup, "Editing", 14);
         Rect(scopeLabel.rectTransform, 0, 8, 64, 32);
         scope.transform.SetParent(scopeGroup, false);
-        Rect((RectTransform)scope.transform, 64, 0, 180, 36);
+        SetTopStretch((RectTransform)scope.transform, 64, 0, 0, 36);
         TMP_Dropdown window = Dropdown("InterfacePanel", toolbar);
         TMP_Dropdown state = Dropdown("InterfaceState", toolbar);
         state.ClearOptions();
@@ -1306,7 +1310,7 @@ public static class ContentPackEditorPrefabBuilder
         RectTransform elementGroup = Layer("Element", workspace);
         TextMeshProUGUI elementLabel = Label("Label", elementGroup, "Element", 14);
         Rect(elementLabel.rectTransform, 0, 8, 60, 32);
-        TMP_Dropdown element = Dropdown("InterfaceElement", elementGroup);
+        TMP_Dropdown element = Dropdown("InterfaceElement", elementGroup, "Select an element");
         Stretch((RectTransform)element.transform, 64, 0, 0, 0);
         RectTransform canvas = Surface(
             "Canvas",
@@ -1694,7 +1698,7 @@ public static class ContentPackEditorPrefabBuilder
         CollectionEditorView view = root.gameObject.AddComponent<CollectionEditorView>();
         Assign(view, "heading", Label("Heading", root, "Starting units", 17));
         Assign(view, "help", HelpIcon(root));
-        Assign(view, "entries", Dropdown("Entries", root));
+        Assign(view, "entries", Dropdown("Entries", root, "Select an entry"));
         Assign(view, "add", Button("Add", root, "Add entry"));
         Assign(view, "remove", PlainButton("Delete", root, "Delete entry"));
         return view;
@@ -2628,7 +2632,7 @@ public static class ContentPackEditorPrefabBuilder
         Caption(
             description,
             "DefaultHelp",
-            "Used when starting the game.",
+            "Used at startup.",
             0,
             32,
             600,
@@ -2644,11 +2648,7 @@ public static class ContentPackEditorPrefabBuilder
         Selector(view, defaults, "activePack", 440, new[] { "No game packs installed" });
         ActionButton(view, defaults, "loadOrderButton", "Load order", 0, 0, 128);
         Assign(view, "defaultPackControls", defaults.gameObject);
-        TMP_InputField search = Input(
-            "SearchPackages",
-            rect,
-            "Search by name, creator, or description"
-        );
+        TMP_InputField search = Input("SearchPackages", rect, "Name, creator, or description");
         Vector2 inset = search.textViewport.offsetMax;
         inset.x = -44;
         search.textViewport.offsetMax = inset;

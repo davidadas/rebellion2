@@ -27,7 +27,15 @@ internal static class ContentPackEditorProjector
     {
         ContentEditorTreeNode visiblePage =
             page != null && (page.Fields != null || page.Key != record?.Key) ? page : null;
-        if (record?.Kind == "GameEvent")
+        if (page?.IsAudio == true)
+        {
+            HashSet<string> sections = page
+                .Fields.Select(ContentEditorAudioCatalog.Section)
+                .ToHashSet();
+            if (!sections.Contains(section))
+                section = ContentPackEditorView.AudioSections.First(sections.Contains);
+        }
+        else if (record?.Kind == "GameEvent")
             section = "General";
         else if (page?.MissionID != null)
         {
@@ -48,6 +56,7 @@ internal static class ContentPackEditorProjector
         }
         else if (
             section is "Advanced" or "Rules"
+            || ContentPackEditorView.AudioSections.Contains(section)
             || page?.Fields != null
             || section == "Encyclopedia" && !ContentEditorContentSections.HasEncyclopedia(record)
         )

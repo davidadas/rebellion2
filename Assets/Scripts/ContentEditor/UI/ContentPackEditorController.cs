@@ -114,6 +114,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
         view.OpenCodeRequested += OpenCode;
         view.CleanCodeRequested += CleanCode;
         view.PreviewRequested += PreviewMedia;
+        view.AudioActionRequested += EditAudio;
         view.PreviewCancelled += InvalidateMediaPreview;
         Application.wantsToQuit += CanQuit;
         fileDrops = ContentEditorFileDrops.Create(Application.platform);
@@ -349,6 +350,7 @@ public sealed class ContentPackEditorController : MonoBehaviour
             view.OpenCodeRequested -= OpenCode;
             view.CleanCodeRequested -= CleanCode;
             view.PreviewRequested -= PreviewMedia;
+            view.AudioActionRequested -= EditAudio;
             view.PreviewCancelled -= InvalidateMediaPreview;
         }
         workspace?.Dispose();
@@ -435,6 +437,8 @@ public sealed class ContentPackEditorController : MonoBehaviour
             )
             {
                 audioPreviewLoading = false;
+                if (mediaType == ContentPackEditorMediaType.Audio)
+                    view.StopAudioPreview();
                 ReportError(
                     exception,
                     exception is ArgumentException ? "Use Import to choose a content file." : null
@@ -461,6 +465,48 @@ public sealed class ContentPackEditorController : MonoBehaviour
         audioPreviewRequest++;
         previewAudioAddress = null;
         audioPreviewLoading = false;
+    }
+
+    /// <summary>
+    /// Resolves the selected recording, then refreshes content bindings after a file change.
+    /// </summary>
+    /// <param name="clip">The recording in the visible inspector.</param>
+    /// <param name="action">The requested preview or edit.</param>
+    private async void EditAudio(ContentEditorAudioClip clip, ContentEditorAudioAction action)
+    {
+        if (action == ContentEditorAudioAction.Preview)
+        {
+            PreviewMedia(ContentPackEditorMediaType.Audio, clip.Address, null);
+            if (audioPreviewLoading || view.IsPreviewAudioPlaying)
+                view.ShowAudioPreview(clip);
+            return;
+        }
+        await RunOperationAsync(async cancellationToken =>
+        {
+            if (project == null || !view.CommitFields())
+                return;
+            ContentPackEditorProject owner = project;
+            owner.RequireOwnedRecord(clip.Field.Record);
+            if (action == ContentEditorAudioAction.Restore)
+                ContentEditorAudioEdits.Restore(owner, clip);
+            else
+            {
+                bool append = action == ContentEditorAudioAction.Add;
+                string source = await ContentEditorFileDialog.OpenFileAsync(
+                    clip.FilePath != null
+                        ? Path.GetDirectoryName(clip.FilePath)
+                        : owner.PackRootPath,
+                    ContentEditorAudioEdits.Extensions(clip, append),
+                    cancellationToken
+                );
+                if (string.IsNullOrEmpty(source) || project != owner)
+                    return;
+                ContentEditorAudioEdits.Import(owner, clip, source, append);
+            }
+            OpenProject(owner);
+            if (action is ContentEditorAudioAction.Add or ContentEditorAudioAction.Replace)
+                view.ShowEditedAudioClip(clip, action == ContentEditorAudioAction.Add);
+        });
     }
 
     /// <summary>
@@ -2941,6 +2987,8 @@ public sealed class ContentPackEditorController : MonoBehaviour
                         return;
                     ContentPackEditorStorage.ReloadDocument(source, conflict.Document);
                     OpenProject(source);
+                    if (view.Publishing.IsOpen)
+                        view.Publishing.RefreshRelease(source, LoadPublishingCatalog());
                     view.RenderStatus(
                         "Reloaded " + Path.GetFileName(conflict.FilePath) + " from disk.",
                         false
@@ -3126,12 +3174,21 @@ public sealed class ContentPackEditorController : MonoBehaviour
             )
                 return;
             ContentEditorPublishingSettings settings = ContentEditorPublishingStorage.Load(project);
-            var catalog = packageStore.GetAvailablePackages(out var receipts);
-            view.Publishing.Dependencies.SetCatalog(catalog.ToArray());
-            view.Publishing.Show(project, settings, receipts);
+            view.Publishing.Show(project, settings, LoadPublishingCatalog());
             view.Publishing.RenderConnection(publisher.Teams);
             RenderPublishingIcon(settings.IconPath);
         });
+    }
+
+    /// <summary>
+    /// Updates the dependency picker and supplies the matching installed sources for the release review.
+    /// </summary>
+    /// <returns>Receipts for the available community releases.</returns>
+    private InstalledModPackage[] LoadPublishingCatalog()
+    {
+        var catalog = packageStore.GetAvailablePackages(out var receipts);
+        view.Publishing.Dependencies.SetCatalog(catalog.ToArray());
+        return receipts;
     }
 
     /// <summary>

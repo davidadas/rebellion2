@@ -14,14 +14,12 @@ internal sealed class ContentPackEditorHistory : IDisposable
         ContentPackEditorDocument,
         ContentPackEditorDocumentState
     > savedDocuments = new();
-    private readonly Dictionary<string, AssetState> assets = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, AssetState> _assets;
     private readonly Stack<Edit> undo = new Stack<Edit>();
     private readonly Stack<Edit> redo = new Stack<Edit>();
     private readonly Dictionary<ContentPackEditorDocument, Change> pending =
         new Dictionary<ContentPackEditorDocument, Change>();
-    private readonly Dictionary<string, ContentEditorAssetChange> pendingFiles = new(
-        StringComparer.Ordinal
-    );
+    private readonly Dictionary<string, ContentEditorAssetChange> _pendingFiles;
     private bool restoring;
     private int depth;
     private string description;
@@ -32,7 +30,7 @@ internal sealed class ContentPackEditorHistory : IDisposable
     public bool CanUndo => !disposed && undo.Count > 0 && depth == 0;
     public bool CanRedo => !disposed && redo.Count > 0 && depth == 0;
     internal int Revision { get; private set; }
-    internal bool HasUnsavedAssets => assets.Values.Any(asset => asset.Current != asset.Saved);
+    internal bool HasUnsavedAssets => _assets.Values.Any(asset => asset.Current != asset.Saved);
     public string UndoDescription => undo.Count == 0 ? string.Empty : undo.Peek().Description;
     public string RedoDescription => redo.Count == 0 ? string.Empty : redo.Peek().Description;
 
@@ -40,8 +38,14 @@ internal sealed class ContentPackEditorHistory : IDisposable
     /// Observes changes to the project's owned documents.
     /// </summary>
     /// <param name="documents">The documents that remain owned by this project.</param>
-    internal ContentPackEditorHistory(IEnumerable<ContentPackEditorDocument> documents)
+    /// <param name="filePathComparer">The path comparison used by the working project.</param>
+    internal ContentPackEditorHistory(
+        IEnumerable<ContentPackEditorDocument> documents,
+        StringComparer filePathComparer
+    )
     {
+        _assets = new(filePathComparer);
+        _pendingFiles = new(filePathComparer);
         foreach (ContentPackEditorDocument document in documents)
             Track(document);
     }
@@ -68,7 +72,7 @@ internal sealed class ContentPackEditorHistory : IDisposable
     internal void VerifyAssets()
     {
         VerifyActive();
-        foreach (AssetState asset in assets.Values.Where(asset => asset.Current != asset.Saved))
+        foreach (AssetState asset in _assets.Values.Where(asset => asset.Current != asset.Saved))
             asset.File.VerifyRevision(asset.Current);
     }
 
@@ -80,7 +84,7 @@ internal sealed class ContentPackEditorHistory : IDisposable
         VerifyActive();
         foreach (ContentPackEditorDocument document in documents)
             savedDocuments[document] = document.CaptureState();
-        foreach (AssetState asset in assets.Values)
+        foreach (AssetState asset in _assets.Values)
             asset.Saved = asset.Current;
     }
 
@@ -96,7 +100,7 @@ internal sealed class ContentPackEditorHistory : IDisposable
                 "Finish the current edit before discarding changes."
             );
         if (keepArtworkOnDisk)
-            assets.Clear();
+            _assets.Clear();
         else
             RestoreSavedAssets();
         restoring = true;
@@ -112,16 +116,18 @@ internal sealed class ContentPackEditorHistory : IDisposable
         undo.Clear();
         redo.Clear();
         pending.Clear();
-        pendingFiles.Clear();
+        _pendingFiles.Clear();
         Revision++;
     }
 
     /// <summary>
     /// Adopts reloaded documents while retaining the save points of other open documents.
     /// </summary>
+    /// <param name="selected">The document whose disk revision the author selected.</param>
     /// <param name="reloaded">The working documents after selecting the disk version.</param>
     /// <param name="savePoints">The saved states before reapplying drafts to new sources.</param>
     internal void ReloadDocuments(
+        ContentPackEditorDocument selected,
         IReadOnlyList<ContentPackEditorDocument> reloaded,
         IReadOnlyDictionary<ContentPackEditorDocument, ContentPackEditorDocumentState> savePoints
     )
@@ -129,6 +135,22 @@ internal sealed class ContentPackEditorHistory : IDisposable
         VerifyActive();
         if (depth != 0)
             throw new InvalidOperationException("Finish the current edit before reloading.");
+        AssetState[] imports = _assets
+            .Values.Where(asset => asset.Import?.Documents.Contains(selected.Address) == true)
+            .ToArray();
+        // Undo can remove a saved file along with its XML assignment. Put those
+        // files back before switching documents, even if another edit cleared Redo.
+        RestoreRevisions(
+            imports.Where(asset => asset.Saved != null && asset.Current == null).ToArray()
+        );
+        foreach (AssetState asset in imports)
+        {
+            // A disk revision may already use a new import. Preserve its first
+            // recording without accepting a later, independent replacement.
+            if (asset.Saved == null && asset.Current != null)
+                asset.Saved = asset.Import.Value.Revision;
+            asset.Import = null;
+        }
         foreach (
             ContentPackEditorDocument document in documents
                 .Where(document => !reloaded.Contains(document))
@@ -143,11 +165,41 @@ internal sealed class ContentPackEditorHistory : IDisposable
             if (!savedDocuments.ContainsKey(document))
                 Track(document, savePoints?.GetValueOrDefault(document));
 
-        // A disk document can reference any applied artwork. Adopt its current files as-is.
-        assets.Clear();
-        undo.Clear();
-        redo.Clear();
+        RetainIndependentEdits(undo);
+        RetainIndependentEdits(redo);
         Revision++;
+    }
+
+    /// <summary>
+    /// Keeps reversible operations on live documents and files. A skipped group also
+    /// invalidates history beyond it for every document and file in that group.
+    /// </summary>
+    /// <param name="stack">The undo or redo stack, starting at the current revision.</param>
+    private void RetainIndependentEdits(Stack<Edit> stack)
+    {
+        HashSet<ContentPackEditorDocument> blockedDocuments = new();
+        HashSet<string> blockedFiles = new(_assets.Comparer);
+        List<Edit> retained = new();
+        foreach (Edit edit in stack)
+        {
+            if (
+                edit.Changes.All(change =>
+                    savedDocuments.ContainsKey(change.Document)
+                    && !blockedDocuments.Contains(change.Document)
+                ) && edit.Files.All(file => !blockedFiles.Contains(file.Path))
+            )
+            {
+                retained.Add(edit);
+                continue;
+            }
+            foreach (Change change in edit.Changes)
+                blockedDocuments.Add(change.Document);
+            foreach (ContentEditorAssetChange file in edit.Files)
+                blockedFiles.Add(file.Path);
+        }
+        stack.Clear();
+        for (int index = retained.Count - 1; index >= 0; index--)
+            stack.Push(retained[index]);
     }
 
     /// <summary>
@@ -155,10 +207,21 @@ internal sealed class ContentPackEditorHistory : IDisposable
     /// </summary>
     private void RestoreSavedAssets()
     {
-        AssetState[] changes = assets.Values.Where(asset => asset.Current != asset.Saved).ToArray();
+        AssetState[] changes = _assets
+            .Values.Where(asset => asset.Current != asset.Saved)
+            .ToArray();
         if (changes.Length > 0)
             foreach (ContentPackEditorDocument document in documents)
                 document.VerifyUnchangedSources();
+        RestoreRevisions(changes);
+    }
+
+    /// <summary>
+    /// Verifies all selected file revisions before writing and rolls back a partial restore.
+    /// </summary>
+    /// <param name="changes">The assets to return to their saved revisions.</param>
+    private static void RestoreRevisions(AssetState[] changes)
+    {
         foreach (AssetState asset in changes)
         {
             asset.File.VerifyRevision(asset.Current);
@@ -216,11 +279,11 @@ internal sealed class ContentPackEditorHistory : IDisposable
             document.StateChanged -= Record;
         documents.Clear();
         savedDocuments.Clear();
-        assets.Clear();
+        _assets.Clear();
         undo.Clear();
         redo.Clear();
         pending.Clear();
-        pendingFiles.Clear();
+        _pendingFiles.Clear();
         if (!restored || snapshotDirectory == null)
             return;
         try
@@ -286,7 +349,7 @@ internal sealed class ContentPackEditorHistory : IDisposable
                 }
 
                 pending.Clear();
-                pendingFiles.Clear();
+                _pendingFiles.Clear();
                 if (edit.Changes.Count > 0)
                     documentsRestored();
                 throw;
@@ -331,6 +394,40 @@ internal sealed class ContentPackEditorHistory : IDisposable
         WriteFile(project, path, change => change.CopyFrom(source));
 
     /// <summary>
+    /// Compares the undo snapshot to the revision shown before replacing or removing a file.
+    /// </summary>
+    /// <param name="project">The project that owns the override.</param>
+    /// <param name="path">The local recording path.</param>
+    /// <param name="revision">The displayed content key, or null for an absent local file.</param>
+    /// <param name="source">The selected file, or null to restore the underlying layer.</param>
+    internal void UpdateRecording(
+        ContentPackEditorProject project,
+        string path,
+        string revision,
+        string source
+    )
+    {
+        // Use the actual directory entry for case aliases so both edits share
+        // one save point. Keep the original write location for linked paths.
+        string resolved = ContentEditorPaths.Resolve(path);
+        if (string.Equals(path, resolved, StringComparison.OrdinalIgnoreCase))
+            path = resolved;
+        WriteFile(
+            project,
+            path,
+            change =>
+            {
+                if (Path.GetFileName(change.Before) != revision)
+                    throw new ContentPackEditorFileConflict(null, path, null).CreateError();
+                if (source == null)
+                    change.Delete();
+                else
+                    change.CopyFrom(source);
+            }
+        );
+    }
+
+    /// <summary>
     /// Applies one complete file write while tracking its saved and currently applied revisions.
     /// </summary>
     /// <param name="project">The writable project owning the file.</param>
@@ -344,12 +441,15 @@ internal sealed class ContentPackEditorHistory : IDisposable
     {
         VerifyActive();
         ContentEditorPaths.VerifyWritePath(project, path);
-        if (assets.TryGetValue(path, out AssetState observed))
+        if (_assets.TryGetValue(path, out AssetState observed))
+        {
             observed.File.VerifyRevision(observed.Current);
+            path = observed.File.Path;
+        }
         Directory.CreateDirectory(Path.GetDirectoryName(path));
         using (BeginEdit("Replace artwork"))
         {
-            if (!pendingFiles.TryGetValue(path, out ContentEditorAssetChange change))
+            if (!_pendingFiles.TryGetValue(path, out ContentEditorAssetChange change))
             {
                 this.project = project;
                 snapshotDirectory ??= Path.Combine(
@@ -359,12 +459,12 @@ internal sealed class ContentPackEditorHistory : IDisposable
                     Guid.NewGuid().ToString("N")
                 );
                 change = new ContentEditorAssetChange(project, path, snapshotDirectory);
-                if (!assets.ContainsKey(path))
-                    assets.Add(path, new AssetState(change));
-                pendingFiles.Add(path, change);
+                if (!_assets.ContainsKey(path))
+                    _assets.Add(path, new AssetState(change));
+                _pendingFiles.Add(path, change);
             }
             write(change);
-            assets[path].Current = change.After;
+            _assets[path].Current = change.After;
         }
     }
 
@@ -404,7 +504,7 @@ internal sealed class ContentPackEditorHistory : IDisposable
             return;
         Edit edit = CapturePendingEdit();
         pending.Clear();
-        pendingFiles.Clear();
+        _pendingFiles.Clear();
         if (edit.Changes.Count == 0 && edit.Files.Count == 0)
             return;
         RecordEdit(edit);
@@ -416,9 +516,28 @@ internal sealed class ContentPackEditorHistory : IDisposable
     /// <param name="edit">The committed document and artwork changes.</param>
     private void RecordEdit(Edit edit)
     {
+        TrackImports(edit);
         undo.Push(edit);
         redo.Clear();
         Revision++;
+    }
+
+    /// <summary>
+    /// Keeps the document addresses and initial revision of a grouped import across
+    /// saves and history changes. Independent file replacements keep that association.
+    /// </summary>
+    /// <param name="edit">The edit just applied, undone or redone.</param>
+    private void TrackImports(Edit edit)
+    {
+        foreach (ContentEditorAssetChange file in edit.Files)
+        {
+            if (file.Before != null && file.After != null)
+                continue;
+            _assets[file.Path].Import =
+                file.Before == null && edit.Changes.Count > 0
+                    ? (file.After, edit.Changes.Select(change => change.Document.Address).ToArray())
+                    : null;
+        }
     }
 
     /// <summary>
@@ -429,7 +548,7 @@ internal sealed class ContentPackEditorHistory : IDisposable
         new(
             description,
             pending.Values.Where(change => !change.Before.Matches(change.After)).ToArray(),
-            pendingFiles.Values.Where(change => change.HasChanges).ToArray()
+            _pendingFiles.Values.Where(change => change.HasChanges).ToArray()
         );
 
     /// <summary>
@@ -450,6 +569,7 @@ internal sealed class ContentPackEditorHistory : IDisposable
             return false;
         Edit edit = source.Peek();
         RestoreEdit(edit, forward);
+        TrackImports(edit);
         source.Pop();
         destination.Push(edit);
         Revision++;
@@ -474,7 +594,7 @@ internal sealed class ContentPackEditorHistory : IDisposable
                 foreach (ContentEditorAssetChange file in edit.Files)
                 {
                     file.Restore(forward);
-                    assets[file.Path].Current = forward ? file.After : file.Before;
+                    _assets[file.Path].Current = forward ? file.After : file.Before;
                     restored++;
                 }
             }
@@ -483,7 +603,7 @@ internal sealed class ContentPackEditorHistory : IDisposable
                 for (int index = restored - 1; index >= 0; index--)
                 {
                     edit.Files[index].Restore(!forward);
-                    assets[edit.Files[index].Path].Current = forward
+                    _assets[edit.Files[index].Path].Current = forward
                         ? edit.Files[index].Before
                         : edit.Files[index].After;
                 }
@@ -506,6 +626,7 @@ internal sealed class ContentPackEditorHistory : IDisposable
         internal ContentEditorAssetChange File { get; }
         internal string Saved { get; set; }
         internal string Current { get; set; }
+        internal (string Revision, string[] Documents)? Import { get; set; }
 
         /// <summary>
         /// Captures the on-disk state before this project first changes a file.

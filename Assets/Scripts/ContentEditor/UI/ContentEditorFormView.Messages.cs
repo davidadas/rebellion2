@@ -34,9 +34,73 @@ public sealed partial class ContentEditorFormView
 
     private SelectableListView<ContentEditorMessageRowView, XElement> messageList;
     private MessagesWindowTheme messageTheme;
+    private ContentPackEditorDocument _messageDocument;
     private bool IsFactionMessages =>
         section == "Messages"
         && selectedPage?.Key.StartsWith("factions/", StringComparison.Ordinal) == true;
+
+    /// <summary>
+    /// The position in the faction's category list. Titles can repeat and history replaces XML nodes.
+    /// </summary>
+    private (string Category, int Index, int Count)? MessageSelection =>
+        IsFactionMessages && MessageCategory(selectedCollection) is string category
+            ? (
+                category,
+                selectedCollection.ElementsBeforeSelf("Message").Count(),
+                selectedCollection.Parent.Elements("Message").Count()
+            )
+            : null;
+
+    /// <summary>
+    /// Identifies the list that owns a starting message, if it is still attached.
+    /// </summary>
+    /// <param name="message">The selected or candidate message.</param>
+    /// <returns>The containing dictionary key, or null for a missing or detached message.</returns>
+    private static string MessageCategory(XElement message) =>
+        message?.Ancestors("Entry").FirstOrDefault()?.Element("Key")?.Value;
+
+    /// <summary>
+    /// Follows a starting message across history and disk reloads. After a bulk edit,
+    /// a unique title and a unique body must agree when both survive.
+    /// </summary>
+    /// <param name="reloaded">Whether the document was replaced from disk.</param>
+    /// <returns>The current message node, or null if the user must choose a message.</returns>
+    private XElement FindRestoredMessage(bool reloaded)
+    {
+        if (MessageSelection is not { } previous)
+            return null;
+        XElement[] messages = collectionItems
+            .Where(message => MessageCategory(message) == previous.Category)
+            .ToArray();
+        if (!reloaded)
+        {
+            if (HasSameHistoryPosition(selectedCollection, previous.Index, messages))
+                return messages[previous.Index];
+            // Redoing a deletion can leave just the other, unchanged message.
+            if (
+                collectionItems.Length == 1
+                && messages.Length == 1
+                && selectedCollection
+                    .Parent.Elements("Message")
+                    .Where(sibling => sibling != selectedCollection)
+                    .SequenceEqual(messages, XNode.EqualityComparer)
+            )
+                return messages[0];
+        }
+        XElement saved = reloaded
+            ? _messageDocument.FindSavedElement(selectedCollection)
+            : selectedCollection;
+        XElement byTitle =
+            FindReloadedEntry(selectedCollection, saved, messages, "Type", "Title")
+            ?? FindReloadedEntry(selectedCollection, saved, messages, "Type", "Title", "Body");
+        XElement byBody = string.IsNullOrWhiteSpace((string)selectedCollection.Element("Body"))
+            ? null
+            : FindReloadedEntry(selectedCollection, saved, messages, "Type", "Body");
+        if (byTitle != null && byBody != null && byTitle != byBody)
+            return null;
+        // Independent disk edits still need the title at the save point.
+        return byTitle ?? (reloaded ? null : byBody);
+    }
 
     /// <summary>
     /// Connects the message browser to the shared list and existing edit commands.
@@ -161,8 +225,7 @@ public sealed partial class ContentEditorFormView
             visible.Length == collectionItems.Length
                 ? collectionItems.Length + (collectionItems.Length == 1 ? " message" : " messages")
                 : visible.Length + " of " + collectionItems.Length + " messages";
-        messageListScroll.SetContentHeight(visible.Length * 92, resetScroll);
-        int width = Mathf.FloorToInt(messageListScroll.ScrollArea.ViewportWidth);
+        int width = Mathf.FloorToInt(messageListScroll.AvailableWidth);
         messageList.Render(
             visible,
             visible.Length * 92,
@@ -214,10 +277,27 @@ public sealed partial class ContentEditorFormView
             .Where(message => message != null)
             .Distinct()
             .ToArray();
-        if (!collectionItems.Contains(selectedCollection))
+        ContentPackEditorDocument document = selectedPage
+            .Fields.FirstOrDefault(field => field.Container?.Name == "Message")
+            ?.Document;
+        // An empty selection in an already bound browser is waiting for the user's choice.
+        if (
+            _messageDocument == null
+            || selectedCollection != null && !collectionItems.Contains(selectedCollection)
+        )
+        {
+            bool reloaded = _messageDocument != null && _messageDocument != document;
+            // Only the first visit and an explicit deletion start without an attached message.
             selectedCollection =
-                collectionItems.FirstOrDefault(MatchesMessageSearch)
-                ?? collectionItems.FirstOrDefault();
+                !reloaded && MessageSelection == null
+                    ? collectionItems.FirstOrDefault(MatchesMessageSearch)
+                        ?? collectionItems.FirstOrDefault()
+                    : FindRestoredMessage(reloaded);
+            if (selectedCollection == null || !MatchesMessageSearch(selectedCollection))
+                messageSearch.SetTextWithoutNotify(string.Empty);
+        }
+        _messageDocument = document;
+        _inspectedEntry = MessageSelection;
         Rect available = ((RectTransform)fieldScroll.transform).rect;
         bool columns = available.width >= 760;
         int browserWidth = columns
@@ -261,7 +341,9 @@ public sealed partial class ContentEditorFormView
         if (selectedCollection == null)
         {
             y += PlaceLabel(
-                "Add a starting message to begin.",
+                collectionItems.Length == 0
+                    ? "Add a starting message to begin."
+                    : "Select a message to edit.",
                 label,
                 left + 4,
                 y,

@@ -104,10 +104,18 @@ public abstract class SelectableListRowView
         if (direction == 0)
             return;
 
-        SelectableListRowView target =
-            navigationTarget == null
-                ? GetNavigatedRow(direction)
-                : navigationTarget(Index + direction);
+        SelectableListRowView target;
+        if (navigationTarget == null)
+            target = GetNavigatedRow(direction);
+        else
+        {
+            int index = Index;
+            do
+            {
+                index += direction;
+                target = navigationTarget(index);
+            } while (target?.isActiveAndEnabled == false);
+        }
         if (target == null || target == this)
             return;
 
@@ -155,7 +163,7 @@ public abstract class SelectableListRowView
         for (int i = 0; i < parent.childCount; i++)
         {
             SelectableListRowView row = parent.GetChild(i).GetComponent<SelectableListRowView>();
-            if (!row || !row.gameObject.activeInHierarchy)
+            if (!row || !row.isActiveAndEnabled)
                 continue;
 
             int sibling = row.transform.GetSiblingIndex();
