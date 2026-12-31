@@ -3696,12 +3696,15 @@ namespace Rebellion.Gameplay
             foreach (PlanetUprisingStartedResult result in startedResults)
             {
                 Faction controller = GetPoliticalFaction(game, result.Planet?.OwnerInstanceID);
+                if (controller == null || !result.Planet.IsInUprising)
+                    continue;
+
                 AddPoliticalDelivery(
                     deliveries,
                     controller,
                     CreateUprisingStarted(controller, result, controller)
                 );
-                if (result.InstigatorFaction?.InstanceID != controller?.InstanceID)
+                if (result.InstigatorFaction?.InstanceID != controller.InstanceID)
                 {
                     AddPoliticalDelivery(
                         deliveries,
@@ -3713,15 +3716,15 @@ namespace Rebellion.Gameplay
 
             foreach (PlanetUprisingEndedResult result in endedResults)
             {
-                Faction controller =
-                    GetPoliticalFaction(game, result.Planet?.OwnerInstanceID) ?? result.Faction;
+                Faction controller = GetPoliticalFaction(game, result.Planet?.OwnerInstanceID);
+                if (controller == null || result.Planet.IsInUprising)
+                    continue;
+
                 AddPoliticalDelivery(
                     deliveries,
                     controller,
                     CreateUprisingEnded(controller, result, controller)
                 );
-                if (controller == null || result.Planet == null)
-                    continue;
 
                 FogOfWarQueries visibility = new(game);
                 foreach (Faction recipient in game.GetFactions())

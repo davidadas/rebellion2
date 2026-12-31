@@ -4962,6 +4962,7 @@ namespace Rebellion.Tests.Gameplay
         {
             (GameRoot game, Faction alliance, Faction empire, _, Planet target) =
                 BuildTwoFactionMessageScene();
+            target.BeginUprising();
 
             List<MessageDelivery> deliveries = CreateMessages(
                 game,
@@ -4980,6 +4981,35 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.AreEqual("started:Empire:Yavin", FirstMessageFor(deliveries, empire).Title);
             Assert.AreEqual("started:Empire:Yavin", FirstMessageFor(deliveries, alliance).Title);
+        }
+
+        [Test]
+        public void CreateMessages_UprisingAlreadyEnded_SkipsStartReport()
+        {
+            (GameRoot game, Faction alliance, _, _, Planet target) = BuildTwoFactionMessageScene();
+            target.BeginUprising();
+            PlanetUprisingStartedResult started = new()
+            {
+                Planet = target,
+                InstigatorFaction = alliance,
+            };
+            target.EndUprising();
+
+            List<MessageDelivery> deliveries = CreateMessages(
+                game,
+                new[]
+                {
+                    Definition(
+                        MessageResultType.UprisingStarted,
+                        MessageType.PopularSupport,
+                        "started:{system}",
+                        "body:{system}"
+                    ),
+                },
+                started
+            );
+
+            Assert.IsEmpty(deliveries);
         }
 
         [Test]
@@ -5168,10 +5198,13 @@ namespace Rebellion.Tests.Gameplay
             );
         }
 
-        [Test]
-        public void CreateMessages_UprisingEndedWithoutController_ReturnsNoReports()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void CreateMessages_UprisingEndedWithoutController_ReturnsNoReports(
+            bool hasFormerOwner
+        )
         {
-            (GameRoot game, _, _, _, Planet target) = BuildTwoFactionMessageScene();
+            (GameRoot game, _, Faction empire, _, Planet target) = BuildTwoFactionMessageScene();
             target.OwnerInstanceID = null;
 
             List<MessageDelivery> deliveries = CreateMessages(
@@ -5185,7 +5218,11 @@ namespace Rebellion.Tests.Gameplay
                         "body:{system}"
                     ),
                 },
-                new PlanetUprisingEndedResult { Planet = target }
+                new PlanetUprisingEndedResult
+                {
+                    Planet = target,
+                    Faction = hasFormerOwner ? empire : null,
+                }
             );
 
             Assert.IsEmpty(deliveries);
