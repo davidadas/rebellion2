@@ -2871,8 +2871,10 @@ namespace Rebellion.Game.Missions
             if (ctx.Location == null)
                 return null;
 
+            // Direct callers historically requested ordinary sabotage without a type ID.
+            string missionTypeID = ctx.MissionTypeID ?? MissionTypeID;
             ISceneNode selectedTarget = ctx.SelectedTarget ?? ctx.Location;
-            if (!IsValidTarget(selectedTarget, ctx.OwnerInstanceId, ctx.MissionTypeID))
+            if (!IsValidTarget(selectedTarget, ctx.OwnerInstanceId, missionTypeID))
                 return null;
 
             Planet missionPlanet =
@@ -2887,7 +2889,7 @@ namespace Rebellion.Game.Missions
                 return null;
 
             return new SabotageMission(
-                ctx.MissionTypeID,
+                missionTypeID,
                 ctx.OwnerInstanceId,
                 missionPlanet,
                 selectedTarget,

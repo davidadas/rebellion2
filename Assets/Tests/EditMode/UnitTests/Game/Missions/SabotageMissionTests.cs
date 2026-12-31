@@ -98,8 +98,11 @@ namespace Rebellion.Tests.Game.Missions
             Assert.IsNull(mission);
         }
 
-        [Test]
-        public void TryCreate_RegularSabotageAgainstPlanetDestroyer_ReturnsNull()
+        [TestCase(null)]
+        [TestCase(MissionTypeIDs.Sabotage)]
+        public void TryCreate_RegularSabotageAgainstPlanetDestroyer_ReturnsNull(
+            string missionTypeID
+        )
         {
             var (game, _, enemyPlanet, officer, _) = MissionSceneBuilder.Build();
             CapitalShip target = MissionSceneBuilder.AddPlanetDestroyer(
@@ -108,12 +111,17 @@ namespace Rebellion.Tests.Game.Missions
                 "rebels"
             );
 
-            Mission mission = CreateSabotageMission(
-                "empire",
-                enemyPlanet,
-                new List<IMissionParticipant> { officer },
-                new List<IMissionParticipant>(),
-                target
+            Mission mission = SabotageMission.TryCreate(
+                new MissionContext
+                {
+                    Game = game,
+                    MissionTypeID = missionTypeID,
+                    OwnerInstanceId = officer.OwnerInstanceID,
+                    Location = enemyPlanet,
+                    SelectedTarget = target,
+                    MainParticipants = new() { officer },
+                    DecoyParticipants = new(),
+                }
             );
 
             Assert.IsNull(mission);
