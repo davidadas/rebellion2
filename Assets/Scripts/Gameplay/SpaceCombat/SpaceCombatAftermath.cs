@@ -68,7 +68,7 @@ namespace Rebellion.Gameplay
             List<GameResult> reactions = null;
             foreach (GameResult item in results)
             {
-                if (item is not SpaceCombatCompletedResult { IsTacticalCombat: true } result)
+                if (item is not SpaceCombatResult { IsTacticalCombat: true } result)
                     continue;
                 if (result.RemainingSide is not CombatSide remaining)
                     continue;
@@ -197,7 +197,7 @@ namespace Rebellion.Gameplay
             {
                 if (
                     item
-                    is not UnitDestroyedResult
+                    is not GameObjectDestroyedResult
                     {
                         CountsAsMilitaryLoss: true,
                         DestroyedObject: ISceneNode unit,
@@ -223,7 +223,7 @@ namespace Rebellion.Gameplay
         /// <param name="adjustment">The calculated support rule.</param>
         /// <returns>The admitted support requests.</returns>
         private static List<GameResult> CreateSupportRequests(
-            SpaceCombatCompletedResult result,
+            SpaceCombatResult result,
             Faction first,
             Faction second,
             SpaceCombatSupport.Adjustment adjustment

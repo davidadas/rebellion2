@@ -143,7 +143,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(expectedInjury, officer.InjuryPoints);
             Assert.AreEqual(
                 expectedInjury,
-                results.OfType<OfficerInjuryChangedResult>().Sum(r => r.Severity)
+                results.OfType<OfficerInjuredResult>().Sum(r => r.Severity)
             );
             Assert.AreSame(scene.origin, officer.GetParent());
         }
@@ -168,7 +168,7 @@ namespace Rebellion.Tests.Gameplay
                     includeDisabled: true
                 )
             );
-            Assert.IsEmpty(results.OfType<OfficerCaptureChangedResult>());
+            Assert.IsEmpty(results.OfType<OfficerCaptureStateResult>());
             Assert.IsEmpty(results.OfType<GameObjectEnrouteResult>());
         }
 
@@ -185,7 +185,7 @@ namespace Rebellion.Tests.Gameplay
 
             List<GameResult> results = DestroyCarrier(scene.game, scene.resultBus, scene.carrier);
 
-            Assert.AreEqual(2, results.OfType<OfficerInjuryChangedResult>().Count());
+            Assert.AreEqual(2, results.OfType<OfficerInjuredResult>().Count());
             Assert.AreEqual(2, officer.InjuryPoints);
             Assert.IsTrue(officer.IsCaptured);
             Assert.IsFalse(officer.IsKilled);
@@ -209,7 +209,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsNull(officer.CaptorInstanceID);
             Assert.AreSame(scene.fallback, officer.GetParent());
             Assert.IsNotNull(officer.Movement);
-            Assert.IsFalse(results.OfType<OfficerCaptureChangedResult>().Single().IsCaptured);
+            Assert.IsFalse(results.OfType<OfficerCaptureStateResult>().Single().IsCaptured);
         }
 
         [Test]
@@ -224,7 +224,7 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.IsTrue(officer.IsKilled);
             Assert.IsFalse(officer.IsCaptured);
-            Assert.IsEmpty(results.OfType<OfficerCaptureChangedResult>());
+            Assert.IsEmpty(results.OfType<OfficerCaptureStateResult>());
             Assert.AreSame(officer, results.OfType<OfficerKilledResult>().Single().TargetOfficer);
         }
 
@@ -243,7 +243,7 @@ namespace Rebellion.Tests.Gameplay
             scene.game.DeleteNode(scene.carrier);
 
             scene.resultBus.Publish(
-                new UnitDestroyedResult
+                new GameObjectDestroyedResult
                 {
                     DestroyedObject = scene.carrier,
                     Location = scene.origin,
@@ -275,7 +275,7 @@ namespace Rebellion.Tests.Gameplay
             List<GameResult> results = session.Pipeline.ProcessResults(
                 new GameResult[]
                 {
-                    new UnitDestroyedResult
+                    new GameObjectDestroyedResult
                     {
                         DestroyedObject = scene.carrier,
                         Location = scene.origin,
@@ -286,7 +286,7 @@ namespace Rebellion.Tests.Gameplay
 
             CollectionAssert.AreEqual(
                 new[] { false, true },
-                results.OfType<OfficerCaptureChangedResult>().Select(r => r.IsCaptured)
+                results.OfType<OfficerCaptureStateResult>().Select(r => r.IsCaptured)
             );
             Assert.IsTrue(prisoner.IsCaptured);
             Assert.IsTrue(prisoner.CanEscape);
@@ -309,7 +309,7 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.AreSame(
                 regiment,
-                results.OfType<OfficerCaptureChangedResult>().Single().CapturingUnit
+                results.OfType<OfficerCaptureStateResult>().Single().CapturingUnit
             );
             Assert.IsTrue(officer.IsCaptured);
             Assert.AreSame(scene.origin, officer.GetParent());
@@ -335,7 +335,7 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.AreSame(
                 ship,
-                results.OfType<OfficerCaptureChangedResult>().Single().CapturingUnit
+                results.OfType<OfficerCaptureStateResult>().Single().CapturingUnit
             );
             Assert.IsNull(officer.Movement);
         }
@@ -405,7 +405,7 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.AreSame(
                 second,
-                results.OfType<OfficerCaptureChangedResult>().Single().CapturingUnit
+                results.OfType<OfficerCaptureStateResult>().Single().CapturingUnit
             );
             Assert.IsTrue(decoy.IsCaptured);
             Assert.IsFalse(leader.IsCaptured);
@@ -583,7 +583,7 @@ namespace Rebellion.Tests.Gameplay
             if (hasFleet)
                 Assert.AreSame(
                     fighter,
-                    results.OfType<OfficerCaptureChangedResult>().Single().CapturingUnit
+                    results.OfType<OfficerCaptureStateResult>().Single().CapturingUnit
                 );
         }
 
@@ -624,7 +624,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsTrue(officer.IsCaptured);
             Assert.AreSame(
                 scene.fallback,
-                results.OfType<OfficerCaptureChangedResult>().Single().Context
+                results.OfType<OfficerCaptureStateResult>().Single().Context
             );
             Assert.IsNull(officer.Movement);
         }
@@ -660,8 +660,8 @@ namespace Rebellion.Tests.Gameplay
 
             List<GameResult> results = DestroyCarrier(scene.game, scene.resultBus, scene.carrier);
 
-            OfficerCaptureChangedResult capture = results
-                .OfType<OfficerCaptureChangedResult>()
+            OfficerCaptureStateResult capture = results
+                .OfType<OfficerCaptureStateResult>()
                 .Single();
             Assert.AreSame(detector, capture.CapturingUnit);
             Assert.AreSame(scene.origin, capture.Context);
@@ -691,7 +691,7 @@ namespace Rebellion.Tests.Gameplay
 
             List<GameResult> results = DestroyCarrier(scene.game, scene.resultBus, scene.carrier);
 
-            var captures = results.OfType<OfficerCaptureChangedResult>().ToList();
+            var captures = results.OfType<OfficerCaptureStateResult>().ToList();
             Assert.AreEqual(2, captures.Count);
             Assert.IsTrue(captures.All(result => result.CapturingUnit == regiment));
             Assert.IsTrue(leader.IsCaptured);
@@ -724,7 +724,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsFalse(hidden.IsCaptured);
             Assert.IsFalse(hidden.IsKilled);
             Assert.IsFalse(active.IsCaptured);
-            Assert.IsEmpty(results.OfType<OfficerCaptureChangedResult>());
+            Assert.IsEmpty(results.OfType<OfficerCaptureStateResult>());
         }
 
         [Test]
@@ -741,7 +741,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreSame(scene.origin, hidden.GetParent());
             Assert.IsFalse(hidden.IsEnabled);
             Assert.IsFalse(hidden.IsCaptured);
-            Assert.IsEmpty(results.OfType<OfficerCaptureChangedResult>());
+            Assert.IsEmpty(results.OfType<OfficerCaptureStateResult>());
         }
 
         [Test]
@@ -766,13 +766,13 @@ namespace Rebellion.Tests.Gameplay
             scene.resultBus.Publish(
                 new GameResult[]
                 {
-                    new UnitDestroyedResult
+                    new GameObjectDestroyedResult
                     {
                         DestroyedObject = scene.carrier,
                         Context = scene.origin,
                         Reason = UnitDestructionReason.Combat,
                     },
-                    new UnitDestroyedResult
+                    new GameObjectDestroyedResult
                     {
                         DestroyedObject = secondCarrier,
                         Context = scene.origin,
@@ -797,7 +797,7 @@ namespace Rebellion.Tests.Gameplay
             scene.game.DeleteNode(scene.carrier);
 
             scene.resultBus.Publish(
-                new UnitDestroyedResult
+                new GameObjectDestroyedResult
                 {
                     DestroyedObject = scene.carrier,
                     Context = scene.fallback,
@@ -843,14 +843,14 @@ namespace Rebellion.Tests.Gameplay
             scene.resultBus.Publish(
                 new GameResult[]
                 {
-                    new UnitDestroyedResult
+                    new GameObjectDestroyedResult
                     {
                         DestroyedObject = scene.carrier,
                         Context = scene.origin,
                         Location = scene.origin,
                         Reason = UnitDestructionReason.Combat,
                     },
-                    new UnitDestroyedResult
+                    new GameObjectDestroyedResult
                     {
                         DestroyedObject = secondCarrier,
                         Context = secondOrigin,
@@ -897,10 +897,7 @@ namespace Rebellion.Tests.Gameplay
                 scene.movement
             ).ProcessTick(scene.game);
 
-            Assert.AreEqual(
-                expectedCaptures,
-                results.OfType<OfficerCaptureChangedResult>().Count()
-            );
+            Assert.AreEqual(expectedCaptures, results.OfType<OfficerCaptureStateResult>().Count());
             Assert.AreEqual(2 - expectedCaptures, results.OfType<UnitArrivedResult>().Count());
             Assert.AreEqual(expectedCaptures > 0, first.IsCaptured);
             Assert.AreEqual(expectedCaptures > 0, second.IsCaptured);
@@ -946,7 +943,7 @@ namespace Rebellion.Tests.Gameplay
                     new GameEvent
                     {
                         InstanceID = "recovery-duel",
-                        Triggers = new() { new GameTrigger("DuelCompleted") },
+                        Triggers = new() { new DuelCompletedTrigger() },
                         Actions = new()
                         {
                             new SetEventVariableAction
@@ -967,7 +964,7 @@ namespace Rebellion.Tests.Gameplay
             List<GameResult> results = session.Pipeline.ProcessResults(
                 new GameResult[]
                 {
-                    new UnitDestroyedResult
+                    new GameObjectDestroyedResult
                     {
                         DestroyedObject = scene.carrier,
                         Location = scene.origin,
@@ -1004,10 +1001,10 @@ namespace Rebellion.Tests.Gameplay
             if (captured)
             {
                 var capture = results
-                    .OfType<OfficerCaptureChangedResult>()
+                    .OfType<OfficerCaptureStateResult>()
                     .Single(r => r.TargetOfficer == traveler);
                 Assert.AreSame(checkpoint, capture.Context);
-                Assert.AreSame(checkpoint, ((DuelCompletedResult)capture.ReportContext).Location);
+                Assert.AreSame(checkpoint, ((DuelResult)capture.ReportContext).Location);
             }
         }
 
@@ -1034,7 +1031,7 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.AreSame(
                 decoy,
-                results.OfType<OfficerCaptureChangedResult>().Single().TargetOfficer
+                results.OfType<OfficerCaptureStateResult>().Single().TargetOfficer
             );
             Assert.AreSame(scene.origin, decoy.GetParent());
             Assert.IsNull(decoy.Movement);
@@ -1132,7 +1129,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsFalse(officer.IsCaptured);
             Assert.AreSame(scene.fallback, officer.GetParent());
             Assert.IsFalse(officer.Movement.ResolveEncounterOnArrival);
-            Assert.IsEmpty(results.OfType<OfficerCaptureChangedResult>());
+            Assert.IsEmpty(results.OfType<OfficerCaptureStateResult>());
         }
 
         [Test]
@@ -1272,7 +1269,7 @@ namespace Rebellion.Tests.Gameplay
             scene.game.DeleteNode(scene.carrier);
 
             scene.resultBus.Publish(
-                new UnitDestroyedResult
+                new GameObjectDestroyedResult
                 {
                     DestroyedObject = scene.carrier,
                     Context = scene.origin,
@@ -1380,7 +1377,7 @@ namespace Rebellion.Tests.Gameplay
             scene.game.DeleteNode(scene.carrier);
             scene.movement.RequestMove(scene.fleet, scene.fallback);
             scene.resultBus.Publish(
-                new UnitDestroyedResult
+                new GameObjectDestroyedResult
                 {
                     DestroyedObject = scene.carrier,
                     Context = scene.origin,
@@ -1491,7 +1488,7 @@ namespace Rebellion.Tests.Gameplay
                 Assert.IsNull(entry.Key.Movement.NextLeg);
             }
             Assert.IsEmpty(results.OfType<GameObjectEnrouteResult>());
-            Assert.IsEmpty(results.OfType<UnitDestroyedResult>());
+            Assert.IsEmpty(results.OfType<GameObjectDestroyedResult>());
             Assert.IsEmpty(results.OfType<EvacuationLossesResult>());
         }
 
@@ -1533,7 +1530,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreSame(regimentMovement, regiment.Movement);
             Assert.AreSame(buildingMovement, building.Movement);
             Assert.IsEmpty(results.OfType<GameObjectEnrouteResult>());
-            Assert.IsEmpty(results.OfType<UnitDestroyedResult>());
+            Assert.IsEmpty(results.OfType<GameObjectDestroyedResult>());
         }
 
         [Test]
@@ -1581,7 +1578,7 @@ namespace Rebellion.Tests.Gameplay
             scene.game.DeleteNode(scene.carrier);
 
             scene.resultBus.Publish(
-                new UnitDestroyedResult
+                new GameObjectDestroyedResult
                 {
                     DestroyedObject = scene.carrier,
                     Context = scene.origin,
@@ -1616,7 +1613,7 @@ namespace Rebellion.Tests.Gameplay
             int escapeTick = officer.NextEscapeAttemptTick;
 
             List<GameResult> results = scene.resultBus.Publish(
-                new UnitDestroyedResult
+                new GameObjectDestroyedResult
                 {
                     DestroyedObject = scene.carrier,
                     Context = scene.origin,
@@ -1629,7 +1626,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsFalse(officer.CanEscape);
             Assert.AreEqual(escapeTick, officer.NextEscapeAttemptTick);
             Assert.AreEqual(draws, scene.game.RandomIndex);
-            Assert.IsEmpty(results.OfType<OfficerCaptureChangedResult>());
+            Assert.IsEmpty(results.OfType<OfficerCaptureStateResult>());
         }
 
         [Test]
@@ -1642,7 +1639,7 @@ namespace Rebellion.Tests.Gameplay
             scene.game.DeleteNode(scene.carrier);
 
             List<GameResult> settled = scene.resultBus.Publish(
-                new UnitDestroyedResult
+                new GameObjectDestroyedResult
                 {
                     DestroyedObject = scene.carrier,
                     Context = scene.origin,
@@ -1686,7 +1683,7 @@ namespace Rebellion.Tests.Gameplay
             scene.game.DeleteNode(scene.carrier);
 
             scene.resultBus.Publish(
-                new UnitDestroyedResult
+                new GameObjectDestroyedResult
                 {
                     DestroyedObject = scene.carrier,
                     Context = scene.origin,
@@ -1709,7 +1706,11 @@ namespace Rebellion.Tests.Gameplay
             scene.game.DeleteNode(scene.carrier);
 
             scene.resultBus.Publish(
-                new UnitDestroyedResult { DestroyedObject = scene.carrier, Context = scene.origin }
+                new GameObjectDestroyedResult
+                {
+                    DestroyedObject = scene.carrier,
+                    Context = scene.origin,
+                }
             );
 
             Assert.AreSame(survivor, officer.GetParent());
@@ -1727,7 +1728,11 @@ namespace Rebellion.Tests.Gameplay
             scene.movement.RequestMove(scene.fleet, scene.fallback);
 
             scene.resultBus.Publish(
-                new UnitDestroyedResult { DestroyedObject = scene.carrier, Location = scene.origin }
+                new GameObjectDestroyedResult
+                {
+                    DestroyedObject = scene.carrier,
+                    Location = scene.origin,
+                }
             );
 
             Assert.AreSame(scene.fallback, officer.GetParent());
@@ -1754,7 +1759,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.Greater(fleetTicks, 2 * journey.TicksRemaining());
 
             scene.resultBus.Publish(
-                new UnitDestroyedResult
+                new GameObjectDestroyedResult
                 {
                     DestroyedObject = scene.carrier,
                     Location = scene.origin,
@@ -1795,7 +1800,7 @@ namespace Rebellion.Tests.Gameplay
             scene.game.DeleteNode(scene.carrier);
 
             List<GameResult> results = scene.resultBus.Publish(
-                new UnitDestroyedResult
+                new GameObjectDestroyedResult
                 {
                     DestroyedObject = scene.carrier,
                     Context = scene.origin,
@@ -1805,7 +1810,7 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.AreSame(
                 aboard,
-                results.OfType<OfficerCaptureChangedResult>().Single().TargetOfficer
+                results.OfType<OfficerCaptureStateResult>().Single().TargetOfficer
             );
             Assert.AreSame(survivor, inbound.GetParent());
             Assert.AreSame(journey, inbound.Movement);
@@ -1836,7 +1841,7 @@ namespace Rebellion.Tests.Gameplay
             scene.game.DeleteNode(scene.carrier);
 
             List<GameResult> results = scene.resultBus.Publish(
-                new UnitDestroyedResult
+                new GameObjectDestroyedResult
                 {
                     DestroyedObject = scene.carrier,
                     Context = scene.origin,
@@ -1856,7 +1861,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsFalse(officer.IsKilled);
             Assert.IsFalse(officer.IsCaptured);
             Assert.IsFalse(officer.Movement?.ResolveEncounterOnArrival == true);
-            Assert.IsEmpty(results.OfType<OfficerCaptureChangedResult>());
+            Assert.IsEmpty(results.OfType<OfficerCaptureStateResult>());
         }
 
         [Test]
@@ -1882,7 +1887,7 @@ namespace Rebellion.Tests.Gameplay
             scene.game.DeleteNode(scene.carrier);
 
             scene.resultBus.Publish(
-                new UnitDestroyedResult
+                new GameObjectDestroyedResult
                 {
                     DestroyedObject = scene.carrier,
                     Context = scene.origin,
@@ -1907,7 +1912,7 @@ namespace Rebellion.Tests.Gameplay
             scene.game.DeleteNode(scene.carrier);
 
             List<GameResult> results = scene.resultBus.Publish(
-                new UnitDestroyedResult
+                new GameObjectDestroyedResult
                 {
                     DestroyedObject = scene.carrier,
                     Context = scene.origin,
@@ -1923,7 +1928,7 @@ namespace Rebellion.Tests.Gameplay
             );
             Assert.IsNull(officer.Movement);
             Assert.IsFalse(officer.IsCaptured);
-            Assert.IsEmpty(results.OfType<OfficerCaptureChangedResult>());
+            Assert.IsEmpty(results.OfType<OfficerCaptureStateResult>());
         }
 
         [Test]
@@ -1968,7 +1973,7 @@ namespace Rebellion.Tests.Gameplay
             scene.game.DeleteNode(scene.carrier);
 
             List<GameResult> results = scene.resultBus.Publish(
-                new UnitDestroyedResult
+                new GameObjectDestroyedResult
                 {
                     DestroyedObject = scene.carrier,
                     Context = scene.origin,
@@ -1985,8 +1990,8 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsNull(officer.CaptorInstanceID);
             Assert.IsFalse(officer.CanEscape);
             Assert.AreEqual(0, officer.NextEscapeAttemptTick);
-            OfficerCaptureChangedResult release = results
-                .OfType<OfficerCaptureChangedResult>()
+            OfficerCaptureStateResult release = results
+                .OfType<OfficerCaptureStateResult>()
                 .Single();
             Assert.AreSame(officer, release.TargetOfficer);
             Assert.IsFalse(release.IsCaptured);
@@ -2006,7 +2011,7 @@ namespace Rebellion.Tests.Gameplay
             scene.game.DeleteNode(scene.carrier);
 
             List<GameResult> results = scene.resultBus.Publish(
-                new UnitDestroyedResult
+                new GameObjectDestroyedResult
                 {
                     DestroyedObject = scene.carrier,
                     Context = scene.origin,
@@ -2017,7 +2022,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreSame(scene.origin, officer.GetParent());
             Assert.IsFalse(officer.IsCaptured);
             Assert.IsNull(officer.CaptorInstanceID);
-            Assert.IsFalse(results.OfType<OfficerCaptureChangedResult>().Single().IsCaptured);
+            Assert.IsFalse(results.OfType<OfficerCaptureStateResult>().Single().IsCaptured);
         }
 
         [Test]
@@ -2030,7 +2035,7 @@ namespace Rebellion.Tests.Gameplay
             scene.game.DeleteNode(scene.carrier);
 
             scene.resultBus.Publish(
-                new UnitDestroyedResult
+                new GameObjectDestroyedResult
                 {
                     DestroyedObject = scene.carrier,
                     Context = scene.origin,
@@ -2052,7 +2057,7 @@ namespace Rebellion.Tests.Gameplay
             scene.game.DeleteNode(scene.carrier);
 
             List<GameResult> results = scene.resultBus.Publish(
-                new UnitDestroyedResult
+                new GameObjectDestroyedResult
                 {
                     DestroyedObject = scene.carrier,
                     Context = scene.origin,
@@ -2066,7 +2071,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsNull(officer.Movement);
             Assert.IsTrue(
                 results
-                    .OfType<OfficerCaptureChangedResult>()
+                    .OfType<OfficerCaptureStateResult>()
                     .Any(result => ReferenceEquals(result.TargetOfficer, officer))
             );
         }
@@ -2108,7 +2113,7 @@ namespace Rebellion.Tests.Gameplay
 
             CollectionAssert.AreEqual(
                 hasBlockadedHome ? new[] { false } : new[] { false, true },
-                results.OfType<OfficerCaptureChangedResult>().Select(result => result.IsCaptured)
+                results.OfType<OfficerCaptureStateResult>().Select(result => result.IsCaptured)
             );
             Assert.AreSame(prisoner, game.GetSceneNodeByInstanceID<Officer>(prisoner.InstanceID));
             Assert.AreSame(scene.fallback, prisoner.GetParent());
@@ -2141,7 +2146,7 @@ namespace Rebellion.Tests.Gameplay
             scene.game.DeleteNode(scene.carrier);
 
             List<GameResult> results = scene.resultBus.Publish(
-                new UnitDestroyedResult
+                new GameObjectDestroyedResult
                 {
                     DestroyedObject = scene.carrier,
                     Context = scene.origin,
@@ -2160,8 +2165,8 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsTrue(officer.IsCaptured);
             Assert.AreEqual("rebels", officer.CaptorInstanceID);
             Assert.IsNotNull(officer.Movement);
-            OfficerCaptureChangedResult capture = results
-                .OfType<OfficerCaptureChangedResult>()
+            OfficerCaptureStateResult capture = results
+                .OfType<OfficerCaptureStateResult>()
                 .Single();
             Assert.AreSame(scene.origin, capture.Context);
             Assert.AreEqual("rebels", capture.CaptorInstanceID);
@@ -2185,7 +2190,7 @@ namespace Rebellion.Tests.Gameplay
             session.Pipeline.ProcessResults(
                 new GameResult[]
                 {
-                    new UnitDestroyedResult
+                    new GameObjectDestroyedResult
                     {
                         DestroyedObject = scene.carrier,
                         Location = scene.origin,
@@ -2244,7 +2249,7 @@ namespace Rebellion.Tests.Gameplay
             bool recaptured = remainingOwner != "empire";
             CollectionAssert.AreEqual(
                 recaptured ? new[] { false, true } : new[] { false },
-                results.OfType<OfficerCaptureChangedResult>().Select(change => change.IsCaptured)
+                results.OfType<OfficerCaptureStateResult>().Select(change => change.IsCaptured)
             );
             Assert.AreEqual(recaptured, officer.IsCaptured);
             Assert.AreEqual(recaptured ? "rebels" : null, officer.CaptorInstanceID);
@@ -2312,7 +2317,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(group, second.Movement.MovementGroupID);
             Assert.AreEqual(first.Movement.TicksRemaining(), second.Movement.TicksRemaining());
             Assert.AreEqual(2, results.OfType<GameObjectEnrouteResult>().Count());
-            Assert.IsEmpty(results.OfType<OfficerCaptureChangedResult>());
+            Assert.IsEmpty(results.OfType<OfficerCaptureStateResult>());
             Assert.IsEmpty(results.OfType<UnitArrivedResult>());
         }
 
@@ -2353,7 +2358,7 @@ namespace Rebellion.Tests.Gameplay
 
             var results = DestroyDestination(game, scene.resultBus, target);
 
-            Assert.IsEmpty(results.OfType<OfficerCaptureChangedResult>());
+            Assert.IsEmpty(results.OfType<OfficerCaptureStateResult>());
             Assert.AreSame(
                 escort,
                 game.GetSceneNodeByInstanceID<IMissionParticipant>(escort.InstanceID)
@@ -2403,9 +2408,9 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.AreSame(scene.origin, captive.GetParent());
             Assert.IsFalse(captive.IsCaptured);
-            Assert.IsFalse(results.OfType<OfficerCaptureChangedResult>().Single().IsCaptured);
+            Assert.IsFalse(results.OfType<OfficerCaptureStateResult>().Single().IsCaptured);
             var loss = results
-                .OfType<UnitDestroyedResult>()
+                .OfType<GameObjectDestroyedResult>()
                 .Single(result => result.DestroyedObject == escort);
             Assert.AreSame(scene.fallback, loss.Context);
             Assert.AreEqual(UnitDestructionReason.Detection, loss.Reason);
@@ -2429,7 +2434,7 @@ namespace Rebellion.Tests.Gameplay
             session.Pipeline.ProcessResults(
                 new GameResult[]
                 {
-                    new UnitDestroyedResult
+                    new GameObjectDestroyedResult
                     {
                         DestroyedObject = scene.carrier,
                         Location = scene.origin,
@@ -2443,7 +2448,7 @@ namespace Rebellion.Tests.Gameplay
             rescuer.CanDestroyPlanets = true;
             rescuer.CurrentHullStrength = rescuer.MaxHullStrength = 100;
 
-            BombardmentCompletedResult strike = session
+            BombardmentResult strike = session
                 .GetService<BombardmentCommands>()
                 .TryExecute(
                     new[] { rescuer.GetParentOfType<Fleet>() },
@@ -2488,12 +2493,12 @@ namespace Rebellion.Tests.Gameplay
 
             CollectionAssert.AreEqual(
                 canReturn ? new[] { false } : new[] { false, true },
-                results.OfType<OfficerCaptureChangedResult>().Select(change => change.IsCaptured)
+                results.OfType<OfficerCaptureStateResult>().Select(change => change.IsCaptured)
             );
             Assert.AreEqual(!canReturn, officer.IsCaptured);
             Assert.AreEqual(canReturn ? null : "rebels", officer.CaptorInstanceID);
             Assert.AreEqual(!canReturn, officer.NextEscapeAttemptTick > 0);
-            Assert.IsEmpty(results.OfType<OfficerInjuryChangedResult>());
+            Assert.IsEmpty(results.OfType<OfficerInjuredResult>());
             Assert.AreSame(journey, officer.Movement);
             Assert.Greater(journey.TicksRemaining(), remaining);
             Assert.AreSame(officer, game.GetSceneNodeByInstanceID<Officer>(officer.InstanceID));
@@ -2604,7 +2609,7 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.AreEqual(
                 3,
-                results.OfType<OfficerCaptureChangedResult>().Count(r => r.IsCaptured)
+                results.OfType<OfficerCaptureStateResult>().Count(r => r.IsCaptured)
             );
             Assert.AreEqual(2, game.OffMapLocations.Count);
             Assert.AreSame(crew.GetParent(), second.GetParent());
@@ -2664,7 +2669,7 @@ namespace Rebellion.Tests.Gameplay
             scene.game.DeleteNode(scene.carrier);
 
             List<GameResult> results = scene.resultBus.Publish(
-                new UnitDestroyedResult
+                new GameObjectDestroyedResult
                 {
                     DestroyedObject = scene.carrier,
                     Context = scene.origin,
@@ -2673,8 +2678,8 @@ namespace Rebellion.Tests.Gameplay
                 }
             );
 
-            UnitDestroyedResult loss = results
-                .OfType<UnitDestroyedResult>()
+            GameObjectDestroyedResult loss = results
+                .OfType<GameObjectDestroyedResult>()
                 .Single(result => result.DestroyedObject == regiment);
             Assert.AreEqual(UnitDestructionReason.Direct, loss.Reason);
             Assert.AreSame(scene.origin, loss.Context);
@@ -2701,7 +2706,7 @@ namespace Rebellion.Tests.Gameplay
             scene.game.DeleteNode(scene.carrier);
 
             scene.resultBus.Publish(
-                new UnitDestroyedResult
+                new GameObjectDestroyedResult
                 {
                     DestroyedObject = scene.carrier,
                     Context = scene.origin,
@@ -2729,12 +2734,16 @@ namespace Rebellion.Tests.Gameplay
             scene.resultBus.Publish(
                 new GameResult[]
                 {
-                    new UnitDestroyedResult
+                    new GameObjectDestroyedResult
                     {
                         DestroyedObject = scene.carrier,
                         Context = scene.origin,
                     },
-                    new UnitDestroyedResult { DestroyedObject = officer, Context = scene.origin },
+                    new GameObjectDestroyedResult
+                    {
+                        DestroyedObject = officer,
+                        Context = scene.origin,
+                    },
                 }
             );
 
@@ -2834,7 +2843,7 @@ namespace Rebellion.Tests.Gameplay
             scene.game.DeleteNode(scene.carrier);
 
             scene.resultBus.Publish(
-                new UnitDestroyedResult
+                new GameObjectDestroyedResult
                 {
                     DestroyedObject = scene.carrier,
                     Context = scene.origin,
@@ -2883,7 +2892,7 @@ namespace Rebellion.Tests.Gameplay
             scene.game.DeleteNode(scene.carrier);
 
             scene.resultBus.Publish(
-                new UnitDestroyedResult
+                new GameObjectDestroyedResult
                 {
                     DestroyedObject = scene.carrier,
                     Context = scene.origin,
@@ -2948,7 +2957,9 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.AreEqual(
                 !lands,
-                results.OfType<UnitDestroyedResult>().Any(loss => loss.DestroyedObject == unit)
+                results
+                    .OfType<GameObjectDestroyedResult>()
+                    .Any(loss => loss.DestroyedObject == unit)
             );
             if (!lands)
                 return;
@@ -3089,7 +3100,9 @@ namespace Rebellion.Tests.Gameplay
                 Assert.AreSame(scene.fallback, unit.GetParent());
                 Assert.AreEqual(3, unit.Movement.TicksElapsed);
                 Assert.IsFalse(
-                    settled.OfType<UnitDestroyedResult>().Any(loss => loss.DestroyedObject == unit)
+                    settled
+                        .OfType<GameObjectDestroyedResult>()
+                        .Any(loss => loss.DestroyedObject == unit)
                 );
             }
         }
@@ -3325,7 +3338,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsNull(
                 ManufacturingQueries.GetManufacturingOrder(scene.fallback, ManufacturingType.Troop)
             );
-            var idle = events.OfType<ManufacturingQueueEmptiedResult>().Single();
+            var idle = events.OfType<ManufacturingIdleResult>().Single();
             Assert.AreSame(scene.fallback, idle.ProductionPlanet);
             Assert.AreEqual(ManufacturingType.Troop, idle.ManufacturingType);
 
@@ -3338,9 +3351,7 @@ namespace Rebellion.Tests.Gameplay
                     "empire"
                 )
             );
-            Assert.IsEmpty(
-                production.ProcessTick(scene.game).OfType<ManufacturingQueueEmptiedResult>()
-            );
+            Assert.IsEmpty(production.ProcessTick(scene.game).OfType<ManufacturingIdleResult>());
             Assert.AreEqual(
                 quantity,
                 ManufacturingQueries
@@ -3384,9 +3395,9 @@ namespace Rebellion.Tests.Gameplay
                         InstanceID = "follow-up",
                         Triggers =
                         {
-                            new GameTrigger("UnitDestroyed")
+                            new UnitDestroyedTrigger
                             {
-                                Filters = { ["UnitInstanceID"] = fighter.InstanceID },
+                                UnitInstanceID = fighter.InstanceID,
                                 SourceEventInstanceID = "strike",
                             },
                         },
@@ -3409,7 +3420,7 @@ namespace Rebellion.Tests.Gameplay
             );
             int losses = session
                 .Results.Publish(results)
-                .OfType<UnitDestroyedResult>()
+                .OfType<GameObjectDestroyedResult>()
                 .Count(result => result.DestroyedObject == fighter);
             Assert.AreEqual(blockaded ? 1 : 0, losses);
             Assert.AreEqual(losses, scene.game.EventRuntime.GetVariable("lost"));
@@ -3460,7 +3471,7 @@ namespace Rebellion.Tests.Gameplay
                 )
             );
             var loss = settled
-                .OfType<UnitDestroyedResult>()
+                .OfType<GameObjectDestroyedResult>()
                 .Single(result => result.DestroyedObject == team);
             Assert.AreEqual(reason, loss.Reason);
             if (reason == UnitDestructionReason.Sabotage)
@@ -3493,8 +3504,8 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsTrue(maintenance.TryScrap(new[] { scene.carrier }, "empire"));
             production.ProcessTick(scene.game);
 
-            UnitDestroyedResult loss = settled
-                .OfType<UnitDestroyedResult>()
+            GameObjectDestroyedResult loss = settled
+                .OfType<GameObjectDestroyedResult>()
                 .Single(result => result.DestroyedObject == fighter);
             Assert.AreEqual(UnitDestructionReason.Direct, loss.Reason);
             Assert.IsNull(
@@ -3573,7 +3584,7 @@ namespace Rebellion.Tests.Gameplay
             scene.game.DeleteNode(scene.carrier);
 
             scene.resultBus.Publish(
-                new UnitDestroyedResult
+                new GameObjectDestroyedResult
                 {
                     DestroyedObject = scene.carrier,
                     Context = scene.origin,
@@ -3667,7 +3678,11 @@ namespace Rebellion.Tests.Gameplay
             scene.game.DeleteNode(scene.carrier);
 
             scene.resultBus.Publish(
-                new UnitDestroyedResult { DestroyedObject = scene.carrier, Context = scene.origin }
+                new GameObjectDestroyedResult
+                {
+                    DestroyedObject = scene.carrier,
+                    Context = scene.origin,
+                }
             );
 
             Assert.AreSame(friendlyPlanet ? scene.origin : scene.fallback, fighter.GetParent());
@@ -3943,7 +3958,7 @@ namespace Rebellion.Tests.Gameplay
             planet.IsDestroyed = true;
             game.NeutralizeDestroyedPlanet(planet);
             return resultBus.Publish(
-                new BombardmentCompletedResult { Planet = planet, PlanetDestroyed = true }
+                new BombardmentResult { Planet = planet, PlanetDestroyed = true }
             );
         }
 
@@ -3963,7 +3978,7 @@ namespace Rebellion.Tests.Gameplay
             Planet origin = carrier.GetParentOfType<Planet>();
             game.DeleteNode(carrier);
             return resultBus.Publish(
-                new UnitDestroyedResult
+                new GameObjectDestroyedResult
                 {
                     DestroyedObject = carrier,
                     Location = origin,

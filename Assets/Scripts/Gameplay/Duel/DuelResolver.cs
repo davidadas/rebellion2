@@ -182,7 +182,7 @@ namespace Rebellion.Gameplay
 
             reactions.Add(
                 Stamp(
-                    new DuelCompletedResult
+                    new DuelResult
                     {
                         EncounteredParticipant = encountered,
                         OpposingParticipant = opposing,
@@ -270,7 +270,7 @@ namespace Rebellion.Gameplay
 
             reactions.Add(
                 Stamp(
-                    new OfficerCaptureChangedResult
+                    new OfficerCaptureStateResult
                     {
                         TargetOfficer = encounteredOfficer,
                         IsCaptured = true,
@@ -364,7 +364,7 @@ namespace Rebellion.Gameplay
                 );
             reactions.Add(
                 Stamp(
-                    new OfficerInjuryChangedResult
+                    new OfficerInjuredResult
                     {
                         Officer = injuredOfficer,
                         ParentAtInjury = injuredOfficer.GetParent(),
@@ -421,7 +421,7 @@ namespace Rebellion.Gameplay
             _game.DeleteNode(specialForces);
             reactions.Add(
                 Stamp(
-                    new UnitDestroyedResult
+                    new GameObjectDestroyedResult
                     {
                         DestroyedObject = specialForces,
                         DestroyedBy = opponent as IGameEntity,

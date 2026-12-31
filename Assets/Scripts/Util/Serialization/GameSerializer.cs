@@ -12,22 +12,6 @@ using System.Xml;
 namespace Rebellion.Util.Serialization
 {
     /// <summary>
-    /// Supplies data-dependent XML names and scalar attributes.
-    /// </summary>
-    public interface IXmlAttributeRecord
-    {
-        string ElementName { get; set; }
-        IEnumerable<KeyValuePair<string, object>> Attributes { get; }
-
-        /// <summary>
-        /// Parses an attribute using the selected element's contract.
-        /// </summary>
-        /// <param name="name">Attribute name.</param>
-        /// <param name="value">Serialized value.</param>
-        void ReadAttribute(string name, string value);
-    }
-
-    /// <summary>
     /// Handles serialization and deserialization of game objects to and from XML.
     /// </summary>
     public class GameSerializer
@@ -702,16 +686,7 @@ namespace Rebellion.Util.Serialization
             IReadOnlyList<MemberInfo> members = metadata.Members;
             IReadOnlyList<MemberInfo> attributes = metadata.Attributes;
             MemberInfo inlineCollectionMember = metadata.InlineCollectionMember;
-            var record = obj as IXmlAttributeRecord;
-            writer.WriteStartElement(record?.ElementName ?? key ?? objType.Name);
-            if (record != null)
-                foreach (var pair in record.Attributes)
-                    writer.WriteAttributeString(
-                        pair.Key,
-                        pair.Value is bool flag
-                            ? XmlConvert.ToString(flag)
-                            : TypeHelper.ConvertScalarToString(pair.Value)
-                    );
+            writer.WriteStartElement(key ?? objType.Name);
 
             for (int index = 0; index < attributes.Count; index++)
             {
@@ -726,7 +701,9 @@ namespace Rebellion.Util.Serialization
 
                 if (attributeValue != null)
                 {
-                    string stringValue = TypeHelper.ConvertScalarToString(attributeValue);
+                    string stringValue = attributeValue is bool flag
+                        ? XmlConvert.ToString(flag)
+                        : TypeHelper.ConvertScalarToString(attributeValue);
                     string attributeName = !string.IsNullOrEmpty(persistableAttr.Name)
                         ? persistableAttr.Name
                         : attribute.Name;
@@ -1179,14 +1156,8 @@ namespace Rebellion.Util.Serialization
             {
                 if (reader.NodeType == XmlNodeType.Element)
                 {
-                    // A record owns its element names, including aliases shared with persistable types.
-                    if (typeof(IXmlAttributeRecord).IsAssignableFrom(elementType))
-                    {
-                        collection.Add(ReadValue(elementType, reader, settings));
-                        continue;
-                    }
-
                     string elementName = reader.Name;
+
                     bool usesReadAlias = ReflectionHelper
                         .GetPersistableTypes(elementName)
                         .Any(type =>
@@ -1247,8 +1218,6 @@ namespace Rebellion.Util.Serialization
             }
 
             object obj = Activator.CreateInstance(actualType);
-            if (obj is IXmlAttributeRecord record)
-                record.ElementName = actualTypeName;
 
             IDictionary<string, MemberInfo> attributes =
                 ReflectionHelper.GetPersistableAttributeMap(
@@ -1503,8 +1472,6 @@ namespace Rebellion.Util.Serialization
                     object value = TypeHelper.ConvertToScalar(reader.Value, attributeType);
                     ReflectionHelper.SetMemberValue(attribute, obj, value);
                 }
-                else if (obj is IXmlAttributeRecord record && reader.NamespaceURI.Length == 0)
-                    record.ReadAttribute(reader.Name, reader.Value);
             }
             reader.MoveToElement();
             return populated;

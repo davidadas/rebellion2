@@ -289,9 +289,13 @@ internal sealed class ContentEventReferences
         string name = trigger.Name.LocalName;
         if (triggerArguments.TryGetValue(name, out IReadOnlyDictionary<string, Type> arguments))
             return arguments;
-        arguments = ResultContract.TryResolve(name, out var contract)
-            ? contract.Arguments
-            : new Dictionary<string, Type>();
+        Type type = EventScriptCatalog.TriggerType(name);
+        arguments =
+            type == null
+                ? new Dictionary<string, Type>()
+                : GameTriggerMatcher.GetBindingArguments(
+                    (GameTrigger)Activator.CreateInstance(type)
+                );
         triggerArguments.Add(name, arguments);
         return arguments;
     }

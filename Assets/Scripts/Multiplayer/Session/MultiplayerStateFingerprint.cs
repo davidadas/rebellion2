@@ -187,21 +187,6 @@ namespace Rebellion.Multiplayer
             }
             else
             {
-                // Dynamic XML names and attributes are persisted outside the reflection plan.
-                if (value is IXmlAttributeRecord record)
-                {
-                    hash.AddString(record.ElementName);
-                    foreach (
-                        var attribute in record.Attributes.OrderBy(
-                            pair => pair.Key,
-                            StringComparer.Ordinal
-                        )
-                    )
-                    {
-                        hash.AddString(attribute.Key);
-                        Visit(attribute.Value, ref hash, context);
-                    }
-                }
                 for (int index = 0; index < plan.Members.Length; index++)
                 {
                     MemberInfo member = plan.Members[index];

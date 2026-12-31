@@ -7,7 +7,6 @@ using Rebellion.Game.Galaxy;
 using Rebellion.Game.Messages;
 using Rebellion.Game.Missions;
 using Rebellion.Game.Research;
-using Rebellion.Game.Scripting;
 using Rebellion.Game.Units;
 using Rebellion.SceneGraph;
 using Rebellion.Util.Serialization;
@@ -89,25 +88,10 @@ namespace Rebellion.Game.Results
     /// </summary>
     public class PlanetStatChangedResult : GameResult
     {
-        [ScriptArgument, ScriptFilter]
         public Planet Planet { get; set; }
-
-        [ScriptArgument, ScriptFilter]
         public Faction Faction { get; set; }
-
-        [ScriptArgument, ScriptFilter]
         public PlanetChangeCategory Category { get; set; }
-
-        [PersistableIgnore]
-        [ScriptArgument]
-        internal int PreviousValue => OldValue;
-
         public int OldValue { get; set; }
-
-        [PersistableIgnore]
-        [ScriptArgument]
-        internal int CurrentValue => NewValue;
-
         public int NewValue { get; set; }
     }
 
@@ -129,29 +113,17 @@ namespace Rebellion.Game.Results
     /// </summary>
     public class BlockadeChangedResult : GameResult
     {
-        [ScriptArgument, ScriptFilter]
         public Planet Planet { get; set; }
-
-        [ScriptArgument]
         public Fleet BlockadingFleet { get; set; }
-
-        [PersistableIgnore]
-        [ScriptArgument, ScriptFilter]
-        internal bool IsBlockaded => Blockaded;
-
         public bool Blockaded { get; set; }
     }
 
     /// <summary>
     /// An uprising began on a planet.
     /// </summary>
-    [PersistableReadAlias("UprisingStarted", Deprecated = true)]
     public class PlanetUprisingStartedResult : GameResult
     {
-        [ScriptArgument, ScriptFilter]
         public Planet Planet { get; set; }
-
-        [ScriptArgument, ScriptFilter]
         public Faction InstigatorFaction { get; set; }
     }
 
@@ -166,13 +138,9 @@ namespace Rebellion.Game.Results
     /// <summary>
     /// An uprising ended on a planet.
     /// </summary>
-    [PersistableReadAlias("UprisingEnded", Deprecated = true)]
     public class PlanetUprisingEndedResult : GameResult
     {
-        [ScriptArgument, ScriptFilter]
         public Planet Planet { get; set; }
-
-        [ScriptArgument, ScriptFilter]
         public Faction Faction { get; set; }
     }
 
@@ -193,24 +161,9 @@ namespace Rebellion.Game.Results
     /// </summary>
     public class PlanetOwnershipChangedResult : GameResult
     {
-        [ScriptArgument, ScriptFilter]
         public Planet Planet { get; set; }
-
-        [PersistableIgnore]
-        [ScriptFilter]
-        internal string PreviousOwnerFactionInstanceID => PreviousOwner?.InstanceID;
-
-        [ScriptArgument]
         public Faction PreviousOwner { get; set; }
-
-        [PersistableIgnore]
-        [ScriptFilter]
-        internal string NewOwnerFactionInstanceID => NewOwner?.InstanceID;
-
-        [ScriptArgument]
         public Faction NewOwner { get; set; }
-
-        [ScriptArgument, ScriptFilter]
         public PlanetOwnershipChangeReason Reason { get; set; }
         public List<string> ObserverFactionInstanceIDs { get; set; } = new List<string>();
         public List<string> BlockadedFactionInstanceIDs { get; set; }
@@ -229,39 +182,8 @@ namespace Rebellion.Game.Results
     /// </summary>
     public abstract class HeadquartersLostResult : GameResult
     {
-        [PersistableIgnore]
-        [ScriptArgument]
-        public Building Headquarters { get; set; }
-
-        [PersistableIgnore]
-        [ScriptArgument, ScriptFilter]
-        internal HeadquartersLossOutcome Outcome =>
-            this switch
-            {
-                HeadquartersCapturedResult => HeadquartersLossOutcome.Captured,
-                HeadquartersNeutralizedResult => HeadquartersLossOutcome.Neutralized,
-                HeadquartersDestroyedResult => HeadquartersLossOutcome.Destroyed,
-
-                _ => throw new InvalidOperationException(
-                    $"Unsupported headquarters loss result '{GetType().Name}'."
-                ),
-            };
-
-        [ScriptArgument, ScriptFilter]
         public Planet Planet { get; set; }
-
-        [PersistableIgnore]
-        [ScriptFilter]
-        internal string DefenderFactionInstanceID => Defender?.InstanceID;
-
-        [ScriptArgument]
         public Faction Defender { get; set; }
-
-        [PersistableIgnore]
-        [ScriptFilter]
-        internal string AttackerFactionInstanceID => Attacker?.InstanceID;
-
-        [ScriptArgument]
         public Faction Attacker { get; set; }
     }
 
@@ -278,7 +200,10 @@ namespace Rebellion.Game.Results
     /// <summary>
     /// A faction's headquarters was destroyed.
     /// </summary>
-    public sealed class HeadquartersDestroyedResult : HeadquartersLostResult { }
+    public sealed class HeadquartersDestroyedResult : HeadquartersLostResult
+    {
+        public Building Headquarters { get; set; }
+    }
 
     /// <summary>
     /// The active regiment garrison at a planet changed.
@@ -297,18 +222,7 @@ namespace Rebellion.Game.Results
     /// </summary>
     public class IntelligenceRevealedResult : GameResult
     {
-        [PersistableIgnore]
-        [ScriptFilter]
-        internal string RecipientFactionInstanceID => Recipient?.InstanceID;
-
-        [ScriptArgument]
         public Faction Recipient { get; set; }
-
-        [PersistableIgnore]
-        [ScriptFilter]
-        internal List<ISceneNode> Observation => Observations;
-
-        [ScriptArgument]
         public List<ISceneNode> Observations { get; set; } = new List<ISceneNode>();
         public PlanetIntelligenceCategory Category { get; set; }
         public bool IncludeDescendants { get; set; } = true;
@@ -319,36 +233,20 @@ namespace Rebellion.Game.Results
     /// </summary>
     public class MaintenanceRequiredResult : GameResult
     {
-        [ScriptArgument, ScriptFilter]
         public Faction Faction { get; set; }
         public Planet Planet { get; set; }
-
-        [ScriptArgument]
         public int Amount { get; set; }
     }
 
     /// <summary>
-    /// A faction advanced to the next entry in a research discipline.
+    /// A side research order advanced for one discipline.
     /// </summary>
-    public class ResearchAdvancedResult : GameResult
+    public class ResearchOrderedResult : GameResult
     {
-        [PersistableIgnore]
-        [ScriptFilter]
-        internal string TechnologyTypeID => Technology?.Manufacturable?.GetTypeID();
-
-        [ScriptArgument, ScriptFilter]
         public Faction Faction { get; set; }
-
-        [ScriptArgument, ScriptFilter]
         public ResearchDiscipline Discipline { get; set; }
-
-        [ScriptArgument]
         public int ResearchOrder { get; set; }
-
-        [ScriptArgument]
         public int Capacity { get; set; }
-
-        [ScriptArgument]
         public Technology Technology { get; set; }
     }
 
@@ -392,16 +290,9 @@ namespace Rebellion.Game.Results
     /// </summary>
     public class MissionStartedResult : GameResult
     {
-        [ScriptArgument]
         public Mission Mission { get; set; }
-
-        [ScriptArgument, ScriptFilter]
         public string MissionTypeID { get; set; }
-
-        [ScriptArgument]
         public Planet Location { get; set; }
-
-        [ScriptArgument]
         public List<IMissionParticipant> Participants { get; set; } =
             new List<IMissionParticipant>();
     }
@@ -412,33 +303,15 @@ namespace Rebellion.Game.Results
     public class MissionCompletedResult : GameResult
     {
         public string MissionInstanceID { get; set; }
-
-        [ScriptArgument]
         public Mission Mission { get; set; }
-
-        [ScriptArgument]
         public string MissionName { get; set; }
-
-        [ScriptArgument, ScriptFilter]
         public string MissionTypeID { get; set; }
-
-        [ScriptArgument]
         public string TargetName { get; set; }
-
-        [ScriptArgument]
         public Planet Location { get; set; }
-
-        [ScriptArgument]
         public ContainerNode ReturnDestination { get; set; }
-
-        [ScriptArgument]
         public List<IMissionParticipant> Participants { get; set; } =
             new List<IMissionParticipant>();
-
-        [ScriptArgument, ScriptFilter]
         public MissionOutcome Outcome { get; set; }
-
-        [ScriptArgument, ScriptFilter]
         public MissionCompletionReason CompletionReason { get; set; }
 
         /// <summary>
@@ -447,8 +320,6 @@ namespace Rebellion.Game.Results
         public bool ReducedEnemySupport { get; set; }
 
         public string FoilingFactionInstanceID { get; set; }
-
-        [ScriptArgument]
         public bool CanContinue { get; set; }
     }
 
@@ -478,18 +349,11 @@ namespace Rebellion.Game.Results
     /// A Force discovery state changed: either an officer began scanning for Force users,
     /// or a hidden Force user was discovered by a scanner.
     /// </summary>
-    public class ForceDiscoveryChangedResult : GameResult
+    public class ForceDiscoveryResult : GameResult
     {
-        [ScriptArgument, ScriptFilter]
         public ForceEventType EventType { get; set; }
-
-        [ScriptArgument, ScriptFilter]
         public Officer Officer { get; set; }
-
-        [ScriptArgument, ScriptFilter]
         public Officer Discoverer { get; set; }
-
-        [ScriptArgument]
         public int ForceRank { get; set; }
     }
 
@@ -498,31 +362,19 @@ namespace Rebellion.Game.Results
     /// </summary>
     public class OfficerRecruitedResult : GameResult
     {
-        [ScriptArgument, ScriptFilter]
         public Officer Officer { get; set; }
-
-        [ScriptArgument, ScriptFilter]
         public Faction Faction { get; set; }
-
-        [ScriptArgument, ScriptFilter]
         public Planet Planet { get; set; }
     }
 
     /// <summary>
     /// A character's capture state changed (captured or released).
     /// </summary>
-    public class OfficerCaptureChangedResult : GameResult
+    public class OfficerCaptureStateResult : GameResult
     {
-        [PersistableIgnore]
-        [ScriptArgument, ScriptFilter]
-        internal Officer Officer => TargetOfficer ?? CapturedOfficer;
-
         public string MissionInstanceID { get; set; }
-
         public Officer TargetOfficer { get; set; }
         public ISceneNode ParentAtCapture { get; set; }
-
-        [ScriptArgument, ScriptFilter]
         public bool IsCaptured { get; set; }
         public string CaptorInstanceID { get; set; }
         public ISceneNode CapturingUnit { get; set; }
@@ -540,11 +392,7 @@ namespace Rebellion.Game.Results
         public bool AllowCustodyWithCapturingUnit { get; set; }
 
         public Officer CapturedOfficer { get; set; }
-
-        [ScriptArgument]
         public Officer LinkedOfficer { get; set; }
-
-        [ScriptArgument]
         public IGameEntity Context { get; set; }
         public int Detail { get; set; }
     }
@@ -554,17 +402,9 @@ namespace Rebellion.Game.Results
     /// </summary>
     public class OfficerKilledResult : GameResult
     {
-        [PersistableIgnore]
-        [ScriptArgument, ScriptFilter]
-        internal Officer Officer => TargetOfficer;
-
         public Officer TargetOfficer { get; set; }
         public ISceneNode ParentAtDeath { get; set; }
-
-        [ScriptArgument]
         public IGameEntity Assassin { get; set; }
-
-        [ScriptArgument]
         public IGameEntity Context { get; set; }
     }
 
@@ -584,14 +424,11 @@ namespace Rebellion.Game.Results
     }
 
     /// <summary>
-    /// An officer suffered an injury or fully recovered.
+    /// A character was injured.
     /// </summary>
-    [PersistableReadAlias("OfficerInjured", Deprecated = true)]
-    public class OfficerInjuryChangedResult : GameResult
+    public class OfficerInjuredResult : GameResult
     {
         public string MissionInstanceID { get; set; }
-
-        [ScriptArgument, ScriptFilter]
         public Officer Officer { get; set; }
         public ISceneNode ParentAtInjury { get; set; }
 
@@ -602,7 +439,6 @@ namespace Rebellion.Game.Results
         [PersistableIgnore]
         internal int? PreviousInjuryPoints { get; set; }
 
-        [ScriptArgument]
         public int Severity { get; set; }
         public int Detail { get; set; }
     }
@@ -612,28 +448,18 @@ namespace Rebellion.Game.Results
     /// </summary>
     public class OfficerRankChangedResult : GameResult
     {
-        [ScriptArgument, ScriptFilter]
         public Officer Officer { get; set; }
-
-        [ScriptArgument, ScriptFilter]
         public OfficerRank Rank { get; set; }
-
-        [ScriptArgument, ScriptFilter]
         public OfficerRank PreviousRank { get; set; }
     }
 
     /// <summary>
-    /// An officer took command or was relieved. Context identifies the affected post.
+    /// An officer took command or was relieved.
     /// </summary>
     public class OfficerCommandChangedResult : GameResult
     {
-        [ScriptArgument, ScriptFilter]
         public Officer Officer { get; set; }
-
-        [ScriptArgument]
         public IGameEntity CommandTarget { get; set; }
-
-        [ScriptArgument]
         public IGameEntity Context { get; set; }
     }
 
@@ -658,43 +484,17 @@ namespace Rebellion.Game.Results
     /// <summary>
     /// Records the effective Force rank before and after one progression operation.
     /// </summary>
-    public abstract class ForceRankChangedResult : GameResult
+    public abstract class ForceProgressionResult : GameResult
     {
-        [ScriptArgument, ScriptFilter]
         public Officer Officer { get; set; }
-
-        [ScriptArgument]
         public int PreviousForceRank { get; set; }
-
-        [PersistableIgnore]
-        [ScriptArgument]
-        internal int ForceRank => CurrentForceRank;
-
         public int CurrentForceRank { get; set; }
-
-        /// <summary>
-        /// Resolves the previous rank using the active campaign thresholds.
-        /// </summary>
-        /// <param name="config">The active campaign configuration.</param>
-        /// <returns>The rank before the change.</returns>
-        [ScriptFilter]
-        internal ForceRankLabel PreviousRank(GameConfig config) =>
-            config.Jedi.GetRankLabel(PreviousForceRank);
-
-        /// <summary>
-        /// Resolves the current rank using the active campaign thresholds.
-        /// </summary>
-        /// <param name="config">The active campaign configuration.</param>
-        /// <returns>The rank after the change.</returns>
-        [ScriptFilter]
-        internal ForceRankLabel Rank(GameConfig config) =>
-            config.Jedi.GetRankLabel(CurrentForceRank);
     }
 
     /// <summary>
     /// A character's Force training progress changed.
     /// </summary>
-    public class ForceTrainingResult : ForceRankChangedResult
+    public class ForceTrainingResult : ForceProgressionResult
     {
         public int Progress { get; set; }
         public int Detail { get; set; }
@@ -703,7 +503,7 @@ namespace Rebellion.Game.Results
     /// <summary>
     /// A character gained Force experience.
     /// </summary>
-    public class ForceExperienceResult : ForceRankChangedResult
+    public class ForceExperienceResult : ForceProgressionResult
     {
         public int ExperienceGained { get; set; }
         public int Detail { get; set; }
@@ -731,7 +531,6 @@ namespace Rebellion.Game.Results
     /// </summary>
     public sealed class UnitOwnershipChangedResult : GameResult
     {
-        [ScriptArgument, ScriptFilter]
         public ISceneNode Unit { get; set; }
 
         /// <summary>
@@ -739,18 +538,7 @@ namespace Rebellion.Game.Results
         /// </summary>
         internal Planet Location { get; set; }
 
-        [PersistableIgnore]
-        [ScriptFilter]
-        internal string PreviousOwnerFactionInstanceID => PreviousOwner?.InstanceID;
-
-        [ScriptArgument]
         public Faction PreviousOwner { get; set; }
-
-        [PersistableIgnore]
-        [ScriptFilter]
-        internal string NewOwnerFactionInstanceID => NewOwner?.InstanceID;
-
-        [ScriptArgument]
         public Faction NewOwner { get; set; }
     }
 
@@ -764,15 +552,10 @@ namespace Rebellion.Game.Results
     }
 
     /// <summary>
-    /// A unit entered a production queue.
+    /// A game object was created.
     /// </summary>
-    [PersistableReadAlias("UnitCreated", Deprecated = true)]
-    public class UnitQueuedForProductionResult : GameResult
+    public class GameObjectCreatedResult : GameResult
     {
-        [PersistableIgnore]
-        [ScriptArgument, ScriptFilter]
-        internal IGameEntity Unit => GameObject;
-
         public IGameEntity GameObject { get; set; }
     }
 
@@ -816,21 +599,9 @@ namespace Rebellion.Game.Results
     /// </summary>
     public class UnitArrivedResult : GameResult
     {
-        [PersistableIgnore]
-        [ScriptFilter]
-        internal string DestinationInstanceID =>
-            OffMapDestination?.InstanceID ?? Destination?.InstanceID;
-
-        [ScriptArgument, ScriptFilter]
         public IGameEntity Unit { get; set; }
-
-        [ScriptArgument]
         public Planet Destination { get; set; }
-
-        [ScriptArgument]
         public OffMapLocation OffMapDestination { get; set; }
-
-        [ScriptArgument]
         public string MovementGroupID { get; set; }
     }
 
@@ -855,34 +626,24 @@ namespace Rebellion.Game.Results
     /// <summary>
     /// A game object was destroyed.
     /// </summary>
-    public class UnitDestroyedResult : GameResult
+    public class GameObjectDestroyedResult : GameResult
     {
-        [PersistableIgnore]
-        [ScriptArgument, ScriptFilter]
-        internal IGameEntity Unit => DestroyedObject;
-
         public IGameEntity DestroyedObject { get; set; }
-
-        [ScriptArgument]
         public IGameEntity DestroyedBy { get; set; }
         internal bool CountsAsMilitaryLoss { get; set; }
-
-        [ScriptArgument]
         public IGameEntity Context { get; set; }
 
         /// <summary>
         /// The object's planet before removal when the reporting context describes a different location.
         /// </summary>
         internal Planet Location { get; set; }
-
-        [ScriptArgument, ScriptFilter]
         public UnitDestructionReason Reason { get; set; }
     }
 
     /// <summary>
     /// A saved squadron was lost during load because it had no eligible recovery destination.
     /// </summary>
-    internal sealed class StrandedStarfighterLostResult : UnitDestroyedResult
+    internal sealed class StrandedStarfighterLostResult : GameObjectDestroyedResult
     {
         internal Starfighter Fighter => (Starfighter)DestroyedObject;
         internal Planet Planet => (Planet)Context;
@@ -913,7 +674,7 @@ namespace Rebellion.Game.Results
     /// <summary>
     /// A game object was destroyed on arrival at its destination.
     /// </summary>
-    public class GameObjectDestroyedOnArrivalResult : UnitDestroyedResult
+    public class GameObjectDestroyedOnArrivalResult : GameObjectDestroyedResult
     {
         public IGameEntity Ref { get; set; }
 
@@ -929,7 +690,7 @@ namespace Rebellion.Game.Results
     /// <summary>
     /// A game object was automatically scrapped.
     /// </summary>
-    public class GameObjectAutoscrappedResult : UnitDestroyedResult
+    public class GameObjectAutoscrappedResult : GameObjectDestroyedResult
     {
         public IGameEntity Ref { get; set; }
 
@@ -945,7 +706,7 @@ namespace Rebellion.Game.Results
     /// <summary>
     /// A game object was sabotaged and destroyed.
     /// </summary>
-    public class GameObjectSabotagedResult : UnitDestroyedResult
+    public class GameObjectSabotagedResult : GameObjectDestroyedResult
     {
         /// <summary>
         /// Creates a destruction result attributed to sabotage.
@@ -963,50 +724,10 @@ namespace Rebellion.Game.Results
     /// <summary>
     /// Records the complete outcome of a duel between two mission participants.
     /// </summary>
-    public class DuelCompletedResult : GameResult
+    public class DuelResult : GameResult
     {
-        [PersistableIgnore]
-        [ScriptArgument]
-        internal string SecondOfficerOwnerInstanceID => OpposingOfficer?.OwnerInstanceID;
-
-        [PersistableIgnore]
-        [ScriptArgument]
-        internal string FirstOfficerOwnerInstanceID => EncounteredOfficer?.OwnerInstanceID;
-
-        [PersistableIgnore]
-        [ScriptArgument]
-        internal string SecondOfficerInstanceID => OpposingOfficer?.InstanceID;
-
-        [PersistableIgnore]
-        [ScriptArgument]
-        internal string FirstOfficerInstanceID => EncounteredOfficer?.InstanceID;
-
-        [PersistableIgnore]
-        [ScriptArgument]
-        internal string OpposingParticipantOwnerInstanceID => OpposingParticipant?.OwnerInstanceID;
-
-        [PersistableIgnore]
-        [ScriptArgument]
-        internal string EncounteredParticipantOwnerInstanceID =>
-            EncounteredParticipant?.OwnerInstanceID;
-
-        [PersistableIgnore]
-        [ScriptArgument]
-        internal string OpposingParticipantInstanceID => OpposingParticipant?.InstanceID;
-
-        [PersistableIgnore]
-        [ScriptArgument]
-        internal string EncounteredParticipantInstanceID => EncounteredParticipant?.InstanceID;
-
-        [ScriptArgument]
         public IMissionParticipant EncounteredParticipant { get; set; }
-
-        [ScriptArgument]
         public IMissionParticipant OpposingParticipant { get; set; }
-
-        [PersistableIgnore]
-        [ScriptArgument, ScriptFilter]
-        internal Officer FirstOfficer => EncounteredOfficer;
 
         /// <summary>
         /// Gets or sets the encountered participant when it is an officer.
@@ -1017,10 +738,6 @@ namespace Rebellion.Game.Results
             set => EncounteredParticipant = value;
         }
 
-        [PersistableIgnore]
-        [ScriptArgument, ScriptFilter]
-        internal Officer SecondOfficer => OpposingOfficer;
-
         /// <summary>
         /// Gets or sets the opposing participant when it is an officer.
         /// </summary>
@@ -1030,37 +747,13 @@ namespace Rebellion.Game.Results
             set => OpposingParticipant = value;
         }
 
-        [ScriptArgument]
         public Planet Location { get; set; }
-
-        [ScriptArgument]
         public bool EncounteredParticipantDefeated { get; set; }
-
-        [ScriptArgument]
         public bool OpposingParticipantDefeated { get; set; }
-
-        [PersistableIgnore]
-        [ScriptArgument]
-        internal bool FirstOfficerCaptured => EncounteredOfficerCaptured;
-
         public bool EncounteredOfficerCaptured { get; set; }
-
-        [PersistableIgnore]
-        [ScriptArgument]
-        internal int FirstOfficerInjury => EncounteredOfficerInjury;
-
         public int EncounteredOfficerInjury { get; set; }
-
-        [PersistableIgnore]
-        [ScriptArgument]
-        internal int SecondOfficerInjury => OpposingOfficerInjury;
-
         public int OpposingOfficerInjury { get; set; }
-
-        [ScriptArgument]
         public string ImagePath { get; set; }
-
-        [ScriptArgument]
         public string AudioPath { get; set; }
     }
 
@@ -1295,7 +988,7 @@ namespace Rebellion.Game.Results
     /// Outcome of space combat between two fleets.
     /// </summary>
     [PersistableObject]
-    public class SpaceCombatCompletedResult : GameResult
+    public class SpaceCombatResult : GameResult
     {
         // Names and numeric values are part of saved reports and synchronized battle results.
         public enum BattleOutcome
@@ -1324,33 +1017,18 @@ namespace Rebellion.Game.Results
         public string ManualRetreatingFactionID { get; set; }
 
         [PersistableIgnore]
-        [ScriptArgument]
         public Fleet AttackerFleet { get; set; }
 
         [PersistableIgnore]
-        [ScriptArgument]
         public Fleet DefenderFleet { get; set; }
-
-        [PersistableIgnore]
-        [ScriptFilter]
-        internal string AttackerFactionInstanceID => AttackerOwnerInstanceID;
-
         public string AttackerOwnerInstanceID { get; set; }
-
-        [PersistableIgnore]
-        [ScriptFilter]
-        internal string DefenderFactionInstanceID => DefenderOwnerInstanceID;
-
         public string DefenderOwnerInstanceID { get; set; }
 
         [PersistableIgnore]
-        [ScriptArgument, ScriptFilter]
         public Planet Planet { get; set; }
         public string PlanetOwnerInstanceID { get; set; }
         public string AttackerRetreatPlanetInstanceID { get; set; }
         public string DefenderRetreatPlanetInstanceID { get; set; }
-
-        [ScriptArgument, ScriptFilter]
         public BattleOutcome Winner { get; set; }
         public SideOutcome AttackerOutcome { get; set; }
         public SideOutcome DefenderOutcome { get; set; }
@@ -1503,27 +1181,12 @@ namespace Rebellion.Game.Results
     /// <summary>
     /// Full detail of a bombardment run against a planet.
     /// </summary>
-    public class BombardmentCompletedResult : GameResult
+    public class BombardmentResult : GameResult
     {
-        [ScriptArgument, ScriptFilter]
         public Planet Planet { get; set; }
-
-        [ScriptArgument]
         public Faction AttackingFaction { get; set; }
-
-        [PersistableIgnore]
-        [ScriptFilter]
-        internal string AttackerFactionInstanceID => AttackerOwnerInstanceID;
-
         public string AttackerOwnerInstanceID { get; set; }
-
-        [PersistableIgnore]
-        [ScriptFilter]
-        internal string DefenderFactionInstanceID => DefenderOwnerInstanceID;
-
         public string DefenderOwnerInstanceID { get; set; }
-
-        [ScriptArgument, ScriptFilter]
         public BombardmentType Type { get; set; }
         public int BombardmentStrength { get; set; }
         public int ShieldStrength { get; set; }
@@ -1532,8 +1195,6 @@ namespace Rebellion.Game.Results
         public int EnergyCapacityDamage { get; set; }
         public int RawResourceDamage { get; set; }
         public bool HeadquartersDestroyed { get; set; }
-
-        [ScriptArgument, ScriptFilter]
         public bool PlanetDestroyed { get; set; }
         public string PlanetDestroyerTypeID { get; set; }
         public int DefenseFireAbsorbedByShields { get; set; }
@@ -1553,31 +1214,14 @@ namespace Rebellion.Game.Results
     /// <summary>
     /// Outcome of a ground assault on a planet.
     /// </summary>
-    public class PlanetaryAssaultCompletedResult : GameResult
+    public class PlanetaryAssaultResult : GameResult
     {
-        [ScriptArgument, ScriptFilter]
         public Planet Planet { get; set; }
-
-        [ScriptArgument]
         public Faction AttackingFaction { get; set; }
         public List<Fleet> AttackingFleets { get; set; } = new List<Fleet>();
-
-        [PersistableIgnore]
-        [ScriptFilter]
-        internal string AttackerFactionInstanceID => AttackerOwnerInstanceID;
-
         public string AttackerOwnerInstanceID { get; set; }
-
-        [PersistableIgnore]
-        [ScriptFilter]
-        internal string DefenderFactionInstanceID => DefenderOwnerInstanceID;
-
         public string DefenderOwnerInstanceID { get; set; }
-
-        [ScriptArgument, ScriptFilter]
         public bool Success { get; set; }
-
-        [ScriptArgument, ScriptFilter]
         public bool BlockedByShields { get; set; }
         public int InitialAttackerRegimentCount { get; set; }
         public int RemainingAttackerRegimentCount { get; set; }
@@ -1616,16 +1260,10 @@ namespace Rebellion.Game.Results
     /// <summary>
     /// A manufacturing queue became idle.
     /// </summary>
-    [PersistableReadAlias("ManufacturingIdle", Deprecated = true)]
-    public class ManufacturingQueueEmptiedResult : GameResult
+    public class ManufacturingIdleResult : GameResult
     {
-        [ScriptArgument, ScriptFilter]
         public Planet ProductionPlanet { get; set; }
-
-        [ScriptArgument, ScriptFilter]
         public Faction Faction { get; set; }
-
-        [ScriptArgument, ScriptFilter]
         public ManufacturingType ManufacturingType { get; set; }
     }
 
@@ -1660,22 +1298,12 @@ namespace Rebellion.Game.Results
     }
 
     /// <summary>
-    /// A manufacturing order was placed with an intended deployment destination.
+    /// A manufactured item was deployed to its destination.
     /// </summary>
-    [PersistableReadAlias("ManufacturingCompleted", Deprecated = true)]
-    public class ManufacturingOrderPlacedResult : GameResult
+    public class ManufacturingDeployedResult : GameResult
     {
-        [ScriptArgument, ScriptFilter]
         public Faction Faction { get; set; }
-
-        [PersistableIgnore]
-        [ScriptFilter]
-        internal IGameEntity Unit => DeployedObject;
-
-        [ScriptArgument]
         public IGameEntity DeployedObject { get; set; }
-
-        [ScriptArgument, ScriptFilter]
         public IGameEntity Location { get; set; }
     }
 

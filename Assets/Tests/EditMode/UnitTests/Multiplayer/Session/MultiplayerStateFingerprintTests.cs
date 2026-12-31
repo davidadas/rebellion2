@@ -52,11 +52,11 @@ namespace Rebellion.Tests.Multiplayer
         }
 
         [Test]
-        public void ComputeSimulation_DifferentResultNames_DetectsSubscriptionChange()
+        public void ComputeSimulation_DifferentTriggerTypes_DetectsSubscriptionChange()
         {
             var first = CreateEventDefinition();
             var second = CreateEventDefinition();
-            second.Triggers[0] = new GameTrigger("UnitDestroyed");
+            second.Triggers[0] = new UnitDestroyedTrigger();
             _source.Game.GetEventPool().Add(first);
             _restored.Game.GetEventPool().Add(second);
             Assert.AreNotEqual(
@@ -70,13 +70,15 @@ namespace Rebellion.Tests.Multiplayer
         {
             var first = CreateEventDefinition();
             var second = CreateEventDefinition();
-            first.Triggers[0] = new GameTrigger("BlockadeChanged")
+            first.Triggers[0] = new BlockadeChangedTrigger
             {
-                Filters = { ["PlanetInstanceID"] = "p", ["IsBlockaded"] = false },
+                PlanetInstanceID = "p",
+                IsBlockaded = false,
             };
-            second.Triggers[0] = new GameTrigger("BlockadeChanged")
+            second.Triggers[0] = new BlockadeChangedTrigger
             {
-                Filters = { ["IsBlockaded"] = false, ["PlanetInstanceID"] = "p" },
+                IsBlockaded = false,
+                PlanetInstanceID = "p",
             };
             _source.Game.GetEventPool().Add(first);
             _restored.Game.GetEventPool().Add(second);
@@ -84,7 +86,7 @@ namespace Rebellion.Tests.Multiplayer
                 MultiplayerStateFingerprint.ComputeSimulation(_source),
                 MultiplayerStateFingerprint.ComputeSimulation(_restored)
             );
-            second.Triggers[0].Filters["IsBlockaded"] = true;
+            ((BlockadeChangedTrigger)second.Triggers[0]).IsBlockaded = true;
             Assert.AreNotEqual(
                 MultiplayerStateFingerprint.ComputeSimulation(_source),
                 MultiplayerStateFingerprint.ComputeSimulation(_restored)
@@ -466,7 +468,7 @@ namespace Rebellion.Tests.Multiplayer
             new()
             {
                 InstanceID = "event",
-                Triggers = { new GameTrigger("UnitQueuedForProduction") },
+                Triggers = { new UnitCreatedTrigger() },
                 Conditionals = { new TickCountConditional { Ticks = 5 } },
             };
 

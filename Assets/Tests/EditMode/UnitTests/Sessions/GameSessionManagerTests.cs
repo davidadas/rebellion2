@@ -731,7 +731,7 @@ namespace Rebellion.Tests.Managers
             legacyGame.AttachNode(sector, legacyGame.GetGalaxyMap());
             legacyGame.AttachNode(planet, sector);
             GameSession session = _sessionManager.StartLoadedGame(legacyGame);
-            BombardmentCompletedResult result = new BombardmentCompletedResult
+            BombardmentResult result = new BombardmentResult
             {
                 Planet = planet,
                 AttackingFaction = alliance,
@@ -1164,7 +1164,7 @@ namespace Rebellion.Tests.Managers
                     .Count(message => message.ResultType == MessageResultType.FleetArrived)
             );
 
-            SpaceCombatCompletedResult uninterrupted = FinishTacticalBattle(session, battle);
+            SpaceCombatResult uninterrupted = FinishTacticalBattle(session, battle);
             if (replaceSession)
             {
                 _sessionManager.EndGame();
@@ -1191,7 +1191,7 @@ namespace Rebellion.Tests.Managers
             Assert.AreEqual(location, restored.ActiveBattle.PlanetInstanceID);
             Assert.AreEqual(tick, restored.CurrentTick);
 
-            SpaceCombatCompletedResult resumed = FinishTacticalBattle(session, battle);
+            SpaceCombatResult resumed = FinishTacticalBattle(session, battle);
             Assert.AreEqual(uninterrupted.Winner, resumed.Winner);
             Assert.AreEqual(uninterrupted.IterationsCompleted, resumed.IterationsCompleted);
             CollectionAssert.AreEqual(
@@ -1221,7 +1221,7 @@ namespace Rebellion.Tests.Managers
         /// <param name="session">The session awaiting its battle result.</param>
         /// <param name="battle">The current tactical encounter.</param>
         /// <returns>The committed result.</returns>
-        private static SpaceCombatCompletedResult FinishTacticalBattle(
+        private static SpaceCombatResult FinishTacticalBattle(
             GameSession session,
             TacticalCombatSession battle
         )
@@ -1914,7 +1914,7 @@ namespace Rebellion.Tests.Managers
             /// </summary>
             /// <param name="context">The mod's observer registry.</param>
             public override void Initialize(ModContext context) =>
-                context.Observe<UnitDestroyedResult>(
+                context.Observe<GameObjectDestroyedResult>(
                     (game, result) =>
                     {
                         if (result.DestroyedObject is Starfighter)

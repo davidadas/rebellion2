@@ -39,7 +39,7 @@ namespace Rebellion.Tests.Gameplay
                     new GameEvent
                     {
                         InstanceID = "completion",
-                        Triggers = new List<GameTrigger> { new GameTrigger("DuelCompleted") },
+                        Triggers = new List<GameTrigger> { new DuelCompletedTrigger() },
                         Actions = new List<GameAction>
                         {
                             new IncreaseForceRankAction { OfficerInstanceID = "first", Amount = 3 },
@@ -62,9 +62,9 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.AreEqual(13, first.ForceValue);
             Assert.AreEqual(1, game.EventRuntime.GetState("completion").ActivationCount);
-            Assert.IsEmpty(results.OfType<DuelCompletedResult>());
+            Assert.IsEmpty(results.OfType<DuelResult>());
             Assert.IsNotEmpty(results);
-            Assert.That(results.All(result => result.ReportContext is DuelCompletedResult));
+            Assert.That(results.All(result => result.ReportContext is DuelResult));
             Assert.AreEqual(1, results.Select(result => result.ReportContext).Distinct().Count());
             Assert.IsEmpty(events.ProcessTriggeredEvents(results));
             Assert.AreEqual(1, game.EventRuntime.GetState("completion").ActivationCount);

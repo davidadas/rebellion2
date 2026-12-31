@@ -176,13 +176,13 @@ namespace Rebellion.Gameplay.GameEvents
         /// <param name="trigger">The trigger to validate.</param>
         private static void ValidateTrigger(GameEvent gameEvent, GameTrigger trigger)
         {
-            if (trigger?.Contract == null)
-                throw new InvalidOperationException(
-                    $"Event '{gameEvent.InstanceID}' requires a published result."
-                );
-            if (trigger.Participants != null && !trigger.Contract.SupportsParticipants)
-                throw new InvalidOperationException("Participants requires a mission result.");
-            ValidateMissionParticipantFilter(gameEvent, trigger.Participants);
+            MissionParticipantFilter participants = trigger switch
+            {
+                MissionCompletedTrigger completed => completed.Participants,
+                MissionStartedTrigger started => started.Participants,
+                _ => null,
+            };
+            ValidateMissionParticipantFilter(gameEvent, participants);
         }
 
         /// <summary>

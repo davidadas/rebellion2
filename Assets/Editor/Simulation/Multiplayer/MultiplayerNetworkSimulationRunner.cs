@@ -1225,7 +1225,7 @@ public static class MultiplayerNetworkSimulationRunner
                         if (TryGet(ownership.NewOwner?.InstanceID, out FactionOutcome acquired))
                             acquired.planetsAcquired++;
                         break;
-                    case PlanetaryAssaultCompletedResult assault:
+                    case PlanetaryAssaultResult assault:
                         if (TryGet(assault.AttackerOwnerInstanceID, out FactionOutcome attacker))
                         {
                             attacker.assaults++;
@@ -1233,7 +1233,7 @@ public static class MultiplayerNetworkSimulationRunner
                                 attacker.successfulAssaults++;
                         }
                         break;
-                    case OfficerCaptureChangedResult capture when capture.IsCaptured:
+                    case OfficerCaptureStateResult capture when capture.IsCaptured:
                         if (
                             TryGet(
                                 capture.TargetOfficer?.OwnerInstanceID,

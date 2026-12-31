@@ -84,7 +84,9 @@ public static partial class HeadlessSimulationRunner
                 GetCounts(tracked.OwnerInstanceId, tracked.TypeId).CreatedCount++;
             }
 
-            foreach (UnitDestroyedResult result in results.OfType<UnitDestroyedResult>())
+            foreach (
+                GameObjectDestroyedResult result in results.OfType<GameObjectDestroyedResult>()
+            )
             {
                 if (
                     result.DestroyedObject is not SpecialForces unit

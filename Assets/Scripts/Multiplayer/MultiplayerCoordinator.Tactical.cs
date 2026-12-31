@@ -16,7 +16,7 @@ namespace Rebellion.Multiplayer
         private MultiplayerPacket _pendingTacticalReady;
         public ITacticalCombatPresentationDriver ActiveTacticalCombatDriver => _tacticalDriver;
         public event Action<ITacticalCombatPresentationDriver> TacticalCombatAvailable;
-        public event Action<SpaceCombatCompletedResult> CompletedBattle;
+        public event Action<SpaceCombatResult> CompletedBattle;
 
         /// <summary>
         /// Creates both local drivers only after the ordered campaign begin request has executed.
@@ -112,7 +112,7 @@ namespace Rebellion.Multiplayer
         /// Publishes the already applied local campaign result without committing it a second time.
         /// </summary>
         /// <param name="result">The locally applied result of the ordered final outcome.</param>
-        private void HandleTacticalBattleCompleted(SpaceCombatCompletedResult result) =>
+        private void HandleTacticalBattleCompleted(SpaceCombatResult result) =>
             CompletedBattle?.Invoke(result);
 
         /// <summary>

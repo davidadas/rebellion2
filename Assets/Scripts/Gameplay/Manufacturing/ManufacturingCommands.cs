@@ -750,7 +750,7 @@ namespace Rebellion.Gameplay
             _game.AttachNode(item, destination);
 
             _pendingResults.Add(
-                new ManufacturingOrderPlacedResult
+                new ManufacturingDeployedResult
                 {
                     Faction = faction,
                     DeployedObject = item,
@@ -835,7 +835,7 @@ namespace Rebellion.Gameplay
             _game.AttachNode(item, parent);
 
             _pendingResults.Add(
-                new ManufacturingOrderPlacedResult
+                new ManufacturingDeployedResult
                 {
                     Faction = faction,
                     DeployedObject = item,
@@ -897,7 +897,7 @@ namespace Rebellion.Gameplay
             _game.AttachNode(item, destination);
 
             _pendingResults.Add(
-                new ManufacturingOrderPlacedResult
+                new ManufacturingDeployedResult
                 {
                     Faction = faction,
                     DeployedObject = item as IGameEntity,
@@ -1066,7 +1066,7 @@ namespace Rebellion.Gameplay
             planet.AddToManufacturingQueue(item);
 
             _pendingResults.Add(
-                new UnitQueuedForProductionResult { GameObject = item, Tick = _game.CurrentTick }
+                new GameObjectCreatedResult { GameObject = item, Tick = _game.CurrentTick }
             );
 
             GameLogger.Log(
@@ -1120,12 +1120,12 @@ namespace Rebellion.Gameplay
         /// <param name="planet">The production planet.</param>
         /// <param name="type">The idle manufacturing type.</param>
         /// <returns>The queue-idle result.</returns>
-        internal ManufacturingQueueEmptiedResult CreateQueueIdleResult(
+        internal ManufacturingIdleResult CreateQueueIdleResult(
             Planet planet,
             ManufacturingType type
         )
         {
-            return new ManufacturingQueueEmptiedResult
+            return new ManufacturingIdleResult
             {
                 ProductionPlanet = planet,
                 Faction = _game.GetFactionByOwnerInstanceID(planet.GetOwnerInstanceID()),

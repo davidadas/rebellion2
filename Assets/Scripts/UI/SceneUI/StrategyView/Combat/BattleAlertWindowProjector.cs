@@ -975,7 +975,7 @@ internal sealed class BattleAlertWindowProjector
     /// <returns>The displayed completed-result summary.</returns>
     internal static string GetSpaceResultSummary(
         UIContext uiContext,
-        SpaceCombatCompletedResult result,
+        SpaceCombatResult result,
         string playerFactionId
     )
     {
@@ -984,16 +984,14 @@ internal sealed class BattleAlertWindowProjector
 
         string planetName = GetPlanetName(result.Planet);
         CombatSide? playerSide = result.GetSideForOwner(playerFactionId);
-        CombatSide? losingSide = SpaceCombatCompletedResult.OpposingSide(winner);
+        CombatSide? losingSide = SpaceCombatResult.OpposingSide(winner);
         string winnerName = GetSideLabel(uiContext, result, winner, "Victorious");
         string winnerOwnerInstanceId = result.GetOwner(winner);
 
         if (playerSide.HasValue && winner != playerSide.Value)
         {
             string playerName = GetSideLabel(uiContext, result, playerSide.Value, "Your");
-            return
-                result.GetOutcome(playerSide.Value)
-                == SpaceCombatCompletedResult.SideOutcome.Destroyed
+            return result.GetOutcome(playerSide.Value) == SpaceCombatResult.SideOutcome.Destroyed
                 ? $"The {playerName} fleet was defeated at {planetName}. Your fleet has been destroyed."
                 : $"The {playerName} fleet was defeated at {planetName}. Your fleet has withdrawn.";
         }
@@ -1003,8 +1001,7 @@ internal sealed class BattleAlertWindowProjector
         {
             string loserName = GetSideLabel(uiContext, result, losingSide.Value, "opposing");
             losingFleetText =
-                result.GetOutcome(losingSide.Value)
-                == SpaceCombatCompletedResult.SideOutcome.Destroyed
+                result.GetOutcome(losingSide.Value) == SpaceCombatResult.SideOutcome.Destroyed
                     ? $"The {loserName} fleet has been completely destroyed."
                     : $"The {loserName} fleet has withdrawn.";
         }
@@ -1028,10 +1025,7 @@ internal sealed class BattleAlertWindowProjector
     /// <param name="uiContext">The current strategy UI context.</param>
     /// <param name="result">The completed bombardment result.</param>
     /// <returns>The displayed bombardment summary.</returns>
-    internal static string GetBombardmentSummary(
-        UIContext uiContext,
-        BombardmentCompletedResult result
-    )
+    internal static string GetBombardmentSummary(UIContext uiContext, BombardmentResult result)
     {
         return GetBombardmentSummary(
             uiContext,
@@ -1144,7 +1138,7 @@ internal sealed class BattleAlertWindowProjector
     /// <returns>The displayed planetary-assault summary.</returns>
     internal static string GetPlanetaryAssaultSummary(
         UIContext uiContext,
-        PlanetaryAssaultCompletedResult result
+        PlanetaryAssaultResult result
     )
     {
         return GetPlanetaryAssaultSummary(
@@ -1225,7 +1219,7 @@ internal sealed class BattleAlertWindowProjector
     /// <returns>The selected bombardment artwork path.</returns>
     internal static string GetBombardmentSummaryImagePath(
         BattleAlertWindowTheme theme,
-        BombardmentCompletedResult result
+        BombardmentResult result
     )
     {
         if (HasBombardmentAttackerDestruction(result))
@@ -1240,7 +1234,7 @@ internal sealed class BattleAlertWindowProjector
     /// </summary>
     /// <param name="result">The completed bombardment result.</param>
     /// <returns>True when an attacking capital ship was destroyed.</returns>
-    private static bool HasBombardmentAttackerDestruction(BombardmentCompletedResult result)
+    private static bool HasBombardmentAttackerDestruction(BombardmentResult result)
     {
         return result?.AttackingUnits?.Any(unit => unit?.Destroyed == true) == true;
     }
@@ -1250,7 +1244,7 @@ internal sealed class BattleAlertWindowProjector
     /// </summary>
     /// <param name="result">The completed bombardment result.</param>
     /// <returns>True when any target asset or system value was destroyed.</returns>
-    private static bool HasBombardmentTargetLosses(BombardmentCompletedResult result)
+    private static bool HasBombardmentTargetLosses(BombardmentResult result)
     {
         return result != null
             && (
@@ -1434,7 +1428,7 @@ internal sealed class BattleAlertWindowProjector
     /// <returns>The displayed side label.</returns>
     private static string GetSideLabel(
         UIContext uiContext,
-        SpaceCombatCompletedResult result,
+        SpaceCombatResult result,
         CombatSide side,
         string fallback
     )

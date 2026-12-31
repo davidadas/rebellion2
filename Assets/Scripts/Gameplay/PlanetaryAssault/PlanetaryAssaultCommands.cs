@@ -53,7 +53,7 @@ namespace Rebellion.Gameplay
         /// <param name="attackingFleets">The attacking fleets.</param>
         /// <param name="targetPlanet">The assault target planet.</param>
         /// <returns>The assault result, or null when the assault cannot execute.</returns>
-        public PlanetaryAssaultCompletedResult TryExecute(
+        public PlanetaryAssaultResult TryExecute(
             IReadOnlyList<Fleet> attackingFleets,
             Planet targetPlanet
         )
@@ -70,7 +70,7 @@ namespace Rebellion.Gameplay
             )
                 return null;
 
-            PlanetaryAssaultCompletedResult result = Execute(fleets, liveTarget);
+            PlanetaryAssaultResult result = Execute(fleets, liveTarget);
             List<GameResult> results = new List<GameResult> { result };
             results.AddRange(result.Events);
             if (result.OwnershipChange != null)
@@ -96,7 +96,7 @@ namespace Rebellion.Gameplay
             HashSet<string> visibleUnitIds = CombatReport.CaptureVisibleUnitInstanceIDs(
                 (attackingFleets ?? Array.Empty<Fleet>()).Cast<ISceneNode>().Append(targetPlanet)
             );
-            PlanetaryAssaultCompletedResult result = TryExecute(attackingFleets, targetPlanet);
+            PlanetaryAssaultResult result = TryExecute(attackingFleets, targetPlanet);
             return result?.AttackerOwnerInstanceID == perspectiveOwnerInstanceId
                 ? CombatReport.CaptureVisible(result, perspectiveOwnerInstanceId, visibleUnitIds)
                 : null;
@@ -108,12 +108,9 @@ namespace Rebellion.Gameplay
         /// <param name="attackingFleets">The fleets performing the assault.</param>
         /// <param name="defendingPlanet">The planet being assaulted.</param>
         /// <returns>The assault outcome and applied game-state changes.</returns>
-        internal PlanetaryAssaultCompletedResult Execute(
-            List<Fleet> attackingFleets,
-            Planet defendingPlanet
-        )
+        internal PlanetaryAssaultResult Execute(List<Fleet> attackingFleets, Planet defendingPlanet)
         {
-            PlanetaryAssaultCompletedResult result = new PlanetaryAssaultCompletedResult
+            PlanetaryAssaultResult result = new PlanetaryAssaultResult
             {
                 Planet = defendingPlanet,
                 Tick = _game.CurrentTick,
@@ -150,7 +147,7 @@ namespace Rebellion.Gameplay
             SetAssaultCombatState(attackingFleets, defendingPlanet, true);
             try
             {
-                PlanetaryAssaultCompletedResult resolvedResult = _resolver.Resolve(
+                PlanetaryAssaultResult resolvedResult = _resolver.Resolve(
                     attackingFleets,
                     defendingPlanet
                 );
@@ -192,11 +189,7 @@ namespace Rebellion.Gameplay
         /// <param name="result">The resolved assault result.</param>
         /// <param name="planet">The assaulted planet.</param>
         /// <param name="attacker">The faction performing the assault.</param>
-        private void ApplyResult(
-            PlanetaryAssaultCompletedResult result,
-            Planet planet,
-            Faction attacker
-        )
+        private void ApplyResult(PlanetaryAssaultResult result, Planet planet, Faction attacker)
         {
             foreach (Regiment regiment in result.DestroyedAttackerRegiments)
                 _game.DeleteNode(regiment);
@@ -224,7 +217,7 @@ namespace Rebellion.Gameplay
         /// Records which captured units were destroyed during the assault.
         /// </summary>
         /// <param name="result">The completed planetary-assault result.</param>
-        private static void RecordUnitOutcomes(PlanetaryAssaultCompletedResult result)
+        private static void RecordUnitOutcomes(PlanetaryAssaultResult result)
         {
             CombatUnitSnapshot.RecordOutcomes(
                 result.AttackingUnits,

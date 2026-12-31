@@ -40,8 +40,8 @@ namespace Rebellion.Multiplayer.Tactical
         ITacticalCombatPresentationTimeline ITacticalCombatPresentationDriver.ReplicaPlayback =>
             ReplicaPlayback;
         public bool IsAuthoritative => _role == MultiplayerRole.Host;
-        public SpaceCombatCompletedResult CommittedResult { get; private set; }
-        public event Action<SpaceCombatCompletedResult> CompletedBattle;
+        public SpaceCombatResult CommittedResult { get; private set; }
+        public event Action<SpaceCombatResult> CompletedBattle;
         public bool CompletionReady =>
             _completionAgreed && Session.IsComplete && CommittedResult != null;
 

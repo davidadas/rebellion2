@@ -659,7 +659,7 @@ namespace Rebellion.Gameplay
                             && officer.Movement.MovementGroupID == arrival.MovementGroupID
                 );
 
-            List<(OfficerCaptureChangedResult Capture, MovementState Arrival)> captures = new();
+            List<(OfficerCaptureStateResult Capture, MovementState Arrival)> captures = new();
             Officer opponent = null;
             foreach (var pair in opponents)
             {
@@ -696,7 +696,7 @@ namespace Rebellion.Gameplay
                     && capture.InterceptingShip is CapitalShip ship
                     && currentCaptures.GetValueOrDefault(prisoner.InstanceID) == capture
                     && results
-                        .OfType<UnitDestroyedResult>()
+                        .OfType<GameObjectDestroyedResult>()
                         .FirstOrDefault(loss => loss.DestroyedObject == ship)
                         is { } destroyed
                 )
@@ -751,7 +751,7 @@ namespace Rebellion.Gameplay
             Officer traveler,
             Officer defender,
             ICollection<GameResult> results,
-            ICollection<(OfficerCaptureChangedResult, MovementState)> captures
+            ICollection<(OfficerCaptureStateResult, MovementState)> captures
         )
         {
             MovementState arrival = traveler.Movement;
@@ -770,7 +770,7 @@ namespace Rebellion.Gameplay
                 {
                     results.Add(result);
                     if (
-                        result is OfficerCaptureChangedResult { IsCaptured: true } taken
+                        result is OfficerCaptureStateResult { IsCaptured: true } taken
                         && taken.TargetOfficer == traveler
                         && taken.CapturingUnit == defender
                     )

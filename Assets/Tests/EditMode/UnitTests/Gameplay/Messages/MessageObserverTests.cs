@@ -43,7 +43,7 @@ namespace Rebellion.Tests.Gameplay
                         {
                             Unit = fleet,
                             Destination = new Planet { InstanceID = "planet" },
-                            ReportContext = new DuelCompletedResult(),
+                            ReportContext = new DuelResult(),
                         },
                     }
                 )
@@ -80,22 +80,22 @@ namespace Rebellion.Tests.Gameplay
                     Subject = type.ToString(),
                 })
             );
-            DuelCompletedResult duel = new() { EncounteredParticipant = officer };
+            DuelResult duel = new() { EncounteredParticipant = officer };
             List<GameResult> results = new()
             {
-                new OfficerCaptureChangedResult
+                new OfficerCaptureStateResult
                 {
                     TargetOfficer = officer,
                     IsCaptured = true,
                     ReportContext = duel,
                 },
-                new OfficerInjuryChangedResult
+                new OfficerInjuredResult
                 {
                     Officer = officer,
                     Severity = 1,
                     ReportContext = duel,
                 },
-                new OfficerInjuryChangedResult
+                new OfficerInjuredResult
                 {
                     Officer = officer,
                     Severity = 1,
@@ -159,7 +159,7 @@ namespace Rebellion.Tests.Gameplay
                     new GameResult[]
                     {
                         new UnitArrivedResult { Unit = fleet, Destination = planet },
-                        new ManufacturingQueueEmptiedResult
+                        new ManufacturingIdleResult
                         {
                             Faction = faction,
                             ProductionPlanet = planet,

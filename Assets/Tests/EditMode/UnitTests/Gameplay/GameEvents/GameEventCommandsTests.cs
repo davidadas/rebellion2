@@ -131,7 +131,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 </GameEvent>"
             );
             _system.InstallDefinitions(new[] { outfit });
-            var result = new ForceDiscoveryChangedResult
+            var result = new ForceDiscoveryResult
             {
                 EventType = ForceEventType.DiscoveringForceUser,
                 Officer = EntityFactory.CreateOfficer("scanner", "empire"),
@@ -141,7 +141,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             _system.ProcessTriggeredEvents(
                 new[]
                 {
-                    new ForceDiscoveryChangedResult
+                    new ForceDiscoveryResult
                     {
                         Officer = other,
                         Discoverer = result.Officer,
@@ -173,7 +173,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             _system.InstallDefinitions(new[] { outfit });
             Officer pilot = EntityFactory.CreateOfficer("pilot", "empire");
             Officer trainer = EntityFactory.CreateOfficer("trainer", "empire");
-            ForceDiscoveryChangedResult result = new()
+            ForceDiscoveryResult result = new()
             {
                 Officer = pilot,
                 Discoverer = trainer,
@@ -201,7 +201,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 InstanceID = "outfit",
                 Triggers = new List<GameTrigger>
                 {
-                    new GameTrigger("OfficerRankChanged")
+                    new OfficerRankChangedTrigger
                     {
                         Bindings =
                         {
@@ -257,7 +257,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             _system.InstallDefinitions(new[] { outfit });
             Officer officer = EntityFactory.CreateOfficer("pilot", "empire");
             officer.CurrentRank = OfficerRank.Admiral;
-            ForceRankChangedResult result = training
+            ForceProgressionResult result = training
                 ? new ForceTrainingResult()
                 : new ForceExperienceResult();
             result.Officer = officer;
@@ -285,13 +285,10 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 InstanceID = "admiral",
                 Triggers = new List<GameTrigger>
                 {
-                    new GameTrigger("OfficerRankChanged")
+                    new OfficerRankChangedTrigger
                     {
-                        Filters =
-                        {
-                            ["OfficerInstanceID"] = pilot.InstanceID,
-                            ["Rank"] = OfficerRank.Admiral,
-                        },
+                        OfficerInstanceID = pilot.InstanceID,
+                        Rank = OfficerRank.Admiral,
                         Bindings =
                         {
                             new GameBinding { Argument = "Officer", As = "$officer" },
@@ -558,7 +555,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             GameEvent current = new GameEvent
             {
                 InstanceID = "current",
-                Triggers = new List<GameTrigger> { new GameTrigger("UnitQueuedForProduction") },
+                Triggers = new List<GameTrigger> { new UnitCreatedTrigger() },
                 Actions = new List<GameAction>
                 {
                     new SetEventVariableAction { Key = "value", Operand = 2 },
@@ -566,7 +563,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             };
 
             _system.InstallDefinitions(new[] { current });
-            _system.ProcessTriggeredEvents(new[] { new UnitQueuedForProductionResult() });
+            _system.ProcessTriggeredEvents(new[] { new GameObjectCreatedResult() });
 
             Assert.AreEqual(2, _game.EventRuntime.GetVariable("value"));
             CollectionAssert.AreEqual(new[] { current }, _game.GetEventPool());
@@ -582,7 +579,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             GameEvent current = new GameEvent
             {
                 InstanceID = "listener",
-                Triggers = new List<GameTrigger> { new GameTrigger("UnitQueuedForProduction") },
+                Triggers = new List<GameTrigger> { new UnitCreatedTrigger() },
             };
 
             _system.InstallDefinitions(new[] { current });
@@ -602,7 +599,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             {
                 InstanceID = "listener",
                 MaximumActivations = 1,
-                Triggers = new List<GameTrigger> { new GameTrigger("UnitQueuedForProduction") },
+                Triggers = new List<GameTrigger> { new UnitCreatedTrigger() },
             };
 
             _system.InstallDefinitions(new[] { current });
@@ -1178,7 +1175,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 Assert.IsTrue(luke.IsCaptured);
                 Assert.IsFalse(vader.IsCaptured);
                 Assert.IsFalse(emperor.IsCaptured);
-                Assert.IsEmpty(results.OfType<OfficerCaptureChangedResult>());
+                Assert.IsEmpty(results.OfType<OfficerCaptureStateResult>());
 
                 return;
             }
@@ -1207,8 +1204,8 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 }
                 Assert.AreEqual(hasReturnDestination, luke.Movement != null);
                 foreach (
-                    OfficerCaptureChangedResult capture in results
-                        .OfType<OfficerCaptureChangedResult>()
+                    OfficerCaptureStateResult capture in results
+                        .OfType<OfficerCaptureStateResult>()
                         .Where(result => result.IsCaptured)
                 )
                     Assert.AreSame(luke, capture.CapturingUnit);
@@ -1759,7 +1756,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 new List<GameEvent> { gameEvent }
             );
 
-            Assert.IsInstanceOf<OfficerCaptureChangedResult>(results.Single());
+            Assert.IsInstanceOf<OfficerCaptureStateResult>(results.Single());
             Assert.AreEqual(gameEvent.InstanceID, results.Single().SourceEventInstanceID);
         }
 
@@ -2053,10 +2050,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 InstanceID = "EMPTY_PARTICIPANT_FILTER",
                 Triggers = new List<GameTrigger>
                 {
-                    new GameTrigger("MissionStarted")
-                    {
-                        Participants = new MissionParticipantFilter(),
-                    },
+                    new MissionStartedTrigger { Participants = new MissionParticipantFilter() },
                 },
             };
 
@@ -2075,7 +2069,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 InstanceID = "INVALID_PARTICIPANT_SELECTOR",
                 Triggers = new List<GameTrigger>
                 {
-                    new GameTrigger("MissionCompleted")
+                    new MissionCompletedTrigger
                     {
                         Participants = new MissionParticipantFilter
                         {
@@ -2103,7 +2097,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 InstanceID = "BOUND_PARTICIPANT_SELECTOR",
                 Triggers = new List<GameTrigger>
                 {
-                    new GameTrigger("MissionStarted")
+                    new MissionStartedTrigger
                     {
                         Participants = new MissionParticipantFilter
                         {
@@ -2131,7 +2125,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 InstanceID = "INACTIVE_PARTICIPANT_SELECTOR",
                 Triggers = new List<GameTrigger>
                 {
-                    new GameTrigger("MissionCompleted")
+                    new MissionCompletedTrigger
                     {
                         Participants = new MissionParticipantFilter
                         {
@@ -2159,10 +2153,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 InstanceID = "INVALID_BINDING",
                 Triggers = new List<GameTrigger>
                 {
-                    new GameTrigger("UnitArrived")
-                    {
-                        Bindings = TriggerBindings(("Unit", "target")),
-                    },
+                    new UnitArrivedTrigger { Bindings = TriggerBindings(("Unit", "target")) },
                 },
                 Bindings = new List<GameBinding>
                 {
@@ -2229,11 +2220,8 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 InstanceID = "MULTI_TRIGGER",
                 Triggers = new List<GameTrigger>
                 {
-                    new GameTrigger("UnitArrived")
-                    {
-                        Bindings = TriggerBindings(("Unit", "result")),
-                    },
-                    new GameTrigger("DuelCompleted"),
+                    new UnitArrivedTrigger { Bindings = TriggerBindings(("Unit", "result")) },
+                    new DuelCompletedTrigger(),
                 },
             };
             InvalidOperationException exception = Assert.Throws<InvalidOperationException>(() =>
@@ -2251,14 +2239,14 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 InstanceID = "MULTI_TRIGGER",
                 Triggers = new List<GameTrigger>
                 {
-                    new GameTrigger("UnitArrived")
+                    new UnitArrivedTrigger
                     {
-                        Filters = { ["UnitInstanceID"] = "first" },
+                        UnitInstanceID = "first",
                         Bindings = TriggerBindings(("Unit", "arrival")),
                     },
-                    new GameTrigger("UnitArrived")
+                    new UnitArrivedTrigger
                     {
-                        Filters = { ["UnitInstanceID"] = "second" },
+                        UnitInstanceID = "second",
                         Bindings = TriggerBindings(("Unit", "arrival")),
                     },
                 },
@@ -2576,7 +2564,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             GameEvent gameEvent = new GameEvent
             {
                 InstanceID = "RESULT_ONLY",
-                Triggers = new List<GameTrigger> { new GameTrigger("DuelCompleted") },
+                Triggers = new List<GameTrigger> { new DuelCompletedTrigger() },
                 Actions = new List<GameAction>
                 {
                     new SetEventVariableAction { Key = "unexpected", Operand = 1 },
@@ -3135,13 +3123,10 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                         MaximumActivations = 1,
                         Triggers = new List<GameTrigger>
                         {
-                            new GameTrigger("IntelligenceRevealed")
+                            new IntelligenceRevealedTrigger
                             {
-                                Filters =
-                                {
-                                    ["RecipientFactionInstanceID"] = recipient.InstanceID,
-                                    ["ObservationInstanceID"] = planet.InstanceID,
-                                },
+                                RecipientFactionInstanceID = recipient.InstanceID,
+                                ObservationInstanceID = planet.InstanceID,
                                 SourceEventInstanceID = "source",
                                 Bindings = new List<GameBinding>
                                 {
@@ -3723,7 +3708,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             GameEvent gameEvent = new GameEvent
             {
                 InstanceID = "EMPTY_TRIGGERED_SELECTION",
-                Triggers = new List<GameTrigger> { new GameTrigger("UnitQueuedForProduction") },
+                Triggers = new List<GameTrigger> { new UnitCreatedTrigger() },
                 Bindings = new List<GameBinding>
                 {
                     new GameBinding
@@ -3736,7 +3721,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             _game.GetEventPool().Add(gameEvent);
 
             Assert.Throws<InvalidOperationException>(() =>
-                _system.ProcessTriggeredEvents(new[] { new UnitQueuedForProductionResult() })
+                _system.ProcessTriggeredEvents(new[] { new GameObjectCreatedResult() })
             );
 
             Assert.Zero(_game.EventRuntime.GetState(gameEvent.InstanceID).ActivationCount);
@@ -3768,7 +3753,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             _system.ProcessTriggeredEvents(
                 new[]
                 {
-                    new DuelCompletedResult { EncounteredOfficer = luke, OpposingOfficer = vader },
+                    new DuelResult { EncounteredOfficer = luke, OpposingOfficer = vader },
                 }
             );
 
@@ -3785,7 +3770,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 InstanceID = "report",
                 Triggers =
                 {
-                    new GameTrigger("HeadquartersLost")
+                    new HeadquartersLostTrigger
                     {
                         Bindings =
                         {
@@ -3861,7 +3846,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 InstanceID = "report",
                 Triggers =
                 {
-                    new GameTrigger("HeadquartersLost")
+                    new HeadquartersLostTrigger
                     {
                         Bindings =
                         {
@@ -3909,9 +3894,9 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 MaximumActivations = 1,
                 Triggers = new List<GameTrigger>
                 {
-                    new GameTrigger("HeadquartersLost")
+                    new HeadquartersLostTrigger
                     {
-                        Filters = { ["Outcome"] = HeadquartersLossOutcome.Destroyed },
+                        Outcome = HeadquartersLossOutcome.Destroyed,
                         SourceEventInstanceID = "SABOTAGE_EVENT",
                     },
                 },
@@ -3980,7 +3965,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                     messageCommands: new MessageCommands(_game, new MessageFactory(null))
                 )
             );
-            DuelCompletedResult encounter = new DuelCompletedResult
+            DuelResult encounter = new DuelResult
             {
                 EncounteredOfficer = reverseOrder ? opponent : growingOfficer,
                 OpposingOfficer = reverseOrder ? growingOfficer : opponent,
@@ -4041,7 +4026,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 .ProcessTriggeredEvents(
                     new[]
                     {
-                        new DuelCompletedResult
+                        new DuelResult
                         {
                             EncounteredOfficer = second,
                             OpposingOfficer = first,
@@ -4115,11 +4100,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 .ProcessTriggeredEvents(
                     new[]
                     {
-                        new DuelCompletedResult
-                        {
-                            EncounteredOfficer = first,
-                            OpposingOfficer = second,
-                        },
+                        new DuelResult { EncounteredOfficer = first, OpposingOfficer = second },
                     }
                 )
                 .OfType<MessageDeliveredResult>()
@@ -4174,7 +4155,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                     messageCommands: new MessageCommands(_game, new MessageFactory(null))
                 )
             );
-            DuelCompletedResult encounter = new DuelCompletedResult
+            DuelResult encounter = new DuelResult
             {
                 EncounteredOfficer = luke,
                 OpposingOfficer = vader,
@@ -4236,7 +4217,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                     messageCommands: new MessageCommands(_game, new MessageFactory(null))
                 )
             );
-            DuelCompletedResult encounter = new DuelCompletedResult
+            DuelResult encounter = new DuelResult
             {
                 EncounteredOfficer = reverseOrder ? vader : luke,
                 OpposingOfficer = reverseOrder ? luke : vader,
@@ -4353,7 +4334,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 .ProcessTriggeredEvents(
                     new[]
                     {
-                        new DuelCompletedResult
+                        new DuelResult
                         {
                             EncounteredOfficer = luke,
                             OpposingOfficer = vader,
@@ -4422,7 +4403,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 .ProcessTriggeredEvents(
                     new[]
                     {
-                        new DuelCompletedResult
+                        new DuelResult
                         {
                             EncounteredOfficer = reverse ? second : first,
                             OpposingOfficer = reverse ? first : second,
@@ -4491,7 +4472,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             commands.ProcessTriggeredEvents(
                 new[]
                 {
-                    new DuelCompletedResult
+                    new DuelResult
                     {
                         EncounteredOfficer = luke,
                         OpposingOfficer = vader,
@@ -4595,7 +4576,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             commands.ProcessTriggeredEvents(
                 new[]
                 {
-                    new DuelCompletedResult
+                    new DuelResult
                     {
                         EncounteredOfficer = leia,
                         OpposingOfficer = opponent,
@@ -4618,7 +4599,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 InstanceID = "ARRIVAL_REACTION",
                 Triggers = new List<GameTrigger>
                 {
-                    new GameTrigger("UnitArrived")
+                    new UnitArrivedTrigger
                     {
                         Bindings = TriggerBindings(
                             ("Unit", "arrivedUnit"),
@@ -4695,8 +4676,8 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 Category = category,
                 Triggers = new List<GameTrigger>
                 {
-                    new GameTrigger("UnitArrived") { Filters = { ["UnitInstanceID"] = "first" } },
-                    new GameTrigger("UnitArrived") { Filters = { ["UnitInstanceID"] = "second" } },
+                    new UnitArrivedTrigger { UnitInstanceID = "first" },
+                    new UnitArrivedTrigger { UnitInstanceID = "second" },
                 },
                 Actions = new List<GameAction>
                 {
@@ -4721,7 +4702,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 InstanceID = "SOURCE_FILTERED_ARRIVAL",
                 Triggers = new List<GameTrigger>
                 {
-                    new GameTrigger("UnitArrived") { SourceEventInstanceID = "EXPECTED_SOURCE" },
+                    new UnitArrivedTrigger { SourceEventInstanceID = "EXPECTED_SOURCE" },
                 },
                 Actions = new List<GameAction>
                 {
@@ -4743,10 +4724,10 @@ namespace Rebellion.Tests.Gameplay.GameEvents
             GameEvent gameEvent = new GameEvent
             {
                 InstanceID = "HIDDEN_MISSION_REPORT",
-                Triggers = new List<GameTrigger> { new GameTrigger("MissionCompleted") },
+                Triggers = new List<GameTrigger> { new MissionCompletedTrigger() },
             };
             _game.GetEventPool().Add(gameEvent);
-            OfficerCaptureChangedResult release = new OfficerCaptureChangedResult
+            OfficerCaptureStateResult release = new OfficerCaptureStateResult
             {
                 SourceEventInstanceID = "PALACE_RESCUE",
             };
@@ -4788,7 +4769,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 },
             };
             _game.GetEventPool().Add(gameEvent);
-            DuelCompletedResult encounter = new DuelCompletedResult
+            DuelResult encounter = new DuelResult
             {
                 EncounteredOfficer = luke,
                 OpposingOfficer = vader,
@@ -4969,13 +4950,10 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                         InstanceID = "completed-duel",
                         Triggers = new List<GameTrigger>
                         {
-                            new GameTrigger("DuelCompleted")
+                            new DuelCompletedTrigger
                             {
-                                Filters =
-                                {
-                                    ["FirstOfficerInstanceID"] = "vader",
-                                    ["SecondOfficerInstanceID"] = "luke",
-                                },
+                                FirstOfficerInstanceID = "vader",
+                                SecondOfficerInstanceID = "luke",
                             },
                         },
                         Actions = new List<GameAction>
@@ -4993,7 +4971,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 game,
                 action,
                 triggerResult: completion,
-                trigger: new GameTrigger("MissionCompleted")
+                trigger: new MissionCompletedTrigger()
             );
 
             Assert.AreEqual(1, game.EventRuntime.GetVariable("correct-order"));
@@ -5018,13 +4996,10 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                         InstanceID = "completed-duel",
                         Triggers = new List<GameTrigger>
                         {
-                            new GameTrigger("DuelCompleted")
+                            new DuelCompletedTrigger
                             {
-                                Filters =
-                                {
-                                    ["FirstOfficerInstanceID"] = luke.InstanceID,
-                                    ["SecondOfficerInstanceID"] = vader.InstanceID,
-                                },
+                                FirstOfficerInstanceID = luke.InstanceID,
+                                SecondOfficerInstanceID = vader.InstanceID,
                             },
                         },
                         Actions = new List<GameAction>
@@ -5059,7 +5034,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                     new GameEvent
                     {
                         InstanceID = "duel-outcome",
-                        Triggers = new List<GameTrigger> { new GameTrigger("DuelCompleted") },
+                        Triggers = new List<GameTrigger> { new DuelCompletedTrigger() },
                         Actions = new List<GameAction>
                         {
                             new PlayVideoAction { Path = "outcome.mp4" },
@@ -5114,7 +5089,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                     new GameEvent
                     {
                         InstanceID = "count-duels",
-                        Triggers = new List<GameTrigger> { new GameTrigger("DuelCompleted") },
+                        Triggers = new List<GameTrigger> { new DuelCompletedTrigger() },
                         Actions = new List<GameAction>
                         {
                             new SetEventVariableAction
@@ -5167,13 +5142,10 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                         InstanceID = "stationary-duel",
                         Triggers = new List<GameTrigger>
                         {
-                            new GameTrigger("DuelCompleted")
+                            new DuelCompletedTrigger
                             {
-                                Filters =
-                                {
-                                    ["FirstOfficerInstanceID"] = attacker.InstanceID,
-                                    ["SecondOfficerInstanceID"] = stationary.InstanceID,
-                                },
+                                FirstOfficerInstanceID = attacker.InstanceID,
+                                SecondOfficerInstanceID = stationary.InstanceID,
                             },
                         },
                         Actions = new List<GameAction>
@@ -5225,7 +5197,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 {
                     Participants = new List<IMissionParticipant> { participant },
                 },
-                trigger: new GameTrigger("MissionCompleted")
+                trigger: new MissionCompletedTrigger()
             );
 
             Assert.IsTrue(participant.IsCaptured);
@@ -5247,7 +5219,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                     new GameEvent
                     {
                         InstanceID = "completion",
-                        Triggers = new List<GameTrigger> { new GameTrigger("DuelCompleted") },
+                        Triggers = new List<GameTrigger> { new DuelCompletedTrigger() },
                         Conditionals = new List<GameConditional>
                         {
                             new HasEventActivatedConditional
@@ -5289,7 +5261,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                     new GameEvent
                     {
                         InstanceID = "completion",
-                        Triggers = new List<GameTrigger> { new GameTrigger("DuelCompleted") },
+                        Triggers = new List<GameTrigger> { new DuelCompletedTrigger() },
                         Conditionals = new List<GameConditional>
                         {
                             new IsEventCompleteConditional { EventInstanceID = "authored-action" },
@@ -5312,7 +5284,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 {
                     Participants = new List<IMissionParticipant> { first },
                 },
-                trigger: new GameTrigger("MissionCompleted"),
+                trigger: new MissionCompletedTrigger(),
                 maximumActivations: 1
             );
 
@@ -5449,12 +5421,12 @@ namespace Rebellion.Tests.Gameplay.GameEvents
                 SubjectInstanceID = luke.InstanceID,
                 BackgroundAudio = new MessageAudio { Binding = "audioPath" },
             };
-            DuelCompletedResult encounter = new DuelCompletedResult
+            DuelResult encounter = new DuelResult
             {
                 EncounteredOfficer = luke,
                 AudioPath = "selected-encounter-voice",
             };
-            GameTrigger trigger = new GameTrigger("DuelCompleted")
+            DuelCompletedTrigger trigger = new DuelCompletedTrigger
             {
                 Bindings = new List<GameBinding>
                 {
@@ -6120,7 +6092,7 @@ namespace Rebellion.Tests.Gameplay.GameEvents
         private static List<GameTrigger> EncounterTrigger() =>
             new List<GameTrigger>
             {
-                new GameTrigger("DuelCompleted")
+                new DuelCompletedTrigger
                 {
                     Bindings = TriggerBindings(
                         ("EncounteredParticipant", "encounteredParticipant"),

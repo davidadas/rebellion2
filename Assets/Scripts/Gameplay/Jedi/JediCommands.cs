@@ -111,7 +111,7 @@ namespace Rebellion.Gameplay
         private void RecordDiscoveryStarted(Officer officer)
         {
             _pendingDiscoveryResults.Add(
-                new ForceDiscoveryChangedResult
+                new ForceDiscoveryResult
                 {
                     EventType = ForceEventType.DiscoveringForceUser,
                     Officer = officer,
@@ -160,7 +160,7 @@ namespace Rebellion.Gameplay
                         foreach (Officer officer in release.Officers)
                             ReconcileForceDiscoveryState(officer);
                         break;
-                    case OfficerCaptureChangedResult custody:
+                    case OfficerCaptureStateResult custody:
                         RefreshAffectedOfficers(
                             custody.TargetOfficer,
                             unavailable: custody.IsCaptured
@@ -172,7 +172,7 @@ namespace Rebellion.Gameplay
                     case OfficerRecruitedResult recruitment:
                         RefreshAffectedOfficers(recruitment.Officer);
                         break;
-                    case ForceRankChangedResult progression:
+                    case ForceProgressionResult progression:
                         RefreshAffectedOfficers(progression.Officer);
                         break;
                     case OfficerForceEligibilityChangedResult eligibility:
@@ -190,7 +190,7 @@ namespace Rebellion.Gameplay
                     case SceneNodeActivationChangedResult activation:
                         RefreshAffectedOfficers(activation.Node, unavailable: !activation.IsActive);
                         break;
-                    case UnitQueuedForProductionResult creation:
+                    case GameObjectCreatedResult creation:
                         RefreshAffectedOfficers(creation.GameObject);
                         break;
                 }
@@ -412,7 +412,7 @@ namespace Rebellion.Gameplay
             );
 
             results.Add(
-                new ForceDiscoveryChangedResult
+                new ForceDiscoveryResult
                 {
                     EventType = ForceEventType.ForceUserDiscovered,
                     Officer = candidate,

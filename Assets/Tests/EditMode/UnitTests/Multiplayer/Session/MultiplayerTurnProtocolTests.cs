@@ -1966,15 +1966,15 @@ namespace Rebellion.Tests.Multiplayer
             if (hostRetreat && guestRetreat)
             {
                 Assert.AreEqual(
-                    SpaceCombatCompletedResult.BattleOutcome.Draw,
+                    SpaceCombatResult.BattleOutcome.Draw,
                     second.Result.SpaceCombatResult.Winner
                 );
                 Assert.AreEqual(
-                    SpaceCombatCompletedResult.SideOutcome.Withdrawn,
+                    SpaceCombatResult.SideOutcome.Withdrawn,
                     second.Result.SpaceCombatResult.AttackerOutcome
                 );
                 Assert.AreEqual(
-                    SpaceCombatCompletedResult.SideOutcome.Withdrawn,
+                    SpaceCombatResult.SideOutcome.Withdrawn,
                     second.Result.SpaceCombatResult.DefenderOutcome
                 );
                 Assert.IsNotEmpty(second.Result.SpaceCombatResult.AttackerRetreatPlanetInstanceID);
@@ -2304,11 +2304,11 @@ namespace Rebellion.Tests.Multiplayer
             if (hostRetreat && guestRetreat)
             {
                 Assert.AreEqual(
-                    SpaceCombatCompletedResult.SideOutcome.Withdrawn,
+                    SpaceCombatResult.SideOutcome.Withdrawn,
                     completed.SpaceCombatResult.AttackerOutcome
                 );
                 Assert.AreEqual(
-                    SpaceCombatCompletedResult.SideOutcome.Withdrawn,
+                    SpaceCombatResult.SideOutcome.Withdrawn,
                     completed.SpaceCombatResult.DefenderOutcome
                 );
             }

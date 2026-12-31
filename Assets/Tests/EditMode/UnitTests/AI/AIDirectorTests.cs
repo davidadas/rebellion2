@@ -117,9 +117,9 @@ namespace Rebellion.Tests.AI
                 );
             game.Random = new SequenceRNG(intValues: new[] { 1, 0, 10 });
             using GameSession session = new(game, TestGameData.Create(config));
-            List<BombardmentCompletedResult> bombardments = new();
+            List<BombardmentResult> bombardments = new();
             session.Pipeline.ResultsResolved += results =>
-                bombardments.AddRange(results.OfType<BombardmentCompletedResult>());
+                bombardments.AddRange(results.OfType<BombardmentResult>());
 
             session.GetService<AIDirector>().ProcessTick();
 

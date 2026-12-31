@@ -37,7 +37,7 @@ namespace Rebellion.Gameplay
         /// <param name="attackingFleets">The fleets supplying assault troops.</param>
         /// <param name="defendingPlanet">The planet and garrison being assaulted.</param>
         /// <returns>The casualties, collateral damage, and capture outcome.</returns>
-        public PlanetaryAssaultCompletedResult Resolve(
+        public PlanetaryAssaultResult Resolve(
             IReadOnlyList<Fleet> attackingFleets,
             Planet defendingPlanet
         )
@@ -85,7 +85,7 @@ namespace Rebellion.Gameplay
                     .ToList()
                 : new List<Regiment>();
 
-            PlanetaryAssaultCompletedResult result = new PlanetaryAssaultCompletedResult
+            PlanetaryAssaultResult result = new PlanetaryAssaultResult
             {
                 InitialAttackerRegimentCount = attackers.Count,
                 RemainingAttackerRegimentCount = survivingAttackers.Count,

@@ -40,7 +40,7 @@ namespace Rebellion.Tests.Gameplay
             (GameRoot game, _, _, _, _) = CreateGame(isMobile: false);
             HeadquartersObserver observer = new HeadquartersObserver(game);
 
-            Assert.IsEmpty(observer.HandleResults((IReadOnlyList<BombardmentCompletedResult>)null));
+            Assert.IsEmpty(observer.HandleResults((IReadOnlyList<BombardmentResult>)null));
         }
 
         [Test]
@@ -161,7 +161,7 @@ namespace Rebellion.Tests.Gameplay
             List<GameResult> results = new HeadquartersObserver(game).HandleResults(
                 new[]
                 {
-                    new BombardmentCompletedResult
+                    new BombardmentResult
                     {
                         Planet = headquarters,
                         AttackingFaction = attacker,
@@ -196,7 +196,7 @@ namespace Rebellion.Tests.Gameplay
             List<GameResult> results = new HeadquartersObserver(game).HandleResults(
                 new[]
                 {
-                    new BombardmentCompletedResult
+                    new BombardmentResult
                     {
                         Planet = headquarters,
                         DefenderOwnerInstanceID = faction.InstanceID,
@@ -450,7 +450,7 @@ namespace Rebellion.Tests.Gameplay
             List<GameResult> results = observer.HandleResults(
                 new[]
                 {
-                    new UnitDestroyedResult
+                    new GameObjectDestroyedResult
                     {
                         DestroyedObject = firstHeadquarters,
                         Context = firstPlanet,
@@ -549,9 +549,9 @@ namespace Rebellion.Tests.Gameplay
                 PlanetInstanceID = context?.InstanceID,
                 Selectors = { new SelectBuildings { InstanceID = headquarters.InstanceID } },
             };
-            UnitDestroyedResult destruction = action
+            GameObjectDestroyedResult destruction = action
                 .Execute(game)
-                .OfType<UnitDestroyedResult>()
+                .OfType<GameObjectDestroyedResult>()
                 .Single();
 
             HeadquartersDestroyedResult loss = new HeadquartersObserver(game)
@@ -582,7 +582,7 @@ namespace Rebellion.Tests.Gameplay
             List<GameResult> results = new HeadquartersObserver(game).HandleResults(
                 new[]
                 {
-                    new UnitDestroyedResult
+                    new GameObjectDestroyedResult
                     {
                         DestroyedObject = headquarters,
                         Context = destination,

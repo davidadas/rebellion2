@@ -325,7 +325,7 @@ namespace Rebellion.PlayerRequests
             return !_session.Tick.TrySubmitCombatResponse(
                 actor.InstanceID,
                 request.Retreat,
-                out SpaceCombatCompletedResult result
+                out SpaceCombatResult result
             )
                 ? Reject("The battle decision was unavailable.")
                 : new PlayerRequestOutcome(true, spaceCombatResult: result);

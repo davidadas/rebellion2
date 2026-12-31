@@ -173,7 +173,7 @@ namespace Rebellion.Tests.Gameplay
             int createdCount = 0;
             int deployedCount = 0;
             using IDisposable creationObservation =
-                _session.Results.Observe<UnitQueuedForProductionResult>(results =>
+                _session.Results.Observe<GameObjectCreatedResult>(results =>
                     createdCount += results.Count
                 );
             using IDisposable deploymentObservation =
@@ -681,7 +681,7 @@ namespace Rebellion.Tests.Gameplay
             bool queued = false;
             bool created = false;
             bool combatObserved = false;
-            using IDisposable ordinary = _session.Results.Subscribe<UnitDestroyedResult>(_ =>
+            using IDisposable ordinary = _session.Results.Subscribe<GameObjectDestroyedResult>(_ =>
             {
                 if (!queued)
                 {
@@ -689,18 +689,16 @@ namespace Rebellion.Tests.Gameplay
                     Assert.IsTrue(queued);
                 }
             });
-            using IDisposable creation = _session.Results.Subscribe<UnitQueuedForProductionResult>(
+            using IDisposable creation = _session.Results.Subscribe<GameObjectCreatedResult>(
                 results =>
                     created |= results.Any(result => ReferenceEquals(result.GameObject, order))
             );
-            using IDisposable observation = _session.Results.Observe<SpaceCombatCompletedResult>(
-                _ =>
-                {
-                    combatObserved = true;
-                    Assert.IsTrue(created);
-                    Assert.IsFalse(manufacturing.HasPendingResults);
-                }
-            );
+            using IDisposable observation = _session.Results.Observe<SpaceCombatResult>(_ =>
+            {
+                combatObserved = true;
+                Assert.IsTrue(created);
+                Assert.IsFalse(manufacturing.HasPendingResults);
+            });
 
             _tick.ReconcileLoadedState();
 
@@ -736,10 +734,7 @@ namespace Rebellion.Tests.Gameplay
                     {
                         InstanceID = "PLACE_AFTER_COMBAT",
                         MaximumActivations = 1,
-                        Triggers = new List<GameTrigger>
-                        {
-                            new GameTrigger("SpaceCombatCompleted"),
-                        },
+                        Triggers = new List<GameTrigger> { new SpaceCombatCompletedTrigger() },
                         Actions = new List<GameAction>
                         {
                             new PlaceUnitsAction
@@ -756,7 +751,7 @@ namespace Rebellion.Tests.Gameplay
             using IDisposable command = _session.Results.Subscribe<OfficerRankChangedResult>(
                 results => commandObserved |= results.Any(result => result.Officer == officer)
             );
-            using IDisposable combat = _session.Results.Observe<SpaceCombatCompletedResult>(_ =>
+            using IDisposable combat = _session.Results.Observe<SpaceCombatResult>(_ =>
             {
                 combatObserved = true;
                 Assert.IsTrue(commandObserved);
@@ -796,7 +791,7 @@ namespace Rebellion.Tests.Gameplay
             List<BlockadeChangedResult> blockades = new();
             bool departureObserved = false;
             bool combatObserved = false;
-            using IDisposable reaction = _session.Results.Subscribe<SpaceCombatCompletedResult>(_ =>
+            using IDisposable reaction = _session.Results.Subscribe<SpaceCombatResult>(_ =>
                 movement.RequestMove(fleet, destination)
             );
             using IDisposable departure = _session.Results.Subscribe<GameObjectEnrouteActiveResult>(
@@ -805,7 +800,7 @@ namespace Rebellion.Tests.Gameplay
             using IDisposable blockade = _session.Results.Subscribe<BlockadeChangedResult>(
                 results => blockades.AddRange(results.Where(result => result.Planet == origin))
             );
-            using IDisposable combat = _session.Results.Observe<SpaceCombatCompletedResult>(_ =>
+            using IDisposable combat = _session.Results.Observe<SpaceCombatResult>(_ =>
             {
                 combatObserved = true;
                 Assert.IsTrue(departureObserved);
@@ -851,7 +846,7 @@ namespace Rebellion.Tests.Gameplay
             bool blockadeEnded = false;
             bool commandObserved = false;
             bool combatObserved = false;
-            using IDisposable reaction = _session.Results.Subscribe<SpaceCombatCompletedResult>(_ =>
+            using IDisposable reaction = _session.Results.Subscribe<SpaceCombatResult>(_ =>
                 movement.RequestMove(winner, origin)
             );
             using IDisposable blockade = _session.Results.Subscribe<BlockadeChangedResult>(
@@ -871,7 +866,7 @@ namespace Rebellion.Tests.Gameplay
             using IDisposable command = _session.Results.Subscribe<OfficerRankChangedResult>(
                 results => commandObserved |= results.Any(result => result.Officer == officer)
             );
-            using IDisposable combat = _session.Results.Observe<SpaceCombatCompletedResult>(_ =>
+            using IDisposable combat = _session.Results.Observe<SpaceCombatResult>(_ =>
             {
                 combatObserved = true;
                 Assert.IsTrue(blockadeEnded);
@@ -894,16 +889,14 @@ namespace Rebellion.Tests.Gameplay
             using IDisposable departure = _session.Results.Subscribe<GameObjectEnrouteActiveResult>(
                 _ => departureObserved = true
             );
-            using IDisposable observation = _session.Results.Observe<SpaceCombatCompletedResult>(
-                _ =>
-                {
-                    combatObserved = true;
-                    Assert.IsTrue(departureObserved);
-                    Assert.IsFalse(movement.HasPendingResults);
-                }
-            );
+            using IDisposable observation = _session.Results.Observe<SpaceCombatResult>(_ =>
+            {
+                combatObserved = true;
+                Assert.IsTrue(departureObserved);
+                Assert.IsFalse(movement.HasPendingResults);
+            });
 
-            SpaceCombatCompletedResult result = _tick.ResolveCombatRetreat("FNALL1");
+            SpaceCombatResult result = _tick.ResolveCombatRetreat("FNALL1");
 
             Assert.IsNotNull(result);
             Assert.IsTrue(combatObserved);
@@ -918,17 +911,15 @@ namespace Rebellion.Tests.Gameplay
             using IDisposable blockade = _session.Results.Subscribe<BlockadeChangedResult>(
                 results => blockades.AddRange(results)
             );
-            using IDisposable observation = _session.Results.Observe<SpaceCombatCompletedResult>(
-                results =>
-                {
-                    combatObserved = true;
-                    Assert.AreEqual(1, blockades.Count);
-                    Assert.AreSame(results.Single().Planet, blockades[0].Planet);
-                    Assert.IsTrue(blockades[0].Blockaded);
-                }
-            );
+            using IDisposable observation = _session.Results.Observe<SpaceCombatResult>(results =>
+            {
+                combatObserved = true;
+                Assert.AreEqual(1, blockades.Count);
+                Assert.AreSame(results.Single().Planet, blockades[0].Planet);
+                Assert.IsTrue(blockades[0].Blockaded);
+            });
 
-            SpaceCombatCompletedResult result = _tick.ResolveCombatRetreat("FNALL1");
+            SpaceCombatResult result = _tick.ResolveCombatRetreat("FNALL1");
 
             Assert.IsNotNull(result);
             Assert.IsTrue(combatObserved);
@@ -945,25 +936,21 @@ namespace Rebellion.Tests.Gameplay
             _game.SetFactionController("FNALL1", "PLAYER", PlayerControllerType.AI);
             int observed = 0;
             HashSet<Planet> completed = new();
-            using IDisposable observation = _session.Results.Observe<SpaceCombatCompletedResult>(
-                results =>
+            using IDisposable observation = _session.Results.Observe<SpaceCombatResult>(results =>
+            {
+                foreach (SpaceCombatResult result in results)
                 {
-                    foreach (SpaceCombatCompletedResult result in results)
+                    completed.Add(result.Planet);
+                    if (++observed == 2)
                     {
-                        completed.Add(result.Planet);
-                        if (++observed == 2)
-                        {
-                            Planet next = _game
-                                .GetSceneNodesByType<Planet>()
-                                .Single(planet => !completed.Contains(planet));
-                            Assert.AreEqual(2, next.GetChildren<Fleet>().Count);
-                            Assert.IsTrue(
-                                next.GetChildren<Fleet>().All(fleet => !fleet.IsInCombat)
-                            );
-                        }
+                        Planet next = _game
+                            .GetSceneNodesByType<Planet>()
+                            .Single(planet => !completed.Contains(planet));
+                        Assert.AreEqual(2, next.GetChildren<Fleet>().Count);
+                        Assert.IsTrue(next.GetChildren<Fleet>().All(fleet => !fleet.IsInCombat));
                     }
                 }
-            );
+            });
 
             _tick.CompleteTacticalCombat(battle);
 
@@ -1007,7 +994,7 @@ namespace Rebellion.Tests.Gameplay
                 Assert.AreEqual(0, resumptions);
                 CompleteTacticalEncounter(battle);
 
-                SpaceCombatCompletedResult result = _tick.CompleteTacticalCombat(battle);
+                SpaceCombatResult result = _tick.CompleteTacticalCombat(battle);
 
                 Assert.AreEqual(battle.PlayerSide, result.WinningSide);
                 Assert.AreEqual(40, _game.CurrentTick);
@@ -1050,8 +1037,8 @@ namespace Rebellion.Tests.Gameplay
             int combatResults = 0;
             _tick.TickCompleted += () => completedTicks++;
             _tick.CombatResumed += () => resumptions++;
-            using IDisposable observation = _session.Results.Observe<SpaceCombatCompletedResult>(
-                results => combatResults += results.Count
+            using IDisposable observation = _session.Results.Observe<SpaceCombatResult>(results =>
+                combatResults += results.Count
             );
             _tick.ReconcileLoadedState();
             TacticalCombatSession battle = commands.BeginTacticalCombat();
@@ -1122,10 +1109,10 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(0, resumptions);
             Assert.AreEqual(0, combatResults);
 
-            SpaceCombatCompletedResult result = _tick.CompleteTacticalCombat(battle);
+            SpaceCombatResult result = _tick.CompleteTacticalCombat(battle);
 
             Assert.AreEqual(battle.Winner, result.Winner);
-            Assert.AreNotEqual(SpaceCombatCompletedResult.BattleOutcome.Draw, result.Winner);
+            Assert.AreNotEqual(SpaceCombatResult.BattleOutcome.Draw, result.Winner);
             Assert.AreEqual(40, result.Tick);
             Assert.AreEqual(40, _game.CurrentTick);
             Assert.IsFalse(commands.HasPendingDecision);
@@ -1168,24 +1155,20 @@ namespace Rebellion.Tests.Gameplay
         {
             CreateAutomaticCombatScenario(2);
             int observed = 0;
-            using IDisposable observation = _session.Results.Observe<SpaceCombatCompletedResult>(
-                results =>
+            using IDisposable observation = _session.Results.Observe<SpaceCombatResult>(results =>
+            {
+                foreach (SpaceCombatResult result in results)
                 {
-                    foreach (SpaceCombatCompletedResult result in results)
+                    if (observed++ == 0)
                     {
-                        if (observed++ == 0)
-                        {
-                            Planet next = _game
-                                .GetSceneNodesByType<Planet>()
-                                .Single(planet => planet != result.Planet);
-                            Assert.AreEqual(2, next.GetChildren<Fleet>().Count);
-                            Assert.IsTrue(
-                                next.GetChildren<Fleet>().All(fleet => !fleet.IsInCombat)
-                            );
-                        }
+                        Planet next = _game
+                            .GetSceneNodesByType<Planet>()
+                            .Single(planet => planet != result.Planet);
+                        Assert.AreEqual(2, next.GetChildren<Fleet>().Count);
+                        Assert.IsTrue(next.GetChildren<Fleet>().All(fleet => !fleet.IsInCombat));
                     }
                 }
-            );
+            });
 
             if (reconcileLoadedState)
                 _tick.ReconcileLoadedState();

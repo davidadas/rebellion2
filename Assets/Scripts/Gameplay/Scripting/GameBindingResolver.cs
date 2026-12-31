@@ -36,7 +36,7 @@ namespace Rebellion.Gameplay.Scripting
                     || string.IsNullOrWhiteSpace(binding.As)
                     || !triggerBindings.TryAdd(
                         binding.As,
-                        trigger.Contract.Argument(binding.Argument).PropertyType
+                        GameTriggerMatcher.GetBindingType(trigger, binding.Argument)
                     )
                 )
                     throw new InvalidOperationException(
@@ -100,10 +100,11 @@ namespace Rebellion.Gameplay.Scripting
         {
             foreach (GameBinding binding in definition.Bindings)
             {
-                context.Bind(
-                    binding.As,
-                    definition.Contract.Argument(binding.Argument).GetValue(result)
+                GameTriggerArgument argument = GameTriggerArguments.Get(
+                    definition.ResultType,
+                    binding.Argument
                 );
+                context.Bind(binding.As, argument.Resolve(result));
             }
         }
 

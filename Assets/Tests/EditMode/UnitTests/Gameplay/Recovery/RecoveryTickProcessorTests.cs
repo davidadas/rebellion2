@@ -256,7 +256,7 @@ namespace Rebellion.Tests.Gameplay
             IReadOnlyList<GameResult> results = system.ProcessTick(game);
 
             Assert.IsTrue(
-                results.Any(r => r is OfficerInjuryChangedResult),
+                results.Any(r => r is OfficerInjuredResult),
                 "Fully healed officer should produce result"
             );
         }
@@ -275,7 +275,7 @@ namespace Rebellion.Tests.Gameplay
             IReadOnlyList<GameResult> results = system.ProcessTick(game);
 
             Assert.IsFalse(
-                results.Any(r => r is OfficerInjuryChangedResult),
+                results.Any(r => r is OfficerInjuredResult),
                 "Partially healed officer should not produce result"
             );
         }

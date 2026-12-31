@@ -405,7 +405,7 @@ namespace Rebellion.Gameplay
                 if (officer.InjuryPoints == 0)
                 {
                     results.Add(
-                        new OfficerInjuryChangedResult
+                        new OfficerInjuredResult
                         {
                             Officer = officer,
                             ParentAtInjury = officer.GetParent(),

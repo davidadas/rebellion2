@@ -21,26 +21,11 @@ namespace Rebellion.Tests.Game.Scripting
             var definition = SerializationHelper.Deserialize<GameEvent>(
                 $"<GameEvent><Triggers><{oldName} SourceEventInstanceID='origin'/></Triggers></GameEvent>"
             );
-            Assert.IsTrue(ResultContract.IsDeprecated(oldName));
-            Assert.IsFalse(ResultContract.IsDeprecated(name));
             var trigger = definition.Triggers.Single();
-            Assert.AreEqual(ResultContract.All[name].ResultType, trigger.ResultType);
             Assert.AreEqual("origin", trigger.SourceEventInstanceID);
             var xml = SerializationHelper.Serialize(definition);
             StringAssert.Contains("<" + name + " ", xml);
             StringAssert.DoesNotContain("<" + oldName + " ", xml);
-        }
-
-        [TestCase("<GameResult/>")]
-        [TestCase("<ManufacturingQueueEmptied MinCount='1'/>")]
-        [TestCase("<OfficerRankChanged Tick='2'/>")]
-        public void Deserialize_UnpublishedResultOrFilter_RejectsSubscription(string subscription)
-        {
-            Assert.Throws<InvalidOperationException>(() =>
-                SerializationHelper.Deserialize<GameEvent>(
-                    $"<GameEvent><Triggers>{subscription}</Triggers></GameEvent>"
-                )
-            );
         }
 
         [TestCase("1", "true")]
@@ -54,38 +39,12 @@ namespace Rebellion.Tests.Game.Scripting
             );
             Assert.AreEqual(
                 bool.Parse(expected),
-                definition.Triggers.Single().Filters["IsBlockaded"]
+                ((BlockadeChangedTrigger)definition.Triggers.Single()).IsBlockaded
             );
             StringAssert.Contains(
                 $"IsBlockaded=\"{expected}\"",
                 SerializationHelper.Serialize(definition)
             );
-        }
-
-        [Test]
-        public void Triggers_AllPublishedFilters_PreserveTypedValuesAfterSerialization()
-        {
-            foreach (var contract in ResultContract.All.Values)
-            {
-                var trigger = new GameTrigger(contract.Name);
-                foreach (var filter in contract.Filters)
-                {
-                    var type = filter.Value.Type;
-                    trigger.Filters.Add(
-                        filter.Key,
-                        type == typeof(string) ? "id & <other>"
-                            : type == typeof(bool) ? false
-                            : type.IsEnum ? Enum.GetValues(type).GetValue(0)
-                            : Activator.CreateInstance(type)
-                    );
-                }
-                var definition = new GameEvent { Triggers = { trigger } };
-                var restored = SerializationHelper
-                    .Deserialize<GameEvent>(SerializationHelper.Serialize(definition))
-                    .Triggers.Single();
-                Assert.AreEqual(trigger.ResultType, restored.ResultType, contract.Name);
-                CollectionAssert.AreEquivalent(trigger.Filters, restored.Filters, contract.Name);
-            }
         }
 
         [Test]
@@ -95,22 +54,19 @@ namespace Rebellion.Tests.Game.Scripting
             {
                 Triggers = new List<GameTrigger>
                 {
-                    new GameTrigger("PlanetOwnershipChanged"),
-                    new GameTrigger("IntelligenceRevealed"),
-                    new GameTrigger("MaintenanceRequired"),
-                    new GameTrigger("HeadquartersLost")
-                    {
-                        Filters = { ["Outcome"] = HeadquartersLossOutcome.Destroyed },
-                    },
-                    new GameTrigger("ResearchAdvanced"),
-                    new GameTrigger("MissionStarted"),
-                    new GameTrigger("MissionCompleted"),
-                    new GameTrigger("OfficerCaptureChanged"),
-                    new GameTrigger("ForceDiscoveryChanged"),
-                    new GameTrigger("UnitOwnershipChanged"),
-                    new GameTrigger("UnitDestroyed"),
-                    new GameTrigger("SpaceCombatCompleted"),
-                    new GameTrigger("ManufacturingOrderPlaced")
+                    new PlanetOwnershipChangedTrigger(),
+                    new IntelligenceRevealedTrigger(),
+                    new MaintenanceRequiredTrigger(),
+                    new HeadquartersLostTrigger { Outcome = HeadquartersLossOutcome.Destroyed },
+                    new ResearchAdvancedTrigger(),
+                    new MissionStartedTrigger(),
+                    new MissionCompletedTrigger(),
+                    new OfficerCaptureChangedTrigger(),
+                    new ForceDiscoveryChangedTrigger(),
+                    new UnitOwnershipChangedTrigger(),
+                    new UnitDestroyedTrigger(),
+                    new SpaceCombatCompletedTrigger(),
+                    new ManufacturingCompletedTrigger
                     {
                         Bindings = new List<GameBinding>
                         {
@@ -124,8 +80,8 @@ namespace Rebellion.Tests.Game.Scripting
             GameEvent restored = SerializationHelper.Deserialize<GameEvent>(xml);
 
             CollectionAssert.AreEqual(
-                gameEvent.Triggers.Select(trigger => trigger.ResultType),
-                restored.Triggers.Select(trigger => trigger.ResultType)
+                gameEvent.Triggers.Select(trigger => trigger.GetType()),
+                restored.Triggers.Select(trigger => trigger.GetType())
             );
             GameBinding binding = restored.Triggers.Last().Bindings.Single();
             Assert.AreEqual("DeployedObject", binding.Argument);
@@ -140,7 +96,7 @@ namespace Rebellion.Tests.Game.Scripting
             {
                 Triggers = new List<GameTrigger>
                 {
-                    new GameTrigger("MissionCompleted")
+                    new MissionCompletedTrigger
                     {
                         Participants = new MissionParticipantFilter
                         {
@@ -157,7 +113,7 @@ namespace Rebellion.Tests.Game.Scripting
             string xml = SerializationHelper.Serialize(gameEvent);
             GameEvent restored = SerializationHelper.Deserialize<GameEvent>(xml);
 
-            GameTrigger trigger = restored.Triggers.Single();
+            MissionCompletedTrigger trigger = restored.Triggers.Single() as MissionCompletedTrigger;
             Assert.IsNotNull(trigger);
             Assert.AreEqual(
                 "LUKE_SKYWALKER",

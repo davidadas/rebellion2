@@ -75,7 +75,7 @@ namespace Rebellion.Gameplay
 
             _subscriptions = new IDisposable[]
             {
-                results.Subscribe<BombardmentCompletedResult>(HandleResults),
+                results.Subscribe<BombardmentResult>(HandleResults),
                 results.Subscribe<PlanetGarrisonChangedResult>(HandleResults),
                 results.Subscribe<PopularSupportShiftResult>(HandleResults),
                 results.Subscribe<PlanetOwnershipChangedResult>(HandleResults),
@@ -129,13 +129,13 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="results">The completed bombardments to inspect.</param>
         /// <returns>Any ownership changes caused by destroyed garrisons.</returns>
-        public List<GameResult> HandleResults(IReadOnlyList<BombardmentCompletedResult> results)
+        public List<GameResult> HandleResults(IReadOnlyList<BombardmentResult> results)
         {
             List<GameResult> controlResults = new List<GameResult>();
             if (results == null)
                 return controlResults;
 
-            foreach (BombardmentCompletedResult result in results)
+            foreach (BombardmentResult result in results)
             {
                 if (result?.Planet == null)
                     continue;
@@ -164,9 +164,7 @@ namespace Rebellion.Gameplay
             List<PlanetOwnershipChangedResult> ownershipChanges = results
                 .OfType<PlanetOwnershipChangedResult>()
                 .ToList();
-            foreach (
-                BombardmentCompletedResult bombardment in results.OfType<BombardmentCompletedResult>()
-            )
+            foreach (BombardmentResult bombardment in results.OfType<BombardmentResult>())
             {
                 if (bombardment.PlanetDestroyed)
                 {
@@ -357,7 +355,7 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="result">The completed bombardment to evaluate.</param>
         /// <returns>Ownership changes caused by the support penalties.</returns>
-        private List<GameResult> ApplyBombardmentSupport(BombardmentCompletedResult result)
+        private List<GameResult> ApplyBombardmentSupport(BombardmentResult result)
         {
             List<GameResult> results = new List<GameResult>();
             if (result.AttackingFaction == null)
@@ -862,7 +860,7 @@ namespace Rebellion.Gameplay
 
                 if (unit is Officer officer && change.NewOwner != null)
                 {
-                    OfficerCaptureChangedResult capture = CaptiveStateTransition.Capture(
+                    OfficerCaptureStateResult capture = CaptiveStateTransition.Capture(
                         officer,
                         change.NewOwner,
                         capturingUnit: null,
@@ -884,7 +882,7 @@ namespace Rebellion.Gameplay
 
                 _game.DeleteNode(unit);
                 results.Add(
-                    new UnitDestroyedResult
+                    new GameObjectDestroyedResult
                     {
                         DestroyedObject = unit,
                         Context = change.Planet,
@@ -1041,14 +1039,14 @@ namespace Rebellion.Gameplay
         private static Planet GetSettlingOrbit(GameResult result) =>
             result switch
             {
-                SpaceCombatCompletedResult combat => combat.Planet,
-                BombardmentCompletedResult bombardment => bombardment.Planet,
+                SpaceCombatResult combat => combat.Planet,
+                BombardmentResult bombardment => bombardment.Planet,
                 GameObjectEnrouteResult { GameObject: Fleet or CapitalShip or Starfighter } move =>
                     move.PreviousPlanet,
                 UnitPlacedResult { Unit: Fleet or CapitalShip or Starfighter } placement
                     when placement.Unit.GetParentOfType<Planet>() != placement.PreviousPlanet =>
                     placement.PreviousPlanet,
-                UnitDestroyedResult
+                GameObjectDestroyedResult
                 {
                     Reason: not UnitDestructionReason.Combat,
                     DestroyedObject: Fleet or CapitalShip or Starfighter

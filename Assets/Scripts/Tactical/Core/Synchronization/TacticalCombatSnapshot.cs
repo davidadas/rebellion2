@@ -16,9 +16,9 @@ namespace Rebellion.Tactical.Synchronization
         public int SystemTime;
         public bool Paused;
         public bool Complete;
-        public SpaceCombatCompletedResult.BattleOutcome Winner;
-        public SpaceCombatCompletedResult.SideOutcome AttackerOutcome;
-        public SpaceCombatCompletedResult.SideOutcome DefenderOutcome;
+        public SpaceCombatResult.BattleOutcome Winner;
+        public SpaceCombatResult.SideOutcome AttackerOutcome;
+        public SpaceCombatResult.SideOutcome DefenderOutcome;
         public float StationCharge;
         public bool StationDeparted;
         public int MovieID;

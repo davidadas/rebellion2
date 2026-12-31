@@ -119,10 +119,10 @@ namespace Rebellion.Gameplay
                     // The encounter story is separate from custody and health reports.
                     && (
                         result.ReportContext == null
-                        || result.ReportContext is DuelCompletedResult
+                        || result.ReportContext is DuelResult
                             && result
-                                is OfficerCaptureChangedResult
-                                    or OfficerInjuryChangedResult
+                                is OfficerCaptureStateResult
+                                    or OfficerInjuredResult
                                     or OfficerKilledResult
                     )
                 ),

@@ -72,10 +72,7 @@ namespace Rebellion.Tests.Gameplay
                 new SequenceRNG(intValues: new[] { 0, 6, 99 })
             );
 
-            PlanetaryAssaultCompletedResult result = resolver.Resolve(
-                new List<Fleet> { fleet },
-                planet
-            );
+            PlanetaryAssaultResult result = resolver.Resolve(new List<Fleet> { fleet }, planet);
 
             Assert.IsTrue(result.Success);
             CollectionAssert.Contains(result.DestroyedDefenderRegiments, defender);

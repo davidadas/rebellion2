@@ -1039,7 +1039,7 @@ namespace Rebellion.Gameplay
             ISceneNode destroyed = candidates[_provider.NextInt(0, candidates.Count)];
             _game.DeleteNode(destroyed);
             results.Add(
-                new UnitDestroyedResult
+                new GameObjectDestroyedResult
                 {
                     DestroyedObject = destroyed,
                     Context = planet,
@@ -1163,7 +1163,7 @@ namespace Rebellion.Gameplay
         /// <param name="results">The result collection receiving the state change.</param>
         private void FreeOfficer(Officer officer, Planet planet, List<GameResult> results)
         {
-            OfficerCaptureChangedResult release = _captives.TryReleaseToSafety(officer, planet);
+            OfficerCaptureStateResult release = _captives.TryReleaseToSafety(officer, planet);
             if (release != null)
                 results.Add(release);
         }

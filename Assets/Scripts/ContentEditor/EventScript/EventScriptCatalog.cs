@@ -5,6 +5,7 @@ using System.Linq;
 using System.Xml;
 using System.Xml.Schema;
 using Rebellion.Game.Scripting;
+using Rebellion.Util.Serialization;
 
 /// <summary>
 /// Exposes the same event schema used when the project accepts a draft.
@@ -62,10 +63,32 @@ internal sealed class EventScriptCatalog
         int order = 0;
         ReadChildren(complex.ContentTypeParticle, result, ref order, false);
         if (complex.Name == "TriggersType")
-            result.RemoveAll(field => ResultContract.IsDeprecated(field.Name));
+            result.RemoveAll(field => DeprecatedTrigger(field.Name) != null);
         fields[type] = result;
         return result;
     }
+
+    /// <summary>
+    /// Finds the concrete trigger registered for an XML element or its read alias.
+    /// </summary>
+    /// <param name="name">The authored trigger name.</param>
+    /// <returns>The trigger type, or null for unknown names.</returns>
+    internal static Type TriggerType(string name) =>
+        SerializationMetadata
+            .GetTypes(name)
+            .FirstOrDefault(candidate =>
+                !candidate.IsAbstract && typeof(GameTrigger).IsAssignableFrom(candidate)
+            );
+
+    /// <summary>
+    /// Resolves a deprecated trigger name for editing older drafts.
+    /// </summary>
+    /// <param name="name">The authored element name.</param>
+    /// <returns>The underlying trigger type for a deprecated name, otherwise null.</returns>
+    internal static Type DeprecatedTrigger(string name) =>
+        TriggerType(name) is Type type && SerializationMetadata.IsDeprecatedAlias(type, name)
+            ? type
+            : null;
 
     /// <summary>
     /// Looks up a child declaration in its owning type.
@@ -76,12 +99,8 @@ internal sealed class EventScriptCatalog
     internal EventScriptField Child(XmlSchemaType type, string name)
     {
         // Existing drafts may use a legacy name omitted from the trigger picker.
-        if (
-            type?.Name == "TriggersType"
-            && name != null
-            && ResultContract.TryResolve(name, out var contract)
-        )
-            name = contract.Name;
+        if (type?.Name == "TriggersType" && name != null && DeprecatedTrigger(name) is Type trigger)
+            name = SerializationMetadata.GetElementName(trigger);
         return Fields(type).FirstOrDefault(field => !field.IsAttribute && field.Name == name);
     }
 

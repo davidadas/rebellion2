@@ -141,10 +141,10 @@ namespace Rebellion.Gameplay
                     case UnitOwnershipChangedResult ownership:
                         AddLoss(ApplyUnitOwnershipChange(ownership));
                         break;
-                    case BombardmentCompletedResult bombardment:
+                    case BombardmentResult bombardment:
                         AddLoss(ApplyBombardment(bombardment));
                         break;
-                    case UnitDestroyedResult { DestroyedObject: Building } destruction:
+                    case GameObjectDestroyedResult { DestroyedObject: Building } destruction:
                         AddLoss(ApplyDestruction(destruction));
                         break;
                     case GameObjectScrappedResult { ScrappedObject: Building scrapped } scrap:
@@ -199,7 +199,7 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="result">The completed destruction.</param>
         /// <returns>The headquarters destruction result, or null when the unit was not an active headquarters.</returns>
-        private HeadquartersDestroyedResult ApplyDestruction(UnitDestroyedResult result)
+        private HeadquartersDestroyedResult ApplyDestruction(GameObjectDestroyedResult result)
         {
             Faction attacker = result.DestroyedBy switch
             {
@@ -224,7 +224,7 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="result">The completed bombardment.</param>
         /// <returns>The headquarters destruction result, or null when no active headquarters was destroyed.</returns>
-        private HeadquartersDestroyedResult ApplyBombardment(BombardmentCompletedResult result)
+        private HeadquartersDestroyedResult ApplyBombardment(BombardmentResult result)
         {
             if (
                 !result.HeadquartersDestroyed

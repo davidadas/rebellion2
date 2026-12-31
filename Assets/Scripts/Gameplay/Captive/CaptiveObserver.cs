@@ -58,7 +58,7 @@ namespace Rebellion.Gameplay
             _subscriptions = new IDisposable[]
             {
                 results.Subscribe<PlanetOwnershipChangedResult>(HandleResults),
-                results.Subscribe<OfficerCaptureChangedResult>(HandleResults),
+                results.Subscribe<OfficerCaptureStateResult>(HandleResults),
                 results.Subscribe<UnitArrivedResult>(HandleResults),
                 results.Subscribe<UnitPlacedResult>(HandlePlacements),
             };
@@ -79,14 +79,14 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="results">The capture-state changes to process.</param>
         /// <returns>Movement results produced while transferring captives.</returns>
-        public List<GameResult> HandleResults(IReadOnlyList<OfficerCaptureChangedResult> results)
+        public List<GameResult> HandleResults(IReadOnlyList<OfficerCaptureStateResult> results)
         {
             List<GameResult> reactions = new List<GameResult>();
             if (results == null)
                 return reactions;
 
             var currentCaptures = CaptiveStateTransition.GetCurrentCaptures(results);
-            foreach (OfficerCaptureChangedResult result in results)
+            foreach (OfficerCaptureStateResult result in results)
             {
                 Officer officer = result?.TargetOfficer;
                 if (officer == null)

@@ -294,7 +294,7 @@ namespace Rebellion.Gameplay
                 {
                     _game.DeleteNode(unit);
                     results.Add(
-                        new UnitDestroyedResult
+                        new GameObjectDestroyedResult
                         {
                             DestroyedObject = unit,
                             Context = ship.GetParentOfType<Planet>(),

@@ -85,8 +85,8 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsTrue(captive.IsCaptured);
             Assert.AreEqual("rebels", captive.CaptorInstanceID);
             Assert.IsFalse(captive.CanEscape);
-            OfficerCaptureChangedResult result = published
-                .OfType<OfficerCaptureChangedResult>()
+            OfficerCaptureStateResult result = published
+                .OfType<OfficerCaptureStateResult>()
                 .Single();
             Assert.AreSame(captive, result.TargetOfficer);
             Assert.AreSame(planet, result.Context);
@@ -107,8 +107,8 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsTrue(released);
             Assert.IsFalse(captive.IsCaptured);
             Assert.IsNull(captive.CaptorInstanceID);
-            OfficerCaptureChangedResult result = published
-                .OfType<OfficerCaptureChangedResult>()
+            OfficerCaptureStateResult result = published
+                .OfType<OfficerCaptureStateResult>()
                 .Single();
             Assert.AreEqual("rebels", result.CaptorInstanceID);
             Assert.AreSame(planet, result.Context);
@@ -246,7 +246,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsFalse(captive.CanEscape);
             Assert.IsNull(captive.CaptorInstanceID);
             Assert.AreEqual(0, captive.NextEscapeAttemptTick);
-            var release = published.OfType<OfficerCaptureChangedResult>().Single();
+            var release = published.OfType<OfficerCaptureStateResult>().Single();
             Assert.AreSame(prison, release.Context);
             Assert.AreEqual("rebels", release.CaptorInstanceID);
             Assert.IsFalse(release.IsCaptured);
@@ -290,7 +290,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(0, captive.NextEscapeAttemptTick);
             Assert.AreEqual(
                 "rebels",
-                results.OfType<OfficerCaptureChangedResult>().Single().CaptorInstanceID
+                results.OfType<OfficerCaptureStateResult>().Single().CaptorInstanceID
             );
             var arrivals = new MovementTickProcessor(movement).ProcessTick(game);
             Assert.AreEqual(1, arrivals.OfType<UnitArrivedResult>().Count());
@@ -550,10 +550,10 @@ namespace Rebellion.Tests.Gameplay
 
             IReadOnlyList<GameResult> results = new CaptiveTickProcessor(system).ProcessTick(game);
 
-            OfficerCaptureChangedResult result = results
-                .OfType<OfficerCaptureChangedResult>()
+            OfficerCaptureStateResult result = results
+                .OfType<OfficerCaptureStateResult>()
                 .FirstOrDefault();
-            Assert.IsNotNull(result, "Should emit OfficerCaptureChangedResult");
+            Assert.IsNotNull(result, "Should emit OfficerCaptureStateResult");
             Assert.IsFalse(
                 result.IsCaptured,
                 "Result should indicate officer is no longer captured"
@@ -581,7 +581,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsTrue(captive.CanEscape);
             Assert.AreSame(planet, captive.GetParent());
             Assert.IsNull(captive.Movement);
-            Assert.IsEmpty(results.OfType<OfficerCaptureChangedResult>());
+            Assert.IsEmpty(results.OfType<OfficerCaptureStateResult>());
         }
 
         [Test]
@@ -608,7 +608,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsNull(captive.CaptorInstanceID);
             Assert.IsFalse(captive.CanEscape);
             Assert.AreSame(ship, captive.GetParent());
-            Assert.AreEqual(1, results.OfType<OfficerCaptureChangedResult>().Count());
+            Assert.AreEqual(1, results.OfType<OfficerCaptureStateResult>().Count());
         }
 
         [Test]
@@ -640,7 +640,7 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.IsFalse(captive.IsCaptured);
             Assert.AreSame(operationalShip, captive.GetParent());
-            Assert.AreEqual(1, results.OfType<OfficerCaptureChangedResult>().Count());
+            Assert.AreEqual(1, results.OfType<OfficerCaptureStateResult>().Count());
         }
 
         [Test]
@@ -953,7 +953,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(4, captive.InjuryPoints);
             Assert.AreSame(planet, captive.GetParent());
             Assert.AreEqual(0, captive.NextEscapeAttemptTick);
-            Assert.AreEqual(1, results.OfType<OfficerCaptureChangedResult>().Count());
+            Assert.AreEqual(1, results.OfType<OfficerCaptureStateResult>().Count());
         }
 
         [TestCase(false)]

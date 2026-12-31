@@ -18,12 +18,12 @@ namespace Rebellion.Tests.Gameplay
         public void HandleResults_SpaceCombatWithExclusiveController_UsesDestroyedEligibleUnitValues()
         {
             BattleScene scene = CreateScene();
-            SpaceCombatCompletedResult result = new SpaceCombatCompletedResult
+            SpaceCombatResult result = new SpaceCombatResult
             {
                 AttackerOwnerInstanceID = scene.Alliance.InstanceID,
                 DefenderOwnerInstanceID = scene.Empire.InstanceID,
-                AttackerOutcome = SpaceCombatCompletedResult.SideOutcome.Active,
-                DefenderOutcome = SpaceCombatCompletedResult.SideOutcome.Destroyed,
+                AttackerOutcome = SpaceCombatResult.SideOutcome.Active,
+                DefenderOutcome = SpaceCombatResult.SideOutcome.Destroyed,
                 AttackingUnits = new List<CombatUnitSnapshot>
                 {
                     DestroyedSnapshot(
@@ -82,12 +82,12 @@ namespace Rebellion.Tests.Gameplay
         public void HandleResults_SpaceCombatWithBothSidesActive_DoesNotChangeLoyalty()
         {
             BattleScene scene = CreateScene();
-            SpaceCombatCompletedResult result = new SpaceCombatCompletedResult
+            SpaceCombatResult result = new SpaceCombatResult
             {
                 AttackerOwnerInstanceID = scene.Alliance.InstanceID,
                 DefenderOwnerInstanceID = scene.Empire.InstanceID,
-                AttackerOutcome = SpaceCombatCompletedResult.SideOutcome.Active,
-                DefenderOutcome = SpaceCombatCompletedResult.SideOutcome.Active,
+                AttackerOutcome = SpaceCombatResult.SideOutcome.Active,
+                DefenderOutcome = SpaceCombatResult.SideOutcome.Active,
                 AttackingUnits = new List<CombatUnitSnapshot>
                 {
                     DestroyedSnapshot(new CapitalShip { InstanceID = "a", UprisingDefense = 1000 }),
@@ -109,7 +109,7 @@ namespace Rebellion.Tests.Gameplay
         {
             BattleScene scene = CreateScene();
             scene.Planet.OwnerInstanceID = scene.Alliance.InstanceID;
-            PlanetaryAssaultCompletedResult result = new PlanetaryAssaultCompletedResult
+            PlanetaryAssaultResult result = new PlanetaryAssaultResult
             {
                 Planet = scene.Planet,
                 AttackerOwnerInstanceID = scene.Alliance.InstanceID,
@@ -139,7 +139,7 @@ namespace Rebellion.Tests.Gameplay
         public void HandleResults_BombardmentWithDestroyedFacilities_ExcludesFacilities()
         {
             BattleScene scene = CreateScene();
-            BombardmentCompletedResult result = new BombardmentCompletedResult
+            BombardmentResult result = new BombardmentResult
             {
                 Planet = scene.Planet,
                 AttackerOwnerInstanceID = scene.Alliance.InstanceID,
@@ -165,7 +165,7 @@ namespace Rebellion.Tests.Gameplay
         public void HandleResults_BombardmentWithDestroyedPlanet_FavorsAttackingFaction()
         {
             BattleScene scene = CreateScene();
-            BombardmentCompletedResult result = new BombardmentCompletedResult
+            BombardmentResult result = new BombardmentResult
             {
                 Planet = scene.Planet,
                 PlanetDestroyed = true,
@@ -185,12 +185,12 @@ namespace Rebellion.Tests.Gameplay
         {
             BattleScene scene = CreateScene();
             scene.Alliance.Settings.BattleLossLoyaltyDivisor = 40;
-            SpaceCombatCompletedResult result = new SpaceCombatCompletedResult
+            SpaceCombatResult result = new SpaceCombatResult
             {
                 AttackerOwnerInstanceID = scene.Alliance.InstanceID,
                 DefenderOwnerInstanceID = scene.Empire.InstanceID,
-                AttackerOutcome = SpaceCombatCompletedResult.SideOutcome.Active,
-                DefenderOutcome = SpaceCombatCompletedResult.SideOutcome.Destroyed,
+                AttackerOutcome = SpaceCombatResult.SideOutcome.Active,
+                DefenderOutcome = SpaceCombatResult.SideOutcome.Destroyed,
                 AttackingUnits = new List<CombatUnitSnapshot>
                 {
                     DestroyedSnapshot(new CapitalShip { UprisingDefense = 40 }),
@@ -212,7 +212,7 @@ namespace Rebellion.Tests.Gameplay
         {
             BattleScene scene = CreateScene();
             scene.Empire.Settings.BattleLossLoyaltyDivisor = 0;
-            PlanetaryAssaultCompletedResult result = new PlanetaryAssaultCompletedResult
+            PlanetaryAssaultResult result = new PlanetaryAssaultResult
             {
                 Planet = scene.Planet,
                 AttackerOwnerInstanceID = scene.Alliance.InstanceID,
@@ -233,7 +233,7 @@ namespace Rebellion.Tests.Gameplay
         {
             BattleScene scene = CreateScene();
             scene.Empire.Settings.BattleLossLoyaltyDivisor = 0;
-            PlanetaryAssaultCompletedResult result = new PlanetaryAssaultCompletedResult
+            PlanetaryAssaultResult result = new PlanetaryAssaultResult
             {
                 Planet = scene.Planet,
                 AttackerOwnerInstanceID = scene.Alliance.InstanceID,

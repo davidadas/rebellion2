@@ -1284,7 +1284,7 @@ namespace Rebellion.Gameplay
         {
             _game.DeleteNode(specialForces);
             results.Add(
-                new UnitDestroyedResult
+                new GameObjectDestroyedResult
                 {
                     DestroyedObject = specialForces,
                     Context = planet,
@@ -1321,7 +1321,7 @@ namespace Rebellion.Gameplay
                 return;
 
             results.Add(
-                new OfficerCaptureChangedResult
+                new OfficerCaptureStateResult
                 {
                     TargetOfficer = officer,
                     IsCaptured = true,

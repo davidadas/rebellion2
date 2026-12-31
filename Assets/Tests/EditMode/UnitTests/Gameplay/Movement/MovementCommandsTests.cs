@@ -3973,8 +3973,8 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsFalse(officer.IsCaptured);
             Assert.IsNotNull(officer.Movement);
             Assert.AreSame(destination, officer.GetParent());
-            Assert.IsFalse(results.OfType<OfficerInjuryChangedResult>().Any());
-            Assert.IsFalse(results.OfType<OfficerCaptureChangedResult>().Any());
+            Assert.IsFalse(results.OfType<OfficerInjuredResult>().Any());
+            Assert.IsFalse(results.OfType<OfficerCaptureStateResult>().Any());
         }
 
         [Test]
@@ -3995,7 +3995,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsFalse(officer.IsKilled);
             Assert.IsNotNull(officer.Movement);
             Assert.AreSame(destination, officer.GetParent());
-            Assert.IsFalse(results.OfType<OfficerInjuryChangedResult>().Any());
+            Assert.IsFalse(results.OfType<OfficerInjuredResult>().Any());
         }
 
         [Test]
@@ -4049,7 +4049,7 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.IsFalse(officer.IsCaptured);
             Assert.IsNotNull(officer.Movement);
-            Assert.IsFalse(results.OfType<OfficerCaptureChangedResult>().Any());
+            Assert.IsFalse(results.OfType<OfficerCaptureStateResult>().Any());
         }
 
         [Test]
@@ -4122,7 +4122,7 @@ namespace Rebellion.Tests.Gameplay
             );
             Assert.AreSame(destination, specialForces.GetParent());
             Assert.IsNotNull(specialForces.Movement);
-            Assert.IsFalse(results.OfType<UnitDestroyedResult>().Any());
+            Assert.IsFalse(results.OfType<GameObjectDestroyedResult>().Any());
         }
 
         [Test]
@@ -4176,8 +4176,8 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsFalse(officer.IsCaptured);
             Assert.IsNull(officer.Movement);
             Assert.AreSame(destination, officer.GetParent());
-            Assert.IsFalse(results.OfType<OfficerInjuryChangedResult>().Any());
-            Assert.IsFalse(results.OfType<OfficerCaptureChangedResult>().Any());
+            Assert.IsFalse(results.OfType<OfficerInjuredResult>().Any());
+            Assert.IsFalse(results.OfType<OfficerCaptureStateResult>().Any());
         }
 
         [Test]
@@ -5285,7 +5285,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsFalse(
                 movement
                     .TakePendingResults()
-                    .OfType<OfficerCaptureChangedResult>()
+                    .OfType<OfficerCaptureStateResult>()
                     .Any(result => result.TargetOfficer == officer)
             );
         }
@@ -5323,7 +5323,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreSame(returnPlanet, officer.GetParent());
             Assert.IsTrue(
                 results
-                    .OfType<OfficerCaptureChangedResult>()
+                    .OfType<OfficerCaptureStateResult>()
                     .Any(result => result.TargetOfficer == officer)
             );
         }
@@ -5534,13 +5534,13 @@ namespace Rebellion.Tests.Gameplay
                 game
             );
 
-            Assert.IsEmpty(results.OfType<DuelCompletedResult>());
+            Assert.IsEmpty(results.OfType<DuelResult>());
             Assert.AreEqual(detectionProbability > 0, forceTraveler.IsCaptured);
             Assert.AreEqual(detectionProbability > 0, companion.IsCaptured);
             Assert.AreEqual(
                 detectionProbability > 0,
                 results
-                    .OfType<OfficerCaptureChangedResult>()
+                    .OfType<OfficerCaptureStateResult>()
                     .Any(result => result.TargetOfficer == companion)
             );
         }
@@ -5695,8 +5695,8 @@ namespace Rebellion.Tests.Gameplay
             }
 
             Assert.IsNull(game.GetSceneNodeByInstanceID<SpecialForces>(specialForces.InstanceID));
-            UnitDestroyedResult destroyed = results
-                .OfType<UnitDestroyedResult>()
+            GameObjectDestroyedResult destroyed = results
+                .OfType<GameObjectDestroyedResult>()
                 .Single(result => ReferenceEquals(result.DestroyedObject, specialForces));
             Assert.AreEqual(UnitDestructionReason.Detection, destroyed.Reason);
         }

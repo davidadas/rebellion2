@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Xml.Linq;
@@ -5,7 +7,9 @@ using System.Xml.Schema;
 using NUnit.Framework;
 using Rebellion.Game.GameEvents;
 using Rebellion.Game.Scripting;
+using Rebellion.Game.Units;
 using Rebellion.Gameplay.GameEvents;
+using Rebellion.Gameplay.Scripting;
 using Rebellion.Util.Serialization;
 
 namespace Rebellion.Tests.ContentEditor.EventScript
@@ -55,30 +59,20 @@ namespace Rebellion.Tests.ContentEditor.EventScript
                 .Select(facet => facet.Value)
                 .ToArray();
             var choices = catalog.Fields(triggers.Type);
-            CollectionAssert.AreEquivalent(
-                ResultContract.All.Keys,
-                choices.Select(choice => choice.Name)
-            );
-            CollectionAssert.AreEquivalent(
-                ResultContract
-                    .All.Values.SelectMany(contract => contract.Arguments.Keys)
-                    .Distinct(),
-                names
-            );
+            var arguments = new HashSet<string>();
             foreach (var choice in choices)
             {
-                var contract = ResultContract.All[choice.Name];
-                var expected = contract
-                    .Filters.Keys.Append("SourceEventInstanceID")
-                    .Append("Bindings");
-                if (contract.SupportsParticipants)
-                    expected = expected.Append("Participants");
-                CollectionAssert.AreEquivalent(
-                    expected,
-                    catalog.Fields(choice.Type).Select(field => field.Name),
-                    choice.Name
+                GameTrigger trigger = Deserialize(
+                    MakeDraft($"<Triggers><{choice.Name}/></Triggers>")
+                )
+                    .Triggers.Single();
+                Assert.AreEqual(
+                    choice.Name,
+                    SerializationMetadata.GetElementName(trigger.GetType())
                 );
+                arguments.UnionWith(GameTriggerMatcher.GetBindingArguments(trigger).Keys);
             }
+            CollectionAssert.AreEquivalent(names, arguments);
 
             var draft = MakeDraft(
                 "<Triggers><OfficerRankChanged Rank='Admiral'><Bindings>"
@@ -86,6 +80,40 @@ namespace Rebellion.Tests.ContentEditor.EventScript
                     + "</Bindings></OfficerRankChanged></Triggers>"
             );
             Assert.That(Deserialize(draft).Triggers.Single().Bindings.Count, Is.EqualTo(2));
+        }
+
+        [Test]
+        public void Fields_TriggerFilters_OfferSupportedEnumValues()
+        {
+            var triggers = catalog.Child(catalog.EventType, "Triggers");
+            foreach (var choice in catalog.Fields(triggers.Type))
+            {
+                var type = EventScriptCatalog.TriggerType(choice.Name);
+                foreach (var field in catalog.Fields(choice.Type))
+                {
+                    var path = $"{choice.Name}.{field.Name}";
+                    if (!field.IsAttribute)
+                    {
+                        Assert.IsNotNull(
+                            SerializationMetadata.GetMemberIdentity(type, field.Name),
+                            path
+                        );
+                        continue;
+                    }
+                    var declared = SerializationMetadata.GetAttributeType(type, field.Name);
+                    Assert.IsNotNull(declared, path);
+                    var valueType = Nullable.GetUnderlyingType(declared) ?? declared;
+                    if (!valueType.IsEnum)
+                        continue;
+                    // Only actual production categories have queues.
+                    var expected = Enum.GetNames(valueType)
+                        .Where(name =>
+                            valueType != typeof(ManufacturingType)
+                            || name != nameof(ManufacturingType.None)
+                        );
+                    CollectionAssert.AreEquivalent(expected, field.Options, path);
+                }
+            }
         }
 
         [Test]
@@ -196,12 +224,12 @@ namespace Rebellion.Tests.ContentEditor.EventScript
             );
             EventScriptField triggers = catalog.Child(catalog.EventType, "Triggers");
             draft.SetActivation(triggers, catalog.Child(triggers.Type, "UnitArrived"));
-            draft.SetActivation(triggers, catalog.Child(triggers.Type, "UnitQueuedForProduction"));
+            draft.SetActivation(triggers, catalog.Child(triggers.Type, "UnitCreated"));
 
             GameEvent result = Deserialize(draft);
             Assert.That(
-                result.Triggers.Select(item => item.Contract.Name),
-                Is.EqualTo(new[] { "UnitArrived", "UnitQueuedForProduction" })
+                result.Triggers.Select(item => item.GetType()),
+                Is.EqualTo(new[] { typeof(UnitArrivedTrigger), typeof(UnitCreatedTrigger) })
             );
             Assert.That(result.Bindings.Single().As, Is.EqualTo("roll"));
         }

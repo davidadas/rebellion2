@@ -41,7 +41,7 @@ internal sealed class BattleResultTableProjector
     /// <returns>The operational and destroyed result columns.</returns>
     internal BattleResultTableRenderData ProjectSpaceCombat(
         UIContext uiContext,
-        SpaceCombatCompletedResult result,
+        SpaceCombatResult result,
         string ownerInstanceId,
         BattleResultCategory category
     )
@@ -50,8 +50,7 @@ internal sealed class BattleResultTableProjector
         if (!side.HasValue)
             return CreateEmptyTable();
 
-        bool withdrawing =
-            result.GetOutcome(side.Value) == SpaceCombatCompletedResult.SideOutcome.Withdrawn;
+        bool withdrawing = result.GetOutcome(side.Value) == SpaceCombatResult.SideOutcome.Withdrawn;
         return ProjectUnits(
             uiContext,
             side == CombatSide.Attacker ? result.AttackingUnits : result.DefendingUnits,
@@ -70,7 +69,7 @@ internal sealed class BattleResultTableProjector
     /// <returns>The operational and destroyed result columns.</returns>
     internal BattleResultTableRenderData ProjectBombardment(
         UIContext uiContext,
-        BombardmentCompletedResult result,
+        BombardmentResult result,
         string ownerInstanceId,
         BattleResultCategory category
     )
@@ -98,7 +97,7 @@ internal sealed class BattleResultTableProjector
     /// <returns>The operational and destroyed result columns.</returns>
     internal BattleResultTableRenderData ProjectPlanetaryAssault(
         UIContext uiContext,
-        PlanetaryAssaultCompletedResult result,
+        PlanetaryAssaultResult result,
         string ownerInstanceId,
         BattleResultCategory category
     )
@@ -140,8 +139,8 @@ internal sealed class BattleResultTableProjector
             report.CombatType == CombatReportType.SpaceBattle
             && (
                 attacker
-                    ? report.AttackerOutcome == SpaceCombatCompletedResult.SideOutcome.Withdrawn
-                    : report.DefenderOutcome == SpaceCombatCompletedResult.SideOutcome.Withdrawn
+                    ? report.AttackerOutcome == SpaceCombatResult.SideOutcome.Withdrawn
+                    : report.DefenderOutcome == SpaceCombatResult.SideOutcome.Withdrawn
             );
         return ProjectReportUnits(
             uiContext,

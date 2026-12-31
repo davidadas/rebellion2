@@ -194,7 +194,12 @@ namespace Rebellion.Util.Serialization
             if (targetType == typeof(string))
                 return content;
             if (targetType == typeof(bool))
-                return bool.Parse(content);
+                return content switch
+                {
+                    "1" => true,
+                    "0" => false,
+                    _ => bool.Parse(content),
+                };
             if (targetType == typeof(byte))
                 return byte.Parse(content, CultureInfo.InvariantCulture);
             if (targetType == typeof(sbyte))

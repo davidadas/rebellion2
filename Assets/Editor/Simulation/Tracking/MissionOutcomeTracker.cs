@@ -252,9 +252,7 @@ public static partial class HeadlessSimulationRunner
                     RecordDiplomacyOwnershipChange(result, factionId, results);
             }
 
-            foreach (
-                OfficerInjuryChangedResult result in results.OfType<OfficerInjuryChangedResult>()
-            )
+            foreach (OfficerInjuredResult result in results.OfType<OfficerInjuredResult>())
                 RecordParticipantOutcome(
                     result.MissionInstanceID,
                     result.Officer,
@@ -263,8 +261,8 @@ public static partial class HeadlessSimulationRunner
                 );
 
             foreach (
-                OfficerCaptureChangedResult result in results
-                    .OfType<OfficerCaptureChangedResult>()
+                OfficerCaptureStateResult result in results
+                    .OfType<OfficerCaptureStateResult>()
                     .Where(result => result.IsCaptured)
             )
                 RecordParticipantOutcome(

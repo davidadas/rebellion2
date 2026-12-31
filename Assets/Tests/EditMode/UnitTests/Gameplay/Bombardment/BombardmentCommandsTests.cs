@@ -31,7 +31,7 @@ namespace Rebellion.Tests.Gameplay
             IReadOnlyList<GameResult> publishedResults = null;
             system.ResultsProduced += results => publishedResults = results;
 
-            BombardmentCompletedResult result = system.TryExecute(
+            BombardmentResult result = system.TryExecute(
                 new List<Fleet> { fleet },
                 planet,
                 BombardmentType.Military
@@ -51,7 +51,7 @@ namespace Rebellion.Tests.Gameplay
             Building mine = AddBuilding(game, planet, "mine", "empire", BuildingType.Mine);
             Fleet fleet = AddBombardmentFleet(game, planet, "alliance", bombardment: 1);
 
-            BombardmentCompletedResult result = MakeBombardment(
+            BombardmentResult result = MakeBombardment(
                     game,
                     new SequenceRNG(intValues: new[] { 1, 0, 10 })
                 )
@@ -101,7 +101,7 @@ namespace Rebellion.Tests.Gameplay
             game.AttachNode(EntityFactory.CreateOfficer("present", "empire"), planet);
             Fleet fleet = AddBombardmentFleet(game, planet, "alliance", bombardment: 1);
 
-            BombardmentCompletedResult result = MakeBombardment(
+            BombardmentResult result = MakeBombardment(
                     game,
                     new SequenceRNG(intValues: new[] { 1, 0, 10 })
                 )
@@ -129,7 +129,7 @@ namespace Rebellion.Tests.Gameplay
             CapitalShip inTransitShip = defendingFleet.GetChildren<CapitalShip>()[0];
             Fleet attackingFleet = AddBombardmentFleet(game, planet, "alliance", bombardment: 1);
 
-            BombardmentCompletedResult result = MakeBombardment(
+            BombardmentResult result = MakeBombardment(
                     game,
                     new SequenceRNG(intValues: new[] { 1, 0, 10 })
                 )
@@ -173,7 +173,7 @@ namespace Rebellion.Tests.Gameplay
             AddBuilding(game, planet, "mine", "empire", BuildingType.Mine);
             Fleet fleet = AddBombardmentFleet(game, planet, "alliance", bombardment: 1);
 
-            BombardmentCompletedResult result = MakeBombardment(
+            BombardmentResult result = MakeBombardment(
                     game,
                     new SequenceRNG(intValues: new[] { 0, 10 })
                 )
@@ -202,7 +202,7 @@ namespace Rebellion.Tests.Gameplay
             Building mine = AddBuilding(game, planet, "mine", "empire", BuildingType.Mine);
             Fleet fleet = AddBombardmentFleet(game, planet, "alliance", bombardment: 1);
 
-            BombardmentCompletedResult result = TryExecuteBombardment(
+            BombardmentResult result = TryExecuteBombardment(
                 game,
                 new SequenceRNG(intValues: new[] { 0, 10 }),
                 new List<Fleet> { fleet },
@@ -227,7 +227,7 @@ namespace Rebellion.Tests.Gameplay
             AddBuilding(game, planet, "mine", ownerId: null, BuildingType.Mine);
             Fleet fleet = AddBombardmentFleet(game, planet, "alliance", bombardment: 1);
 
-            BombardmentCompletedResult result = TryExecuteBombardment(
+            BombardmentResult result = TryExecuteBombardment(
                 game,
                 new SequenceRNG(intValues: new[] { 0, 10 }),
                 new List<Fleet> { fleet },
@@ -344,7 +344,7 @@ namespace Rebellion.Tests.Gameplay
             planet.AllocatedEnergy = 3;
             Fleet fleet = AddBombardmentFleet(game, planet, "alliance", bombardment: 2);
 
-            BombardmentCompletedResult result = MakeBombardment(
+            BombardmentResult result = MakeBombardment(
                     game,
                     new SequenceRNG(intValues: new[] { 0, 10, 0, 10 })
                 )
@@ -381,7 +381,7 @@ namespace Rebellion.Tests.Gameplay
             secondShield.ShieldStrength = 40;
             Fleet fleet = AddBombardmentFleet(game, planet, "alliance", bombardment: 5);
 
-            BombardmentCompletedResult result = MakeBombardment(
+            BombardmentResult result = MakeBombardment(
                     game,
                     new SequenceRNG(intValues: new[] { 1, 0, 10 })
                 )
@@ -407,7 +407,7 @@ namespace Rebellion.Tests.Gameplay
             shield.ProtectedUnitTypeIDs.Add("CSEM015");
             Fleet fleet = AddBombardmentFleet(game, planet, "alliance", bombardment: 1);
 
-            BombardmentCompletedResult result = MakeBombardment(
+            BombardmentResult result = MakeBombardment(
                     game,
                     new SequenceRNG(intValues: new[] { 1, 0, 10 })
                 )
@@ -450,7 +450,7 @@ namespace Rebellion.Tests.Gameplay
             admiral.SetBaseRating(SkillRating.Leadership, 40);
             game.AttachNode(admiral, ship);
 
-            BombardmentCompletedResult result = MakeBombardment(game, new SequenceRNG())
+            BombardmentResult result = MakeBombardment(game, new SequenceRNG())
                 .TryExecute(new List<Fleet> { fleet }, planet, BombardmentType.General);
 
             Assert.AreEqual(20, result.BombardmentStrength);
@@ -483,7 +483,7 @@ namespace Rebellion.Tests.Gameplay
             CapitalShip ship = fleet.GetChildren<CapitalShip>()[0];
             ship.MaxShieldStrength = 100;
 
-            BombardmentCompletedResult result = MakeBombardment(
+            BombardmentResult result = MakeBombardment(
                     game,
                     new SequenceRNG(intValues: new[] { 0, 0 })
                 )
@@ -510,7 +510,7 @@ namespace Rebellion.Tests.Gameplay
             CapitalShip ship = fleet.GetChildren<CapitalShip>()[0];
             ship.MaxShieldStrength = 100;
 
-            BombardmentCompletedResult result = MakeBombardment(
+            BombardmentResult result = MakeBombardment(
                     game,
                     new SequenceRNG(intValues: new[] { 0 })
                 )
@@ -527,7 +527,7 @@ namespace Rebellion.Tests.Gameplay
             (GameRoot game, Planet planet, Fleet fleet, CapitalShip ship) =
                 CreateSystemDamageBattle();
 
-            BombardmentCompletedResult result = MakeBombardment(
+            BombardmentResult result = MakeBombardment(
                     game,
                     new SequenceRNG(intValues: new[] { 0, 29 })
                 )
@@ -551,7 +551,7 @@ namespace Rebellion.Tests.Gameplay
             (GameRoot game, Planet planet, Fleet fleet, CapitalShip ship) =
                 CreateSystemDamageBattle();
 
-            BombardmentCompletedResult result = MakeBombardment(
+            BombardmentResult result = MakeBombardment(
                     game,
                     new SequenceRNG(intValues: new[] { 0, 30, outcome })
                 )
@@ -590,7 +590,7 @@ namespace Rebellion.Tests.Gameplay
             };
             game.AttachNode(survivingShip, fleet);
 
-            BombardmentCompletedResult result = MakeBombardment(
+            BombardmentResult result = MakeBombardment(
                     game,
                     new SequenceRNG(intValues: new[] { 0, 1, 10 })
                 )
@@ -617,7 +617,7 @@ namespace Rebellion.Tests.Gameplay
             groundCannon.WeaponPower = 100;
             Fleet fleet = AddBombardmentFleet(game, planet, "alliance", bombardment: 1);
 
-            BombardmentCompletedResult result = MakeBombardment(
+            BombardmentResult result = MakeBombardment(
                     game,
                     new SequenceRNG(intValues: new[] { 0 })
                 )
@@ -651,7 +651,7 @@ namespace Rebellion.Tests.Gameplay
             queued.ManufacturingStatus = ManufacturingStatus.Building;
             Regiment defender = AddRegiment(game, planet, "defender", "empire");
 
-            BombardmentCompletedResult result = MakeBombardment(
+            BombardmentResult result = MakeBombardment(
                     game,
                     new SequenceRNG(intValues: new[] { 1, 0, 10 })
                 )
@@ -698,7 +698,7 @@ namespace Rebellion.Tests.Gameplay
             reinforcement.Movement = TestMovement.Create(transitTicks: 12, ticksElapsed: 3);
             game.AttachNode(reinforcement, carrier);
 
-            BombardmentCompletedResult result = bombard();
+            BombardmentResult result = bombard();
 
             CollectionAssert.Contains(result.DestroyedCapitalShips, carrier);
             Assert.AreSame(fallback, inbound.GetParent());
@@ -708,7 +708,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreSame(inbound, game.GetSceneNodeByInstanceID<Starfighter>(inbound.InstanceID));
             Assert.IsFalse(
                 result
-                    .Events.OfType<UnitDestroyedResult>()
+                    .Events.OfType<GameObjectDestroyedResult>()
                     .Any(loss =>
                         loss.DestroyedObject == inbound || loss.DestroyedObject == reinforcement
                     )
@@ -741,7 +741,7 @@ namespace Rebellion.Tests.Gameplay
             );
             CollectionAssert.Contains(
                 result
-                    .Events.OfType<UnitDestroyedResult>()
+                    .Events.OfType<GameObjectDestroyedResult>()
                     .Select(destruction => destruction.DestroyedObject)
                     .ToList(),
                 specialForces
@@ -790,14 +790,16 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsTrue(movement.TryRequestMove(new[] { fighter }, carrier, "alliance"));
             MovementState journey = fighter.Movement;
 
-            BombardmentCompletedResult result = bombard();
+            BombardmentResult result = bombard();
 
             Assert.AreSame(fighter, game.GetSceneNodeByInstanceID<Starfighter>(fighter.InstanceID));
             Assert.AreSame(home, fighter.GetParent());
             Assert.AreSame(journey, fighter.Movement);
             Assert.AreEqual(home.InstanceID, journey.NextLeg.DestinationPlanetInstanceID);
             Assert.IsFalse(
-                result.Events.OfType<UnitDestroyedResult>().Any(e => e.DestroyedObject == fighter)
+                result
+                    .Events.OfType<GameObjectDestroyedResult>()
+                    .Any(e => e.DestroyedObject == fighter)
             );
         }
 
@@ -807,14 +809,16 @@ namespace Rebellion.Tests.Gameplay
             var (game, home, carrier, movement, bombard) = CreateCarrierBattle();
             var (fighter, production) = OrderFighter(game, home, carrier, movement);
 
-            BombardmentCompletedResult result = bombard();
+            BombardmentResult result = bombard();
 
             Assert.AreSame(home, fighter.GetParent());
             Assert.AreSame(fighter, home.GetManufacturingQueue()[ManufacturingType.Ship].Single());
             Assert.IsNull(fighter.ManufacturingDestinationID);
             Assert.IsNull(fighter.Movement);
             Assert.IsFalse(
-                result.Events.OfType<UnitDestroyedResult>().Any(e => e.DestroyedObject == fighter)
+                result
+                    .Events.OfType<GameObjectDestroyedResult>()
+                    .Any(e => e.DestroyedObject == fighter)
             );
             production.ProcessTick(game);
             Assert.AreEqual(ManufacturingStatus.Complete, fighter.ManufacturingStatus);
@@ -939,7 +943,7 @@ namespace Rebellion.Tests.Gameplay
             mine.Bombardment = 9;
             Fleet fleet = AddBombardmentFleet(game, planet, "alliance", bombardment: 2);
 
-            BombardmentCompletedResult result = MakeBombardment(
+            BombardmentResult result = MakeBombardment(
                     game,
                     new SequenceRNG(intValues: new[] { 0, 9, 0, 10 })
                 )
@@ -958,7 +962,7 @@ namespace Rebellion.Tests.Gameplay
             Building mine = AddBuilding(game, planet, "mine", "empire", BuildingType.Mine);
             Fleet fleet = AddBombardmentFleet(game, planet, "alliance", bombardment: 1);
 
-            BombardmentCompletedResult result = TryExecuteBombardment(
+            BombardmentResult result = TryExecuteBombardment(
                 game,
                 new SequenceRNG(intValues: new[] { 0, 0, 10, 0, 10 }),
                 new List<Fleet> { fleet },
@@ -987,7 +991,7 @@ namespace Rebellion.Tests.Gameplay
                 new SequenceRNG(intValues: new[] { 1, 0, 10 })
             );
 
-            BombardmentCompletedResult result = commands.TryExecute(
+            BombardmentResult result = commands.TryExecute(
                 new List<Fleet> { fleet },
                 planet,
                 BombardmentType.Military
@@ -1037,7 +1041,7 @@ namespace Rebellion.Tests.Gameplay
                 headquarters.Movement = TestMovement.Create(transitTicks: 10, ticksElapsed: 1);
             Fleet fleet = AddBombardmentFleet(game, planet, "empire", bombardment: 3);
 
-            BombardmentCompletedResult result = MakeBombardment(game, new MaximumRNG())
+            BombardmentResult result = MakeBombardment(game, new MaximumRNG())
                 .TryExecute(new[] { fleet }, planet, BombardmentType.Military);
 
             Assert.AreEqual(!inTransit, result.HeadquartersDestroyed);
@@ -1059,7 +1063,7 @@ namespace Rebellion.Tests.Gameplay
             game.GetFactionByOwnerInstanceID("empire").HQInstanceID = planet.InstanceID;
             Fleet fleet = AddBombardmentFleet(game, planet, "alliance", bombardment: 1);
 
-            BombardmentCompletedResult result = MakeBombardment(game, new SequenceRNG())
+            BombardmentResult result = MakeBombardment(game, new SequenceRNG())
                 .TryExecute(new List<Fleet> { fleet }, planet, BombardmentType.Military);
 
             Assert.IsFalse(result.HeadquartersDestroyed);
@@ -1096,7 +1100,7 @@ namespace Rebellion.Tests.Gameplay
             );
             fleet.GetChildren<CapitalShip>()[0].CanDestroyPlanets = true;
 
-            BombardmentCompletedResult result = TryExecuteBombardment(
+            BombardmentResult result = TryExecuteBombardment(
                 game,
                 new SequenceRNG(intValues: new[] { 0, 0 }),
                 new List<Fleet> { fleet },
@@ -1119,7 +1123,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(planet, killedMinor.GetParent());
             Assert.AreEqual(30, planet.GetPopularSupport("alliance"));
             Assert.AreEqual(20, secondPlanet.GetPopularSupport("alliance"));
-            Assert.AreEqual(1, result.Events.OfType<OfficerInjuryChangedResult>().Count());
+            Assert.AreEqual(1, result.Events.OfType<OfficerInjuredResult>().Count());
             Assert.AreEqual(1, result.Events.OfType<OfficerKilledResult>().Count());
             Assert.AreSame(
                 planet,
@@ -1143,7 +1147,7 @@ namespace Rebellion.Tests.Gameplay
             );
             fleet.GetChildren<CapitalShip>()[0].CanDestroyPlanets = true;
 
-            BombardmentCompletedResult result = MakeBombardment(
+            BombardmentResult result = MakeBombardment(
                     game,
                     new SequenceRNG(intValues: new[] { 0, 99 })
                 )
@@ -1152,7 +1156,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(1, minor.InjuryPoints);
             Assert.IsFalse(minor.IsKilled);
             Assert.AreSame(planet, minor.GetParent());
-            Assert.AreEqual(1, result.Events.OfType<OfficerInjuryChangedResult>().Count());
+            Assert.AreEqual(1, result.Events.OfType<OfficerInjuredResult>().Count());
             Assert.IsEmpty(result.Events.OfType<OfficerKilledResult>());
         }
 
@@ -1173,7 +1177,7 @@ namespace Rebellion.Tests.Gameplay
             CapitalShip deathStar = fleet.GetChildren<CapitalShip>()[0];
             deathStar.CanDestroyPlanets = true;
 
-            BombardmentCompletedResult result = MakeBombardment(
+            BombardmentResult result = MakeBombardment(
                     game,
                     new SequenceRNG(intValues: new[] { 0 })
                 )
@@ -1203,7 +1207,7 @@ namespace Rebellion.Tests.Gameplay
             Fleet fleet = AddBombardmentFleet(game, planet, "alliance", 0);
             fleet.GetChildren<CapitalShip>()[0].CanDestroyPlanets = true;
 
-            BombardmentCompletedResult result = MakeBombardment(game, new SequenceRNG())
+            BombardmentResult result = MakeBombardment(game, new SequenceRNG())
                 .TryExecute(new List<Fleet> { fleet }, planet, BombardmentType.DestroyPlanet);
 
             Assert.IsNull(building.GetParent());
@@ -1250,7 +1254,7 @@ namespace Rebellion.Tests.Gameplay
             Fleet attacker = AddBombardmentFleet(game, planet, "alliance", 0);
             attacker.GetChildren<CapitalShip>()[0].CanDestroyPlanets = true;
 
-            BombardmentCompletedResult result = MakeBombardment(game, new SequenceRNG())
+            BombardmentResult result = MakeBombardment(game, new SequenceRNG())
                 .TryExecute(new List<Fleet> { attacker }, planet, BombardmentType.DestroyPlanet);
 
             Assert.IsNull(regiment.GetParent());
@@ -1262,7 +1266,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreSame(defender, defenderShip.GetParent());
             Assert.AreSame(defenderShip, embarkedFighter.GetParent());
             Assert.IsTrue(result.DefendingUnits.All(unit => unit.Destroyed));
-            Assert.AreEqual(3, result.Events.OfType<UnitDestroyedResult>().Count());
+            Assert.AreEqual(3, result.Events.OfType<GameObjectDestroyedResult>().Count());
             Assert.AreEqual(1, result.Events.OfType<PlanetGarrisonChangedResult>().Count());
         }
 
@@ -1276,7 +1280,7 @@ namespace Rebellion.Tests.Gameplay
             Fleet fleet = AddBombardmentFleet(game, planet, "alliance", 0);
             fleet.GetChildren<CapitalShip>()[0].CanDestroyPlanets = true;
 
-            BombardmentCompletedResult result = MakeBombardment(game, new SequenceRNG())
+            BombardmentResult result = MakeBombardment(game, new SequenceRNG())
                 .TryExecute(new List<Fleet> { fleet }, planet, BombardmentType.DestroyPlanet);
 
             Assert.AreSame(planet, regiment.GetParent());
@@ -1302,7 +1306,7 @@ namespace Rebellion.Tests.Gameplay
             CapitalShip planetDestroyer = fleet.GetChildren<CapitalShip>()[0];
             planetDestroyer.CanDestroyPlanets = true;
 
-            BombardmentCompletedResult result = MakeBombardment(game, new SequenceRNG())
+            BombardmentResult result = MakeBombardment(game, new SequenceRNG())
                 .TryExecute(new List<Fleet> { fleet }, planet, BombardmentType.DestroyPlanet);
 
             Assert.IsTrue(result.HeadquartersDestroyed);
@@ -1313,7 +1317,7 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreSame(
                 planetDestroyer,
                 result
-                    .Events.OfType<UnitDestroyedResult>()
+                    .Events.OfType<GameObjectDestroyedResult>()
                     .Single(destroyed => destroyed.DestroyedObject == headquarters)
                     .DestroyedBy
             );
@@ -1350,7 +1354,7 @@ namespace Rebellion.Tests.Gameplay
                 );
             }
 
-            BombardmentCompletedResult result = MakeBombardment(game, new SequenceRNG())
+            BombardmentResult result = MakeBombardment(game, new SequenceRNG())
                 .TryExecute(new List<Fleet> { fleet }, planet, BombardmentType.DestroyPlanet);
 
             Assert.IsTrue(result.PlanetDestroyed);
@@ -1431,7 +1435,7 @@ namespace Rebellion.Tests.Gameplay
             IReadOnlyList<GameResult> resolved = null;
             commands.ResultsProduced += produced => resolved = bus.Publish(produced);
 
-            BombardmentCompletedResult result = commands.TryExecute(
+            BombardmentResult result = commands.TryExecute(
                 new[] { fleet },
                 planet,
                 BombardmentType.DestroyPlanet
@@ -1502,7 +1506,7 @@ namespace Rebellion.Tests.Gameplay
                 new SequenceRNG(intValues: new[] { 0, 10 })
             );
 
-            BombardmentCompletedResult result = system.TryExecute(
+            BombardmentResult result = system.TryExecute(
                 new List<Fleet> { fleet },
                 planet,
                 BombardmentType.DestroyPlanet
@@ -1536,7 +1540,7 @@ namespace Rebellion.Tests.Gameplay
             ConnectPlanetaryControl(game, results);
             commands.ResultsProduced += produced => results.Publish(produced);
 
-            BombardmentCompletedResult result = commands.TryExecute(
+            BombardmentResult result = commands.TryExecute(
                 new List<Fleet> { fleet },
                 planet,
                 BombardmentType.Military
@@ -1582,7 +1586,7 @@ namespace Rebellion.Tests.Gameplay
             ConnectPlanetaryControl(game, results);
             commands.ResultsProduced += produced => results.Publish(produced);
 
-            BombardmentCompletedResult result = commands.TryExecute(
+            BombardmentResult result = commands.TryExecute(
                 new List<Fleet> { fleet },
                 planet,
                 BombardmentType.Military
@@ -1615,7 +1619,7 @@ namespace Rebellion.Tests.Gameplay
             ConnectPlanetaryControl(game, results);
             commands.ResultsProduced += produced => results.Publish(produced);
 
-            BombardmentCompletedResult result = commands.TryExecute(
+            BombardmentResult result = commands.TryExecute(
                 new List<Fleet> { fleet },
                 planet,
                 BombardmentType.Military
@@ -1648,7 +1652,7 @@ namespace Rebellion.Tests.Gameplay
             IReadOnlyList<GameResult> settled = null;
             commands.ResultsProduced += produced => settled = results.Publish(produced);
 
-            BombardmentCompletedResult result = commands.TryExecute(
+            BombardmentResult result = commands.TryExecute(
                 new List<Fleet> { fleet },
                 planet,
                 BombardmentType.Military
@@ -1676,9 +1680,9 @@ namespace Rebellion.Tests.Gameplay
             Fleet remoteFleet = AddBombardmentFleet(game, remote, "alliance", bombardment: 10);
             Fleet localEnemyFleet = AddBombardmentFleet(game, planet, "empire", bombardment: 10);
 
-            BombardmentCompletedResult remoteResult = MakeBombardment(game, new SequenceRNG())
+            BombardmentResult remoteResult = MakeBombardment(game, new SequenceRNG())
                 .TryExecute(new List<Fleet> { remoteFleet }, planet, BombardmentType.General);
-            BombardmentCompletedResult mixedResult = MakeBombardment(game, new SequenceRNG())
+            BombardmentResult mixedResult = MakeBombardment(game, new SequenceRNG())
                 .TryExecute(
                     new List<Fleet> { remoteFleet, localEnemyFleet },
                     planet,
@@ -1699,7 +1703,7 @@ namespace Rebellion.Tests.Gameplay
             int publications = 0;
             system.ResultsProduced += _ => publications++;
 
-            BombardmentCompletedResult result = system.TryExecute(
+            BombardmentResult result = system.TryExecute(
                 new List<Fleet> { fleet },
                 planet,
                 BombardmentType.General
@@ -1757,7 +1761,7 @@ namespace Rebellion.Tests.Gameplay
             (Planet planet, _) = CreatePlanet(game, "target", "empire", energy: 1);
             Fleet fleet = AddBombardmentFleet(game, planet, "alliance", bombardment: 1);
 
-            BombardmentCompletedResult result = MakeBombardment(
+            BombardmentResult result = MakeBombardment(
                     game,
                     new SequenceRNG(intValues: new[] { 0, 10 })
                 )
@@ -1791,7 +1795,7 @@ namespace Rebellion.Tests.Gameplay
                 settled = resultBus.Publish(results);
             };
 
-            BombardmentCompletedResult result = system.TryExecute(
+            BombardmentResult result = system.TryExecute(
                 new List<Fleet> { fleet },
                 planet,
                 BombardmentType.Military
@@ -1853,7 +1857,7 @@ namespace Rebellion.Tests.Gameplay
             Planet home,
             CapitalShip carrier,
             MovementCommands movement,
-            Func<BombardmentCompletedResult> bombard
+            Func<BombardmentResult> bombard
         ) CreateCarrierBattle(int weaponPower = 100)
         {
             GameRoot game = CreateGame();
@@ -1896,7 +1900,7 @@ namespace Rebellion.Tests.Gameplay
         /// <param name="planet">The bombardment target.</param>
         /// <param name="type">The bombardment target profile.</param>
         /// <returns>The completed bombardment result.</returns>
-        private BombardmentCompletedResult TryExecuteBombardment(
+        private BombardmentResult TryExecuteBombardment(
             GameRoot game,
             IRandomNumberProvider provider,
             IReadOnlyList<Fleet> fleets,

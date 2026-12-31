@@ -112,9 +112,9 @@ namespace Rebellion.Tactical
                 second.ActiveCount != 0
                 || BattleStation?.Unit.Side == CombatSide.Defender && BattleStation.IsOperational;
             Winner =
-                attacker == defender ? SpaceCombatCompletedResult.BattleOutcome.Draw
-                : attacker ? SpaceCombatCompletedResult.BattleOutcome.Attacker
-                : SpaceCombatCompletedResult.BattleOutcome.Defender;
+                attacker == defender ? SpaceCombatResult.BattleOutcome.Draw
+                : attacker ? SpaceCombatResult.BattleOutcome.Attacker
+                : SpaceCombatResult.BattleOutcome.Defender;
             _outcomes[0] = GetEndingOutcome(CombatSide.Attacker, attacker);
             _outcomes[1] = GetEndingOutcome(CombatSide.Defender, defender);
         }
@@ -170,19 +170,18 @@ namespace Rebellion.Tactical
         /// </summary>
         /// <param name="side">The requested encounter side.</param>
         /// <returns>The side's resolved participation outcome.</returns>
-        public SpaceCombatCompletedResult.SideOutcome GetOutcome(CombatSide side) =>
-            _outcomes[(int)side];
+        public SpaceCombatResult.SideOutcome GetOutcome(CombatSide side) => _outcomes[(int)side];
 
         /// <summary>
         /// Captures final losses, component damage, recovery assignments, and actual departures without mutating campaign units.
         /// </summary>
         /// <returns>The completed encounter's unit outcomes.</returns>
-        public SpaceCombatCompletedResult CaptureResult()
+        public SpaceCombatResult CaptureResult()
         {
             if (!IsComplete)
                 throw new InvalidOperationException("The tactical encounter has not completed.");
 
-            SpaceCombatCompletedResult result = new()
+            SpaceCombatResult result = new()
             {
                 Winner = Winner,
                 AttackerOutcome = _outcomes[0],
@@ -323,17 +322,14 @@ namespace Rebellion.Tactical
         /// <param name="side">The resolved side.</param>
         /// <param name="active">Whether active units remain.</param>
         /// <returns>The resolved side outcome.</returns>
-        private SpaceCombatCompletedResult.SideOutcome GetEndingOutcome(
-            CombatSide side,
-            bool active
-        )
+        private SpaceCombatResult.SideOutcome GetEndingOutcome(CombatSide side, bool active)
         {
             if (active)
-                return SpaceCombatCompletedResult.SideOutcome.Active;
+                return SpaceCombatResult.SideOutcome.Active;
             foreach (CombatUnit unit in _departed)
                 if (unit.Side == side)
-                    return SpaceCombatCompletedResult.SideOutcome.Withdrawn;
-            return SpaceCombatCompletedResult.SideOutcome.Destroyed;
+                    return SpaceCombatResult.SideOutcome.Withdrawn;
+            return SpaceCombatResult.SideOutcome.Destroyed;
         }
 
         /// <summary>
