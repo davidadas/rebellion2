@@ -139,8 +139,7 @@ internal sealed class OptionsSettingsSession
     /// </summary>
     internal void Commit()
     {
-        CommitDraftToActiveSettings();
-        _userSettings.Save();
+        _userSettings.SaveOptions(_draft);
         _userSettings.Apply();
         ResetDraftFromActiveSettings();
         RebuildResolutions();
@@ -551,22 +550,6 @@ internal sealed class OptionsSettingsSession
                 );
         }
         RefreshDirtyState();
-    }
-
-    /// <summary>
-    /// Copies the staged option categories into the active settings while preserving settings
-    /// owned by other application surfaces.
-    /// </summary>
-    private void CommitDraftToActiveSettings()
-    {
-        UserSettings active = _userSettings.Settings;
-        active.Gameplay = _draft.Gameplay;
-        active.UserInterface = _draft.UserInterface;
-        active.Audio = _draft.Audio;
-        active.Video = _draft.Video;
-        // The current battle reads camera settings from this instance for its lifetime.
-        JsonUtility.FromJsonOverwrite(JsonUtility.ToJson(_draft.Input), active.Input);
-        active.Analytics = _draft.Analytics;
     }
 
     /// <summary>

@@ -102,6 +102,73 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
             Assert.IsFalse(_session.IsDirty);
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Commit_SettingsFileLocked_DiscardKeepsLastAppliedControls(bool original)
+        {
+            using var bindings = new OptionsBindingSession(_inputManager);
+            bindings.Changed += _session.MarkInputChanged;
+            bindings.ApplyPreset(_session.Input, original);
+            _session.Commit();
+            string previous = _inputManager.SaveBindingOverrides();
+            UserInputSettings camera = _userSettings.Settings.Input;
+
+            bindings.ApplyPreset(_session.Input, !original);
+            _session.ToggleTacticalCameraInversion(CameraInversionSetting.Zoom);
+            using (File.Open(_settingsPath, FileMode.Open, FileAccess.Read, FileShare.None))
+                Assert.Throws<IOException>(_session.Commit);
+
+            Assert.IsTrue(_session.IsDirty);
+            Assert.AreEqual(original, camera.OriginalControls);
+            Assert.IsFalse(camera.TacticalInvertZoom);
+            _session.Revert();
+            Assert.AreEqual(previous, _inputManager.SaveBindingOverrides());
+
+            // Shutdown saves the active settings again, even after the player chose Discard.
+            _userSettings.SaveActiveSettings();
+            UserInputSettings saved = _userSettings.Load().Input;
+            Assert.AreEqual(original, saved.OriginalControls);
+            Assert.AreEqual(previous, saved.BindingOverridesJson);
+            Assert.IsFalse(saved.TacticalInvertZoom);
+        }
+
+        [Test]
+        public void Commit_SettingsFileLocked_RetryAppliesThePendingChanges()
+        {
+            _userSettings.SaveActiveSettings();
+            using var bindings = new OptionsBindingSession(_inputManager);
+            bindings.Changed += _session.MarkInputChanged;
+            bindings.ApplyPreset(_session.Input, true);
+            _session.SetVolume(0, 0.25f);
+            string expected = _inputManager.SaveBindingOverrides();
+
+            using (File.Open(_settingsPath, FileMode.Open, FileAccess.Read, FileShare.None))
+                Assert.Throws<IOException>(_session.Commit);
+
+            Assert.AreEqual(1f, _userSettings.Settings.Audio.MasterVolume);
+            _session.Commit();
+            Assert.IsFalse(_session.IsDirty);
+            var saved = _userSettings.Load();
+            Assert.IsTrue(saved.Input.OriginalControls);
+            Assert.AreEqual(expected, saved.Input.BindingOverridesJson);
+            Assert.AreEqual(0.25f, saved.Audio.MasterVolume);
+        }
+
+        [Test]
+        public void Commit_ContentChangedWhileOptionsOpen_KeepsTheNewSelection()
+        {
+            _userSettings.Settings.Content.SetActivePack("other", "1.0.0", "scenario");
+            _session.ToggleTacticalCameraInversion(CameraInversionSetting.Zoom);
+
+            _session.Commit();
+
+            Assert.AreEqual("other", _userSettings.Settings.Content.ActivePackID);
+            var saved = _userSettings.Load();
+            Assert.AreEqual("other", saved.Content.ActivePackID);
+            Assert.AreEqual("scenario", saved.Content.ActiveScenarioID);
+            Assert.IsTrue(saved.Input.TacticalInvertZoom);
+        }
+
         [Test]
         public void Commit_RunningBattle_UpdatesCameraSettingsInPlace()
         {

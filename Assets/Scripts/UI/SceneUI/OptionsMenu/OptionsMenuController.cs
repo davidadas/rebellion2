@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Rebellion.Game;
@@ -1306,7 +1307,16 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         }
 
         _bindingSession.CancelRebind();
-        _settingsSession.Commit();
+        try
+        {
+            _settingsSession.Commit();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            SetStatus("Could not save settings. Press Apply to retry.", true);
+            GameLogger.Warning($"Could not save settings: {exception.Message}");
+            return;
+        }
         SetStatus("Settings applied.", false);
     }
 

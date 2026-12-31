@@ -1384,6 +1384,45 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         }
 
         [Test]
+        public void HandleApply_SettingsFileLocked_ReportsFailureAndAllowsRetry()
+        {
+            _controller.Dispose();
+            string path = Path.Combine(_saveDirectoryPath, "user-settings.json");
+            var settings = new UserSettingsManager(
+                _bootstrap.GetAudioManager(),
+                _bootstrap.GetDisplayManager(),
+                _bootstrap.GetInputManager(),
+                path
+            );
+            settings.Load();
+            settings.SaveActiveSettings();
+            typeof(AppBootstrap)
+                .GetField("_userSettingsManager", BindingFlags.Instance | BindingFlags.NonPublic)
+                .SetValue(_bootstrap, settings);
+            _controller = CreateController(GetPrefab());
+            OptionsMenuView view = OpenStrategyControls();
+            var preset = view.Controls.GetComponentInChildren<TMP_Dropdown>(true);
+            preset.value = 1 - preset.value;
+            var confirm = GetField<ConfirmationDialogView>(view, "_confirmDialog");
+            GetField<Button>(confirm, "confirmButton").onClick.Invoke();
+            _controller.RenderWindows();
+
+            var apply = GetField<Button>(view, "_applyButton");
+            var status = GetField<TextMeshProUGUI>(view, "_settingsStatusTextField");
+            using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None))
+                apply.onClick.Invoke();
+            _controller.RenderWindows();
+
+            Assert.That(status.text, Does.Contain("Could not save"));
+            Assert.IsTrue(apply.interactable);
+            Assert.IsFalse(settings.Settings.Input.OriginalControls);
+            apply.onClick.Invoke();
+            _controller.RenderWindows();
+            Assert.AreEqual("Settings applied.", status.text);
+            Assert.IsTrue(settings.Settings.Input.OriginalControls);
+        }
+
+        [Test]
         public void HandleTabSelected_AppliedStatus_ClearsFeedback()
         {
             OptionsMenuView view = OpenAndRender();
