@@ -37,41 +37,18 @@ internal static class ContentPreloadBuilder
             StrategyAdvisorTheme advisor = theme.StrategyAdvisor;
             if (advisor == null)
                 continue;
-            IEnumerable<StrategyAdvisorAnimationTheme> feedback = new[]
-            {
-                advisor.PlanetaryGarrisonManagementEnabled,
-                advisor.PlanetaryGarrisonManagementDisabled,
-                advisor.ResourceProductionManagementEnabled,
-                advisor.ResourceProductionManagementDisabled,
-                advisor.InvalidOrderRejected,
-                advisor.InTransitOrderRejected,
-                advisor.UnitUnderConstructionOrderRejected,
-            }.Concat(
-                advisor
-                    .Notifications.Where(notification =>
-                        notification.NotificationType == AdvisorNotificationType.PlanetaryAssault
-                    )
-                    .SelectMany(notification => new[] { notification.Droid, notification.Protocol })
+            audio.AddRange(advisor.GetManagementAudioPaths());
+            audio.AddRange(advisor.GetResponseAudioPaths(advisor.InvalidOrderRejected));
+            audio.AddRange(advisor.GetResponseAudioPaths(advisor.InTransitOrderRejected));
+            audio.AddRange(
+                advisor.GetResponseAudioPaths(advisor.UnitUnderConstructionOrderRejected)
             );
-            foreach (StrategyAdvisorAnimationTheme cue in feedback.Where(cue => cue != null))
+            foreach (StrategyAdvisorNotificationTheme notification in advisor.Notifications)
             {
-                if (!string.IsNullOrEmpty(cue.AudioPath))
-                    audio.Add(cue.AudioPath);
-                else
-                    foreach (
-                        string name in cue
-                            .AudioOptions.Append(cue.Audio)
-                            .Where(name => !string.IsNullOrEmpty(name))
-                    )
-                    {
-                        if (
-                            name.StartsWith("Pack/", StringComparison.Ordinal)
-                            || name.StartsWith("Application/", StringComparison.Ordinal)
-                        )
-                            audio.Add(name);
-                        else if (!string.IsNullOrEmpty(advisor.AudioRoot))
-                            audio.Add(advisor.AudioRoot.TrimEnd('/') + "/" + name);
-                    }
+                if (notification?.NotificationType != AdvisorNotificationType.PlanetaryAssault)
+                    continue;
+                audio.Add(advisor.GetAnimationAudioPath(notification.Droid));
+                audio.Add(advisor.GetAnimationAudioPath(notification.Protocol));
             }
         }
         return new ContentPreloadManifest

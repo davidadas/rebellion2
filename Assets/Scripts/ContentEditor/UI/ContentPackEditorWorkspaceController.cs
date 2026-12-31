@@ -426,7 +426,7 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
             );
             return;
         }
-        view.ShowField(field, issue.FieldError);
+        view.ShowField(field, issue.FieldError, issue.MediaAddress);
     }
 
     /// <summary>
@@ -442,6 +442,14 @@ public sealed class ContentPackEditorWorkspaceController : IDisposable
     {
         if (record.Element == source.Record.Element)
             return source;
+        if (source.IsRecording)
+            return new ContentPackEditorField(
+                record,
+                source.Value,
+                source.Group,
+                source.Caption,
+                source.RecordingGroup
+            );
 
         if (record.Kind == nameof(GameGenerationConfig))
         {

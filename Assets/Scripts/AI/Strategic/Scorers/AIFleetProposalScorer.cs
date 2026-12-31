@@ -169,7 +169,7 @@ namespace Rebellion.AI.Scorers
             double currentGround = context.Assessment.GetReadyFleetRegimentAttackStrength(fleet);
             int regimentCount = context.Assessment.GetReadyFleetRegimentCount(fleet);
             int currentGeneralBonus = PlanetaryAssaultResolver.GetLeadershipBonus(
-                fleet.GetEmbarkedOfficers(),
+                fleet.GetOfficers(),
                 OfficerRank.General,
                 context.Faction.InstanceID,
                 config.Combat.PlanetaryAssault
@@ -182,7 +182,7 @@ namespace Rebellion.AI.Scorers
             double beforeGround = proposal.Rank == OfficerRank.General ? baseGround : currentGround;
             int bombardmentDivisor = config.Combat.Bombardment.AttackerLeadershipDivisor;
             int currentAdmiral = BombardmentQueries.GetBombardmentLeadership(
-                fleet.GetEmbarkedOfficers(),
+                fleet.GetOfficers(),
                 OfficerRank.Admiral,
                 context.Faction.InstanceID
             );
@@ -1472,7 +1472,7 @@ namespace Rebellion.AI.Scorers
             if (
                 demand != null
                 && context.GetAttackRegimentRequirements(targetPlanet, fleet, true).Strength > 0
-                && (regiments?.Count ?? fleet.GetCurrentRegimentCount()) >= demand.RegimentCount
+                && (regiments?.Count ?? fleet.GetAssignedRegimentCount()) >= demand.RegimentCount
             )
             {
                 score *= GetFulfillmentRatio(

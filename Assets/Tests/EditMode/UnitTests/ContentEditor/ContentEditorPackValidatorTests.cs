@@ -15,6 +15,25 @@ namespace Rebellion.Tests.ContentEditor
     public sealed class ContentEditorPackValidatorTests : ContentPackEditorTestBase
     {
         [Test]
+        public void GetDeprecatedFieldWarnings_NestedMusicAlias_ReportsOnlyTheAuthoredTheme()
+        {
+            WriteFixtureFile(
+                "Data/neutral.xml",
+                "<FactionThemes><FactionTheme><FactionInstanceID>DEFAULT</FactionInstanceID>"
+                    + "<StrategyMusic><AdvantageTrackPath>Pack/Audio/track</AdvantageTrackPath></StrategyMusic>"
+                    + "</FactionTheme></FactionThemes>"
+            );
+            using var project = CreateWorkingProject();
+            project.AddFaction();
+
+            var warning = ContentEditorPackValidator.GetDeprecatedFieldWarnings(project).Single();
+
+            Assert.That(warning.Message, Does.Contain("AdvantageTrackPath is deprecated"));
+            Assert.That(warning.DocumentAddress, Does.Contain("Factions/NewFaction/"));
+            Assert.That(warning.XmlLocation.HasValue, Is.True);
+        }
+
+        [Test]
         public void GetDeprecatedFieldWarnings_AuthoredReadAlias_LinksToItsPositionWithoutBlockingSave()
         {
             using ContentPackEditorProject project = CreateLoadableProject();
@@ -48,6 +67,56 @@ namespace Rebellion.Tests.ContentEditor
                 Does.Contain("NeutralThemePath")
             );
             Assert.That(warning.BlocksSave, Is.False);
+        }
+
+        [TestCase("")]
+        [TestCase("<Path/>")]
+        [TestCase("<Path>Pack/Audio/track</Path><Path> </Path>")]
+        public void GetFieldErrors_EmptyStrategyTrack_IdentifiesThePlaylist(string entries)
+        {
+            WriteFixtureFile(
+                "Data/neutral.xml",
+                "<FactionThemes><FactionTheme><FactionInstanceID>DEFAULT</FactionInstanceID>"
+                    + "<StrategyMusic><DisadvantageTrackPaths>"
+                    + entries
+                    + "</DisadvantageTrackPaths></StrategyMusic></FactionTheme></FactionThemes>"
+            );
+            WriteFixtureFile("Audio/track.wav", "recording");
+            using var project = CreateWorkingProject();
+
+            var issue = ContentEditorPackValidator
+                .GetFieldErrors(project)
+                .Single(item =>
+                    item.Field?.MemberName == nameof(StrategyMusicTheme.DisadvantageTrackPaths)
+                );
+
+            Assert.That(issue.FieldError, Does.Contain("track"));
+        }
+
+        [Test]
+        public void GetFieldErrors_MissingSituation_ReportsOnlyTheOmittedPlaylist()
+        {
+            WriteFixtureFile(
+                "Data/neutral.xml",
+                "<FactionThemes><FactionTheme><FactionInstanceID>DEFAULT</FactionInstanceID>"
+                    + "<StrategyMusic><NeutralTrackPaths><string>Pack/Audio/track</string></NeutralTrackPaths>"
+                    + "<AdvantageTrackPath>Pack/Audio/track</AdvantageTrackPath>"
+                    + "<StrongAdvantageTrackPaths><Path>Pack/Audio/track</Path></StrongAdvantageTrackPaths>"
+                    + "</StrategyMusic></FactionTheme></FactionThemes>"
+            );
+            WriteFixtureFile("Audio/track.wav", "recording");
+            using var project = CreateWorkingProject();
+
+            var issues = ContentEditorPackValidator
+                .GetFieldErrors(project)
+                .Where(issue => issue.Field?.IsStrategyPlaylist == true)
+                .Select(issue => issue.Field.MemberName);
+
+            Assert.That(
+                issues,
+                Is.EqualTo(new[] { nameof(StrategyMusicTheme.DisadvantageTrackPaths) })
+            );
+            Assert.That(project.IsDirty, Is.False);
         }
 
         [Test]
@@ -810,6 +879,61 @@ namespace Rebellion.Tests.ContentEditor
                 warnings,
                 Has.Some.Contains("Faction 'FNALL1' disables every normal mission type")
             );
+        }
+
+        [Test]
+        public async Task ValidateAsync_PlayableFactionWithoutMusic_LinksToTheThemeAsync()
+        {
+            using var project = CreateLoadableProject();
+            var theme = Records(project)
+                .Single(record =>
+                    record.Kind == nameof(FactionTheme)
+                    && (string)record.Element.Element("FactionInstanceID") == "FNALL1"
+                )
+                .Catalog.Document;
+            var xml = XElement.Parse(theme.Text);
+            xml.Descendants("StrategyMusic").Single().Remove();
+            project.SetDocumentText(theme, xml.ToString());
+            ContentPackEditorStorage.Save(project);
+
+            var error = await ExpectFailureAsync<InvalidDataException>(() =>
+                ContentEditorPackValidator.ValidateAsync(project)
+            );
+
+            Assert.That(
+                ContentEditorValidationIssue.FromException(error).DocumentAddress,
+                Is.EqualTo(theme.Address)
+            );
+        }
+
+        [TestCase("NeutralTracksBetweenStrategicTracks", -1, "cadence")]
+        [TestCase("PlanetRatioScale", 0, "scale")]
+        [TestCase("NoOpponentPlanetMultiplier", 0, "multiplier")]
+        [TestCase("StrongAdvantageMinimumRatio", 200, "thresholds")]
+        [TestCase("DisadvantageMaximumRatio", 200, "thresholds")]
+        public async Task ValidateAsync_InvalidStrategyMusicSettings_RejectsPlaybackErrorAsync(
+            string member,
+            int value,
+            string detail
+        )
+        {
+            using var project = CreateLoadableProject();
+            var theme = Records(project)
+                .Single(record =>
+                    record.Kind == nameof(FactionTheme)
+                    && (string)record.Element.Element("FactionInstanceID") == "FNALL1"
+                )
+                .Catalog.Document;
+            var xml = XElement.Parse(theme.Text);
+            xml.Descendants("StrategyMusic").Single().SetElementValue(member, value);
+            project.SetDocumentText(theme, xml.ToString());
+            ContentPackEditorStorage.Save(project);
+
+            var error = await ExpectFailureAsync<InvalidDataException>(() =>
+                ContentEditorPackValidator.ValidateAsync(project)
+            );
+
+            Assert.That(error.Message, Does.Contain(detail));
         }
 
         [Test]

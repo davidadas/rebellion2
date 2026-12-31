@@ -409,6 +409,17 @@ public static class ContentXmlOverrides
     private static void MergeElement(XElement target, XElement source)
     {
         Type type = ElementType(target);
+        if (target.Name != source.Name && target.Parent != null)
+        {
+            Type owner = ElementType(target.Parent);
+            if (
+                SerializationMetadata.GetSingleItemCollectionName(owner, target.Name.LocalName)
+                    != null
+                || SerializationMetadata.GetSingleItemCollectionName(owner, source.Name.LocalName)
+                    != null
+            )
+                target.Name = source.Name;
+        }
         if (typeof(CombatEffect).IsAssignableFrom(type))
             RemoveInheritedAlternative(
                 target,

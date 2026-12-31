@@ -70,11 +70,13 @@ public sealed partial class ContentEditorFormView
         const int gap = 8;
         int buttonsPerRow = Mathf.Max(1, Mathf.FloorToInt((width + gap) / (buttonWidth + gap)));
         int actions = 0;
-        if (modelPreview.CanShowBounds(component))
+        bool available = modelPreview.CanShowBounds(component);
+        if (available || !component && _retainedModelLayout.HullActions)
         {
             PlaceAction(
                 "ShowBounds",
                 showBounds ? "Hide box" : "Show box",
+                available,
                 () =>
                 {
                     showBounds = !showBounds;
@@ -84,6 +86,7 @@ public sealed partial class ContentEditorFormView
             PlaceAction(
                 "FitBounds",
                 "Fit to model",
+                available,
                 () =>
                 {
                     ComponentBounds fitted = modelPreview.FitBounds(component);
@@ -99,7 +102,7 @@ public sealed partial class ContentEditorFormView
                 }
             );
         }
-        PlaceAction("ClearBounds", "Clear bounds", () => Submit(null));
+        PlaceAction("ClearBounds", "Clear bounds", true, () => Submit(null));
         y += ((actions + buttonsPerRow - 1) / buttonsPerRow) * 40;
 
         int columns = width >= 290 ? 3 : 1;
@@ -154,7 +157,7 @@ public sealed partial class ContentEditorFormView
 
         int ButtonWidth() => Mathf.FloorToInt(Mathf.Min(120, width));
 
-        void PlaceAction(string name, string caption, Action action)
+        void PlaceAction(string name, string caption, bool enabled, Action action)
         {
             PlaceInspectorAction(
                 name,
@@ -162,7 +165,7 @@ public sealed partial class ContentEditorFormView
                 left + actions % buttonsPerRow * (buttonWidth + gap),
                 y + actions / buttonsPerRow * 40,
                 buttonWidth,
-                action
+                enabled ? action : null
             );
             actions++;
         }

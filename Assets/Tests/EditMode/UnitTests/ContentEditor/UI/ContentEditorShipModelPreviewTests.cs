@@ -150,6 +150,39 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
+        public async Task Show_BlankSpritePaths_CompletesTheEmptyPreviewAsync()
+        {
+            GameObject viewport = new("Preview", typeof(RawImage));
+            using ContentAssets assets = new(
+                new ContentFileResolver(Path.GetTempPath(), Path.GetTempPath())
+            );
+            try
+            {
+                var preview = viewport.AddComponent<ContentEditorShipModelPreview>();
+                var level = new LevelOfDetail { SpritePaths = new() { " " } };
+                var model = new ShipModel { LevelOfDetails = new() { level } };
+                int completed = 0;
+
+                preview.Show(
+                    assets,
+                    model,
+                    0,
+                    true,
+                    () => completed++,
+                    message => Assert.Fail(message)
+                );
+                for (int frame = 0; frame < 8 && completed == 0; frame++)
+                    await Task.Yield();
+
+                Assert.That(completed, Is.EqualTo(1));
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(viewport);
+            }
+        }
+
+        [Test]
         public async Task Show_UnchangedInvalidCutoff_ReportsOnceAndReloadsAfterRepairAsync()
         {
             GameObject viewport = new("Preview", typeof(RawImage));

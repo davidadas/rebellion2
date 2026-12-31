@@ -79,6 +79,7 @@ namespace Rebellion.Gameplay
                 results.Subscribe<PlanetGarrisonChangedResult>(HandleResults),
                 results.Subscribe<PopularSupportShiftResult>(HandleResults),
                 results.Subscribe<PlanetOwnershipChangedResult>(HandleResults),
+                results.Subscribe<HeadquartersDestroyedResult>(ApplyHeadquartersLosses),
                 results.Observe<GameResult>(CompleteBombardmentResults),
             };
             _results = results;
@@ -252,6 +253,37 @@ namespace Rebellion.Gameplay
             }
 
             return reactions;
+        }
+
+        /// <summary>
+        /// Applies the defending faction's penalty once its mobile headquarters has been destroyed.
+        /// </summary>
+        /// <param name="losses">Headquarters destructions reported in this batch.</param>
+        /// <returns>Support and control changes in the affected sectors.</returns>
+        private List<GameResult> ApplyHeadquartersLosses(
+            IReadOnlyList<HeadquartersDestroyedResult> losses
+        )
+        {
+            List<GameResult> results = new();
+            foreach (HeadquartersDestroyedResult loss in losses)
+            {
+                if (
+                    loss.Defender?.Settings.Headquarters
+                    is not { IsMobile: true, LossPenalty: > 0 } settings
+                )
+                    continue;
+
+                Planet[] populated = GetPopulatedSectorPlanets(loss.Planet);
+                if (populated != null)
+                    ApplySectorSupportShift(
+                        loss,
+                        loss.Defender,
+                        -settings.LossPenalty,
+                        populated,
+                        results
+                    );
+            }
+            return results;
         }
 
         /// <summary>
@@ -588,19 +620,21 @@ namespace Rebellion.Gameplay
             if (applyControlShift)
                 ApplySectorSupportShift(
                     change,
-                    pending,
-                    pending.ControlRecipients,
+                    pending.Beneficiary,
                     pending.ControlShift,
-                    results
+                    pending.Populated,
+                    results,
+                    pending.ControlRecipients
                 );
 
             // A fixed capital reacts independently of the ordinary control shift's tick limit.
             ApplySectorSupportShift(
                 change,
-                pending,
-                pending.CapitalRecipients,
+                pending.Beneficiary,
                 pending.CapitalShift,
-                results
+                pending.Populated,
+                results,
+                pending.CapitalRecipients
             );
             return results;
         }
@@ -649,11 +683,7 @@ namespace Rebellion.Gameplay
                 return;
 
             Faction beneficiary = change.NewOwner ?? GetOpposingFaction(change.PreviousOwner);
-            populated ??= change
-                .Planet.GetParentOfType<PlanetSector>()
-                ?.GetChildren<Planet>()
-                .Where(planet => planet.IsPopulated())
-                .ToArray();
+            populated ??= GetPopulatedSectorPlanets(change.Planet);
             if (beneficiary == null || populated == null)
                 return;
 
@@ -683,27 +713,41 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Applies one sector reaction and reports any resulting changes in planetary control.
+        /// Finds populated planets in the sector where a support change originated.
         /// </summary>
-        /// <param name="change">The ownership change that caused the shift.</param>
-        /// <param name="pending">The sector and beneficiary selected for this transfer.</param>
-        /// <param name="recipients">Populated planets eligible for this shift.</param>
+        /// <param name="planet">The location of the event, when known.</param>
+        /// <returns>The populated planets, or null when the location has no sector.</returns>
+        private static Planet[] GetPopulatedSectorPlanets(Planet planet) =>
+            planet
+                ?.GetParentOfType<PlanetSector>()
+                ?.GetChildren<Planet>()
+                .Where(candidate => candidate.IsPopulated())
+                .ToArray();
+
+        /// <summary>
+        /// Applies a sector support change and reconciles control on each affected planet.
+        /// </summary>
+        /// <param name="cause">The result that caused the shift.</param>
+        /// <param name="faction">The faction whose support changes.</param>
         /// <param name="shift">The support change before suppression.</param>
+        /// <param name="populated">All populated planets in the sector, including those eligible for subsequent changes.</param>
         /// <param name="results">Support and ownership changes for the next reaction wave.</param>
+        /// <param name="recipients">The eligible subset, or null to affect every populated planet.</param>
         private void ApplySectorSupportShift(
-            PlanetOwnershipChangedResult change,
-            PendingOwnershipChange pending,
-            Planet[] recipients,
+            GameResult cause,
+            Faction faction,
             int shift,
-            List<GameResult> results
+            Planet[] populated,
+            List<GameResult> results,
+            Planet[] recipients = null
         )
         {
-            foreach (Planet planet in recipients)
+            foreach (Planet planet in recipients ?? populated)
             {
                 Faction pendingClaim = _queries.GetPendingSupportClaim(planet);
                 PlanetSupportChangedResult supportChange = _commands.ChangePopularSupport(
                     planet,
-                    pending.Beneficiary,
+                    faction,
                     shift
                 );
                 if (supportChange == null)
@@ -713,10 +757,10 @@ namespace Rebellion.Gameplay
                 ReconcileSupportChange(
                     planet,
                     pendingClaim,
-                    change.Tick,
+                    cause.Tick,
                     results,
-                    change.SourceEventInstanceID,
-                    pending.Populated
+                    cause.SourceEventInstanceID,
+                    populated
                 );
             }
         }
@@ -857,7 +901,7 @@ namespace Rebellion.Gameplay
         /// <returns>The officers displaced by this change in surface control.</returns>
         private static List<Officer> GetDisplacedOfficers(PlanetOwnershipChangedResult change) =>
             change
-                .Planet.GetChildren<Officer>()
+                .Planet.GetStationedUnits<Officer>()
                 .Where(officer =>
                     officer.OwnerInstanceID != change.NewOwner?.InstanceID
                     && IsStationedFreeOfficer(officer)
@@ -948,7 +992,7 @@ namespace Rebellion.Gameplay
                     continue;
 
                 List<Officer> ready = planet
-                    .GetChildren<Officer>()
+                    .GetStationedUnits<Officer>()
                     .Where(officer => IsWaitingToDepart(officer, planet))
                     .ToList();
                 foreach (Officer officer in ready)

@@ -78,18 +78,18 @@ public sealed class QueuedMouseInputModule : StandaloneInputModule
     /// </summary>
     public override void Process()
     {
-        if (!isActiveAndEnabled)
+        if (!isActiveAndEnabled || DiscardMovieInput())
             return;
         if (!_usingQueuedMouse)
         {
             _pending.Clear();
             _processedButtons = _capturedButtons;
-            base.Process();
+            ProcessFallbackInput();
             return;
         }
 
         bool used = SendUpdateEventToSelectedObject();
-        if (!isActiveAndEnabled || _resetRequested)
+        if (!isActiveAndEnabled || _resetRequested || DiscardMovieInput())
             return;
         if (input.mousePresent)
         {
@@ -111,7 +111,7 @@ public sealed class QueuedMouseInputModule : StandaloneInputModule
                     )
                         continue;
                     ProcessMouseEvent();
-                    if (!isActiveAndEnabled || _resetRequested)
+                    if (!isActiveAndEnabled || _resetRequested || DiscardMovieInput())
                         return;
                 }
                 _pending.Clear();
@@ -122,7 +122,7 @@ public sealed class QueuedMouseInputModule : StandaloneInputModule
                     InputState.currentTime,
                     false
                 );
-                _scroll = input.mouseScrollDelta;
+                _scroll = UIInputFocus.AvailableScroll(input.mouseScrollDelta);
                 ProcessMouseEvent();
             }
             finally
@@ -133,11 +133,51 @@ public sealed class QueuedMouseInputModule : StandaloneInputModule
 
         if (eventSystem.sendNavigationEvents)
         {
-            if (!used)
+            if (!used && !UIInputFocus.ConsumedMove)
                 used = SendMoveEventToSelectedObject();
-            if (!used)
+            if (!used && !UIInputFocus.ConsumedSubmitOrCancel)
                 SendSubmitEventToSelectedObject();
         }
+    }
+
+    /// <summary>
+    /// Unity processes touch and keyboard together when the mouse is unavailable.
+    /// Keep touch delivery active even when a game shortcut claimed navigation.
+    /// </summary>
+    private void ProcessFallbackInput()
+    {
+        if (
+            !eventSystem.sendNavigationEvents
+            || !UIInputFocus.ConsumedMove && !UIInputFocus.ConsumedSubmitOrCancel
+        )
+        {
+            base.Process();
+            return;
+        }
+
+        eventSystem.sendNavigationEvents = false;
+        try
+        {
+            base.Process();
+        }
+        finally
+        {
+            eventSystem.sendNavigationEvents = true;
+        }
+    }
+
+    /// <summary>
+    /// Discards input while a movie owns the screen. A selected control or an earlier
+    /// mouse sample can start a movie in the middle of the same update.
+    /// </summary>
+    /// <returns>True if dispatch should stop for the rest of this frame.</returns>
+    private bool DiscardMovieInput()
+    {
+        if (!CutsceneManager.HasInputFocus)
+            return false;
+
+        ResetMouse(Mouse.current);
+        return true;
     }
 
     /// <summary>

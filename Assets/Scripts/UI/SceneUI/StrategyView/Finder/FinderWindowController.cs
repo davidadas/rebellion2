@@ -309,6 +309,21 @@ public sealed class FinderWindowController
     }
 
     /// <summary>
+    /// Changes the filter within the tabs projected for this finder.
+    /// </summary>
+    /// <param name="view">The active finder.</param>
+    /// <param name="forward">Whether to go to the next tab.</param>
+    internal void ChangeTab(FinderWindowView view, bool forward)
+    {
+        FinderWindowSession session = GetSession(view);
+        if (session.ProjectedTabs is { Count: > 0 } tabs)
+            HandleTabSelected(
+                view,
+                UIWindowManager.GetAdjacentTabIndex(session.ActiveTab, tabs.Count, forward)
+            );
+    }
+
+    /// <summary>
     /// Applies an authored tab selection and clears incompatible session state.
     /// </summary>
     /// <param name="view">The Finder view that emitted the tab selection.</param>

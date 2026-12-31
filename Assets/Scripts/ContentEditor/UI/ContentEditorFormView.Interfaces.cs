@@ -80,6 +80,11 @@ public sealed partial class ContentEditorFormView
     private InterfaceSharedControl[] interfaceSharedControls =
         Array.Empty<InterfaceSharedControl>();
 
+    private string EmptyInterfaceHint =>
+        interfaceElements.Length == 0
+            ? "No artwork settings for this faction."
+            : "Select an element to edit its artwork.";
+
     /// <summary>
     /// Identifies a shared element and its editable fields in the current preview.
     /// </summary>
@@ -364,7 +369,8 @@ public sealed partial class ContentEditorFormView
     /// <summary>
     /// Shows one large window beside the properties of its selected element.
     /// </summary>
-    private void RenderInterfaceWorkspace()
+    /// <param name="requestedPanel">The panel explicitly chosen in the picker, if any.</param>
+    private void RenderInterfaceWorkspace(string requestedPanel)
     {
         previewPane.SetActive(false);
         ContentPackEditorRecord theme = GetInterfaceTheme();
@@ -372,10 +378,10 @@ public sealed partial class ContentEditorFormView
             return;
         string category = selectedPage.InterfaceCategory;
         selectedFactionArtworkCategory = category;
-        string selectedElement = interfaceElements.ElementAtOrDefault(interfaceElementIndex)
-            is { } previous
-            ? GetInterfaceElementKey(previous)
-            : null;
+        ContentPackEditorField[] previous = interfaceElements.ElementAtOrDefault(
+            interfaceElementIndex
+        );
+        string selectedElement = previous == null ? null : GetInterfaceElementKey(previous);
         ClearInterfaceLayerFields();
         if (interfaceSelectionOwner != selectedPage.Key)
         {
@@ -387,6 +393,7 @@ public sealed partial class ContentEditorFormView
             interfacePropertiesOnly = false;
         }
         IReadOnlyList<string> panels = GetInterfacePanels();
+        interfaceWindowName = requestedPanel ?? interfaceWindowName;
         if (!panels.Contains(interfaceWindowName))
             interfaceWindowName = panels.FirstOrDefault();
         bool neutral = FactionThemes.IsNeutral(theme?.Element.Element("FactionInstanceID")?.Value);
@@ -551,11 +558,20 @@ public sealed partial class ContentEditorFormView
         authoredInterfaceElements = interfaceElements;
         if (selectedElement != null)
         {
-            int retained = Array.FindIndex(
-                interfaceElements,
-                fields => GetInterfaceElementKey(fields) == selectedElement
-            );
-            interfaceElementIndex = retained >= 0 ? retained : 0;
+            if (previous[0].Record.Key == theme?.Key && previous[0].Record.Element != theme.Element)
+                selectedElement = FindRestoredInterfaceKey(
+                    previous[0],
+                    theme.Catalog.Document,
+                    selectedElement
+                );
+            // A layout control may only become available when the preview is bound.
+            interfaceElementIndex =
+                selectedElement == null
+                    ? -1
+                    : Array.FindIndex(
+                        interfaceElements,
+                        fields => GetInterfaceElementKey(fields) == selectedElement
+                    );
         }
         if (preferFactionElement)
         {
@@ -564,13 +580,15 @@ public sealed partial class ContentEditorFormView
                 fields => fields[0].Record.Kind == nameof(FactionTheme)
             );
             if (themed >= 0)
+            {
                 interfaceElementIndex = themed;
+                selectedElement = null;
+            }
             preferFactionElement = false;
         }
-        interfaceElementIndex = Mathf.Clamp(
+        interfaceElementIndex = Math.Min(
             interfaceElementIndex,
-            0,
-            Mathf.Max(0, interfaceElements.Length - 1)
+            Math.Max(0, interfaceElements.Length - 1)
         );
         interfaceWorkspace.gameObject.SetActive(true);
         if (theme != null)
@@ -637,13 +655,8 @@ public sealed partial class ContentEditorFormView
                 interfacePropertiesOnly = true;
         }
         interfacePaneButton.gameObject.SetActive(!columns);
-        if (interfacePaneButton.gameObject.activeSelf)
-        {
-            interfacePaneButton.GetComponentInChildren<TMP_Text>().text = interfacePropertiesOnly
-                ? "Show preview"
-                : "Show properties";
+        if (!columns)
             toolbar.Add(((RectTransform)interfacePaneButton.transform, 150));
-        }
         bool showPreview = columns || !interfacePropertiesOnly;
         interfaceGuides.gameObject.SetActive(
             showPreview && interfaceElements.Length > 0 && interfaceWindowName != "Artwork"
@@ -672,6 +685,21 @@ public sealed partial class ContentEditorFormView
         if (showPreview)
             UILayout.SetSourceRect(interfaceCanvas, 4, canvasTop, canvasWidth - 8, canvasHeight);
         interfaceCanvas.gameObject.SetActive(true);
+        RefreshInterfacePreview(selectedElement, requestedPanel != null);
+        if (!columns)
+        {
+            // Wait for preview-only controls before deciding whether the picker needs to be visible.
+            interfacePaneButton.interactable = interfaceElementIndex >= 0;
+            if (interfaceElementIndex < 0)
+            {
+                interfacePropertiesOnly = true;
+                interfaceGuides.gameObject.SetActive(false);
+            }
+            showPreview = !interfacePropertiesOnly;
+            interfacePaneButton.GetComponentInChildren<TMP_Text>().text = interfacePropertiesOnly
+                ? "Show preview"
+                : "Show properties";
+        }
         interfaceElementGroup.gameObject.SetActive(columns || interfacePropertiesOnly);
         interfaceHint.gameObject.SetActive(showPreview);
         fieldScroll.ScrollArea.ScrollRoot.gameObject.SetActive(columns || interfacePropertiesOnly);
@@ -682,7 +710,6 @@ public sealed partial class ContentEditorFormView
             canvasWidth - 16,
             30
         );
-        RefreshInterfacePreview(selectedElement);
         RenderInterfaceProperties(selectedElement);
         interfaceCanvas.gameObject.SetActive(showPreview);
         interfaceElementSelector.LoadSelectedImage();
@@ -948,6 +975,13 @@ public sealed partial class ContentEditorFormView
                     or nameof(StrategyWindowsTheme.Encyclopedia)
         )
             return ContentPackEditorField.FormatName(element.Name.LocalName);
+        if (
+            element?.Name == nameof(MessageWindowIconTheme)
+            && element.Element(nameof(MessageWindowIconTheme.MessageType))?.Value is string type
+        )
+            return ContentPackEditorField.FormatName(type) + " icon";
+        if (element?.Name == nameof(AdvisorObjectiveTheme))
+            return "Objective " + (element.ElementsBeforeSelf(element.Name).Count() + 1);
         if (ContentEditorContentSections.IsPlanetaryResultPositionField(fields[0]))
             return ContentPackEditorField.FormatName(element.Name.LocalName);
         if (
@@ -1093,6 +1127,67 @@ public sealed partial class ContentEditorFormView
     }
 
     /// <summary>
+    /// Rebinds a control after its theme was reloaded. An ordinal identifies an item within
+    /// one menu, but can point to different artwork after the list is edited on disk.
+    /// </summary>
+    /// <param name="selected">The control selected before reload.</param>
+    /// <param name="document">The current theme document. Undo and redo retain the same document.</param>
+    /// <param name="key">The original setting path for controls with stable keys.</param>
+    /// <returns>The new control key, or null for a missing or ambiguous entry.</returns>
+    private string FindRestoredInterfaceKey(
+        ContentPackEditorField selected,
+        ContentPackEditorDocument document,
+        string key
+    )
+    {
+        string[] members = selected.Container?.Name.LocalName switch
+        {
+            nameof(AdvisorObjectiveTheme) => new[]
+            {
+                nameof(AdvisorObjectiveTheme.Condition),
+                nameof(AdvisorObjectiveTheme.TargetInstanceID),
+                nameof(AdvisorObjectiveTheme.TargetFactionInstanceID),
+                nameof(AdvisorObjectiveTheme.ConquestOnly),
+            },
+            nameof(GalacticInformationCategoryTheme) => new[]
+            {
+                nameof(GalacticInformationCategoryTheme.Label),
+            },
+            _ => GetInterfaceKeyMember(selected.Container) is string member
+                ? new[] { member }
+                : null,
+        };
+        if (members == null)
+            return key;
+
+        XElement entry = selected.Container;
+        XElement saved =
+            selected.Document == document ? entry : selected.Document.FindSavedElement(entry);
+        ContentPackEditorField[][] controls = interfaceElements
+            .Where(fields =>
+                fields[0].MemberName == selected.MemberName
+                && fields[0].Container?.Name == entry.Name
+            )
+            .ToArray();
+        IEnumerable<XElement> entries = controls.Select(fields => fields[0].Container);
+        XElement match = FindReloadedEntry(entry, saved, entries, members);
+        // Repeated conditions can have distinct report text. The image itself may be a local edit.
+        if (match == null && entry.Name == nameof(AdvisorObjectiveTheme))
+            match = FindReloadedEntry(
+                entry,
+                saved,
+                entries,
+                members
+                    .Append(nameof(AdvisorObjectiveTheme.TrueText))
+                    .Append(nameof(AdvisorObjectiveTheme.FalseText))
+                    .ToArray()
+            );
+        return match == null
+            ? null
+            : GetInterfaceElementKey(controls.Single(fields => fields[0].Container == match));
+    }
+
+    /// <summary>
     /// Identifies a control by its setting path across faction themes and reordered keyed entries.
     /// </summary>
     /// <param name="fields">The settings belonging to the control.</param>
@@ -1134,22 +1229,43 @@ public sealed partial class ContentEditorFormView
                 .AncestorsAndSelf()
                 .TakeWhile(element => element != fields[0].Record.Element)
                 .Reverse()
-                .Select(element =>
-                {
-                    string key = element.Name.LocalName switch
-                    {
-                        nameof(GalacticInformationCategoryTheme) => element
-                            .ElementsBeforeSelf(element.Name)
-                            .Count()
-                            .ToString(),
-                        nameof(GalacticInformationFilterTheme) => element
-                            .Element(nameof(GalacticInformationFilterTheme.Mode))
-                            ?.Value,
-                        _ => element.Element("Key")?.Value ?? element.Element("TypeID")?.Value,
-                    };
-                    return element.Name.LocalName + (key == null ? string.Empty : "[" + key + "]");
-                })
+                .Select(GetInterfacePathSegment)
         );
+    }
+
+    /// <summary>
+    /// Identifies the authored key shared by the element picker and selection restoration.
+    /// </summary>
+    /// <param name="element">The owning theme element.</param>
+    /// <returns>The key member, or null for an unkeyed element.</returns>
+    private static string GetInterfaceKeyMember(XElement element) =>
+        element?.Name.LocalName switch
+        {
+            nameof(MessageWindowIconTheme) => nameof(MessageWindowIconTheme.MessageType),
+            nameof(GalacticInformationFilterTheme) => nameof(GalacticInformationFilterTheme.Mode),
+            _ when element?.Element("Key") != null => "Key",
+            _ when element?.Element("TypeID") != null => "TypeID",
+            _ => null,
+        };
+
+    /// <summary>
+    /// Keeps explicit choices distinct within one menu, including entries with duplicate keys.
+    /// Only the authored identity can carry a selection across a document reload.
+    /// </summary>
+    /// <param name="element">An element on the path to the control.</param>
+    /// <returns>The element's segment of the current menu path.</returns>
+    private static string GetInterfacePathSegment(XElement element)
+    {
+        string name = element.Name.LocalName;
+        if (name is nameof(AdvisorObjectiveTheme) or nameof(GalacticInformationCategoryTheme))
+            return $"{name}[{element.ElementsBeforeSelf(element.Name).Count()}]";
+        string member = GetInterfaceKeyMember(element);
+        if (member == null || element.Element(member)?.Value is not string key)
+            return name;
+        int preceding = element
+            .ElementsBeforeSelf(element.Name)
+            .Count(sibling => (string)sibling.Element(member) == key);
+        return preceding == 0 ? $"{name}[{key}]" : $"{name}[{key}][{preceding}]";
     }
 
     /// <summary>
@@ -1179,7 +1295,8 @@ public sealed partial class ContentEditorFormView
     /// Refreshes the canvas while keeping the selected property's controls and drafts intact.
     /// </summary>
     /// <param name="retainedKey">The control to keep selected while rebuilding the element list.</param>
-    private void RefreshInterfacePreview(string retainedKey = null)
+    /// <param name="switchingPanel">Whether the author explicitly chose a different preview panel.</param>
+    private void RefreshInterfacePreview(string retainedKey = null, bool switchingPanel = false)
     {
         ContentPackEditorRecord theme = GetInterfaceTheme();
         if ((theme == null && !IsPackInterface) || !interfaceWorkspace.gameObject.activeSelf)
@@ -1207,16 +1324,9 @@ public sealed partial class ContentEditorFormView
             else
                 interfacePreviewContext = selected;
         }
+        else if (retainedKey != null)
+            selected = interfacePreviewContext;
         string category = selectedPage.InterfaceCategory;
-        if (interfaceElements.Length == 0 && interfaceWindowName == "Artwork")
-        {
-            artworkWindowPreview.Clear();
-            artworkSectorPreview.Clear();
-            interfaceAssetPreview.gameObject.SetActive(false);
-            UpdateInterfaceElementOptions();
-            interfaceHint.text = "No artwork settings for this faction.";
-            return;
-        }
         bool sector = interfaceWindowName == "SectorPreview";
         bool window = interfaceWindowName != "Artwork" && artworkWindowPreview.Supports(category);
         interfaceAssetPreview.gameObject.SetActive(!window && !sector);
@@ -1314,37 +1424,6 @@ public sealed partial class ContentEditorFormView
                 interfaceWorkspace
             );
         }
-        else
-        {
-            artworkWindowPreview.Clear();
-            Texture2D texture = selected?.IsMedia == true ? ResolveArtworkTexture(selected) : null;
-            ContentPackEditorField[] element = interfaceElements[interfaceElementIndex];
-            if (texture == null && element.Any(field => GetButtonArtworkAddress(field) != null))
-                texture = assets.GetTexture(GetInterfaceElementThumbnailAddress(element));
-            texture ??=
-                (GetInterfaceSharedControl(element)?.Image as RawImage)?.texture as Texture2D;
-            interfaceAssetPreview.texture = texture;
-            interfaceAssetPreview.enabled = texture != null;
-            if (texture != null)
-            {
-                interfaceAssetPreview.GetComponent<AspectRatioFitter>().aspectRatio =
-                    (float)texture.width / texture.height;
-                float scale = Mathf.Min(
-                    3,
-                    (interfaceCanvas.rect.width - 32) / texture.width,
-                    (interfaceCanvas.rect.height - 32) / texture.height
-                );
-                int imageWidth = Mathf.Max(1, Mathf.RoundToInt(texture.width * scale));
-                int imageHeight = Mathf.Max(1, Mathf.RoundToInt(texture.height * scale));
-                UILayout.SetSourceRect(
-                    (RectTransform)interfaceAssetPreview.transform.parent,
-                    Mathf.RoundToInt((interfaceCanvas.rect.width - imageWidth) / 2),
-                    Mathf.RoundToInt((interfaceCanvas.rect.height - imageHeight) / 2),
-                    imageWidth,
-                    imageHeight
-                );
-            }
-        }
         if (sector || window)
         {
             ApplyInterfaceLayerOverrides(interfaceCanvas.gameObject, theme);
@@ -1372,13 +1451,34 @@ public sealed partial class ContentEditorFormView
                             && layer.ID == retainedKey
                         )
                 );
-            interfaceElementIndex = Math.Max(0, retained);
-            if (interfaceElements.Length == 0)
-            {
-                UpdateInterfaceElementOptions();
-                return;
-            }
-            ContentPackEditorField[] edited = interfaceElements[interfaceElementIndex];
+            if (retainedKey != null)
+                interfaceElementIndex = retained;
+        }
+        // Distinct panels can have different controls. Only an explicit panel switch with
+        // an active selection can choose a new default. A missing upload target stays empty.
+        if (
+            switchingPanel
+            && retainedKey != null
+            && interfaceElementIndex < 0
+            && interfaceElements.Length > 0
+        )
+            interfaceElementIndex = 0;
+        UpdateInterfaceElementOptions();
+        ContentPackEditorField[] edited = interfaceElements.ElementAtOrDefault(
+            interfaceElementIndex
+        );
+        interfaceGuides.interactable = edited != null;
+        if (edited == null)
+        {
+            // Keep every available choice, but leave no image or drop target selected.
+            artworkWindowPreview.Clear();
+            artworkSectorPreview.Clear();
+            interfaceAssetPreview.gameObject.SetActive(false);
+            interfaceHint.text = EmptyInterfaceHint;
+            return;
+        }
+        if (sector || window)
+        {
             bool layoutSelected =
                 window
                 && interfaceRegions.Any(region =>
@@ -1395,7 +1495,36 @@ public sealed partial class ContentEditorFormView
                 );
             }
         }
-        UpdateInterfaceElementOptions();
+        else
+        {
+            artworkWindowPreview.Clear();
+            Texture2D texture = edited[0].IsMedia ? ResolveArtworkTexture(edited[0]) : null;
+            if (texture == null && edited.Any(field => GetButtonArtworkAddress(field) != null))
+                texture = assets.GetTexture(GetInterfaceElementThumbnailAddress(edited));
+            texture ??=
+                (GetInterfaceSharedControl(edited)?.Image as RawImage)?.texture as Texture2D;
+            interfaceAssetPreview.texture = texture;
+            interfaceAssetPreview.enabled = texture != null;
+            if (texture != null)
+            {
+                interfaceAssetPreview.GetComponent<AspectRatioFitter>().aspectRatio =
+                    (float)texture.width / texture.height;
+                float scale = Mathf.Min(
+                    3,
+                    (interfaceCanvas.rect.width - 32) / texture.width,
+                    (interfaceCanvas.rect.height - 32) / texture.height
+                );
+                int imageWidth = Mathf.Max(1, Mathf.RoundToInt(texture.width * scale));
+                int imageHeight = Mathf.Max(1, Mathf.RoundToInt(texture.height * scale));
+                UILayout.SetSourceRect(
+                    (RectTransform)interfaceAssetPreview.transform.parent,
+                    Mathf.RoundToInt((interfaceCanvas.rect.width - imageWidth) / 2),
+                    Mathf.RoundToInt((interfaceCanvas.rect.height - imageHeight) / 2),
+                    imageWidth,
+                    imageHeight
+                );
+            }
+        }
         interfaceHint.text =
             sector || window ? "Drag a control to move it. Drag an edge or corner to resize."
             : theme == null ? "Select an element to edit shared artwork."
@@ -1443,14 +1572,7 @@ public sealed partial class ContentEditorFormView
 
         if (fields == null)
         {
-            y += PlaceLabel(
-                "No artwork settings for this faction.",
-                labelIndex,
-                4,
-                y,
-                width - 8,
-                false
-            );
+            y += PlaceLabel(EmptyInterfaceHint, labelIndex, 4, y, width - 8, false);
             Finish(y);
             return;
         }
@@ -2030,9 +2152,8 @@ public sealed partial class ContentEditorFormView
         IReadOnlyList<string> panels = GetInterfacePanels();
         if (index >= 0 && index < panels.Count && Commit())
         {
-            interfaceWindowName = panels[index];
             interfacePropertiesOnly = false;
-            RenderFields(true);
+            RenderFields(true, panels[index]);
         }
     }
 
@@ -2552,6 +2673,7 @@ public sealed partial class ContentEditorFormView
     /// <returns>The selected theme or the page's first available theme.</returns>
     private ContentPackEditorRecord GetInterfaceTheme() =>
         selectedPage?.InterfaceCategory != null
+        || selectedPage?.IsAudio == true
         || selectedPage?.Key == ContentEditorContentSections.MapMarkersPageKey
             ? GetInterfaceThemes().FirstOrDefault(record => record.Key == interfaceThemeKey)
                 ?? GetInterfaceThemes().FirstOrDefault()
@@ -2565,18 +2687,22 @@ public sealed partial class ContentEditorFormView
     /// <returns>The available themes in their authored order.</returns>
     private IEnumerable<ContentPackEditorRecord> GetInterfaceThemes() =>
         selectedPage.RelatedRecords.Where(record =>
-            selectedPage.InterfaceCategory
-                is not (
-                    "Missions"
-                    or ContentEditorContentSections.MissionCreateCategory
-                    or "Messages"
-                    or "Advisor"
-                    or "Encyclopedia"
-                    or ContentEditorContentSections.FinderCategory
-                    or ContentEditorContentSections.GalacticInformationDisplayCategory
-                    or "Strategy view"
+            selectedPage.IsAudio
+                ? selectedPage.Fields.Any(field =>
+                    field.Record == record && ContentEditorAudioCatalog.Section(field) == section
                 )
-            || !FactionThemes.IsNeutral(record.Element.Element("FactionInstanceID")?.Value)
+                : selectedPage.InterfaceCategory
+                    is not (
+                        "Missions"
+                        or ContentEditorContentSections.MissionCreateCategory
+                        or "Messages"
+                        or "Advisor"
+                        or "Encyclopedia"
+                        or ContentEditorContentSections.FinderCategory
+                        or ContentEditorContentSections.GalacticInformationDisplayCategory
+                        or "Strategy view"
+                    )
+                    || !FactionThemes.IsNeutral(record.Element.Element("FactionInstanceID")?.Value)
         );
 
     /// <summary>
@@ -2908,7 +3034,7 @@ public sealed partial class ContentEditorFormView
     private string GetInterfaceScopeName(ContentPackEditorRecord theme)
     {
         if (FactionThemes.IsNeutral(theme.Element.Element("FactionInstanceID")?.Value))
-            return "Neutral";
+            return selectedPage?.IsAudio == true ? "Default" : "Neutral";
         return catalogs
                 .SelectMany(catalog => catalog.Records)
                 .FirstOrDefault(record =>
@@ -2985,8 +3111,11 @@ public sealed partial class ContentEditorFormView
             return;
         }
         interfaceThemeKey = interfaceThemes[index].Key;
-        ContentEditorArtworkEditTarget.Select(null);
+        if (selectedPage?.IsAudio != true)
+            ContentEditorArtworkEditTarget.Select(null);
         RenderFields(true);
+        if (selectedPage?.IsAudio == true)
+            PresentationChanged?.Invoke();
     }
 
     /// <summary>

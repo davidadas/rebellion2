@@ -5,11 +5,12 @@ using Rebellion.Game;
 using Rebellion.Input;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.Controls;
 
 /// <summary>
 /// Routes global input actions to application-level runtime commands.
 /// </summary>
-public sealed class AppInputController : MonoBehaviour, PlayerInputActions.IGlobalActions
+public sealed class AppInputController : MonoBehaviour
 {
     private readonly Stack<InputContext> _contextStack = new();
     private InputManager _inputManager;
@@ -28,6 +29,11 @@ public sealed class AppInputController : MonoBehaviour, PlayerInputActions.IGlob
     /// </summary>
     public bool ShortcutsSuppressed =>
         _shortcutSuppressionCount > 0 || AreApplicationShortcutsSuppressed();
+
+    /// <summary>
+    /// Asks whether a scene interaction owns the pressed key.
+    /// </summary>
+    internal Func<Key, bool> IsKeyReserved { private get; set; }
 
     /// <summary>
     /// Gets the current input context.
@@ -100,6 +106,7 @@ public sealed class AppInputController : MonoBehaviour, PlayerInputActions.IGlob
     public void SetContext(InputContext context)
     {
         _contextStack.Clear();
+        _inputManager?.ResetWheel();
         _contextStack.Push(context);
     }
 
@@ -109,6 +116,7 @@ public sealed class AppInputController : MonoBehaviour, PlayerInputActions.IGlob
     /// <param name="context">The context to push.</param>
     public void PushContext(InputContext context)
     {
+        _inputManager?.ResetWheel();
         _contextStack.Push(context);
     }
 
@@ -118,7 +126,10 @@ public sealed class AppInputController : MonoBehaviour, PlayerInputActions.IGlob
     public void PopContext()
     {
         if (_contextStack.Count > 1)
+        {
+            _inputManager?.ResetWheel();
             _contextStack.Pop();
+        }
     }
 
     /// <summary>
@@ -128,6 +139,7 @@ public sealed class AppInputController : MonoBehaviour, PlayerInputActions.IGlob
     /// <returns>An idempotent lease that does not modify the scene's input context.</returns>
     public IDisposable SuppressShortcuts()
     {
+        _inputManager?.ResetWheel();
         _shortcutSuppressionCount++;
         return new ShortcutSuppression(this);
     }
@@ -140,8 +152,9 @@ public sealed class AppInputController : MonoBehaviour, PlayerInputActions.IGlob
         if (_inputManager == null)
             return;
 
-        _inputManager.Actions.Global.AddCallbacks(this);
-        _inputManager.Actions.Global.Enable();
+        _inputManager.ShortcutInput -= HandleGlobalShortcut;
+        _inputManager.ShortcutInput += HandleGlobalShortcut;
+        _inputManager.SetGlobalActionsEnabled(true);
     }
 
     /// <summary>
@@ -149,60 +162,56 @@ public sealed class AppInputController : MonoBehaviour, PlayerInputActions.IGlob
     /// </summary>
     private void DetachInputActions()
     {
-        if (_inputManager == null || !_inputManager.TryGetActions(out PlayerInputActions actions))
+        if (_inputManager == null)
             return;
 
-        actions.Global.RemoveCallbacks(this);
-        actions.Global.Disable();
+        _inputManager.ShortcutInput -= HandleGlobalShortcut;
+        _inputManager.SetGlobalActionsEnabled(false);
     }
 
     /// <summary>
-    /// Handles the cancel action.
+    /// Applies the current screen's input ownership to global shortcut presses.
+    /// Modal cancellation remains available while other commands are suppressed.
     /// </summary>
-    /// <param name="context">The input callback context.</param>
-    public void OnCancelOrSettings(InputAction.CallbackContext context)
+    /// <param name="action">The shortcut that was pressed.</param>
+    /// <param name="control">The button or wheel direction that triggered it.</param>
+    /// <param name="complete">Whether this input has reached a full press or wheel step.</param>
+    private void HandleGlobalShortcut(InputAction action, InputControl control, bool complete)
     {
-        if (!context.performed || AreApplicationShortcutsSuppressed())
-            return;
-
-        if (CurrentContext == InputContext.Cutscene || LoadingScreenController.IsLoadInProgress)
-            return;
-
-        if (Keyboard.current?.shiftKey.isPressed == true)
-            return;
-
-        _cancelStack?.TryCancel();
-    }
-
-    /// <summary>
-    /// Handles the dedicated game-menu shortcut.
-    /// </summary>
-    /// <param name="context">The input callback context.</param>
-    public void OnOpenGameMenu(InputAction.CallbackContext context)
-    {
+        PlayerInputActions.GlobalActions global = _inputManager.Actions.Global;
         if (
-            !context.performed
-            || ShortcutsSuppressed
-            || CurrentContext == InputContext.Cutscene
-            || LoadingScreenController.IsLoadInProgress
+            action.actionMap != global.Get()
+            || AreApplicationShortcutsSuppressed()
+            || action != global.CancelOrSettings && _shortcutSuppressionCount > 0
+            || IsShortcutReserved(action, control)
         )
             return;
 
-        OptionsMenuRequested?.Invoke();
+        if (action == global.CancelOrSettings)
+        {
+            if (complete && _cancelStack?.TryCancel() == true)
+                UIInputFocus.ConsumeShortcut(control);
+            return;
+        }
+        if (action != global.OpenGameMenu && CurrentContext == InputContext.Menu)
+            return;
+
+        UIInputFocus.ConsumeShortcut(control);
+        if (!complete)
+            return;
+        if (action == global.OpenGameMenu)
+            OptionsMenuRequested?.Invoke();
+        else if (action == global.QuickSave)
+            QuickSave();
+        else if (action == global.QuickLoad)
+            QuickLoad();
     }
 
     /// <summary>
-    /// Handles the quick save action.
+    /// Saves the active game.
     /// </summary>
-    /// <param name="context">The input callback context.</param>
-    public async void OnQuickSave(InputAction.CallbackContext context)
+    private async void QuickSave()
     {
-        if (!context.performed)
-            return;
-
-        if (!CanUseGameplayShortcuts())
-            return;
-
         try
         {
             if (_sessionManager != null)
@@ -215,17 +224,10 @@ public sealed class AppInputController : MonoBehaviour, PlayerInputActions.IGlob
     }
 
     /// <summary>
-    /// Handles the quick load action.
+    /// Loads the quick save through the application transition.
     /// </summary>
-    /// <param name="context">The input callback context.</param>
-    public async void OnQuickLoad(InputAction.CallbackContext context)
+    private async void QuickLoad()
     {
-        if (!context.performed)
-            return;
-
-        if (!CanUseGameplayShortcuts())
-            return;
-
         try
         {
             if (_loadSave != null)
@@ -235,38 +237,6 @@ public sealed class AppInputController : MonoBehaviour, PlayerInputActions.IGlob
         {
             // Closing a coordinated session cancels requests whose completion is no longer known.
         }
-    }
-
-    /// <summary>
-    /// Handles the decrease game speed action.
-    /// </summary>
-    /// <param name="context">The input callback context.</param>
-    public void OnDecreaseGameSpeed(InputAction.CallbackContext context)
-    {
-        if (!context.performed)
-            return;
-
-        if (!CanUseGameplayShortcuts())
-            return;
-
-        GameManager gameManager = _sessionManager?.GetActiveGameManager();
-        gameManager?.StepGameSpeed(false);
-    }
-
-    /// <summary>
-    /// Handles the increase game speed action.
-    /// </summary>
-    /// <param name="context">The input callback context.</param>
-    public void OnIncreaseGameSpeed(InputAction.CallbackContext context)
-    {
-        if (!context.performed)
-            return;
-
-        if (!CanUseGameplayShortcuts())
-            return;
-
-        GameManager gameManager = _sessionManager?.GetActiveGameManager();
-        gameManager?.StepGameSpeed(true);
     }
 
     /// <summary>
@@ -290,18 +260,19 @@ public sealed class AppInputController : MonoBehaviour, PlayerInputActions.IGlob
     }
 
     /// <summary>
-    /// Returns whether gameplay shortcut actions are allowed in the current input context.
+    /// Gives the active window priority over application shortcuts.
     /// </summary>
-    /// <returns>True when gameplay shortcuts can run; otherwise false.</returns>
-    private bool CanUseGameplayShortcuts()
+    /// <param name="action">The shortcut that was pressed.</param>
+    /// <param name="control">The control that triggered it.</param>
+    /// <returns>Whether a scene interaction blocks this shortcut.</returns>
+    internal bool IsShortcutReserved(InputAction action, InputControl control)
     {
-        return !ShortcutsSuppressed
-            && !LoadingScreenController.IsLoadInProgress
+        return control is KeyControl key
             && (
-                CurrentContext == InputContext.Strategy
-                || CurrentContext == InputContext.Tactical
-                || CurrentContext == InputContext.None
-            );
+                key.keyCode is < Key.F1 or > Key.F7
+                || InputManager.IsOriginalFunctionKey(action, key)
+            )
+            && IsKeyReserved?.Invoke(key.keyCode) == true;
     }
 
     /// <summary>
@@ -310,8 +281,9 @@ public sealed class AppInputController : MonoBehaviour, PlayerInputActions.IGlob
     /// <returns>True when application shortcut callbacks should ignore input.</returns>
     private bool AreApplicationShortcutsSuppressed()
     {
-        return _inputManager?.AreApplicationShortcutsSuppressed == true
-            || UIInputFocus.IsTextEntryActive();
+        return CurrentContext == InputContext.Cutscene
+            || _inputManager?.AreApplicationShortcutsSuppressed == true
+            || UIInputFocus.BlocksShortcuts;
     }
 
     /// <summary>
@@ -347,7 +319,8 @@ public sealed class AppInputController : MonoBehaviour, PlayerInputActions.IGlob
             AppInputController owner = _owner;
             _owner = null;
             if (owner != null)
-                owner._shortcutSuppressionCount--;
+                if (--owner._shortcutSuppressionCount == 0)
+                    owner._inputManager?.ResetWheel();
         }
     }
 }

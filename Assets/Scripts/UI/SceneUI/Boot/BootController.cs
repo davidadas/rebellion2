@@ -84,6 +84,6 @@ public sealed class BootController : MonoBehaviour
         string path = bootVideoPaths[currentVideoIndex];
         currentVideoIndex++;
 
-        AppBootstrap.Instance.GetCutsceneManager().Play(path, PlayNext);
+        AppBootstrap.Instance.GetCutsceneManager().Play(path, PlayNext, CutsceneSkipInput.AnyInput);
     }
 }

@@ -51,6 +51,7 @@ internal static class ContentEditorPackValidator
                 await Task.Yield();
                 continue;
             }
+            ValidateStrategyMusic(project, pack);
             warnings.AddRange(GetWarnings(pack));
             foreach (GameSummary summary in CampaignContentValidator.GetStartupConfigurations(pack))
             {
@@ -73,6 +74,34 @@ internal static class ContentEditorPackValidator
             );
         cancellationToken.ThrowIfCancellationRequested();
         return warnings.Distinct(StringComparer.Ordinal).ToArray();
+    }
+
+    /// <summary>
+    /// Validates the effective soundtrack of each playable faction before media export.
+    /// </summary>
+    /// <param name="project">The project supplying the editable theme documents.</param>
+    /// <param name="pack">The scenario and its resolved faction themes.</param>
+    private static void ValidateStrategyMusic(ContentPackEditorProject project, ContentPack pack)
+    {
+        foreach (FactionTheme theme in pack.GameData.FactionThemes)
+        {
+            string id = theme.FactionInstanceID;
+            if (
+                !pack.Scenario.PlayableFactionIDs.Contains(id)
+                || StrategyMusicTheme.GetPlaybackError(theme.StrategyMusic) is not string error
+            )
+                continue;
+            ContentPackEditorRecord owner = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .FirstOrDefault(record =>
+                    record.Kind == nameof(FactionTheme)
+                    && (string)record.Element.Element(nameof(FactionTheme.FactionInstanceID)) == id
+                );
+            string address = owner?.Catalog.Document.Address;
+            InvalidDataException exception = new($"{address} · {id} · {error}");
+            throw new ContentEditorValidationIssue(exception, address).AttachToException();
+        }
     }
 
     /// <summary>
@@ -158,79 +187,54 @@ internal static class ContentEditorPackValidator
         HashSet<string> checkedFiles = new HashSet<string>(StringComparer.Ordinal);
         Stopwatch batch = Stopwatch.StartNew();
         foreach (
-            ContentPackEditorField field in project
-                .GetCatalogs()
-                .SelectMany(catalog => catalog.Records)
-                .SelectMany(record => new[] { record }.Concat(record.Planets))
-                .OrderBy(record => record.Catalog.Document.IsInherited)
-                .SelectMany(record => record.GetFields())
-                .Where(field => field.IsMedia)
+            (ContentPackEditorField field, string candidate) in project.GetMediaReferences(resolver)
         )
-        foreach (string value in field.Values.Where(value => !string.IsNullOrWhiteSpace(value)))
         {
-            string address = field.GetMediaAddress(value);
-            IEnumerable<string> addresses = field.IsMediaDirectory
-                ? resolver
-                    .EnumerateFileAddresses(address)
-                    .Where(candidate =>
-                        field.MediaExtensions.Contains(
-                            Path.GetExtension(candidate),
-                            StringComparer.OrdinalIgnoreCase
-                        )
-                    )
-                : new[] { address };
-            foreach (string candidate in addresses)
+            cancellationToken.ThrowIfCancellationRequested();
+            try
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                try
-                {
-                    string file =
-                        resolver.ResolveFile(candidate, field.MediaExtensions)
-                        ?? throw new FileNotFoundException("Media not found: " + candidate);
-                    if (!checkedFiles.Add(file))
-                        continue;
-                    if (
-                        field.MediaType == ContentPackEditorMediaType.Video
-                        && LaunchArguments.DisableVideos
-                    )
-                        warnings.Add(
-                            "Video playback is disabled. Video files were checked for availability only."
-                        );
-                    progress?.Invoke("Checking media: " + candidate);
-                    await ContentEditorMediaValidator.ValidateAsync(
-                        resolver,
-                        candidate,
-                        field.MediaType,
-                        cancellationToken,
-                        models =>
-                            shipModels.ValidateGeometryAsync(
-                                models,
-                                file,
-                                candidate,
-                                cancellationToken
-                            )
+                string file =
+                    resolver.ResolveFile(candidate, field.MediaExtensions)
+                    ?? throw new FileNotFoundException("Media not found: " + candidate);
+                if (!checkedFiles.Add(file))
+                    continue;
+                if (
+                    field.MediaType == ContentPackEditorMediaType.Video
+                    && LaunchArguments.DisableVideos
+                )
+                    warnings.Add(
+                        "Video playback is disabled. Video files were checked for availability only."
                     );
-                }
-                catch (Exception exception)
-                    when (exception
-                            is IOException
-                                or InvalidDataException
-                                or UnauthorizedAccessException
-                    )
-                {
-                    if (ContentEditorValidationIssue.FromException(exception) == null)
-                        new ContentEditorValidationIssue(
-                            exception,
-                            field,
-                            exception.Message
-                        ).AttachToException();
-                    throw;
-                }
-                if (batch.ElapsedMilliseconds >= _mediaFrameBudgetMilliseconds)
-                {
-                    await Task.Yield();
-                    batch.Restart();
-                }
+                progress?.Invoke("Checking media: " + candidate);
+                await ContentEditorMediaValidator.ValidateAsync(
+                    resolver,
+                    candidate,
+                    field.MediaType,
+                    cancellationToken,
+                    models =>
+                        shipModels.ValidateGeometryAsync(models, file, candidate, cancellationToken)
+                );
+            }
+            catch (Exception exception)
+                when (exception
+                        is IOException
+                            or InvalidDataException
+                            or UnauthorizedAccessException
+                )
+            {
+                if (ContentEditorValidationIssue.FromException(exception) == null)
+                    new ContentEditorValidationIssue(
+                        exception,
+                        field,
+                        exception.Message,
+                        candidate
+                    ).AttachToException();
+                throw;
+            }
+            if (batch.ElapsedMilliseconds >= _mediaFrameBudgetMilliseconds)
+            {
+                await Task.Yield();
+                batch.Restart();
             }
         }
     }
@@ -260,7 +264,8 @@ internal static class ContentEditorPackValidator
                 project.ProjectRootPath,
                 scenario,
                 project.Definition.ID,
-                project.Definition.Version
+                project.Definition.Version,
+                project.Dependencies
             );
     }
 
@@ -401,7 +406,11 @@ internal static class ContentEditorPackValidator
             }
             foreach (XElement owner in root.DescendantsAndSelf())
             {
-                Type type = ContentPackEditorFieldSchema.GetRecordType(owner);
+                if (!owner.HasElements && !owner.HasAttributes)
+                    continue;
+                Type type =
+                    ContentPackEditorFieldSchema.GetRecordType(owner)
+                    ?? ContentPackEditorFieldSchema.GetValueType(root, owner);
                 if (type == null)
                     continue;
                 if (!aliases.TryGetValue(type, out HashSet<string> names))
@@ -468,6 +477,8 @@ internal static class ContentEditorPackValidator
     )
     {
         IReadOnlyList<ContentPackEditorField> fields = record.GetFields();
+        if (record.Kind == nameof(FactionTheme))
+            return fields.Where(field => !field.IsInactiveAdvisorAssignment);
         if (fields.Any(field => field.IsRequiredShipRole))
             return fields;
         return record.Kind switch

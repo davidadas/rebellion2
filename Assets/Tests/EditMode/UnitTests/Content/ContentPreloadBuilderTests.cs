@@ -63,10 +63,16 @@ namespace Rebellion.Tests.Content
                 StrategyWindowSounds = new() { PlanetWindowMinimizeSoundPath = "Pack/UI/minimize" },
                 StrategyAdvisor = new()
                 {
-                    AudioRoot = "Pack/Advisor",
+                    AudioRoot = "Pack/Advisor/",
                     PlanetaryGarrisonManagementEnabled = new()
                     {
+                        Audio = "inactive",
                         AudioOptions = new() { "garrison-a", "garrison-b" },
+                    },
+                    InvalidOrderRejected = new()
+                    {
+                        AudioPath = "Application/Audio/override",
+                        AudioOptions = { "unused" },
                     },
                     Notifications = new()
                     {
@@ -74,6 +80,7 @@ namespace Rebellion.Tests.Content
                         {
                             NotificationType = AdvisorNotificationType.PlanetaryAssault,
                             Droid = new() { AudioPath = "Pack/Advisor/assault" },
+                            Protocol = new() { Audio = "report", AudioOptions = { "ignored" } },
                         },
                         new()
                         {
@@ -93,7 +100,9 @@ namespace Rebellion.Tests.Content
                     "Pack/UI/minimize",
                     "Pack/Advisor/garrison-a",
                     "Pack/Advisor/garrison-b",
+                    "Application/Audio/override",
                     "Pack/Advisor/assault",
+                    "Pack/Advisor/report",
                 },
                 manifest.Audio
             );

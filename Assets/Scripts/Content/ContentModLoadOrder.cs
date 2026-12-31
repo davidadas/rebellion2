@@ -428,8 +428,7 @@ public static class ContentModLoadOrder
                     ContentModDefinition dependency =
                         selected.GetValueOrDefault(requirement.ID)
                         ?? externalRequirements?.GetValueOrDefault(requirement.ID);
-                    return dependency == null
-                        || !requirement.MatchesRelease(dependency.ID, dependency.Version);
+                    return dependency == null || !requirement.MatchesRelease(dependency);
                 });
                 if (missing == null)
                     continue;

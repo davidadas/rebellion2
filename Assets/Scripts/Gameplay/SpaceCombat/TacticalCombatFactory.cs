@@ -310,12 +310,9 @@ namespace Rebellion.Gameplay
             if (construction?.OwnerInstanceID != null)
                 sidesByOwner.TryGetValue(construction.OwnerInstanceID, out constructionSide);
             int constructionIndex = 0;
-            foreach (Fleet fleet in planet.GetChildren<Fleet>())
+            foreach (Fleet fleet in planet.GetStationedUnits<Fleet>())
             {
-                if (
-                    fleet.Movement != null
-                    || !sidesByOwner.TryGetValue(fleet.OwnerInstanceID, out EncounterSide fleetSide)
-                )
+                if (!sidesByOwner.TryGetValue(fleet.OwnerInstanceID, out EncounterSide fleetSide))
                     continue;
                 CapitalShip[] ships = SpaceCombatQueries
                     .GetActiveCapitalShips(fleet)
@@ -328,7 +325,7 @@ namespace Rebellion.Gameplay
                 foreach (CapitalShip ship in ships)
                 {
                     foreach (
-                        Starfighter fighter in ship.GetChildren<Starfighter>()
+                        Starfighter fighter in ship.GetEmbarkedUnits<Starfighter>()
                             .Where(SpaceCombatQueries.IsActiveStarfighter)
                     )
                     {
@@ -537,7 +534,7 @@ namespace Rebellion.Gameplay
                 if (entry.Source is not CapitalShip ship)
                     continue;
                 int reserved = ship.StarfighterCapacity - ship.GetExcessStarfighterCapacity();
-                foreach (Starfighter fighter in ship.GetChildren<Starfighter>())
+                foreach (Starfighter fighter in ship.GetEmbarkedUnits<Starfighter>())
                     if (SpaceCombatQueries.IsActiveStarfighter(fighter))
                         reserved--;
                 if (reserved > 0)
@@ -674,7 +671,7 @@ namespace Rebellion.Gameplay
                     }
                 }
                 foreach (
-                    Starfighter fighter in ship.GetChildren<Starfighter>()
+                    Starfighter fighter in ship.GetEmbarkedUnits<Starfighter>()
                         .Where(SpaceCombatQueries.IsActiveStarfighter)
                 )
                 {

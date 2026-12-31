@@ -341,7 +341,7 @@ public sealed class FleetWindowView : MonoBehaviour, IPointerClickHandler, IDrop
     /// </summary>
     private void Update()
     {
-        if (!IsRenameActive())
+        if (CutsceneManager.HasInputFocus || !IsRenameActive())
             return;
 
         if (Input.GetKeyDown(KeyCode.Escape))
