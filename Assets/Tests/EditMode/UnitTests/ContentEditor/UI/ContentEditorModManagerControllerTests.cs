@@ -1142,6 +1142,47 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
+        public async Task Show_MissingGamePackRestored_ReturnsEmphasisFromRepairToEnable()
+        {
+            string root = Path.Combine(folder, "repair", "Content");
+            var pack = TestPackFixture.Install(root);
+            var store = new ModPackageStore(root, new ThunderstoreClient());
+            var release = await InstallSelectionFixtureAsync(store, pack.Definition, "1.0.0");
+            string path = Path.Combine(
+                ContentFileResolver.ResolveModsRootPath(root),
+                release.Content.Single().Folder,
+                "pack.xml"
+            );
+            var manifest = XElement.Load(path);
+            manifest.Element("BasePackID").Value = "missing";
+            manifest.Save(path);
+            OpenSelectionLibrary(root, store);
+            view.ModManager.SelectPackage(release.PackageID);
+
+            var repair = ManagerControl<Button>("installButton");
+            var enable = ManagerControl<Button>("activateButton");
+            var mode =
+                enable.GetComponentInParent<ContentEditorAppearance>()?.Mode
+                ?? ContentEditorColorMode.Dark;
+            var accent = ContentEditorAppearance.ColorFor(mode, ContentEditorColorRole.Accent);
+            var secondary = ContentEditorAppearance.ColorFor(mode, ContentEditorColorRole.Button);
+            Assert.That(repair.GetComponentInChildren<TMP_Text>().text, Is.EqualTo("Repair"));
+            Assert.That(repair.interactable, Is.True);
+            Assert.That(repair.targetGraphic.color, Is.EqualTo(accent));
+            Assert.That(enable.interactable, Is.False);
+            Assert.That(enable.targetGraphic.color, Is.EqualTo(secondary));
+
+            manifest.Element("BasePackID").Value = pack.Definition.ID;
+            manifest.Save(path);
+            controller.Show(true, refresh: false);
+            view.ModManager.SelectPackage(release.PackageID);
+
+            Assert.That(enable.GetComponentInChildren<TMP_Text>().text, Is.EqualTo("Enable mod"));
+            Assert.That(enable.interactable, Is.True);
+            Assert.That(enable.targetGraphic.color, Is.EqualTo(accent));
+        }
+
+        [Test]
         public async Task Show_InstalledCopyWithoutDescription_HidesTheDescriptionArea()
         {
             var (root, _, store, release, _) = await CreateDevelopmentCopyAsync();

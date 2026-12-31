@@ -799,12 +799,13 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
                     );
         categories.text = entry == null ? string.Empty : string.Join(" · ", entry.Categories);
         packageState.text = entry == null ? string.Empty : stateText;
+        bool needsRepair = !string.IsNullOrEmpty(compatibilityIssue);
         requirement.text = compatibilityIssue;
-        requirement.gameObject.SetActive(!string.IsNullOrEmpty(compatibilityIssue));
+        requirement.gameObject.SetActive(needsRepair);
         packageState
             .GetComponent<ContentEditorColorBinding>()
             .SetRole(
-                !string.IsNullOrEmpty(compatibilityIssue) ? ContentEditorColorRole.Error
+                needsRepair ? ContentEditorColorRole.Error
                 : entry?.IsInstalled == true && entry.IsModEnabled != false
                     ? ContentEditorColorRole.Success
                 : ContentEditorColorRole.Muted
@@ -839,6 +840,11 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
         installButton.gameObject.SetActive(canInstall);
         activateButton.GetComponentInChildren<TMP_Text>(true).text = activateLabel;
         activateButton.gameObject.SetActive(entry?.IsInstalled == true);
+        ContentEditorAppearance.SetActionStyle(
+            installButton,
+            entry?.IsInstalled != true || needsRepair
+        );
+        ContentEditorAppearance.SetActionStyle(activateButton, canActivate);
         uninstallButton.gameObject.SetActive(canRemove);
         listingButton.GetComponentInChildren<TMP_Text>(true).text =
             entry?.Listing != null ? "Open on Thunderstore" : "Project website";
@@ -955,7 +961,6 @@ public sealed class ContentEditorModManagerView : MonoBehaviour, ICancelable
             twoActions ? 400 : 280,
             44
         );
-        ContentEditorAppearance.SetActionStyle(installButton, !installed);
         float bottom = canInstall || installed ? actionTop + 44 : contentBottom;
         float linksTop = bottom + 24;
         ((RectTransform)listingButton.transform).anchoredPosition = new Vector2(32, -linksTop);
