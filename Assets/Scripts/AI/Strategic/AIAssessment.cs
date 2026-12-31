@@ -36,6 +36,10 @@ namespace Rebellion.AI
         }
 
         private Dictionary<(Fleet Fleet, FleetCapability Capability), int> _fleetCapabilities;
+        private readonly Dictionary<Fleet, List<IMovable>> _observedFleetUnits = new();
+        private readonly Dictionary<string, List<Officer>> _observedPlanetCommanders = new(
+            StringComparer.Ordinal
+        );
 
         private const PlanetIntelligenceCategory _missionDefenseIntelligence =
             PlanetIntelligenceCategory.CapitalShips
@@ -45,7 +49,7 @@ namespace Rebellion.AI
 
         private readonly Dictionary<
             (string Planet, int Ticks),
-            (int Combat, int CapitalFirepower, int FighterFirepower, int Fighters)
+            OrbitalDefense
         > _arrivalOrbitalCapabilities = new();
 
         private readonly Dictionary<
@@ -412,6 +416,27 @@ namespace Rebellion.AI
             SpaceCombatStrengthCalculator.IsArmedEscort(ship, _game.Config.Combat.SpaceCombat);
 
         /// <summary>
+        /// Checks the observed defenders for movements that can change combat strength before arrival.
+        /// </summary>
+        /// <param name="planet">The faction-visible target.</param>
+        /// <returns>True when the attacker's travel time can affect the defending force.</returns>
+        internal bool HasInboundOrbitalUnits(Planet planet)
+        {
+            foreach (Fleet fleet in GetHostileFleets(planet))
+                if (
+                    fleet.Movement != null
+                    || _observedFleetUnits[fleet].Any(unit => unit.Movement != null)
+                )
+                    return true;
+
+            return planet.DirectOrbitalStarfighters.Any(fighter => fighter.Movement != null)
+                || _observedPlanetCommanders.TryGetValue(
+                    planet.InstanceID,
+                    out List<Officer> commanders
+                ) && commanders.Any(officer => officer.Movement != null);
+        }
+
+        /// <summary>
         /// Measures the strongest hostile owner's combined orbital defenders expected at arrival.
         /// Each fleet is counted once using its latest indexed observation.
         /// </summary>
@@ -425,139 +450,106 @@ namespace Rebellion.AI
             int Fighters
         ) GetHostileOrbitalCapabilitiesAtArrival(Planet planet, int arrivalTicks)
         {
+            OrbitalDefense defense = GetOrbitalDefenseAtArrival(planet, arrivalTicks);
+            return (
+                defense.Combat,
+                defense.CapitalFirepower,
+                defense.FighterFirepower,
+                defense.Fighters
+            );
+        }
+
+        /// <summary>
+        /// Projects strength and interdiction from the same observed defenders.
+        /// </summary>
+        /// <param name="planet">The faction-visible target.</param>
+        /// <param name="arrivalTicks">Ticks until the encounter.</param>
+        /// <returns>The strongest hostile capabilities and whether any hostile can block retreat.</returns>
+        internal OrbitalDefense GetOrbitalDefenseAtArrival(Planet planet, int arrivalTicks)
+        {
+            planet = GetKnownPlanet(planet?.InstanceID);
             if (planet == null)
                 return default;
-            int age = GetPlanetOrbitalIntelAge(planet);
-            int horizon = (int)
-                Math.Min(
-                    int.MaxValue,
-                    (long)Math.Max(0, arrivalTicks) + (age == int.MaxValue ? 0 : age)
-                );
-            var key = (planet.InstanceID, horizon);
-            if (_arrivalOrbitalCapabilities.TryGetValue(key, out var cached))
+            int travelTicks = Math.Max(0, arrivalTicks);
+            (string Planet, int Ticks) key = (planet.InstanceID, travelTicks);
+            if (_arrivalOrbitalCapabilities.TryGetValue(key, out OrbitalDefense cached))
                 return cached;
-            var observedFleets = GetHostileFleets(planet);
+            IReadOnlyList<Fleet> observedFleets = GetHostileFleets(planet);
             if (observedFleets.Count == 0 && planet.DirectOrbitalStarfighters.Count == 0)
             {
                 _arrivalOrbitalCapabilities.Add(key, default);
                 return default;
             }
 
-            List<Fleet> hostileFleets = observedFleets
-                .GroupBy(fleet => fleet.InstanceID, StringComparer.Ordinal)
-                .Select(group => group.Last())
-                .Where(fleet =>
-                    !string.IsNullOrEmpty(fleet.GetOwnerInstanceID())
-                    && fleet.GetOwnerInstanceID() != _faction.InstanceID
-                    && (fleet.Movement == null || fleet.Movement.TicksRemaining() <= horizon)
+            // Partial reports can update a passenger and its carrier on different turns.
+            int orbitalAge = GetPlanetOrbitalIntelAge(planet);
+            int fallbackAge = orbitalAge == int.MaxValue ? 0 : orbitalAge;
+            bool ArrivesInTime(MovementState movement)
+            {
+                int age = movement is { IsObservation: true, ObservedAtTick: int tick }
+                    ? Math.Max(0, _game.CurrentTick - tick)
+                    : fallbackAge;
+                return movement.TicksRemaining() <= (long)travelTicks + age;
+            }
+
+            // Combat selects one command team for all forces on the same side.
+            Dictionary<string, List<IMovable>> forces = new(StringComparer.Ordinal);
+            foreach (
+                IGrouping<string, Fleet> reports in observedFleets.GroupBy(
+                    fleet => fleet.InstanceID,
+                    StringComparer.Ordinal
                 )
-                .ToList();
-            List<Starfighter> planetaryFighters = planet
-                .DirectOrbitalStarfighters.Where(fighter =>
-                    !string.IsNullOrEmpty(fighter.GetOwnerInstanceID())
-                    && fighter.GetOwnerInstanceID() != _faction.InstanceID
-                    && fighter.ManufacturingStatus != ManufacturingStatus.Building
-                    && fighter.CurrentSquadronSize > 0
-                    && (fighter.Movement == null || fighter.Movement.TicksRemaining() <= horizon)
+            )
+            {
+                Fleet fleet = reports.Last();
+                if (fleet.Movement != null && !ArrivesInTime(fleet.Movement))
+                    continue;
+                GetOrAdd(forces, fleet.GetOwnerInstanceID(), static () => new List<IMovable>())
+                    .AddRange(_observedFleetUnits[fleet]);
+            }
+            foreach (Starfighter fighter in planet.DirectOrbitalStarfighters)
+            {
+                string ownerId = fighter.GetOwnerInstanceID();
+                if (
+                    fighter.IsEnabled
+                    && !string.IsNullOrEmpty(ownerId)
+                    && ownerId != _faction.InstanceID
                 )
-                .ToList();
+                    AddIndexedValue(forces, ownerId, fighter);
+            }
+
+            _observedPlanetCommanders.TryGetValue(
+                planet.InstanceID,
+                out List<Officer> planetaryCommanders
+            );
             int combat = 0,
                 capitalFirepower = 0,
                 fighterFirepower = 0,
                 fighters = 0;
-            foreach (
-                string ownerId in hostileFleets
-                    .Select(fleet => fleet.GetOwnerInstanceID())
-                    .Concat(planetaryFighters.Select(fighter => fighter.GetOwnerInstanceID()))
-                    .Distinct(StringComparer.Ordinal)
-            )
+            bool hasGravityWell = false;
+            foreach ((string ownerId, List<IMovable> units) in forces)
             {
-                long ownerCombat = 0,
-                    ownerCapitalFirepower = 0,
-                    ownerFighterFirepower = 0,
-                    ownerFighters = 0;
-                foreach (
-                    Fleet fleet in hostileFleets.Where(fleet =>
-                        fleet.GetOwnerInstanceID() == ownerId
-                    )
-                )
-                {
-                    List<CapitalShip> ships = fleet
-                        .GetChildren<CapitalShip>()
-                        .Where(ship =>
-                            ship.ManufacturingStatus != ManufacturingStatus.Building
-                            && (ship.Movement == null || ship.Movement.TicksRemaining() <= horizon)
-                            && (ship.MaxHullStrength <= 0 || ship.CurrentHullStrength > 0)
-                        )
-                        .ToList();
-                    List<Starfighter> carried = ships
-                        .SelectMany(ship => ship.GetChildren<Starfighter>())
-                        .Where(fighter =>
-                            fighter.ManufacturingStatus != ManufacturingStatus.Building
-                            && fighter.CurrentSquadronSize > 0
-                            && (
-                                fighter.Movement == null
-                                || fighter.Movement.TicksRemaining() <= horizon
-                            )
-                        )
-                        .ToList();
-                    ownerCombat +=
-                        SpaceCombatStrengthCalculator.GetFleetCombatValueAgainstCapitalShipsAtArrival(
-                            fleet,
-                            _game.Config.Combat.SpaceCombat,
-                            horizon
-                        );
-                    ownerCapitalFirepower +=
-                        ships.Sum(ship =>
-                            (long)
-                                SpaceCombatStrengthCalculator.GetCapitalShipFirepowerAgainstCapitalShips(
-                                    ship
-                                )
-                        )
-                        + carried.Sum(fighter =>
-                            (long)
-                                SpaceCombatStrengthCalculator.GetStarfighterFirepowerAgainstCapitalShips(
-                                    fighter,
-                                    horizon
-                                )
-                        );
-                    ownerFighterFirepower +=
-                        ships.Sum(ship => (long)GetCapitalShipFirepowerAgainstStarfighters(ship))
-                        + carried.Sum(fighter =>
-                            (long)
-                                SpaceCombatStrengthCalculator.GetStarfighterFirepowerAgainstStarfighters(
-                                    fighter,
-                                    horizon
-                                )
-                        );
-                    ownerFighters += carried.Count;
-                }
-                foreach (
-                    Starfighter fighter in planetaryFighters.Where(fighter =>
-                        fighter.GetOwnerInstanceID() == ownerId
-                    )
-                )
-                {
-                    ownerCombat += fighter.CalculateCombatValue(fighter.CurrentSquadronSize);
-                    ownerFighterFirepower +=
-                        SpaceCombatStrengthCalculator.GetStarfighterFirepowerAgainstStarfighters(
-                            fighter,
-                            horizon
-                        );
-                    ownerFighters++;
-                }
-                combat = Math.Max(combat, (int)Math.Min(int.MaxValue, ownerCombat));
-                capitalFirepower = Math.Max(
-                    capitalFirepower,
-                    (int)Math.Min(int.MaxValue, ownerCapitalFirepower)
-                );
-                fighterFirepower = Math.Max(
-                    fighterFirepower,
-                    (int)Math.Min(int.MaxValue, ownerFighterFirepower)
-                );
-                fighters = Math.Max(fighters, (int)Math.Min(int.MaxValue, ownerFighters));
+                OrbitalDefense force =
+                    SpaceCombatStrengthCalculator.GetOrbitalCapabilitiesAtArrival(
+                        units,
+                        planetaryCommanders,
+                        ownerId,
+                        _game.Config.Combat.SpaceCombat,
+                        ArrivesInTime
+                    );
+                combat = Math.Max(combat, force.Combat);
+                capitalFirepower = Math.Max(capitalFirepower, force.CapitalFirepower);
+                fighterFirepower = Math.Max(fighterFirepower, force.FighterFirepower);
+                fighters = Math.Max(fighters, force.Fighters);
+                hasGravityWell |= force.HasGravityWell;
             }
-            var result = (combat, capitalFirepower, fighterFirepower, fighters);
+            OrbitalDefense result = new(
+                combat,
+                capitalFirepower,
+                fighterFirepower,
+                fighters,
+                hasGravityWell
+            );
             _arrivalOrbitalCapabilities.Add(key, result);
             return result;
         }
@@ -2358,10 +2350,29 @@ namespace Rebellion.AI
 
             foreach (ISceneNode node in visibleNodes)
             {
+                // The view visits a fleet before its ships and passengers. Keep separate
+                // observations of the same fleet distinct until the latest report is selected.
+                if (node is CapitalShip or Officer or Starfighter)
+                {
+                    ISceneNode parent = node.GetParent();
+                    if (parent is CapitalShip carrier)
+                        parent = carrier.GetParent();
+                    if (
+                        parent is Fleet observed
+                        && _observedFleetUnits.TryGetValue(observed, out List<IMovable> units)
+                    )
+                        units.Add((IMovable)node);
+                }
+
                 switch (node)
                 {
                     case Fleet fleet:
                         IndexHostileFleet(fleet);
+                        break;
+                    case Officer officer
+                        when officer.CurrentRank == OfficerRank.Commander
+                            && officer.GetParent() is Planet station:
+                        AddIndexedValue(_observedPlanetCommanders, station.InstanceID, officer);
                         break;
                     case Building building when includeMissionDetectors:
                         IndexMissionDetectionBlocker(building);
@@ -2636,6 +2647,7 @@ namespace Rebellion.AI
             )
             {
                 AddIndexedValue(_hostileFleetsByPlanetId, planet.InstanceID, fleet);
+                _observedFleetUnits.TryAdd(fleet, new List<IMovable>());
                 _knownHostileFleetPlanetIds.Add(planet.InstanceID);
                 if (fleet.Movement != null)
                 {
@@ -3817,14 +3829,13 @@ namespace Rebellion.AI
                 () =>
                 {
                     int leadershipBonus = PlanetaryAssaultResolver.GetLeadershipBonus(
-                        fleet.GetEmbarkedOfficers(),
+                        fleet.GetOfficers(),
                         OfficerRank.General,
                         fleet.GetOwnerInstanceID(),
                         _game.Config.Combat.PlanetaryAssault
                     );
                     return fleet
-                        .GetOperationalCapitalShips()
-                        .SelectMany(ship => ship.GetEmbarkedUnits<Regiment>())
+                        .GetRegiments()
                         .Sum(regiment => regiment.AttackRating + leadershipBonus);
                 }
             );
@@ -3846,13 +3857,13 @@ namespace Rebellion.AI
                 () =>
                 {
                     int leadershipBonus = PlanetaryAssaultResolver.GetLeadershipBonus(
-                        fleet.GetOfficers(),
+                        fleet.GetAssignedOfficers(),
                         OfficerRank.General,
                         fleet.GetOwnerInstanceID(),
                         _game.Config.Combat.PlanetaryAssault
                     );
                     return fleet
-                        .GetRegiments()
+                        .GetAssignedRegiments()
                         .Where(regiment => regiment != null)
                         .Sum(regiment => regiment.AttackRating + leadershipBonus);
                 }
@@ -3880,7 +3891,9 @@ namespace Rebellion.AI
                     && unit.Movement != null
                     && unit.Movement.TicksRemaining() <= horizon;
 
-            var ships = fleet.GetChildren<CapitalShip>().Where(AvailableByArrival);
+            IEnumerable<CapitalShip> ships = fleet
+                .GetChildren<CapitalShip>()
+                .Where(AvailableByArrival);
             int leadershipBonus = PlanetaryAssaultResolver.GetLeadershipBonus(
                 ships.SelectMany(ship => ship.GetChildren<Officer>()).Where(AvailableByArrival),
                 OfficerRank.General,
@@ -3947,7 +3960,7 @@ namespace Rebellion.AI
                 return 0;
 
             int leadershipBonus = PlanetaryAssaultResolver.GetLeadershipBonus(
-                targetFleet.GetOfficers(),
+                targetFleet.GetAssignedOfficers(),
                 OfficerRank.General,
                 targetFleet.GetOwnerInstanceID(),
                 _game.Config.Combat.PlanetaryAssault
@@ -4070,7 +4083,7 @@ namespace Rebellion.AI
         /// <returns>The loaded regiment count.</returns>
         public int GetFleetLoadedRegimentCount(Fleet fleet)
         {
-            return fleet?.GetCurrentRegimentCount() ?? 0;
+            return fleet?.GetAssignedRegimentCount() ?? 0;
         }
 
         /// <summary>
@@ -4090,7 +4103,7 @@ namespace Rebellion.AI
         /// <returns>The loaded starfighter count.</returns>
         public int GetFleetLoadedStarfighterCount(Fleet fleet)
         {
-            return fleet?.GetCurrentStarfighterCount() ?? 0;
+            return fleet?.GetAssignedStarfighterCount() ?? 0;
         }
 
         /// <summary>
@@ -4849,8 +4862,7 @@ namespace Rebellion.AI
 
             return capitalShip.GetCombatValue()
                 + capitalShip
-                    .GetChildren<Starfighter>()
-                    .Where(starfighter => starfighter != null)
+                    .GetEmbarkedUnits<Starfighter>()
                     .Sum(starfighter => starfighter.GetCombatValue());
         }
 

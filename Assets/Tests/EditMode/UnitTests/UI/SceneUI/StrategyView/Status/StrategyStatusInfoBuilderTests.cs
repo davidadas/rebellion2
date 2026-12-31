@@ -1067,10 +1067,15 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Status
                 new Officer { InstanceID = "ship-officer", OwnerInstanceID = _ownerId },
                 ship
             );
+            _game.AttachNode(
+                new SpecialForces { InstanceID = "ship-team", OwnerInstanceID = _ownerId },
+                ship
+            );
 
             StrategyStatusInfo info = _builder.Build(new StrategyStatusTarget(_mapPlanet, ship));
 
             Assert.AreEqual("Capital Ship Status", info.Header);
+            Assert.AreEqual("2", info.Rows.Single(row => row.Left == "Personnel:").Right);
             Assert.AreEqual("Assault Frigate", info.Rows.Single(row => row.Left == "Class:").Right);
             Assert.AreEqual("Second Fleet", info.Rows.Single(row => row.Left == "Fleet:").Right);
             Assert.AreEqual("Active", info.Rows.Single(row => row.Left == "Status:").Right);
@@ -1452,10 +1457,14 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Status
             Assert.AreEqual("Corellia", info.Rows.Single(row => row.Left == "Target:").Right);
         }
 
-        [TestCase(100)]
-        [TestCase(110)]
-        [TestCase(113)]
-        public void Build_StaleOfficerIntelligence_PreservesObservedArrivalDay(int currentTick)
+        [TestCase(100, "Day 110")]
+        [TestCase(109, "Day 110")]
+        [TestCase(110, null)]
+        [TestCase(113, null)]
+        public void Build_StaleOfficerIntelligence_ShowsEtaOnlyUntilReportedArrival(
+            int currentTick,
+            string expectedEta
+        )
         {
             Officer officer = ObserveMovingEnemyOfficer();
             _game.CurrentTick = currentTick;
@@ -1463,31 +1472,29 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Status
 
             StrategyStatusInfo info = BuildObservedOfficerStatus(officer.InstanceID);
 
-            Assert.AreEqual(
-                "Day 110",
-                info.Rows.Single(row => row.Left == "ETA Destination:").Right
-            );
+            AssertObservedOfficerTravel(info, expectedEta);
         }
 
-        [Test]
-        public void Build_PartialPlanetIntelligence_PreservesOlderOfficerArrivalDay()
+        [TestCase(109, "Day 110")]
+        [TestCase(110, null)]
+        public void Build_PartialPlanetIntelligence_DoesNotDelayOfficerArrival(
+            int currentTick,
+            string expectedEta
+        )
         {
             Officer officer = ObserveMovingEnemyOfficer();
-            _game.CurrentTick = 110;
+            _game.CurrentTick = currentTick;
             new FogOfWarRecorder().RecordIntelligenceSnapshot(
                 _game.GetPlayerFaction(),
                 _planet,
                 _planetSector,
-                110,
+                currentTick,
                 PlanetIntelligenceCategory.Planet
             );
 
             StrategyStatusInfo info = BuildObservedOfficerStatus(officer.InstanceID);
 
-            Assert.AreEqual(
-                "Day 110",
-                info.Rows.Single(row => row.Left == "ETA Destination:").Right
-            );
+            AssertObservedOfficerTravel(info, expectedEta);
         }
 
         [Test]
@@ -1559,8 +1566,13 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Status
             Assert.IsNull(officer.Movement.ObservedAtTick);
         }
 
-        [Test]
-        public void Build_OfficerCarriedByObservedFleet_UsesFleetObservationTime()
+        [TestCase(109, "Day 110")]
+        [TestCase(110, null)]
+        [TestCase(113, null)]
+        public void Build_OfficerCarriedByObservedFleet_UsesFleetObservationTime(
+            int currentTick,
+            string expectedEta
+        )
         {
             _game.ChangeOwnership(_planet, _opponentId);
             GameFleet fleet = new GameFleet
@@ -1589,13 +1601,27 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Status
                 _planetSector,
                 100
             );
-            _game.CurrentTick = 113;
+            _game.CurrentTick = currentTick;
 
             StrategyStatusInfo info = BuildObservedOfficerStatus(officer.InstanceID);
 
+            AssertObservedOfficerTravel(info, expectedEta);
+        }
+
+        /// <summary>
+        /// Checks that the officer's status and ETA change together on the reported arrival day.
+        /// </summary>
+        /// <param name="info">The officer's status window.</param>
+        /// <param name="expectedEta">The displayed arrival day, or null after arrival.</param>
+        private static void AssertObservedOfficerTravel(StrategyStatusInfo info, string expectedEta)
+        {
             Assert.AreEqual(
-                "Day 110",
-                info.Rows.Single(row => row.Left == "ETA Destination:").Right
+                expectedEta == null ? "Awaiting Orders" : "Enroute",
+                info.Rows.Single(row => row.Left == "Status:").Right
+            );
+            CollectionAssert.AreEqual(
+                expectedEta == null ? Array.Empty<string>() : new[] { expectedEta },
+                info.Rows.Where(row => row.Left == "ETA Destination:").Select(row => row.Right)
             );
         }
 

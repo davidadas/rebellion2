@@ -662,11 +662,11 @@ internal sealed class FleetWindowSession
             switch (source)
             {
                 case Fleet fleet when tab == FleetWindowTab.Starfighters:
-                    current += fleet.GetStarfighters().Count();
+                    current += fleet.GetAssignedStarfighters().Count();
                     capacity += fleet.GetStarfighterCapacity();
                     break;
                 case Fleet fleet when tab == FleetWindowTab.Regiments:
-                    current += fleet.GetRegiments().Count();
+                    current += fleet.GetAssignedRegiments().Count();
                     capacity += fleet.GetRegimentCapacity();
                     break;
                 case CapitalShip ship when tab == FleetWindowTab.Starfighters:
@@ -958,12 +958,12 @@ internal sealed class FleetWindowSession
         return (source, tab) switch
         {
             (Fleet fleet, FleetWindowTab.CapitalShips) => fleet.GetChildren<CapitalShip>(),
-            (Fleet fleet, FleetWindowTab.Starfighters) => fleet.GetStarfighters(),
-            (Fleet fleet, FleetWindowTab.Regiments) => fleet.GetRegiments(),
+            (Fleet fleet, FleetWindowTab.Starfighters) => fleet.GetAssignedStarfighters(),
+            (Fleet fleet, FleetWindowTab.Regiments) => fleet.GetAssignedRegiments(),
             (Fleet fleet, FleetWindowTab.Personnel) => fleet
-                .GetOfficers()
+                .GetAssignedOfficers()
                 .Cast<ISceneNode>()
-                .Concat(fleet.GetSpecialForces()),
+                .Concat(fleet.GetAssignedSpecialForces()),
             (CapitalShip, FleetWindowTab.CapitalShips) => Enumerable.Empty<ISceneNode>(),
             (CapitalShip ship, FleetWindowTab.Starfighters) => ship.GetChildren<Starfighter>(),
             (CapitalShip ship, FleetWindowTab.Regiments) => ship.GetChildren<Regiment>(),

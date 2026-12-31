@@ -1964,8 +1964,7 @@ namespace Rebellion.Gameplay
             HashSet<Fleet> reportedFleets = new HashSet<Fleet>();
             foreach (UnitArrivedResult arrival in arrivalResults)
             {
-                Fleet fleet = arrival.ArrivedFleet ?? arrival.Unit as Fleet;
-                if (fleet != null)
+                if (arrival.Unit is Fleet fleet)
                 {
                     if (!reportedFleets.Add(fleet))
                         continue;
@@ -3150,7 +3149,7 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Adds facility loss messages.
+        /// Reports failed facility deployments. A relocating headquarters has its own loss report.
         /// </summary>
         /// <param name="results">The results.</param>
         /// <param name="game">The game.</param>
@@ -3163,7 +3162,14 @@ namespace Rebellion.Gameplay
         {
             foreach (GameObjectDestroyedOnArrivalResult result in results)
             {
-                if (result.DestroyedObject is not Building building)
+                if (
+                    result.DestroyedObject is not Building building
+                    || building
+                        is {
+                            BuildingType: BuildingType.Headquarters,
+                            ManufacturingStatus: ManufacturingStatus.Complete
+                        }
+                )
                     continue;
                 Planet destination = GetDeploymentPlanet(result.Context ?? result.Ref);
                 Faction faction = GetDeploymentFaction(game, building.GetOwnerInstanceID());

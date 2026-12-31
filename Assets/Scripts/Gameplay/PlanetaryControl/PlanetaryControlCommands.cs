@@ -49,16 +49,39 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Updates timed popular-support changes caused by blockades.
+        /// Advances the blockade timer and resolves the planet's claim or abandonment.
         /// </summary>
-        /// <param name="results">The completed support changes.</param>
-        internal void UpdateBlockadeSupport(List<GameResult> results)
+        /// <param name="planet">The planet being advanced.</param>
+        /// <param name="results">The resulting support and ownership changes.</param>
+        internal void ProcessPlanet(Planet planet, List<GameResult> results)
         {
-            GameConfig.SupportShiftConfig config = _game.Config.SupportShift;
-            foreach (Planet planet in _game.GetSceneNodesByType<Planet>())
+            PlanetSupportChangedResult change = UpdateBlockadeSupport(
+                planet,
+                _game.Config.SupportShift
+            );
+            if (change != null)
             {
-                UpdateBlockadeSupport(planet, config, results);
+                results.Add(change);
+                results.AddRange(ReconcilePlanet(planet));
+                return;
             }
+
+            if (!planet.IsColonized)
+            {
+                UpdateUncolonizedPlanet(planet, results);
+                return;
+            }
+
+            Faction claimant = _queries.GetPendingSupportClaim(planet);
+            if (claimant == null)
+                return;
+
+            results.Add(
+                TransferPlanet(planet, claimant, PlanetOwnershipChangeReason.PopularSupport)
+            );
+            GameLogger.Log(
+                $"Planet {planet.GetDisplayName()} transferred to {claimant.DisplayName} (support {planet.GetPopularSupport(claimant.InstanceID)} >= {_game.Config.SupportShift.OwnershipTransferThreshold})"
+            );
         }
 
         /// <summary>
@@ -66,29 +89,28 @@ namespace Rebellion.Gameplay
         /// </summary>
         /// <param name="planet">The planet.</param>
         /// <param name="config">The config.</param>
-        /// <param name="results">The completed support changes.</param>
-        private void UpdateBlockadeSupport(
+        /// <returns>The change, or null if support stayed the same.</returns>
+        private PlanetSupportChangedResult UpdateBlockadeSupport(
             Planet planet,
-            GameConfig.SupportShiftConfig config,
-            List<GameResult> results
+            GameConfig.SupportShiftConfig config
         )
         {
             if (!BlockadeQueries.IsBlockaded(_game, planet))
             {
                 ResetBlockadeSupportTimer(planet);
-                return;
+                return null;
             }
 
             Faction blockadingFaction = GetBlockadingFaction(planet);
             if (blockadingFaction == null)
-                return;
+                return null;
 
             bool blockadeSupportsFavoredFaction =
                 TryGetFavoredFaction(planet, out Faction supportLeader)
                 && blockadingFaction == supportLeader;
             int interval = GetBlockadeSupportInterval(config, blockadeSupportsFavoredFaction);
             if (interval <= 0)
-                return;
+                return null;
 
             if (
                 planet.NextBlockadeSupportShiftTick <= 0
@@ -96,11 +118,11 @@ namespace Rebellion.Gameplay
             )
             {
                 ScheduleBlockadeSupport(planet, interval);
-                return;
+                return null;
             }
 
             if (_game.CurrentTick < planet.NextBlockadeSupportShiftTick)
-                return;
+                return null;
 
             int shift = blockadeSupportsFavoredFaction
                 ? config.BlockadeMatchShift
@@ -110,9 +132,8 @@ namespace Rebellion.Gameplay
                 blockadingFaction,
                 shift
             );
-            if (change != null)
-                results.Add(change);
             ScheduleBlockadeSupport(planet, interval);
+            return change;
         }
 
         /// <summary>
@@ -123,10 +144,9 @@ namespace Rebellion.Gameplay
         private Faction GetBlockadingFaction(Planet planet)
         {
             Fleet blockadingFleet = planet
-                .GetChildren<Fleet>()
+                .GetStationedUnits<Fleet>()
                 .FirstOrDefault(fleet =>
-                    fleet.Movement == null
-                    && fleet.HasOperationalCapitalShips()
+                    fleet.HasOperationalCapitalShips()
                     && fleet.OwnerInstanceID != planet.OwnerInstanceID
                 );
             return _game.GetFactionByOwnerInstanceID(blockadingFleet?.OwnerInstanceID);
@@ -349,16 +369,6 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Reconciles every planet against its current regiment presence.
-        /// </summary>
-        /// <param name="results">Collection to append any ownership-change results to.</param>
-        internal void UpdateUncolonizedPlanets(List<GameResult> results)
-        {
-            foreach (Planet planet in _game.GetSceneNodesByType<Planet>())
-                UpdateUncolonizedPlanet(planet, results);
-        }
-
-        /// <summary>
         /// Releases abandoned uncolonized owned planets back to neutral control.
         /// </summary>
         /// <param name="planet">The planet to evaluate.</param>
@@ -524,51 +534,6 @@ namespace Rebellion.Gameplay
                 if (ownsControlChange)
                     _controlChangesInProgress.Remove(planet.InstanceID);
             }
-        }
-
-        /// <summary>
-        /// Checks all planets for support above the ownership threshold and transfers if needed.
-        /// </summary>
-        /// <param name="results">Collection to append any ownership change results to.</param>
-        internal void CheckOwnershipTransfers(List<GameResult> results)
-        {
-            int threshold = _game.Config.SupportShift.OwnershipTransferThreshold;
-
-            foreach (Planet planet in _game.GetSceneNodesByType<Planet>())
-            {
-                if (!CanTransferByPopularSupport(planet))
-                    continue;
-
-                foreach (Faction faction in _game.GetFactions())
-                {
-                    int support = planet.GetPopularSupport(faction.InstanceID);
-                    if (support < threshold)
-                        continue;
-
-                    PlanetOwnershipChangedResult result = TransferPlanet(planet, faction);
-                    result.Reason = PlanetOwnershipChangeReason.PopularSupport;
-                    results.Add(result);
-
-                    GameLogger.Log(
-                        $"Planet {planet.GetDisplayName()} transferred to {faction.DisplayName} (support {support} > {threshold})"
-                    );
-
-                    break;
-                }
-            }
-        }
-
-        /// <summary>
-        /// Returns true when popular support may transfer this planet to a faction.
-        /// </summary>
-        /// <param name="planet">The planet to evaluate.</param>
-        /// <returns>True when the planet can transfer by popular support.</returns>
-        private static bool CanTransferByPopularSupport(Planet planet)
-        {
-            return !planet.IsDestroyed
-                && planet.IsColonized
-                && string.IsNullOrEmpty(planet.GetOwnerInstanceID())
-                && planet.GetAllRegiments().Count == 0;
         }
 
         /// <summary>

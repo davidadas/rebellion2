@@ -20,7 +20,7 @@ internal static class UIInputFocus
     /// </summary>
     internal static bool BlocksShortcuts =>
         LoadingScreenController.IsLoadInProgress
-        || AppBootstrap.Instance?.GetCutsceneManager()?.OwnsInput == true
+        || CutsceneManager.HasInputFocus
         || IsTextEntryActive(EventSystem.current)
         || IsDropdownOpen(EventSystem.current);
 

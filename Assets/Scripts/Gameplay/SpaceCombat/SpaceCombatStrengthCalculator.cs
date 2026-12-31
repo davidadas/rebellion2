@@ -8,6 +8,41 @@ using Rebellion.Game.Units;
 namespace Rebellion.Gameplay
 {
     /// <summary>
+    /// Combines the strength and retreat restrictions projected for an encounter.
+    /// </summary>
+    internal readonly struct OrbitalDefense
+    {
+        internal int Combat { get; }
+        internal int CapitalFirepower { get; }
+        internal int FighterFirepower { get; }
+        internal int Fighters { get; }
+        internal bool HasGravityWell { get; }
+
+        /// <summary>
+        /// Stores the projected capabilities within the range used by strategic orders.
+        /// </summary>
+        /// <param name="combat">Strength against capital ships.</param>
+        /// <param name="capitalFirepower">Firepower against capital ships.</param>
+        /// <param name="fighterFirepower">Firepower against starfighters.</param>
+        /// <param name="fighters">Number of participating squadrons.</param>
+        /// <param name="hasGravityWell">Whether a participating ship can block retreat.</param>
+        internal OrbitalDefense(
+            long combat,
+            long capitalFirepower,
+            long fighterFirepower,
+            int fighters,
+            bool hasGravityWell
+        )
+        {
+            Combat = (int)Math.Min(int.MaxValue, combat);
+            CapitalFirepower = (int)Math.Min(int.MaxValue, capitalFirepower);
+            FighterFirepower = (int)Math.Min(int.MaxValue, fighterFirepower);
+            Fighters = fighters;
+            HasGravityWell = hasGravityWell;
+        }
+    }
+
+    /// <summary>
     /// Calculates strategic force strength using the weapon effectiveness applied by space combat.
     /// </summary>
     internal static class SpaceCombatStrengthCalculator
@@ -41,7 +76,7 @@ namespace Rebellion.Gameplay
                     fleet.GetOwnerInstanceID()
                 );
             return fleet
-                .GetChildren<CapitalShip>()
+                .GetOperationalCapitalShips()
                 .Sum(ship => GetCapitalShipCombatValueAgainstCapitalShips(ship, config, modifiers));
         }
 
@@ -73,8 +108,10 @@ namespace Rebellion.Gameplay
                 officers.AddRange(transfersByReceiver[ship].OfType<Officer>());
             }
 
-            SpaceCombatCommandModifiers modifiers =
-                SpaceCombatCommands.GetDepartingCommandModifiers(officers, ownerInstanceId);
+            SpaceCombatCommandModifiers modifiers = SpaceCombatCommands.GetFleetCommandModifiers(
+                officers,
+                ownerInstanceId
+            );
             int strength = 0;
             foreach (CapitalShip ship in ships)
             {
@@ -88,65 +125,101 @@ namespace Rebellion.Gameplay
         }
 
         /// <summary>
-        /// Returns completed ships' strength once their observed travel has finished.
+        /// Measures one side of an orbital encounter at the expected arrival time.
         /// </summary>
-        /// <param name="fleet">The observed fleet.</param>
-        /// <param name="config">The space-combat rules.</param>
-        /// <param name="arrivalTicks">Ticks available for observed movement to finish.</param>
-        /// <returns>The capital-target strength available at arrival.</returns>
-        internal static int GetFleetCombatValueAgainstCapitalShipsAtArrival(
-            Fleet fleet,
+        /// <param name="units">The side's observed ships, passengers and planetary fighters.</param>
+        /// <param name="planetaryOfficers">The officers observed on the planet.</param>
+        /// <param name="ownerInstanceId">The fleet's controlling faction.</param>
+        /// <param name="config">The space combat rules.</param>
+        /// <param name="arrivesInTime">Tests each observed journey against the encounter time.</param>
+        /// <returns>The side's combat value, firepower, fighter count and interdiction capability.</returns>
+        internal static OrbitalDefense GetOrbitalCapabilitiesAtArrival(
+            IReadOnlyList<IMovable> units,
+            IEnumerable<Officer> planetaryOfficers,
+            string ownerInstanceId,
             GameConfig.SpaceCombatConfig config,
-            int arrivalTicks
+            Func<MovementState, bool> arrivesInTime
         )
         {
-            if (fleet == null || config == null || !HasArrived(fleet.Movement, arrivalTicks))
-                return 0;
-            SpaceCombatCommandModifiers modifiers = SpaceCombatCommands.GetCommandModifiers(
-                new[] { fleet },
-                null,
-                fleet.GetOwnerInstanceID()
-            );
-            return fleet
-                .GetChildren<CapitalShip>()
-                .Sum(ship =>
-                    GetCapitalShipCombatValueAgainstCapitalShips(
-                        ship,
-                        config,
-                        modifiers,
-                        arrivalTicks
-                    )
-                );
-        }
-
-        /// <summary>
-        /// Checks current readiness or completion of an observed movement.
-        /// </summary>
-        /// <param name="movement">The observed movement, if any.</param>
-        /// <param name="arrivalTicks">The available travel window, or null for current readiness only.</param>
-        /// <returns>True when movement does not prevent participation.</returns>
-        private static bool HasArrived(MovementState movement, int? arrivalTicks)
-        {
-            return movement == null
-                || arrivalTicks.HasValue && movement.TicksRemaining() <= arrivalTicks.Value;
-        }
-
-        /// <summary>
-        /// Checks readiness now or by the end of a projected travel window.
-        /// </summary>
-        /// <param name="unit">The manufactured unit.</param>
-        /// <param name="arrivalTicks">The travel window, or null for present readiness.</param>
-        /// <returns>True if the unit is ready or will finish its current journey in time.</returns>
-        private static bool IsReadyForArrival(IManufacturable unit, int? arrivalTicks)
-        {
-            if (unit == null)
-                return false;
-            if (!arrivalTicks.HasValue)
-                return unit.IsAtAssignedContainer();
-            return unit.ManufacturingStatus
+            bool Ready(IManufacturable unit) =>
+                unit.ManufacturingStatus
                     is ManufacturingStatus.Complete
                         or ManufacturingStatus.Delivering
-                && HasArrived(unit.Movement, arrivalTicks);
+                && (unit.Movement == null || arrivesInTime(unit.Movement));
+
+            bool CanParticipate(CapitalShip ship) =>
+                ship.IsEnabled
+                && ship.OwnerInstanceID == ownerInstanceId
+                && ship.CurrentHullStrength > 0
+                && Ready(ship);
+
+            IEnumerable<Officer> officers = units
+                .OfType<Officer>()
+                .Where(officer =>
+                    officer.GetParent() is CapitalShip carrier && CanParticipate(carrier)
+                );
+            SpaceCombatCommandModifiers command = SpaceCombatCommands.GetFleetCommandModifiers(
+                officers,
+                ownerInstanceId,
+                arrivesInTime,
+                planetaryOfficers
+            );
+            long combat = 0,
+                capitalFirepower = 0,
+                fighterFirepower = 0;
+            int fighters = 0;
+            bool hasGravityWell = false;
+            foreach (IMovable unit in units)
+            {
+                if (unit is CapitalShip ship && CanParticipate(ship))
+                {
+                    hasGravityWell = hasGravityWell || ship.HasGravityWell;
+                    combat += CalculateCapitalShipCombatValue(
+                        ship,
+                        ship.CurrentHullStrength,
+                        config,
+                        command
+                    );
+                    capitalFirepower += GetCapitalShipFirepowerAgainstCapitalShips(ship);
+                    fighterFirepower += GetCapitalShipFirepowerAgainstStarfighters(ship, config);
+                }
+                else if (
+                    unit is Starfighter fighter
+                    && fighter.CurrentSquadronSize > 0
+                    && Ready(fighter)
+                )
+                {
+                    if (fighter.GetParent() is CapitalShip carrier)
+                    {
+                        if (!CanParticipate(carrier))
+                            continue;
+                        capitalFirepower += GetStarfighterFirepower(
+                            fighter,
+                            fighter.CurrentSquadronSize,
+                            targetsFighters: false
+                        );
+                    }
+                    combat += GetCommandedStarfighterCombatValue(
+                        fighter,
+                        fighter.CurrentSquadronSize,
+                        config,
+                        command
+                    );
+                    fighterFirepower += GetStarfighterFirepower(
+                        fighter,
+                        fighter.CurrentSquadronSize,
+                        targetsFighters: true
+                    );
+                    fighters++;
+                }
+            }
+            return new OrbitalDefense(
+                combat,
+                capitalFirepower,
+                fighterFirepower,
+                fighters,
+                hasGravityWell
+            );
         }
 
         /// <summary>
@@ -185,31 +258,27 @@ namespace Rebellion.Gameplay
         /// <param name="ship">The capital ship to inspect.</param>
         /// <param name="config">The space-combat rules.</param>
         /// <param name="command">The fleet's effective command ratings.</param>
-        /// <param name="arrivalTicks">The observed travel window, or null for current readiness.</param>
         /// <returns>The ship group's capital-target combat value.</returns>
         private static int GetCapitalShipCombatValueAgainstCapitalShips(
             CapitalShip ship,
             GameConfig.SpaceCombatConfig config,
-            SpaceCombatCommandModifiers command,
-            int? arrivalTicks = null
+            SpaceCombatCommandModifiers command
         )
         {
             if (
-                ship == null
-                || !IsReadyForArrival(ship, arrivalTicks)
+                !ship.IsAtAssignedContainer()
                 || (ship.MaxHullStrength > 0 && ship.CurrentHullStrength <= 0)
             )
                 return 0;
 
             return CalculateCapitalShipCombatValue(ship, ship.CurrentHullStrength, config, command)
-                + ship.GetChildren<Starfighter>()
-                    .Where(fighter => fighter != null)
+                + ship.GetEmbarkedUnits<Starfighter>()
                     .Sum(fighter =>
-                        GetReadyCarriedStarfighterCombatValue(
+                        GetCommandedStarfighterCombatValue(
                             fighter,
+                            fighter.CurrentSquadronSize,
                             config,
-                            command,
-                            arrivalTicks
+                            command
                         )
                     );
         }
@@ -388,14 +457,10 @@ namespace Rebellion.Gameplay
         /// Returns a ready starfighter squadron's firepower against capital ships.
         /// </summary>
         /// <param name="fighter">The starfighter squadron to inspect.</param>
-        /// <param name="arrivalTicks">The observed travel window, or null for current readiness.</param>
         /// <returns>The capital-target firepower.</returns>
-        internal static int GetStarfighterFirepowerAgainstCapitalShips(
-            Starfighter fighter,
-            int? arrivalTicks = null
-        )
+        internal static int GetStarfighterFirepowerAgainstCapitalShips(Starfighter fighter)
         {
-            return IsReadyForArrival(fighter, arrivalTicks)
+            return fighter.IsAtAssignedContainer()
                 ? GetStarfighterFirepower(
                     fighter,
                     fighter.CurrentSquadronSize,
@@ -408,14 +473,10 @@ namespace Rebellion.Gameplay
         /// Returns a ready starfighter squadron's firepower against starfighters.
         /// </summary>
         /// <param name="fighter">The starfighter squadron to inspect.</param>
-        /// <param name="arrivalTicks">The observed travel window, or null for current readiness.</param>
         /// <returns>The fighter-target firepower.</returns>
-        internal static int GetStarfighterFirepowerAgainstStarfighters(
-            Starfighter fighter,
-            int? arrivalTicks = null
-        )
+        internal static int GetStarfighterFirepowerAgainstStarfighters(Starfighter fighter)
         {
-            return IsReadyForArrival(fighter, arrivalTicks)
+            return fighter.IsAtAssignedContainer()
                 ? GetStarfighterFirepower(
                     fighter,
                     fighter.CurrentSquadronSize,
@@ -522,16 +583,14 @@ namespace Rebellion.Gameplay
         /// <param name="fighter">The fighter squadron to inspect.</param>
         /// <param name="config">The space-combat rules.</param>
         /// <param name="command">The fleet's effective command ratings.</param>
-        /// <param name="arrivalTicks">The observed travel window, or null for current readiness.</param>
         /// <returns>The squadron's ready combat value.</returns>
         private static int GetReadyCarriedStarfighterCombatValue(
             Starfighter fighter,
             GameConfig.SpaceCombatConfig config,
-            SpaceCombatCommandModifiers command,
-            int? arrivalTicks = null
+            SpaceCombatCommandModifiers command
         )
         {
-            if (!IsReadyForArrival(fighter, arrivalTicks))
+            if (!fighter.IsAtAssignedContainer())
                 return 0;
 
             return GetCommandedStarfighterCombatValue(

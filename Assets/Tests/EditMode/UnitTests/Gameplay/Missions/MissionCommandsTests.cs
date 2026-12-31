@@ -442,7 +442,7 @@ namespace Rebellion.Tests.Gameplay
 
         [TestCase(false)]
         [TestCase(true)]
-        public void ProcessTick_SuccessfulSabotageWithSharedTravel_ReturnsOfficersTogether(
+        public void ProcessTick_SuccessfulSabotage_SharesReturnTravelByDestination(
             bool separateContainers
         )
         {
@@ -463,11 +463,12 @@ namespace Rebellion.Tests.Gameplay
             }
             var decoyHome = decoy.GetParent();
             BindTravelTrait(officer);
-            int expectedTicks = new MovementQueries(game).CalculateTransitTicks(
-                officer,
-                home,
-                (Planet)context.Location
-            );
+            var queries = new MovementQueries(game);
+            Planet target = (Planet)context.Location;
+            int expectedTicks = queries.CalculateTransitTicks(officer, target, home);
+            int decoyTicks = separateContainers
+                ? queries.CalculateTransitTicks(decoy, target, home)
+                : expectedTicks;
             Assert.IsTrue(missions.InitiateMission(context));
             Mission mission = game.GetSceneNodesByType<Mission>().Single();
             officer.Movement = null;
@@ -484,9 +485,12 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreSame(home, officer.GetParent());
             Assert.AreSame(decoyHome, decoy.GetParent());
             Assert.AreEqual(expectedTicks, officer.Movement.TransitTicks);
-            Assert.AreEqual(expectedTicks, decoy.Movement.TransitTicks);
-            Assert.AreEqual(officer.Movement.MovementGroupID, decoy.Movement.MovementGroupID);
-            for (int tick = 0; tick < expectedTicks; tick++)
+            Assert.AreEqual(decoyTicks, decoy.Movement.TransitTicks);
+            Assert.AreEqual(
+                !separateContainers,
+                officer.Movement.MovementGroupID == decoy.Movement.MovementGroupID
+            );
+            for (int tick = 0; tick < decoyTicks; tick++)
                 new MovementTickProcessor(movement).ProcessTick(game);
             Assert.IsNull(officer.Movement);
             Assert.IsNull(decoy.Movement);
@@ -683,6 +687,40 @@ namespace Rebellion.Tests.Gameplay
             Assert.IsNull(decoy.Movement);
             Assert.AreSame(fallback, officer.GetParent());
             Assert.AreSame(fallback, decoy.GetParent());
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void AbortMission_ShipAndSurfaceParticipants_ShareTravelOnlyWithSameDestination(
+            bool shipLost
+        )
+        {
+            var (game, context, officer, decoy, movement, missions) = BuildTravelMissionScene();
+            Planet home = officer.GetParentOfType<Planet>();
+            var (fleet, ship) = AddMissionReturnFleet(game, home, "home", "empire");
+            game.MoveNode(officer, ship);
+            BindTravelTrait(officer);
+            Assert.IsTrue(missions.InitiateMission(context));
+            Mission mission = game.GetSceneNodesByType<Mission>().Single();
+            var processor = new MovementTickProcessor(movement);
+            int outboundTicks = officer.Movement.TransitTicks;
+            for (int tick = 0; tick < outboundTicks; tick++)
+                processor.ProcessTick(game);
+            if (shipLost)
+                game.DeleteNode(fleet);
+
+            Assert.IsTrue(missions.AbortMission(mission.InstanceID));
+
+            Assert.AreSame(shipLost ? (ContainerNode)home : ship, officer.GetParent());
+            Assert.AreSame(home, decoy.GetParent());
+            Assert.AreEqual(
+                shipLost,
+                officer.Movement.MovementGroupID == decoy.Movement.MovementGroupID
+            );
+            if (shipLost)
+                Assert.AreEqual(officer.Movement.TransitTicks, decoy.Movement.TransitTicks);
+            else
+                Assert.Less(officer.Movement.TransitTicks, decoy.Movement.TransitTicks);
         }
 
         [Test]

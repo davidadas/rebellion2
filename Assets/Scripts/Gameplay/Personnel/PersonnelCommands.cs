@@ -311,7 +311,7 @@ namespace Rebellion.Gameplay
         private static IEnumerable<Officer> GetCommandOfficers(ISceneNode commandTarget)
         {
             if (commandTarget is Fleet fleet)
-                return fleet.GetChildren<Officer>(recursive: true);
+                return fleet.GetAssignedOfficers();
 
             if (commandTarget is Planet planet)
             {
