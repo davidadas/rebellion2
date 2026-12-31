@@ -100,6 +100,131 @@ namespace Rebellion.Tests.Gameplay
             );
         }
 
+        [Test]
+        public void Connect_HeadquartersBombardedAndRemoved_AppliesOnePenaltyInItsSector()
+        {
+            Building headquarters = AttachMobileHeadquarters();
+            PlanetSector sector = _targetPlanet.GetParentOfType<PlanetSector>();
+            Planet empty = new() { InstanceID = "empty" };
+            Planet destroyed = new()
+            {
+                InstanceID = "destroyed",
+                IsDestroyed = true,
+                IsColonized = true,
+            };
+            PlanetSector other = new() { InstanceID = "other" };
+            Planet remote = new() { InstanceID = "remote", IsColonized = true };
+            _game.AttachNode(empty, sector);
+            _game.AttachNode(destroyed, sector);
+            _game.AttachNode(other, _game.Galaxy);
+            _game.AttachNode(remote, other);
+            foreach (Planet planet in new[] { empty, destroyed, remote })
+            {
+                planet.SetPopularSupport(_rebels.InstanceID, 50);
+                planet.SetPopularSupport(_empire.InstanceID, 50);
+            }
+
+            GameResultBus bus = new();
+            using HeadquartersObserver observer = new(_game);
+            observer.Connect(bus);
+            _observer.Connect(bus);
+            _game.DeleteNode(headquarters);
+            List<GameResult> results = bus.Publish(
+                new GameResult[]
+                {
+                    new BombardmentResult
+                    {
+                        Planet = _targetPlanet,
+                        AttackingFaction = _empire,
+                        DefenderOwnerInstanceID = _rebels.InstanceID,
+                        HeadquartersDestroyed = true,
+                        DestroyedBuildings = new List<Building> { headquarters },
+                    },
+                    new GameObjectDestroyedResult
+                    {
+                        DestroyedObject = headquarters,
+                        Context = _targetPlanet,
+                    },
+                }
+            );
+
+            Assert.AreEqual(70, _targetPlanet.GetPopularSupport(_rebels.InstanceID));
+            Assert.AreEqual(10, _empirePlanet.GetPopularSupport(_rebels.InstanceID));
+            CollectionAssert.AreEquivalent(
+                new[] { _targetPlanet, _empirePlanet },
+                results.OfType<PlanetSupportChangedResult>().Select(change => change.Planet)
+            );
+        }
+
+        [Test]
+        public void Connect_HostileTakeoverDestroysMobileHeadquarters_ResolvesNeighborControl()
+        {
+            AttachMobileHeadquarters();
+            _game.Config.SupportShift.ControlChangeSupportShift = 0;
+            _targetPlanet.SetPopularSupport(_empire.InstanceID, 70);
+            _game.ChangeOwnership(_empirePlanet, null);
+            _empirePlanet.SetPopularSupport(_empire.InstanceID, 50);
+            GameResultBus bus = new();
+            using HeadquartersObserver observer = new(_game);
+            observer.Connect(bus);
+            _observer.Connect(bus);
+            PlanetOwnershipChangedResult capture = _commands.TransferPlanet(_targetPlanet, _empire);
+            capture.SourceEventInstanceID = "takeover";
+
+            List<GameResult> results = bus.Publish(capture);
+
+            PlanetOwnershipChangedResult claim = results
+                .OfType<PlanetOwnershipChangedResult>()
+                .Single(change => change.Planet == _empirePlanet);
+            Assert.AreSame(_empire, claim.NewOwner);
+            Assert.AreEqual(capture.SourceEventInstanceID, claim.SourceEventInstanceID);
+        }
+
+        [TestCase(false, 10, 80)]
+        [TestCase(true, 0, 80)]
+        [TestCase(true, 7, 73)]
+        public void Connect_HeadquartersDestroyed_UsesOnlyConfiguredMobilePenalty(
+            bool mobile,
+            int penalty,
+            int expectedSupport
+        )
+        {
+            _rebels.Settings.Headquarters.IsMobile = mobile;
+            _rebels.Settings.Headquarters.LossPenalty = penalty;
+            _targetPlanet.SetPopularSupport(_rebels.InstanceID, 80);
+            _targetPlanet.SetPopularSupport(_empire.InstanceID, 20);
+            _game.ChangeOwnership(_targetPlanet, _rebels.InstanceID);
+            GameResultBus bus = new();
+            _observer.Connect(bus);
+
+            bus.Publish(
+                new HeadquartersDestroyedResult { Planet = _targetPlanet, Defender = _rebels }
+            );
+
+            Assert.AreEqual(expectedSupport, _targetPlanet.GetPopularSupport(_rebels.InstanceID));
+        }
+
+        [Test]
+        public void Connect_MobileHeadquartersDeparts_PreservesSectorSupport()
+        {
+            Building headquarters = AttachMobileHeadquarters();
+            GameResultBus bus = new();
+            using HeadquartersObserver observer = new(_game);
+            observer.Connect(bus);
+            _observer.Connect(bus);
+
+            bus.Publish(
+                new GameObjectEnrouteResult
+                {
+                    GameObject = headquarters,
+                    PreviousPlanet = _targetPlanet,
+                }
+            );
+
+            Assert.IsFalse(_targetPlanet.IsHeadquarters);
+            Assert.AreEqual(80, _targetPlanet.GetPopularSupport(_rebels.InstanceID));
+        }
+
         [TestCase(false, 15)]
         [TestCase(true, 7)]
         public void Connect_FixedCapitalCapture_ShiftsOnlyPopulatedSystemsInItsSector(
@@ -3595,6 +3720,35 @@ namespace Rebellion.Tests.Gameplay
                 _observer.HandleResults(results.OfType<PlanetOwnershipChangedResult>().ToList())
             );
             return results;
+        }
+
+        /// <summary>
+        /// Places a mobile headquarters and sets both planets above their owners' control threshold.
+        /// </summary>
+        /// <returns>The headquarters stationed on the target planet.</returns>
+        private Building AttachMobileHeadquarters()
+        {
+            _game.Config.SupportShift.OwnershipTransferThreshold = 60;
+            _targetPlanet.EnergyCapacity = 1;
+            _game.ChangeOwnership(_targetPlanet, _rebels.InstanceID);
+            _targetPlanet.SetPopularSupport(_rebels.InstanceID, 80);
+            _targetPlanet.SetPopularSupport(_empire.InstanceID, 20);
+            _empirePlanet.SetPopularSupport(_rebels.InstanceID, 20);
+            _empirePlanet.SetPopularSupport(_empire.InstanceID, 80);
+            Building headquarters = new()
+            {
+                InstanceID = "mobile-hq",
+                OwnerInstanceID = _rebels.InstanceID,
+                BuildingType = BuildingType.Headquarters,
+                ManufacturingStatus = ManufacturingStatus.Complete,
+            };
+            _game.AttachNode(headquarters, _targetPlanet);
+            _targetPlanet.IsHeadquarters = true;
+            _rebels.HeadquartersUnitInstanceID = headquarters.InstanceID;
+            _rebels.HQInstanceID = _targetPlanet.InstanceID;
+            _rebels.Settings.Headquarters.IsMobile = true;
+            _rebels.Settings.Headquarters.LossPenalty = 10;
+            return headquarters;
         }
 
         /// <summary>
