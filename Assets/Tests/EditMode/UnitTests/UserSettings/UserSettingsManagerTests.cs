@@ -232,6 +232,133 @@ namespace Rebellion.Tests.Managers
             );
         }
 
+        [TestCase(true, false)]
+        [TestCase(false, false)]
+        [TestCase(true, true)]
+        [TestCase(false, true)]
+        public void UpdateContentSelection_SwitchingCopies_RestartsWithAvailableCampaign(
+            bool startWithProject,
+            bool sharedCampaign
+        )
+        {
+            WithInstalledSelection(
+                (path, pack) =>
+                {
+                    var first = WriteCampaignCopy(pack, "example", startWithProject, true);
+                    var replacement = WriteCampaignCopy(
+                        pack,
+                        "example",
+                        !startWithProject,
+                        sharedCampaign
+                    );
+                    var other = WriteSelectionMod(pack, "other", "other", "1.0.0");
+                    SelectCampaign(path, pack, first, other);
+
+                    UserSettingsManager.UpdateContentSelection(
+                        pack.ContentRootPath,
+                        null,
+                        null,
+                        new[] { replacement },
+                        true
+                    );
+
+                    var loaded = TestPackFixture.RestartWithSelection(pack);
+                    Assert.That(
+                        loaded.Scenario.ID,
+                        Is.EqualTo(sharedCampaign ? "custom" : pack.Scenario.ID)
+                    );
+                    Assert.That(
+                        loaded.FileResolver.Mods.Select(mod => mod.ID),
+                        Is.EquivalentTo(new[] { "example", "other" })
+                    );
+                    Assert.That(
+                        loaded.FileResolver.Mods.Single(mod => mod.ID == "example").ProjectFolder,
+                        Is.EqualTo(replacement.ProjectFolder)
+                    );
+                }
+            );
+        }
+
+        [Test]
+        public void UpdateModLoadOrder_OverrideReplacesSelectedCampaign_RestartsWithBothMods()
+        {
+            WithInstalledSelection(
+                (path, pack) =>
+                {
+                    var lower = WriteSelectionMod(pack, "lower", "lower", "1.0.0");
+                    var upper = WriteCampaignCopy(pack, "upper", true, true);
+                    string relative = "Content/Pack/Scenarios/custom/scenario.xml";
+                    string mods = ContentFileResolver.ResolveModsRootPath(pack.ContentRootPath);
+                    var alternate =
+                        ContentDefinitionSerializer.Deserialize<ContentScenarioDefinition>(
+                            Path.Combine(upper.ProjectRoot, relative)
+                        );
+                    alternate.ID = "alternate";
+                    ContentDefinitionSerializer.Serialize(
+                        Path.Combine(mods, "lower", relative),
+                        alternate
+                    );
+                    SelectCampaign(path, pack, lower, upper);
+                    var original = UserSettingsManager.ReadModLoadOrder(
+                        pack.ContentRootPath,
+                        pack.Definition.ID,
+                        pack.Definition.Version
+                    );
+
+                    UserSettingsManager.UpdateModLoadOrder(
+                        pack.ContentRootPath,
+                        pack.Definition.ID,
+                        pack.Definition.Version,
+                        original,
+                        new[] { "upper", "lower" }
+                    );
+
+                    var loaded = TestPackFixture.RestartWithSelection(pack);
+                    Assert.That(loaded.Scenario.ID, Is.EqualTo(pack.Scenario.ID));
+                    Assert.That(
+                        loaded.FileResolver.Mods.Select(mod => mod.ID),
+                        Is.EqualTo(new[] { "upper", "lower" })
+                    );
+                }
+            );
+        }
+
+        [Test]
+        public void UpdateContentSelection_DisabledCampaign_SelectsRemainingDefault()
+        {
+            WithInstalledSelection(
+                (path, pack) =>
+                {
+                    var mod = WriteSelectionMod(pack, "campaign", "campaign", "1.0.0");
+                    var selection = new UserContentSettings();
+                    selection.SetActivePack(pack.Definition.ID, pack.Definition.Version, "custom");
+                    selection.SetModLoadOrder(
+                        pack.Definition.ID,
+                        new[] { mod.ID },
+                        new[] { mod.Version },
+                        pack.Definition.Version
+                    );
+                    File.WriteAllText(
+                        path,
+                        JsonUtility.ToJson(new UserSettingsModel { Content = selection })
+                    );
+
+                    UserSettingsManager.UpdateContentSelection(
+                        pack.ContentRootPath,
+                        null,
+                        null,
+                        new[] { mod },
+                        false
+                    );
+
+                    Assert.That(
+                        UserSettingsManager.ReadContentSelection().ActiveScenarioID,
+                        Is.EqualTo(pack.Scenario.ID)
+                    );
+                }
+            );
+        }
+
         [TestCase("1.0.0", false, true)]
         [TestCase("2.0.0", false, false)]
         [TestCase(null, false, true)]
@@ -389,6 +516,68 @@ namespace Rebellion.Tests.Managers
                     Assert.That(saved.ActivePackID, Is.EqualTo("active-pack"));
                     Assert.That(saved.ActivePackVersion, Is.EqualTo("4.0.0"));
                     Assert.That(saved.ActiveScenarioID, Is.EqualTo("saved-scenario"));
+                }
+            );
+        }
+
+        [TestCase(true, false)]
+        [TestCase(false, false)]
+        [TestCase(true, true)]
+        [TestCase(false, true)]
+        public void CreateModRemovalCheck_RequiredWorkingCopy_ProtectsOnlyAppliedFolder(
+            bool useProject,
+            bool missingSibling
+        )
+        {
+            WithInstalledSelection(
+                (path, pack) =>
+                {
+                    string root = pack.ContentRootPath;
+                    string mods = ContentFileResolver.ResolveModsRootPath(root);
+                    string project = Path.Combine(
+                        ContentFileResolver.ResolveProjectsRootPath(root),
+                        "draft"
+                    );
+                    WriteSelectionMod(pack, "required", "required", "1.0.0");
+                    Directory.CreateDirectory(project);
+                    File.Copy(
+                        Path.Combine(mods, "required", "mod.xml"),
+                        Path.Combine(project, "mod.xml")
+                    );
+                    WriteSelectionMod(pack, "dependent", "dependent", "1.0.0");
+                    string manifest = Path.Combine(mods, "dependent", "mod.xml");
+                    File.WriteAllText(
+                        manifest,
+                        File.ReadAllText(manifest)
+                            .Replace(
+                                "</ContentModDefinition>",
+                                "<Requires><Mod><ID>required</ID><Version>1.0.0</Version></Mod></Requires></ContentModDefinition>"
+                            )
+                    );
+                    var selection = new UserContentSettings();
+                    selection.SetModLoadOrder(
+                        pack.Definition.ID,
+                        missingSibling
+                            ? new[] { "required", "missing", "dependent" }
+                            : new[] { "required", "dependent" },
+                        Enumerable.Repeat("1.0.0", missingSibling ? 3 : 2),
+                        pack.Definition.Version,
+                        modProjectFolders: new[] { useProject ? "draft" : "" }.Concat(
+                            Enumerable.Repeat("", missingSibling ? 2 : 1)
+                        )
+                    );
+                    File.WriteAllText(
+                        path,
+                        JsonUtility.ToJson(new UserSettingsModel { Content = selection })
+                    );
+                    var store = new ModPackageStore(root, new ThunderstoreClient());
+                    var validate = UserSettingsManager.CreateModRemovalCheck(root);
+                    TestDelegate remove = () =>
+                        store.ValidateLocalProjectRemoval(project, Array.Empty<string>(), validate);
+                    if (useProject)
+                        Assert.Throws<ModPackageStore.DependencyConflict>(remove);
+                    else
+                        Assert.DoesNotThrow(remove);
                 }
             );
         }
@@ -2459,6 +2648,83 @@ namespace Rebellion.Tests.Managers
                 else
                     File.WriteAllText(path, previous);
             }
+        }
+
+        /// <summary>
+        /// Writes a project or installed copy with the same release identity.
+        /// </summary>
+        /// <param name="pack">The compatible game pack.</param>
+        /// <param name="id">The mod identifier and folder name.</param>
+        /// <param name="project">Whether this is a working copy.</param>
+        /// <param name="campaign">Whether the copy supplies the custom campaign.</param>
+        /// <returns>The copy selected by the Library.</returns>
+        private static InstalledModContent WriteCampaignCopy(
+            ContentPack pack,
+            string id,
+            bool project,
+            bool campaign
+        )
+        {
+            string parent = project
+                ? ContentFileResolver.ResolveProjectsRootPath(pack.ContentRootPath)
+                : ContentFileResolver.ResolveModsRootPath(pack.ContentRootPath);
+            string folder = Path.Combine(parent, id);
+            Directory.CreateDirectory(folder);
+            var mod = ContentModDefinition.Create(id, "1.0.0", id, pack.Definition);
+            File.WriteAllText(
+                Path.Combine(folder, "mod.xml"),
+                SerializationHelper.Serialize(mod),
+                Encoding.Unicode
+            );
+            if (campaign)
+                TestPackFixture.AddCampaign(
+                    Path.Combine(folder, "Content", "Pack"),
+                    pack,
+                    "custom"
+                );
+            return new InstalledModContent
+            {
+                ID = id,
+                Version = mod.Version,
+                BasePackID = mod.BasePackID,
+                BasePackVersion = mod.BasePackVersion,
+                ProjectRoot = project ? folder : null,
+            };
+        }
+
+        /// <summary>
+        /// Starts with a clean profile and verifies the initial campaign loads.
+        /// </summary>
+        /// <param name="path">The isolated settings file.</param>
+        /// <param name="pack">The compatible game pack.</param>
+        /// <param name="mods">The initial selection in load order.</param>
+        private static void SelectCampaign(
+            string path,
+            ContentPack pack,
+            params InstalledModContent[] mods
+        )
+        {
+            File.WriteAllText(
+                path,
+                JsonUtility.ToJson(
+                    new UserSettingsModel
+                    {
+                        Content = new UserContentSettings { HasModLoadOrderPreferences = true },
+                    }
+                )
+            );
+            UserSettingsManager.UpdateContentSelection(
+                pack.ContentRootPath,
+                pack.Definition.ID,
+                "custom",
+                mods,
+                true,
+                pack.Definition.Version
+            );
+            Assert.That(
+                TestPackFixture.RestartWithSelection(pack).Scenario.ID,
+                Is.EqualTo("custom")
+            );
         }
 
         /// <summary>

@@ -51,6 +51,9 @@ namespace Rebellion.Game
         [PersistableMember(Name = nameof(ModVersions))]
         private string[] _modVersions = Array.Empty<string>();
 
+        [PersistableMember(Name = nameof(ModProjectFolders))]
+        private string[] _modProjectFolders = Array.Empty<string>();
+
         [PersistableMember(Name = nameof(ModCodeHashes))]
         private string[] _modCodeHashes = Array.Empty<string>();
 
@@ -167,6 +170,16 @@ namespace Rebellion.Game
         {
             get => _modVersions;
             set => _modVersions = value;
+        }
+
+        /// <summary>
+        /// Identifies working copies alongside exact versions. Older saves contain only installed mods.
+        /// </summary>
+        [PersistableIgnore]
+        public string[] ModProjectFolders
+        {
+            get => _modProjectFolders ?? Array.Empty<string>();
+            set => _modProjectFolders = value;
         }
 
         /// <summary>

@@ -394,16 +394,31 @@ public sealed class ContentPackEditorDocument
     {
         foreach (var source in observedFiles)
         {
-            string diskText = File.Exists(source.Key) ? File.ReadAllText(source.Key) : null;
             string expected =
                 overwrite?.Document == this
                 && overwrite.CanOverwrite
                 && source.Key == overwrite.FilePath
                     ? overwrite.DiskText
                     : source.Value;
-            if (diskText != expected)
-                throw new ContentPackEditorFileConflict(this, source.Key, diskText).CreateError();
+            VerifyRevision(source.Key, expected);
         }
+    }
+
+    /// <summary>
+    /// Checks the authored file before staging a snapshot. Inherited files are resolved from the selected releases.
+    /// </summary>
+    internal void VerifyUnchangedTarget() => VerifyRevision(TargetPath, observedFiles[TargetPath]);
+
+    /// <summary>
+    /// Reports a conflict if a tracked file was created, changed or removed outside the editor.
+    /// </summary>
+    /// <param name="path">The tracked file.</param>
+    /// <param name="expected">The observed contents, or null for an absent file.</param>
+    private void VerifyRevision(string path, string expected)
+    {
+        string diskText = File.Exists(path) ? File.ReadAllText(path) : null;
+        if (diskText != expected)
+            throw new ContentPackEditorFileConflict(this, path, diskText).CreateError();
     }
 
     /// <summary>

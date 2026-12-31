@@ -20,6 +20,92 @@ namespace Rebellion.Tests.ContentEditor.UI
         private const string _officerFinder = "Finder window (officers)";
 
         [UnityTest]
+        public IEnumerator HandleKeyboardShortcut_BrowseSearchHasFocus_KeepsHistoryInSearch()
+        {
+            EnsureEventSystem();
+            var search = OpenBrowseSearch();
+            yield return null;
+            search.Select();
+            search.ActivateInputField();
+            yield return null;
+            search.text = "fleet";
+            search.text = "fleet pack";
+            view.UndoRequested += () => Assert.Fail("Search must not undo project edits.");
+            view.RedoRequested += () => Assert.Fail("Search must not redo project edits.");
+
+            view.HandleKeyboardShortcut(
+                new Event
+                {
+                    type = EventType.KeyDown,
+                    keyCode = KeyCode.Z,
+                    command = true,
+                }
+            );
+            Assert.That(search.text, Is.EqualTo("fleet"));
+            view.HandleKeyboardShortcut(
+                new Event
+                {
+                    type = EventType.KeyDown,
+                    keyCode = KeyCode.Y,
+                    control = true,
+                }
+            );
+            Assert.That(search.text, Is.EqualTo("fleet pack"));
+            Assert.That(search.isFocused, Is.True);
+        }
+
+        [UnityTest]
+        public IEnumerator HandleKeyboardShortcut_EscapeWithPublishingTeamsOpen_ClosesOnlyThePicker()
+        {
+            EnsureEventSystem();
+            var team = OpenPublishingTeamPicker();
+            yield return null;
+            team.Show();
+            Assert.That(team.IsExpanded, Is.True);
+
+            view.HandleKeyboardShortcut(
+                new Event { type = EventType.KeyDown, keyCode = KeyCode.Escape }
+            );
+            yield return new WaitForSecondsRealtime(team.alphaFadeSpeed);
+            yield return null;
+
+            Assert.That(team.isActiveAndEnabled && !team.IsExpanded, Is.True);
+        }
+
+        [UnityTest]
+        public IEnumerator ZoomContent_NewProjectWindowResized_FitsTheFormAndRestoresZoom()
+        {
+            var canvas = (RectTransform)view.transform;
+            var dialog = view.GetComponentInChildren<ContentEditorPackDialogView>(true);
+            dialog.Show();
+            view.ZoomContent(0.5f);
+            var panel = (RectTransform)dialog.transform.Find("Panel");
+            dialog
+                .GetComponentsInChildren<Button>()
+                .Single(button => button.name == "AddOn")
+                .onClick.Invoke();
+            dialog
+                .GetComponentsInChildren<MenuDropdown>()
+                .Single(item => item.name == "ModType")
+                .value = 1;
+            dialog.ShowError("Choose a different folder.");
+            canvas.sizeDelta = new Vector2(900, 640);
+            yield return null;
+
+            Assert.That(
+                panel.rect.height * panel.localScale.y,
+                Is.LessThanOrEqualTo(canvas.rect.height)
+            );
+            Assert.That(
+                panel.rect.width * panel.localScale.x,
+                Is.LessThanOrEqualTo(canvas.rect.width)
+            );
+            canvas.sizeDelta = new Vector2(1800, 1300);
+            yield return null;
+            Assert.That(panel.localScale.x, Is.EqualTo(1.5f).Within(0.001f));
+        }
+
+        [UnityTest]
         public IEnumerator Components_PreviewUsesTheAuthoredSuperlaserAndReportsInvalidSettings()
         {
             RequireGraphics();
@@ -487,6 +573,17 @@ namespace Rebellion.Tests.ContentEditor.UI
             yield return new WaitForSecondsRealtime(1f);
 
             Assert.That(graph.localScale.x, Is.EqualTo(fittedScale * 1.01f).Within(0.0001f));
+        }
+
+        /// <summary>
+        /// Provides input focus for the lifetime of this editor when the scene has no event system.
+        /// </summary>
+        private void EnsureEventSystem()
+        {
+            if (EventSystem.current == null)
+                new GameObject("Editor events", typeof(EventSystem)).transform.SetParent(
+                    view.transform
+                );
         }
 
         /// <summary>

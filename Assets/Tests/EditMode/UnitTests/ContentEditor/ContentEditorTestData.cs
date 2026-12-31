@@ -118,9 +118,7 @@ namespace Rebellion.Tests.ContentEditor
             ContentFileResolver resolver = new ContentFileResolver(
                 basePack?.ContentRootPath ?? Path.Combine(destination, "Content"),
                 destination,
-                fallbackPackRootPaths: basePack == null
-                    ? new[] { fixtures }
-                    : new[] { fixtures, basePack.PackRootPath }
+                fallbackPackRootPaths: basePack?.FileResolver.PackRootPaths ?? new[] { fixtures }
             );
             var documents = Directory
                 .EnumerateFiles(fixtures, "*.xml", SearchOption.AllDirectories)

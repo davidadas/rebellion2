@@ -19,26 +19,31 @@ internal sealed class ContentEditorModEntry
         IncludedPack != null || Installation?.Content.Any(content => content.IsPack) == true;
     internal string CompatibilityIssue { get; }
     private string LatestInstalledVersion { get; }
-    internal string ID => Listing?.full_name ?? Installation?.PackageID ?? IncludedPack.ID;
+    private ThunderstorePackageVersion DisplayRelease { get; }
+    internal string ID => Listing?.full_name ?? Installation?.LibraryID ?? IncludedPack.ID;
     internal string Name =>
-        Listing?.DisplayName
-        ?? (
-            Installation is { Local: false }
-                ? Installation.Name?.Replace('_', ' ')
-                : Installation?.Name
-        )
-        ?? IncludedPack.DisplayName;
+        Installation?.IsDevelopment == true
+            ? Installation.Name
+            : Listing?.DisplayName
+                ?? (
+                    Installation is { Local: false }
+                        ? Installation.Name?.Replace('_', ' ')
+                        : Installation?.Name
+                )
+                ?? IncludedPack.DisplayName;
     internal string Author => Listing?.owner ?? Installation?.Author ?? string.Empty;
     internal string Description =>
-        Listing?.Latest.description
-        ?? Installation?.Description
-        ?? (IncludedPack == null ? string.Empty : "Version " + IncludedPack.Version);
+        Installation?.IsDevelopment == true
+            ? "Projects/" + Installation.ProjectFolder
+            : DisplayRelease?.description
+                ?? Installation?.Description
+                ?? (IncludedPack == null ? string.Empty : "Version " + IncludedPack.Version);
     internal string Version =>
         Installation?.Version
         ?? Listing?.Latest.version_number
         ?? IncludedPack?.Version
         ?? "Unknown version";
-    internal string IconUrl => Listing?.Latest.icon;
+    internal string IconUrl => DisplayRelease?.icon;
     internal string[] Categories => Listing?.categories ?? Array.Empty<string>();
     internal long Downloads => Listing?.versions.Sum(version => version.downloads) ?? 0;
     internal int Likes => Listing?.rating_score ?? 0;
@@ -94,6 +99,7 @@ internal sealed class ContentEditorModEntry
     /// <param name="isActivePack">Whether this package contains the selected default pack.</param>
     /// <param name="latestInstalledVersion">The newest installed release when displaying an older active release.</param>
     /// <param name="isModEnabled">Whether an installed add-on release is enabled, when applicable.</param>
+    /// <param name="displayRelease">The release being browsed or previewed. Library cards use the installed release.</param>
     internal ContentEditorModEntry(
         ThunderstorePackage listing,
         InstalledModPackage installation,
@@ -101,11 +107,21 @@ internal sealed class ContentEditorModEntry
         ContentPackDefinition includedPack = null,
         bool isActivePack = false,
         string latestInstalledVersion = null,
-        bool? isModEnabled = null
+        bool? isModEnabled = null,
+        ThunderstorePackageVersion displayRelease = null
     )
     {
         Listing = listing;
         Installation = installation;
+        DisplayRelease =
+            displayRelease
+            ?? (
+                installation?.IsDevelopment != false
+                    ? listing?.Latest
+                    : listing?.versions?.FirstOrDefault(release =>
+                        release.version_number == installation.Version
+                    )
+            );
         CompatibilityIssue = compatibilityIssue;
         IncludedPack = includedPack;
         IsActivePack = isActivePack;
@@ -135,6 +151,44 @@ internal sealed class ContentEditorModEntry
 internal static class ContentEditorModCatalog
 {
     /// <summary>
+    /// Normalizes case and the separators used in distribution names.
+    /// </summary>
+    /// <param name="name">The native identifier or package name.</param>
+    /// <returns>The name used for catalog suggestions only.</returns>
+    internal static string MatchKey(string name) => name.Replace('_', '-').ToUpperInvariant();
+
+    /// <summary>
+    /// Groups distribution releases by the exact native game packs they supply.
+    /// </summary>
+    /// <param name="receipts">Community receipts in the caller's preferred order.</param>
+    /// <returns>Providers for each native pack and version, preserving receipt order.</returns>
+    internal static ILookup<(string ID, string Version), InstalledModPackage> IndexPackSources(
+        IEnumerable<InstalledModPackage> receipts
+    ) =>
+        receipts
+            .SelectMany(package =>
+                package
+                    .Content.Where(item => item.IsPack)
+                    .Select(item => (item.ID, item.Version, package))
+            )
+            .ToLookup(entry => (entry.ID, entry.Version), entry => entry.package);
+
+    /// <summary>
+    /// Uses the newest installed release for update checks, falling back to local projects
+    /// only when no installed release exists.
+    /// </summary>
+    /// <param name="releases">The available copies on one Library card.</param>
+    /// <returns>The default copy, or null for a listing without local content.</returns>
+    internal static InstalledModPackage LatestInstallation(
+        IEnumerable<InstalledModPackage> releases
+    ) =>
+        releases
+            .OrderBy(package => package.IsDevelopment)
+            .ThenByDescending(package => package.Version, ContentPackageManifest.VersionComparer)
+            .ThenBy(package => package.ProjectFolder, StringComparer.Ordinal)
+            .FirstOrDefault();
+
+    /// <summary>
     /// Selects entries using all search words and stable ordering for equal-ranked matches.
     /// </summary>
     /// <param name="catalog">The public package listings.</param>
@@ -158,21 +212,15 @@ internal static class ContentEditorModCatalog
             StringComparer.Ordinal
         );
         Dictionary<string, InstalledModPackage> installations = installed
-            .GroupBy(package => package.PackageID, StringComparer.Ordinal)
+            .GroupBy(package => package.LibraryID, StringComparer.Ordinal)
             .ToDictionary(
                 group => group.Key,
-                group =>
-                    group
-                        .OrderByDescending(
-                            package => package.Version,
-                            ContentPackageManifest.VersionComparer
-                        )
-                        .First(),
+                group => LatestInstallation(group),
                 StringComparer.Ordinal
             );
         IEnumerable<ContentEditorModEntry> entries = installedOnly
             ? installations.Values.Select(package => new ContentEditorModEntry(
-                listings.TryGetValue(package.PackageID, out ThunderstorePackage listing)
+                listings.TryGetValue(package.LibraryID, out ThunderstorePackage listing)
                     ? listing
                     : null,
                 package
@@ -185,11 +233,12 @@ internal static class ContentEditorModCatalog
                         out InstalledModPackage installation
                     )
                         ? installation
-                        : null
+                        : null,
+                    displayRelease: package.Latest
                 ))
                 .Concat(
                     installations
-                        .Values.Where(package => !listings.ContainsKey(package.PackageID))
+                        .Values.Where(package => !listings.ContainsKey(package.LibraryID))
                         .Select(package => new ContentEditorModEntry(null, package))
                 );
         string[] terms = (query ?? string.Empty)

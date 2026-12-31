@@ -462,6 +462,7 @@ public class SaveGameManager
         game.Metadata.IsCustomGame = game.Summary?.IsCustomGame == true;
         game.Metadata.CurrentTick = game.CurrentTick;
         CaptureContentIdentity(game);
+
         if (normalizedDisplayName.Length > 0)
             game.Metadata.SaveDisplayName = normalizedDisplayName;
         else if (
@@ -485,6 +486,8 @@ public class SaveGameManager
         game.Metadata.ScenarioID = game.Summary?.ScenarioID;
         game.Metadata.ModIDs = game.Summary?.ModIDs?.ToArray() ?? Array.Empty<string>();
         game.Metadata.ModVersions = game.Summary?.ModVersions?.ToArray() ?? Array.Empty<string>();
+        game.Metadata.ModProjectFolders =
+            game.Summary?.ModProjectFolders.ToArray() ?? Array.Empty<string>();
         game.Metadata.ModCodeHashes =
             game.Summary?.ModCodeHashes.ToArray() ?? Array.Empty<string>();
     }
