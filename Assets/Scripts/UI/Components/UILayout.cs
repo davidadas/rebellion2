@@ -258,13 +258,14 @@ public static class UILayout
     /// </summary>
     /// <param name="panel">The dialog panel with its authored logical dimensions.</param>
     /// <param name="margin">The minimum space on each side of the panel.</param>
-    public static void FitPanel(RectTransform panel, float margin = 24)
+    /// <param name="preferredScale">The requested scale when the window has enough space.</param>
+    public static void FitPanel(RectTransform panel, float margin = 24, float preferredScale = 1)
     {
         Rect available = ((RectTransform)panel.parent).rect;
         panel.localScale =
             Vector3.one
             * Mathf.Min(
-                1,
+                preferredScale,
                 Mathf.Max(1, available.width - 2 * margin) / panel.rect.width,
                 Mathf.Max(1, available.height - 2 * margin) / panel.rect.height
             );

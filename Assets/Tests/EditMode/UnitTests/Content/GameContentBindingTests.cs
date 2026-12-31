@@ -173,6 +173,52 @@ namespace Rebellion.Tests.Content
             );
         }
 
+        [TestCase("DevExample", null, "Projects/DevExample", "Installed")]
+        [TestCase(null, "DevExample", "Installed", "Projects/DevExample")]
+        [TestCase("First", "Second", "Projects/First", "Projects/Second")]
+        public void Prepare_SameReleaseDifferentFolder_ReportsTheRequiredSource(
+            string savedFolder,
+            string activeFolder,
+            string required,
+            string current
+        )
+        {
+            string directory =
+                activeFolder == null
+                    ? Path.Combine(_directory, "Mods", "example")
+                    : Path.Combine(_directory, "Projects", activeFolder);
+            Directory.CreateDirectory(Path.Combine(directory, "Content", "Pack"));
+            File.WriteAllText(
+                Path.Combine(directory, "mod.xml"),
+                "<ContentModDefinition><ID>example</ID><DisplayName>Example</DisplayName><Version>1.0.0</Version>"
+                    + $"<BasePackID>{_contentPack.Definition.ID}</BasePackID>"
+                    + $"<BasePackVersion>{_contentPack.Definition.Version}</BasePackVersion></ContentModDefinition>"
+            );
+            var active = ContentPackLoader.OpenDefaultScenario(
+                _contentPack.ContentRootPath,
+                _contentPack.Definition.ID,
+                Array.Empty<string>(),
+                new[] { "example" },
+                appliedModVersions: new[] { "1.0.0" },
+                modProjectFolders: activeFolder == null
+                    ? Array.Empty<string>()
+                    : new[] { activeFolder }
+            );
+            var game = new GameRoot { Summary = active.CreateDefaultGameSummary() };
+            game.Summary.ModProjectFolders =
+                savedFolder == null ? Array.Empty<string>() : new[] { savedFolder };
+
+            var error = Assert.Throws<InvalidOperationException>(() =>
+                new GameContentBinding(active).Prepare(game)
+            );
+
+            Assert.That(
+                error.Message,
+                Does.Contain($"example@1.0.0 ({required})")
+                    .And.EndWith($"example@1.0.0 ({current})] is active.")
+            );
+        }
+
         [Test]
         public void Prepare_SaveHasDifferentMods_ThrowsInvalidOperationException()
         {

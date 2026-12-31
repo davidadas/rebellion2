@@ -176,6 +176,172 @@ namespace Rebellion.Tests.UI.Components.SelectableList
         }
 
         [Test]
+        public void Render_MixedHeightsAfterScrolling_PlacesLastRowAtItsMeasuredOffset()
+        {
+            SelectableListView<FinderWindowRowView, FinderWindowRowRenderData> list = CreateList(
+                viewportOnly: true
+            );
+            FinderWindowRowRenderData[] rows = MeasuredRows();
+            list.Render(rows, 25, true, data => data.Selected ? 12 : 25, RenderRow);
+            _scrollArea.VerticalNormalizedPosition = 0;
+
+            FinderWindowRowView last = list.Rows.Single(row => row.Index == rows.Length - 1);
+            Assert.AreEqual(60 * 12 + 539 * 25, GetSourceRect(last).y);
+        }
+
+        [Test]
+        public void Render_ScrollingInsideASection_PinsOnlyItsOwnHeading()
+        {
+            var list = CreateList(viewportOnly: true);
+            RenderSections(list, MeasuredRows(), 25);
+
+            const int sectionHeight = 12 + 9 * 25;
+            _scrollArea.AlignContentTop(20 * sectionHeight + 108);
+            var heading = list.Rows.Single(row => row.gameObject.activeSelf && row.Index == 200);
+            Assert.AreEqual(20 * sectionHeight + 108, GetSourceRect(heading).y);
+            _scrollArea.AlignContentTop(20 * sectionHeight + 110);
+            Assert.AreEqual(20 * sectionHeight + 110, GetSourceRect(heading).y);
+            Assert.That(
+                heading.transform.GetSiblingIndex(),
+                Is.EqualTo(heading.transform.parent.childCount - 1)
+            );
+            Assert.That(
+                list.Rows.Count,
+                Is.LessThanOrEqualTo(Mathf.CeilToInt(_scrollArea.ViewportHeight / 12) + 4)
+            );
+        }
+
+        [Test]
+        public void Render_NextSectionReachesPinnedHeading_PushesItOutWithoutOverlap()
+        {
+            var list = CreateList(viewportOnly: true);
+            RenderSections(list, MeasuredRows(), 25);
+
+            const int nextTop = 12 + 9 * 25;
+            _scrollArea.AlignContentTop(nextTop - 5);
+            RectInt first = GetSourceRect(
+                list.Rows.Single(row => row.gameObject.activeSelf && row.Index == 0)
+            );
+            RectInt second = GetSourceRect(
+                list.Rows.Single(row => row.gameObject.activeSelf && row.Index == 10)
+            );
+            Assert.That(first.yMax, Is.EqualTo(second.yMin));
+            Assert.That(second.yMin, Is.EqualTo(nextTop));
+            _scrollArea.AlignContentTop(nextTop + 10);
+            Assert.That(
+                GetSourceRect(
+                    list.Rows.Single(row => row.gameObject.activeSelf && row.Index == 10)
+                ).y,
+                Is.EqualTo(nextTop + 10)
+            );
+        }
+
+        [Test]
+        public void Render_RevealingARowUnderThePinnedHeading_ShowsTheEntireRow()
+        {
+            var list = CreateList(viewportOnly: true);
+            var rows = MeasuredRows();
+            RenderSections(list, rows, 25);
+            _scrollArea.AlignContentTop(112);
+
+            RenderSections(list, rows, 25, reveal: 5);
+
+            var heading = list.Rows.Single(row => row.gameObject.activeSelf && row.Index == 0);
+            var target = list.Rows.Single(row => row.gameObject.activeSelf && row.Index == 5);
+            Assert.That(
+                GetSourceRect(heading).y,
+                Is.EqualTo(_scrollArea.ContentRoot.anchoredPosition.y).Within(1)
+            );
+            Assert.That(GetSourceRect(target).y, Is.EqualTo(GetSourceRect(heading).yMax));
+        }
+
+        [Test]
+        public void Render_PinnedHeadingDuringReflow_KeepsTheFirstExposedRowInPlace()
+        {
+            var list = CreateList(viewportOnly: true);
+            var rows = MeasuredRows();
+            RenderSections(list, rows, 24);
+            _scrollArea.AlignContentTop(4 * 24 + 6);
+
+            RenderSections(list, rows, 48);
+
+            Assert.That(
+                _scrollArea.ContentRoot.anchoredPosition.y,
+                Is.EqualTo(4 * 48 + 12).Within(1)
+            );
+        }
+
+        [Test]
+        public void Render_ReflowBetweenSections_KeepsTheNextHeadingAtItsCurrentPosition()
+        {
+            var list = CreateList(viewportOnly: true);
+            var rows = MeasuredRows();
+            RenderSections(list, rows, 24);
+            _scrollArea.AlignContentTop(12 + 9 * 24 - 6);
+
+            RenderSections(list, rows, 48);
+
+            var next = list.Rows.Single(row => row.gameObject.activeSelf && row.Index == 10);
+            Assert.That(
+                GetSourceRect(next).y - _scrollArea.ContentRoot.anchoredPosition.y,
+                Is.EqualTo(6).Within(1)
+            );
+        }
+
+        [Test]
+        public void Render_ViewportCannotFitHeadingAndItem_LeavesTheHeadingInTheList()
+        {
+            var list = CreateList(viewportOnly: true);
+            _scrollArea.SetLayout(
+                Vector2.zero,
+                new Vector2(280, 30),
+                new Vector2(280, 0),
+                new Vector2(18, 30)
+            );
+            RenderSections(list, MeasuredRows(), 25);
+
+            _scrollArea.AlignContentTop(8);
+
+            Assert.That(GetSourceRect(list.Rows[0]).y, Is.Zero);
+        }
+
+        [Test]
+        public void Render_ChangedRowHeights_PreservesPartialRowAtTop()
+        {
+            SelectableListView<FinderWindowRowView, FinderWindowRowRenderData> list = CreateList(
+                viewportOnly: true
+            );
+            FinderWindowRowRenderData[] rows = MeasuredRows();
+            list.Render(rows, 24, true, data => data.Selected ? 12 : 24, RenderRow);
+            _scrollArea.AlignContentTop(20 * (12 + 9 * 24) + 12 + 6);
+
+            list.Render(rows, 48, false, data => data.Selected ? 12 : 48, RenderRow);
+
+            Assert.AreEqual(
+                20 * (12 + 9 * 48) + 12 + 12,
+                _scrollArea.ContentRoot.anchoredPosition.y,
+                0.1f
+            );
+        }
+
+        [TestCase(0)]
+        [TestCase(500)]
+        public void Render_ResponsiveScrollArea_UpdatesViewportOnce(int count)
+        {
+            ScrollAreaLayout layout = _scrollArea.gameObject.AddComponent<ScrollAreaLayout>();
+            layout.Configure(_scrollArea);
+            SelectableListView<FinderWindowRowView, FinderWindowRowRenderData> list = CreateList(
+                viewportOnly: true
+            );
+            int updates = 0;
+            _scrollArea.ViewportChanged += () => updates++;
+
+            list.Render(MeasuredRows().Take(count).ToArray(), count * 25, 25, true, 25, RenderRow);
+
+            Assert.AreEqual(1, updates);
+        }
+
+        [Test]
         public void Hide_RenderedRows_HidesEveryCachedView()
         {
             SelectableListView<FinderWindowRowView, FinderWindowRowRenderData> list = CreateList();
@@ -225,6 +391,28 @@ namespace Rebellion.Tests.UI.Components.SelectableList
             row.OnPointerDown(eventData);
 
             Assert.AreEqual(0, selectionCount);
+        }
+
+        [TestCase(false, true)]
+        [TestCase(true, true)]
+        [TestCase(false, false)]
+        [TestCase(true, false)]
+        public void Navigate_PagingAcrossShorterRows_MovesByWholeRows(bool viewportOnly, bool down)
+        {
+            int selected = -1;
+            var list = CreateList((row, _) => selected = row.Index, viewportOnly);
+            _scrollArea.SetLayout(
+                Vector2.zero,
+                new Vector2(280, 94),
+                new Vector2(280, 0),
+                new Vector2(18, 94)
+            );
+            // The four rows from 8 to 12 span 87 pixels, including the 12-pixel heading.
+            RenderSections(list, MeasuredRows(), 25, reveal: down ? 8 : 12);
+
+            list.Navigate(down ? ListNavigation.PageDown : ListNavigation.PageUp);
+
+            Assert.That(selected, Is.EqualTo(down ? 12 : 8));
         }
 
         [TestCase(false)]
@@ -483,6 +671,44 @@ namespace Rebellion.Tests.UI.Components.SelectableList
 
         [ExecuteAlways]
         private sealed class EditModeEventSystem : EventSystem { }
+
+        /// <summary>
+        /// Renders the measured fixture with a 12-pixel heading every ten rows.
+        /// </summary>
+        /// <param name="list">The virtualized list under test.</param>
+        /// <param name="rows">The fixture's section headings and items.</param>
+        /// <param name="height">Height of each ordinary item.</param>
+        /// <param name="reveal">An optional index to scroll into view.</param>
+        private static void RenderSections(
+            SelectableListView<FinderWindowRowView, FinderWindowRowRenderData> list,
+            FinderWindowRowRenderData[] rows,
+            int height,
+            int? reveal = null
+        ) =>
+            list.Render(
+                rows,
+                height,
+                false,
+                row => row.Selected ? 12 : height,
+                RenderRow,
+                reveal.HasValue ? (_, index) => index == reveal.Value : null,
+                isHeader: row => row.Selected
+            );
+
+        /// <summary>
+        /// Supplies ten-row groups with a distinct height on the first row.
+        /// </summary>
+        /// <returns>A list long enough to scroll beyond the pooled views.</returns>
+        private static FinderWindowRowRenderData[] MeasuredRows() =>
+            Enumerable
+                .Range(0, 600)
+                .Select(index => new FinderWindowRowRenderData(
+                    index.ToString(),
+                    $"Result {index}",
+                    index % 10 == 0,
+                    Array.Empty<string>()
+                ))
+                .ToArray();
 
         /// <summary>
         /// Creates list.

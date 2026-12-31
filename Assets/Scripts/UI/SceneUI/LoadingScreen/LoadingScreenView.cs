@@ -6,7 +6,6 @@ using Rebellion.Util.Logging;
 using TMPro;
 using UnityEngine;
 using UnityEngine.InputSystem;
-using UnityEngine.Networking;
 using UnityEngine.UI;
 
 /// <summary>
@@ -28,7 +27,6 @@ public sealed class LoadingScreenView : MonoBehaviour
     private const string _loadingText = "LOADING, PLEASE WAIT...";
     private const string _shuttleRelativePath =
         "Application/Loading/Models/lambda-imperial-shuttle.glb";
-    private const string _flightAudioRelativePath = "Application/Loading/Audio/shuttle-reactor.wav";
     private const string _exhaustShaderName = "Custom/LoadingShuttleExhaust";
     private const float _flightAudioVolume = 0.22f;
     private const int _presentationLayer = PresentationLayers.LoadingScreen;
@@ -83,6 +81,8 @@ public sealed class LoadingScreenView : MonoBehaviour
 
     private CancellationTokenSource cancellation;
     private ContentModelInstance modelInstance;
+    private ContentFileResolver _flightResolver;
+    private ContentAssets _flightAssets;
     private Material shuttleExhaustCoreMaterial;
     private Material shuttleExhaustMaterial;
     private Mesh shuttleExhaustMesh;
@@ -153,33 +153,32 @@ public sealed class LoadingScreenView : MonoBehaviour
     }
 
     /// <summary>
-    /// Starts loading the shuttle from application content before the active content pack is
-    /// replaced.
+    /// Keeps the shuttle model across transitions and refreshes its recording when the
+    /// outgoing pack changes. The view outlives the bootstrap that owns the game audio.
     /// </summary>
-    /// <param name="contentRootPath">The absolute external content root.</param>
-    public void Initialize(string contentRootPath)
+    /// <param name="resolver">The active pack and mod layers at the start of the transition.</param>
+    public void Initialize(ContentFileResolver resolver)
     {
-        if (string.IsNullOrWhiteSpace(contentRootPath))
-            throw new ArgumentException(
-                "A content root path is required.",
-                nameof(contentRootPath)
+        if (resolver == null)
+            throw new ArgumentNullException(nameof(resolver));
+        if (_flightResolver == resolver)
+            return;
+        if (_flightResolver == null)
+        {
+            cancellation ??= new CancellationTokenSource();
+            _ = LoadShuttleAsync(
+                Path.Combine(
+                    resolver.ContentRootPath,
+                    _shuttleRelativePath.Replace('/', Path.DirectorySeparatorChar)
+                ),
+                cancellation.Token
             );
+        }
 
-        cancellation ??= new CancellationTokenSource();
-        _ = LoadShuttleAsync(
-            Path.Combine(
-                contentRootPath,
-                _shuttleRelativePath.Replace('/', Path.DirectorySeparatorChar)
-            ),
-            cancellation.Token
-        );
-        _ = LoadFlightAudioAsync(
-            Path.Combine(
-                contentRootPath,
-                _flightAudioRelativePath.Replace('/', Path.DirectorySeparatorChar)
-            ),
-            cancellation.Token
-        );
+        ReleaseFlightAudio();
+        _flightResolver = resolver;
+        _flightAssets = new ContentAssets(resolver);
+        _ = LoadFlightAudioAsync(_flightAssets);
     }
 
     /// <summary>
@@ -523,16 +522,7 @@ public sealed class LoadingScreenView : MonoBehaviour
         modelInstance?.Dispose();
         modelInstance = null;
 
-        StopFlightAudio();
-        AudioClip flightAudioClip = shuttleFlightAudio?.clip;
-        if (flightAudioClip != null)
-        {
-            shuttleFlightAudio.clip = null;
-            if (Application.isPlaying)
-                Destroy(flightAudioClip);
-            else
-                DestroyImmediate(flightAudioClip);
-        }
+        ReleaseFlightAudio();
 
         if (shuttleExhaustMaterial != null)
         {
@@ -682,55 +672,35 @@ public sealed class LoadingScreenView : MonoBehaviour
     }
 
     /// <summary>
-    /// Loads and starts the application-owned shuttle reactor ambience.
+    /// Stops the previous recording and drops any in-flight load owned by this view.
     /// </summary>
-    /// <param name="filePath">The absolute WAV path.</param>
-    /// <param name="cancellationToken">Cancels loading when the presentation closes.</param>
-    /// <returns>A task representing the asynchronous audio load.</returns>
-    private async Task LoadFlightAudioAsync(string filePath, CancellationToken cancellationToken)
+    private void ReleaseFlightAudio()
+    {
+        StopFlightAudio();
+        if (shuttleFlightAudio != null)
+            shuttleFlightAudio.clip = null;
+        _flightAssets?.Dispose();
+        _flightAssets = null;
+    }
+
+    /// <summary>
+    /// Loads the reactor through the same layered audio resolver as the rest of the interface.
+    /// </summary>
+    /// <param name="assets">The cache owned by the current loading presentation.</param>
+    /// <returns>The pending audio load.</returns>
+    private async Task LoadFlightAudioAsync(ContentAssets assets)
     {
         try
         {
-            using UnityWebRequest request = UnityWebRequestMultimedia.GetAudioClip(
-                new Uri(filePath).AbsoluteUri,
-                AudioType.WAV
-            );
-            UnityWebRequestAsyncOperation operation = request.SendWebRequest();
-            while (!operation.isDone)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                await Task.Yield();
-            }
-
-            cancellationToken.ThrowIfCancellationRequested();
-            if (request.result != UnityWebRequest.Result.Success)
-                throw new IOException(
-                    $"Loading-screen reactor audio could not be loaded at '{filePath}': {request.error}"
-                );
-
-            AudioClip clip = DownloadHandlerAudioClip.GetContent(request);
-            if (clip == null)
-                throw new IOException(
-                    $"Loading-screen reactor audio could not be decoded at '{filePath}'."
-                );
-
-            cancellationToken.ThrowIfCancellationRequested();
-            if (shuttleFlightAudio == null)
-            {
-                if (Application.isPlaying)
-                    Destroy(clip);
-                else
-                    DestroyImmediate(clip);
+            AudioClip clip = await assets.LoadAudioAsync(ApplicationSounds.ShuttleReactor);
+            if (assets != _flightAssets || shuttleFlightAudio == null)
                 return;
-            }
-
-            clip.name = Path.GetFileNameWithoutExtension(filePath);
             shuttleFlightAudio.clip = clip;
             StartFlightAudio();
         }
-        catch (OperationCanceledException)
+        catch (ObjectDisposedException) when (assets != _flightAssets)
         {
-            // The loading page completed before its decorative audio finished loading.
+            // The view was closed or switched to another pack while loading.
         }
         catch (Exception exception)
         {

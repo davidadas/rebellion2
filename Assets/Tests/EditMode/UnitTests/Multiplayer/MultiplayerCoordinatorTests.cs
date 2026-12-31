@@ -193,6 +193,52 @@ namespace Rebellion.Tests.Multiplayer
             Assert.That(_coordinator.IsCompatible(game, CreateSummary()), Is.False);
         }
 
+        [TestCase("draft", "host-build", true)]
+        [TestCase("draft", "rebuilt", false)]
+        [TestCase("other", "host-build", false)]
+        [TestCase("draft", null, false)]
+        public void IsCompatible_DevelopmentMod_RequiresMatchingFolderAndCode(
+            string folder,
+            string hash,
+            bool compatible
+        )
+        {
+            var listing = new MultiplayerGameListing
+            {
+                transport = EpicLobbyListing.Transport,
+                contentFingerprint = EpicLobbyListing.HashContent(
+                    "pack|1|scenario|raid@1.0.0|projects=draft|host-build"
+                ),
+            };
+            var summary = CreateSummary();
+            summary.ModIDs = new[] { "raid" };
+            summary.ModVersions = new[] { "1.0.0" };
+            summary.ModProjectFolders = new[] { folder };
+            summary.ModCodeHashes = hash == null ? Array.Empty<string>() : new[] { hash };
+
+            var received = MultiplayerSnapshotCodec.DeserializeSummary(
+                MultiplayerSnapshotCodec.SerializeSummary(summary)
+            );
+
+            Assert.AreEqual(compatible, _coordinator.IsCompatible(listing, received));
+        }
+
+        [Test]
+        public void IsCompatible_SameReleaseFromDifferentSource_RejectsWorkingCopy()
+        {
+            var listing = new MultiplayerGameListing
+            {
+                transport = EpicLobbyListing.Transport,
+                contentFingerprint = EpicLobbyListing.HashContent("pack|1|scenario|example@1.0.0"),
+            };
+            var summary = CreateSummary();
+            summary.ModIDs = new[] { "example" };
+            summary.ModVersions = new[] { "1.0.0" };
+            Assert.That(_coordinator.IsCompatible(listing, summary), Is.True);
+            summary.ModProjectFolders = new[] { "work" };
+            Assert.That(_coordinator.IsCompatible(listing, summary), Is.False);
+        }
+
         [Test]
         public void IsCompatible_ClientOnlyThemeDiffers_AcceptsSharedGameplay()
         {

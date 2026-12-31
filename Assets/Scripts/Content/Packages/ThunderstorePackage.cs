@@ -80,7 +80,22 @@ public sealed class ThunderstorePackageVersion
 [Serializable]
 public sealed class InstalledModPackage
 {
+    public bool IsDevelopment => Content.Length == 1 && Content[0].ProjectRoot != null;
     public string ReleaseID => PackageID + "-" + Version;
+
+    /// <summary>
+    /// Groups a project with its installed releases only in the Library.
+    /// </summary>
+    public string LibraryID => InstalledPackageID ?? PackageID;
+
+    [NonSerialized]
+    internal string InstalledPackageID;
+
+    // Only discovery sets this. A locally imported ZIP still belongs to the installer.
+    [NonSerialized]
+    internal bool IsLooseProject;
+
+    public string ProjectFolder => IsDevelopment ? Content[0].ProjectFolder : null;
 
     public string PackageID;
     public string Name;
@@ -104,6 +119,11 @@ public sealed class InstalledModContent
     public string Version;
     public string DisplayName;
     public string Folder;
+
+    [NonSerialized]
+    public string ProjectRoot;
+    public string ProjectFolder => ProjectRoot == null ? null : Path.GetFileName(ProjectRoot);
+
     public string BasePackID;
     public string BasePackVersion;
     public bool IsPack;
@@ -113,6 +133,17 @@ public sealed class InstalledModContent
     /// </summary>
     public bool SupportsAllPacks =>
         !IsPack && string.IsNullOrEmpty(BasePackID) && string.IsNullOrEmpty(BasePackVersion);
+
+    /// <summary>
+    /// Matches the selected working folder across edits or the selected installed release.
+    /// </summary>
+    /// <param name="version">The remembered version, if pinned.</param>
+    /// <param name="projectFolder">The selected directory name, if using a project.</param>
+    /// <returns>Whether this copy owns the selection.</returns>
+    public bool MatchesSelection(string version, string projectFolder) =>
+        string.IsNullOrEmpty(projectFolder)
+            ? ProjectRoot == null && (string.IsNullOrEmpty(version) || version == Version)
+            : ProjectFolder == projectFolder;
 
     /// <summary>
     /// Checks whether the add-on can participate in this pack release.

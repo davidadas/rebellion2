@@ -513,7 +513,7 @@ public sealed partial class ContentEditorShipModelPreview
     /// <param name="model">The model address and authored sprites.</param>
     /// <param name="level">The requested detail level.</param>
     /// <param name="useSprites">Whether the ship supports fighter sprites.</param>
-    /// <param name="ready">Reflows the form when the preview is available.</param>
+    /// <param name="ready">Reflows the form when the selected level resolves, including an empty level.</param>
     /// <param name="reportError">Reports a load error while the selection is current.</param>
     /// <param name="modelScale">The authored scale of the model in the battle.</param>
     /// <param name="billboard">The station image shown beside the superlaser preview.</param>
@@ -652,7 +652,7 @@ public sealed partial class ContentEditorShipModelPreview
     /// </summary>
     /// <param name="cancellation">The token invalidated when the selection changes.</param>
     /// <param name="retainedView">The existing camera framing when switching details.</param>
-    /// <param name="ready">The callback that reveals the loaded artwork.</param>
+    /// <param name="ready">The callback for the resolved artwork or empty preview.</param>
     /// <param name="reportError">The callback that reports a GLB load failure.</param>
     /// <returns>The preview load and framing task.</returns>
     private async Task LoadAsync(
@@ -692,12 +692,10 @@ public sealed partial class ContentEditorShipModelPreview
                 SpriteAddress = detail.Sprites?.FirstOrDefault(path =>
                     !string.IsNullOrWhiteSpace(path)
                 );
-                if (SpriteAddress != null)
-                {
-                    if (renderSprite)
-                        ShowPreviewBillboard(SpriteAddress, 0.3f);
-                    ready();
-                }
+                if (renderSprite && SpriteAddress != null)
+                    ShowPreviewBillboard(SpriteAddress, 0.3f);
+                // An empty level also finishes loading and must release the previous preview's space.
+                ready();
                 return;
             }
 

@@ -85,6 +85,20 @@ namespace Rebellion.Tests.UI.Runtime.Themes
             CollectionAssert.AreEqual(new[] { "Pack/Voices/Next" }, manifest.Audio);
         }
 
+        [TestCase(@"Pack\Voices", @"Reports\ok", "Pack/Voices/Reports/ok")]
+        [TestCase(@"Pack\Voices", @"Application\Audio\ok", "Application/Audio/ok")]
+        [TestCase(null, @"Pack\Voices\ok", "Pack/Voices/ok")]
+        public void GetAudioPath_WindowsSeparators_ResolvesTheScopedRecording(
+            string root,
+            string audio,
+            string expected
+        )
+        {
+            var theme = new StrategyAdvisorTheme { AudioRoot = root };
+
+            Assert.That(theme.GetAudioPath(audio), Is.EqualTo(expected));
+        }
+
         [Test]
         public void GetNotification_GeneralNotification_ReturnsSemanticPresentation()
         {

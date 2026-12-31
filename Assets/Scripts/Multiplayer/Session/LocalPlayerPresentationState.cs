@@ -22,6 +22,7 @@ namespace Rebellion.Multiplayer
         private readonly string _scenarioID;
         private readonly string[] _modIDs;
         private readonly string[] _modVersions;
+        private readonly string[] _modProjectFolders;
         private readonly string[] _modCodeHashes;
         private readonly PlayerUIState _state;
 
@@ -49,6 +50,7 @@ namespace Rebellion.Multiplayer
             _scenarioID = game.Summary.ScenarioID;
             _modIDs = (game.Summary.ModIDs ?? Array.Empty<string>()).ToArray();
             _modVersions = (game.Summary.ModVersions ?? Array.Empty<string>()).ToArray();
+            _modProjectFolders = game.Summary.ModProjectFolders.ToArray();
             _modCodeHashes = game.Summary.ModCodeHashes.ToArray();
             _state = state;
         }
@@ -104,6 +106,7 @@ namespace Rebellion.Multiplayer
                 || game.Summary.ScenarioID != _scenarioID
                 || !(game.Summary.ModIDs ?? Array.Empty<string>()).SequenceEqual(_modIDs)
                 || !(game.Summary.ModVersions ?? Array.Empty<string>()).SequenceEqual(_modVersions)
+                || !game.Summary.ModProjectFolders.SequenceEqual(_modProjectFolders)
                 || !game.Summary.ModCodeHashes.SequenceEqual(_modCodeHashes)
             )
                 return false;
@@ -142,6 +145,9 @@ namespace Rebellion.Multiplayer
                 )
                 || !(authoritative.Metadata.ModVersions ?? Array.Empty<string>()).SequenceEqual(
                     localSave.Metadata.ModVersions ?? Array.Empty<string>()
+                )
+                || !authoritative.Metadata.ModProjectFolders.SequenceEqual(
+                    localSave.Metadata.ModProjectFolders
                 )
             )
                 return false;

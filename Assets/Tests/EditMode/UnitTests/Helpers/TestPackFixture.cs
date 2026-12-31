@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Xml.Linq;
+using NUnit.Framework;
 using Rebellion.Game;
 using UnityEngine;
 
@@ -53,6 +54,55 @@ internal static class TestPackFixture
             new ContentCatalogDefinition { ActivePackID = packID, ActiveScenarioID = scenarioID }
         );
         return ContentPackLoader.OpenExact(contentRoot, packID, scenarioID, null);
+    }
+
+    /// <summary>
+    /// Loads the persisted selection, failing if startup recovers with mods disabled.
+    /// </summary>
+    /// <param name="pack">The installed game pack.</param>
+    /// <returns>The content opened at startup.</returns>
+    internal static ContentPack RestartWithSelection(ContentPack pack)
+    {
+        var saved = UserSettingsManager.ReadContentSelection();
+        return ContentPackLoader.OpenActive(
+            pack.ContentRootPath,
+            saved.ActivePackID,
+            saved.ActiveScenarioID,
+            saved.DisabledModIDs,
+            saved.GetModLoadOrder,
+            message => Assert.Fail(message),
+            saved.GetModVersions,
+            saved.GetPackVersion,
+            saved.GetModProjectFolders
+        );
+    }
+
+    /// <summary>
+    /// Adds a selectable campaign to a working mod without changing the pack default.
+    /// </summary>
+    /// <param name="packRoot">The mod's pack overlay directory.</param>
+    /// <param name="pack">The base game pack.</param>
+    /// <param name="id">The additional campaign ID.</param>
+    internal static void AddCampaign(string packRoot, ContentPack pack, string id)
+    {
+        string relative = $"Scenarios/{id}/scenario.xml";
+        string target = Path.Combine(packRoot, relative);
+        Directory.CreateDirectory(Path.GetDirectoryName(target));
+        ContentDefinitionSerializer.Serialize(
+            target,
+            new ContentScenarioDefinition
+            {
+                ID = id,
+                DisplayName = id,
+                GenerationConfigPath = pack.Scenario.GenerationConfigPath,
+                DefaultPlayerFactionID = pack.Scenario.DefaultPlayerFactionID,
+                PlayableFactionIDs = new List<string>(pack.Scenario.PlayableFactionIDs),
+            }
+        );
+        File.WriteAllText(
+            Path.Combine(packRoot, "pack.xml"),
+            $"<ContentPack Inherit='true'><ScenarioPaths><Path>{relative}</Path></ScenarioPaths></ContentPack>"
+        );
     }
 
     /// <summary>

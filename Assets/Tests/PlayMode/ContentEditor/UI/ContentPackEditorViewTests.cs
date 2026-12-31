@@ -4,7 +4,6 @@ using System.Linq;
 using System.Xml.Linq;
 using NUnit.Framework;
 using TMPro;
-using UnityEditor;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.Rendering;
@@ -18,23 +17,99 @@ namespace Rebellion.Tests.ContentEditor.UI
     public sealed class ContentPackEditorViewTests : ContentEditorViewTestBase
     {
         private const string _officerFinder = "Finder window (officers)";
+        private const string _hullModel =
+            "Pack/Factions/Alliance/Units/CapitalShips/CSAL001/Models/tactical-model";
+
+        [UnityTest]
+        public IEnumerator HandleKeyboardShortcut_BrowseSearchHasFocus_KeepsHistoryInSearch()
+        {
+            EnsureEventSystem();
+            var search = OpenBrowseSearch();
+            yield return null;
+            search.Select();
+            search.ActivateInputField();
+            yield return null;
+            search.text = "fleet";
+            search.text = "fleet pack";
+            view.UndoRequested += () => Assert.Fail("Search must not undo project edits.");
+            view.RedoRequested += () => Assert.Fail("Search must not redo project edits.");
+
+            view.HandleKeyboardShortcut(
+                new Event
+                {
+                    type = EventType.KeyDown,
+                    keyCode = KeyCode.Z,
+                    command = true,
+                }
+            );
+            Assert.That(search.text, Is.EqualTo("fleet"));
+            view.HandleKeyboardShortcut(
+                new Event
+                {
+                    type = EventType.KeyDown,
+                    keyCode = KeyCode.Y,
+                    control = true,
+                }
+            );
+            Assert.That(search.text, Is.EqualTo("fleet pack"));
+            Assert.That(search.isFocused, Is.True);
+        }
+
+        [UnityTest]
+        public IEnumerator HandleKeyboardShortcut_EscapeWithPublishingTeamsOpen_ClosesOnlyThePicker()
+        {
+            EnsureEventSystem();
+            var team = OpenPublishingTeamPicker();
+            yield return null;
+            team.Show();
+            Assert.That(team.IsExpanded, Is.True);
+
+            view.HandleKeyboardShortcut(
+                new Event { type = EventType.KeyDown, keyCode = KeyCode.Escape }
+            );
+            yield return new WaitForSecondsRealtime(team.alphaFadeSpeed);
+            yield return null;
+
+            Assert.That(team.isActiveAndEnabled && !team.IsExpanded, Is.True);
+        }
+
+        [UnityTest]
+        public IEnumerator ZoomContent_NewProjectWindowResized_FitsTheFormAndRestoresZoom()
+        {
+            var canvas = (RectTransform)view.transform;
+            var dialog = view.GetComponentInChildren<ContentEditorPackDialogView>(true);
+            dialog.Show();
+            view.ZoomContent(0.5f);
+            var panel = (RectTransform)dialog.transform.Find("Panel");
+            dialog
+                .GetComponentsInChildren<Button>()
+                .Single(button => button.name == "AddOn")
+                .onClick.Invoke();
+            dialog
+                .GetComponentsInChildren<MenuDropdown>()
+                .Single(item => item.name == "ModType")
+                .value = 1;
+            dialog.ShowError("Choose a different folder.");
+            canvas.sizeDelta = new Vector2(900, 640);
+            yield return null;
+
+            Assert.That(
+                panel.rect.height * panel.localScale.y,
+                Is.LessThanOrEqualTo(canvas.rect.height)
+            );
+            Assert.That(
+                panel.rect.width * panel.localScale.x,
+                Is.LessThanOrEqualTo(canvas.rect.width)
+            );
+            canvas.sizeDelta = new Vector2(1800, 1300);
+            yield return null;
+            Assert.That(panel.localScale.x, Is.EqualTo(1.5f).Within(0.001f));
+        }
 
         [UnityTest]
         public IEnumerator Components_PreviewUsesTheAuthoredSuperlaserAndReportsInvalidSettings()
         {
             RequireGraphics();
-            ContentEditorShipModelPreview shipPreview =
-                view.GetComponentInChildren<ContentEditorShipModelPreview>(true);
-            using (SerializedObject serialized = new(shipPreview))
-            {
-                SerializedProperty camera = serialized.FindProperty("camera");
-                camera.objectReferenceValue = Object.Instantiate(
-                    (Camera)camera.objectReferenceValue,
-                    view.transform,
-                    false
-                );
-                serialized.ApplyModifiedPropertiesWithoutUndo();
-            }
             ContentPackEditorRecord station = project
                 .GetCatalogs()
                 .SelectMany(catalog => catalog.Records)
@@ -242,6 +317,69 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [UnityTest]
+        public IEnumerator RenderProject_ReloadingHull_KeepsClearBoundsInPlace()
+        {
+            OpenModelTab();
+            view.ImportRequested += field => project.SetField(field, _hullModel);
+            FindButton("ChangeModel").onClick.Invoke();
+            yield return ReloadHullPreview();
+            FindButton("AddBounds").onClick.Invoke();
+            var position = FindButton("ClearBounds").transform.localPosition;
+
+            workspace.RenderProject(project, assets);
+
+            Assert.That(FindButton("ClearBounds").transform.localPosition, Is.EqualTo(position));
+            Assert.That(FindButton("ShowBounds").interactable, Is.False);
+            Assert.That(FindButton("FitBounds").interactable, Is.False);
+        }
+
+        [UnityTest]
+        public IEnumerator RenderProject_UndoingFirstModel_RestoresBillboardControls()
+        {
+            OpenModelTab(billboardOnly: true);
+            FindButton("AddBounds").onClick.Invoke();
+            var position = FindButton("ClearBounds").transform.localPosition;
+            var model = view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Single(row => row.Field?.MemberName == "ModelPath")
+                .Field;
+            project.SetField(model, _hullModel);
+            yield return ReloadHullPreview();
+            Assert.That(FindButton("FitBounds").interactable, Is.True);
+
+            Assert.That(project.Undo(), Is.True);
+            workspace.RenderProject(project, assets);
+
+            Assert.That(FindButton("ClearBounds").transform.localPosition, Is.EqualTo(position));
+            Assert.That(
+                view.GetComponentsInChildren<Button>().Select(button => button.name),
+                Has.None.EqualTo("FitBounds")
+            );
+        }
+
+        [UnityTest]
+        public IEnumerator RenderProject_FighterPreviewLoadsAfterImport_KeepsSpriteListInPlace(
+            [Values(false, true)] bool portrait,
+            [Values(false, true)] bool firstSprite,
+            [Values(false, true)] bool withModel
+        )
+        {
+            ((RectTransform)view.transform).sizeDelta = portrait
+                ? new Vector2(900, 960)
+                : new Vector2(1280, 720);
+            if (!portrait)
+                view.ZoomContent(0.5f);
+            yield return CheckSpriteImport(firstSprite, withModel);
+        }
+
+        [UnityTest]
+        public IEnumerator RenderProject_WrappedModelActions_KeepFirstSpriteImportInPlace()
+        {
+            ((RectTransform)view.transform).sizeDelta = new Vector2(780, 1846);
+            view.ZoomContent(0.45f);
+            yield return CheckSpriteImport(firstSprite: true, withModel: true);
+        }
+
+        [UnityTest]
         public IEnumerator RenderProject_VisibleInterfacePage_ShowsARenderedThumbnail()
         {
             RequireGraphics();
@@ -277,7 +415,7 @@ namespace Rebellion.Tests.ContentEditor.UI
                 for (int frame = 0; frame < 4; frame++)
                     yield return null;
 
-                Texture thumbnail = GetThumbnail(page.Caption);
+                Texture thumbnail = GetThumbnail(page.Caption, page.Key);
                 Assert.That(thumbnail, Is.Not.Null, page.Caption);
                 Assert.That(HasVisiblePixels(thumbnail), Is.True, page.Caption);
             }
@@ -490,6 +628,95 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         /// <summary>
+        /// Checks the scroll offset and sprite row while the preview reloads after an import.
+        /// </summary>
+        /// <param name="firstSprite">Whether the selected level starts without sprites.</param>
+        /// <param name="withModel">Whether an empty level falls back to a 3D model.</param>
+        /// <returns>The frames needed for the old and new previews to settle.</returns>
+        private IEnumerator CheckSpriteImport(bool firstSprite, bool withModel)
+        {
+            var fighter = project
+                .GetCatalogs()
+                .SelectMany(catalog => catalog.Records)
+                .First(record => record.Kind == "Starfighter");
+            string image = fighter.GetField("DisplayImagePath").Value;
+            SelectRecord(fighter);
+            FindButton("ModelTab").onClick.Invoke();
+            if (withModel)
+            {
+                RequireGraphics();
+                view.ImportRequested += field => project.SetField(field, _hullModel);
+                FindButton("ChangeModel").onClick.Invoke();
+                workspace.RenderProject(project, assets);
+            }
+            var form = view.GetComponentInChildren<ContentEditorFormView>();
+            form.GetComponentInChildren<CollectionEditorView>()
+                .GetComponentsInChildren<Button>()
+                .Single(button => button.GetComponentInChildren<TMP_Text>()?.text == "Add level")
+                .onClick.Invoke();
+            var sprites = form.GetComponentsInChildren<ContentEditorFieldView>()
+                .Single(row => row.Field?.MemberName == "SpritePaths")
+                .Field;
+            var preview = form.GetComponentInChildren<ContentEditorShipModelPreview>(true)
+                .GetComponent<RawImage>();
+            var area = form.GetComponent<ScrollAreaLayout>().ScrollArea;
+            if (!firstSprite)
+            {
+                project.SetFieldValues(sprites, new[] { image });
+                workspace.RenderProject(project, assets);
+                yield return WaitForPreview<Texture2D>();
+            }
+            else if (withModel)
+                yield return WaitForPreview<RenderTexture>();
+            Canvas.ForceUpdateCanvases();
+            area.VerticalNormalizedPosition = 0;
+            float offset = area.ContentRoot.anchoredPosition.y;
+            float rowPosition = SpriteRowPosition();
+            Assert.That(offset, Is.Positive);
+            string source = TestContent.Pack.FileResolver.ResolveFile(
+                image,
+                sprites.MediaExtensions
+            );
+            string address = ContentPackEditorStorage.ImportAsset(project, source, sprites);
+            project.SetFieldValues(sprites, sprites.Values.Append(address));
+
+            using var updatedAssets = ContentPackEditorStorage.CreateAssets(project);
+            workspace.RenderProject(project, updatedAssets);
+            form.Refresh(rebind: false);
+            Assert.That(area.ContentRoot.anchoredPosition.y, Is.EqualTo(offset).Within(1));
+            yield return WaitForPreview<Texture2D>();
+
+            Assert.That(area.ContentRoot.anchoredPosition.y, Is.EqualTo(offset).Within(1));
+            Assert.That(SpriteRowPosition(), Is.EqualTo(rowPosition).Within(1));
+
+            float SpriteRowPosition() =>
+                form.GetComponentsInChildren<ContentEditorFieldView>()
+                    .Single(row => row.Field?.MemberName == "SpritePaths")
+                    .transform.position.y;
+
+            IEnumerator WaitForPreview<T>()
+                where T : Texture
+            {
+                float deadline = Time.realtimeSinceStartup + 8f;
+                while (preview.texture is not T && Time.realtimeSinceStartup < deadline)
+                    yield return null;
+                Assert.That(preview.texture, Is.InstanceOf<T>());
+                yield return null;
+            }
+        }
+
+        /// <summary>
+        /// Provides input focus for the lifetime of this editor when the scene has no event system.
+        /// </summary>
+        private void EnsureEventSystem()
+        {
+            if (EventSystem.current == null)
+                new GameObject("Editor events", typeof(EventSystem)).transform.SetParent(
+                    view.transform
+                );
+        }
+
+        /// <summary>
         /// Selects an event and lays out its canvas for the PlayMode checks.
         /// </summary>
         /// <returns>The displayed graph viewport.</returns>
@@ -550,6 +777,58 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         /// <summary>
+        /// Opens a ship with the workspace's model camera attached.
+        /// </summary>
+        /// <param name="billboardOnly">Whether the fixture starts with a tactical billboard.</param>
+        private void OpenModelTab(bool billboardOnly = false)
+        {
+            RequireGraphics();
+            ContentPackEditorRecord Ship() =>
+                project.GetCatalogs().SelectMany(c => c.Records).Single(r => r.ID == "CSAL001");
+            if (billboardOnly)
+            {
+                var roster = Ship().Catalog.Document;
+                var document = XDocument.Parse(roster.Text);
+                var ship = document
+                    .Root.Elements("CapitalShip")
+                    .Single(r => (string)r.Element("TypeID") == "CSAL001");
+                ship.Add(
+                    new XElement(
+                        "Model",
+                        new XElement("BillboardImagePath", ship.Element("DisplayImagePath").Value)
+                    )
+                );
+                project.SetDocumentText(roster, document.ToString());
+                workspace.RenderProject(project, assets);
+            }
+            SelectRecord(Ship());
+            FindButton("ModelTab").onClick.Invoke();
+        }
+
+        /// <summary>
+        /// Gets the visible button for the given action.
+        /// </summary>
+        /// <param name="name">The action name.</param>
+        /// <returns>The active button.</returns>
+        private Button FindButton(string name) =>
+            view.GetComponentsInChildren<Button>().Single(button => button.name == name);
+
+        /// <summary>
+        /// Rebuilds the inspector and waits for the ship's model to load.
+        /// </summary>
+        /// <returns>The frames needed to prepare the preview.</returns>
+        private IEnumerator ReloadHullPreview()
+        {
+            workspace.RenderProject(project, assets);
+            var preview = view.GetComponentInChildren<ContentEditorShipModelPreview>(true)
+                .GetComponent<RawImage>();
+            float deadline = Time.realtimeSinceStartup + 8f;
+            while (preview.texture == null && Time.realtimeSinceStartup < deadline)
+                yield return null;
+            Assert.That(preview.texture, Is.Not.Null);
+        }
+
+        /// <summary>
         /// Skips pixel capture checks when Unity is running without a graphics device.
         /// </summary>
         private static void RequireGraphics()
@@ -570,10 +849,13 @@ namespace Rebellion.Tests.ContentEditor.UI
         /// Retrieves the texture painted for a visible interface row.
         /// </summary>
         /// <param name="caption">The displayed interface name.</param>
+        /// <param name="pageKey">The page to check when several branches share a caption.</param>
         /// <returns>The captured texture, once the row has rendered.</returns>
-        private Texture GetThumbnail(string caption) =>
+        private Texture GetThumbnail(string caption, string pageKey = null) =>
             view.GetComponentsInChildren<ContentEditorRecordRowView>()
-                .Single(row => row.Node?.Caption == caption)
+                .Single(row =>
+                    row.Node?.Caption == caption && (pageKey == null || row.Node.Key == pageKey)
+                )
                 .GetComponentsInChildren<RawImage>()
                 .Single(image => image.name == "Thumbnail")
                 .texture;

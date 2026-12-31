@@ -142,6 +142,9 @@ internal static class ContentEditorContentSections
     internal static bool UsesShipModelPicker(ContentPackEditorField field) =>
         ContentPackEditorFieldMetadata.IsShipModelPath(field)
         || field.ContainerType == typeof(LevelOfDetail)
+        // A newly added level is still empty. Binding a text input to the level
+        // itself would overwrite the values entered through the model picker.
+        || field.ContainerType == typeof(List<LevelOfDetail>)
         || field.MemberName == nameof(ShipModel.LevelOfDetails)
             && field.ContainerType == typeof(ShipModel);
 

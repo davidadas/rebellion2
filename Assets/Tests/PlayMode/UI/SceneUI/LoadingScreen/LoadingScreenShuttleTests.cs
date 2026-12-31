@@ -16,6 +16,7 @@ namespace Rebellion.Tests.UI.SceneUI.LoadingScreen
     public sealed class LoadingScreenShuttleTests
     {
         private LoadingScreenView _instance;
+        private ContentFileResolver _resolver;
 
         /// <summary>
         /// Creates the loading screen used to load the shipped shuttle.
@@ -23,6 +24,11 @@ namespace Rebellion.Tests.UI.SceneUI.LoadingScreen
         [SetUp]
         public void SetUp()
         {
+            string root = Path.Combine(Application.dataPath, "Content");
+            _resolver = new ContentFileResolver(
+                root,
+                Path.Combine(root, "Packs", "ClassicGalacticCivilWar")
+            );
             _instance = Object.Instantiate(Resources.Load<LoadingScreenView>("UI/LoadingScreen"));
             if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
             {
@@ -46,7 +52,7 @@ namespace Rebellion.Tests.UI.SceneUI.LoadingScreen
         [UnityTest]
         public IEnumerator Initialize_ApplicationShuttleExists_LoadsRenderableModel()
         {
-            _instance.Initialize(Path.Combine(Application.dataPath, "Content"));
+            _instance.Initialize(_resolver);
 
             Transform modelRoot = _instance.transform.Find("ShuttleRig/ModelRoot");
             float timeout = Time.realtimeSinceStartup + 10f;
@@ -84,7 +90,7 @@ namespace Rebellion.Tests.UI.SceneUI.LoadingScreen
         [UnityTest]
         public IEnumerator Initialize_MainMenuPlanetCameraPresent_ExcludesShuttleAndExhaust()
         {
-            _instance.Initialize(Path.Combine(Application.dataPath, "Content"));
+            _instance.Initialize(_resolver);
             Transform modelRoot = _instance.transform.Find("ShuttleRig/ModelRoot");
             float deadline = Time.realtimeSinceStartup + 10f;
             while (
@@ -125,15 +131,54 @@ namespace Rebellion.Tests.UI.SceneUI.LoadingScreen
         [UnityTest]
         public IEnumerator Initialize_ShippedReactorAudio_LoadsClip()
         {
-            _instance.Initialize(Path.Combine(Application.dataPath, "Content"));
+            _instance.Initialize(_resolver);
 
             AudioSource flightAudio = _instance.GetComponent<AudioSource>();
-            float deadline = Time.realtimeSinceStartup + 10f;
-            while (flightAudio.clip == null && Time.realtimeSinceStartup < deadline)
-                yield return null;
-
-            Assert.IsNotNull(flightAudio.clip);
+            yield return WaitForClip(flightAudio);
             Assert.AreEqual("shuttle-reactor", flightAudio.clip.name);
+        }
+
+        [UnityTest]
+        public IEnumerator Initialize_ActiveModChanges_UsesItsReactorRecording()
+        {
+            _instance.Initialize(_resolver);
+            AudioSource flightAudio = _instance.GetComponent<AudioSource>();
+            yield return WaitForClip(flightAudio);
+            int originalSamples = flightAudio.clip.samples;
+            string folder = Path.Combine(Path.GetTempPath(), System.Guid.NewGuid().ToString("N"));
+            try
+            {
+                string target = Path.Combine(folder, ApplicationSounds.ShuttleReactor + ".wav");
+                Directory.CreateDirectory(Path.GetDirectoryName(target));
+                File.Copy(_resolver.ResolveFile(ApplicationSounds.Select, ".wav"), target);
+                var modded = new ContentFileResolver(
+                    _resolver.ContentRootPath,
+                    _resolver.PackRootPath,
+                    new[] { folder }
+                );
+
+                _instance.Initialize(modded);
+                yield return WaitForClip(flightAudio);
+
+                Assert.That(flightAudio.clip.samples, Is.Not.EqualTo(originalSamples));
+            }
+            finally
+            {
+                Directory.Delete(folder, true);
+            }
+        }
+
+        /// <summary>
+        /// Waits for a recording to be assigned by the loading view.
+        /// </summary>
+        /// <param name="source">The shuttle's audio source.</param>
+        /// <returns>The frames needed by the pending load.</returns>
+        private static IEnumerator WaitForClip(AudioSource source)
+        {
+            float deadline = Time.realtimeSinceStartup + 10f;
+            while (source.clip == null && Time.realtimeSinceStartup < deadline)
+                yield return null;
+            Assert.IsNotNull(source.clip);
         }
 
         /// <summary>
@@ -153,7 +198,7 @@ namespace Rebellion.Tests.UI.SceneUI.LoadingScreen
             Canvas.ForceUpdateCanvases();
             if (hidden)
                 _instance.SetVisible(false);
-            _instance.Initialize(Path.Combine(Application.dataPath, "Content"));
+            _instance.Initialize(_resolver);
 
             Transform modelRoot = _instance.transform.Find("ShuttleRig/ModelRoot");
             float timeout = Time.realtimeSinceStartup + 10f;

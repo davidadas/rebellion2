@@ -15,9 +15,6 @@ using UnityEngine;
 public sealed class MainMenuController : MonoBehaviour, ICancelable
 {
     private const string _creditsVideoPath = "Application/Credits/Videos/credits";
-    private const string _selectSfxPath = "Application/MainMenu/Audio/select";
-    private const string _factionSelectSfxPath = "Application/MainMenu/Audio/faction-select";
-    private const string _hyperspaceSfxPath = "Application/MainMenu/Audio/hyperspace-jump";
     private const double _takeoffDelay = 0.2;
 
     [SerializeField]
@@ -379,7 +376,7 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
 
         _departure.Begin(button);
         _pendingLaunch = launch;
-        PlayAudioCue(_factionSelectSfxPath);
+        PlayAudioCue(ApplicationSounds.FactionSelect);
         _takeoffTime = Time.unscaledTimeAsDouble + _takeoffDelay;
     }
 
@@ -389,7 +386,7 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
     private void HandleJumpStarted()
     {
         AudioManager audio = AudioManager.EnsureExists();
-        audio.PlaySfx(_hyperspaceSfxPath);
+        audio.PlaySfx(ApplicationSounds.HyperspaceJump);
         audio.FadeOutMusic(0.7f);
     }
 
@@ -453,7 +450,7 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
     {
         if (IsMenuBlocked)
             return;
-        PlayAudioCue(_selectSfxPath);
+        PlayAudioCue(ApplicationSounds.Select);
         OpenOptions(OptionsMenuTab.SaveLoad);
     }
 

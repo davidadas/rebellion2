@@ -12,6 +12,7 @@ internal sealed class ContentEditorValidationIssue
     public ContentPackEditorField Field { get; }
 
     public string FieldError { get; }
+    internal string MediaAddress { get; }
 
     public string DocumentAddress { get; }
 
@@ -30,14 +31,17 @@ internal sealed class ContentEditorValidationIssue
     /// <param name="exception">The contextual validation failure.</param>
     /// <param name="field">The authored field responsible for the failure.</param>
     /// <param name="fieldError">The concise message displayed beside the field.</param>
+    /// <param name="mediaAddress">The specific recording that failed validation, if known.</param>
     public ContentEditorValidationIssue(
         Exception exception,
         ContentPackEditorField field,
-        string fieldError
+        string fieldError,
+        string mediaAddress = null
     )
         : this(exception, field?.Document.Address)
     {
         Field = field;
+        MediaAddress = mediaAddress?.Trim().Replace('\\', '/');
         FieldError = fieldError ?? throw new ArgumentNullException(nameof(fieldError));
     }
 
@@ -77,6 +81,7 @@ internal sealed class ContentEditorValidationIssue
         exception = source.exception;
         Field = source.Field;
         FieldError = source.FieldError;
+        MediaAddress = source.MediaAddress;
         DocumentAddress = source.DocumentAddress;
         Section = source.Section;
         EventRecordKey = source.EventRecordKey;

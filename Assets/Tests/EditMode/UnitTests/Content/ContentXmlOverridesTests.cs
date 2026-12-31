@@ -1005,6 +1005,36 @@ namespace Rebellion.Tests.Content
             );
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void Merge_MusicListAndSingleItemAlias_UsesTheOverridingShape(
+            bool overrideWithPlaylist
+        )
+        {
+            const string single = "<AdvantageTrackPath>Pack/single</AdvantageTrackPath>";
+            const string list =
+                "<AdvantageTrackPaths><Path>Pack/first</Path><Path>Pack/second</Path></AdvantageTrackPaths>";
+            string baseline =
+                "<FactionTheme><StrategyMusic>"
+                + (overrideWithPlaylist ? single : list)
+                + "</StrategyMusic></FactionTheme>";
+            string change = overrideWithPlaylist ? list : single;
+            string layer =
+                "<FactionTheme Inherit='true'><StrategyMusic>"
+                + change
+                + "</StrategyMusic></FactionTheme>";
+
+            XElement result = XElement.Parse(ContentXmlOverrides.Merge(baseline, layer));
+
+            Assert.That(
+                XNode.DeepEquals(
+                    result.Element("StrategyMusic").Elements().Single(),
+                    XElement.Parse(change)
+                ),
+                Is.True
+            );
+        }
+
         [Test]
         public void Merge_AliasedSetting_OverridesTheSamePersistedMember()
         {
