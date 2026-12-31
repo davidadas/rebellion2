@@ -524,6 +524,130 @@ namespace Rebellion.Tests.Content
             Assert.That(saved.GetPreferredModOrder(pack.ID, pack.Version), Is.EqualTo(moved));
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task Complete_EditorDisablesModDuringApply_RejectsStaleSelectionAsync(
+            bool reorder
+        )
+        {
+            string first = CreateMod("first");
+            string second = CreateMod("second");
+            string third = CreateMod("third");
+            SetSavedMods(_settings, first, third);
+            var operation = CreateOperation();
+            await operation.PrepareContentReloadAsync(
+                _fixturePack.Definition.ID,
+                reorder ? new[] { second } : Array.Empty<string>(),
+                reorder ? new[] { third, first, second } : new[] { first, second, third }
+            );
+            SetSavedMods(CreateSettings(_settingsPath), first);
+            byte[] latest = File.ReadAllBytes(_settingsPath);
+            var rebuilt = CreateSettings(_settingsPath);
+
+            Assert.Throws<InvalidOperationException>(() =>
+                operation.Complete(operation.Pack, rebuilt)
+            );
+            Assert.IsFalse(operation.HasCommittedContent);
+            CollectionAssert.AreEqual(latest, File.ReadAllBytes(_settingsPath));
+            Assert.IsTrue(operation.BeginRecovery());
+            var recovered = CreateSettings(_settingsPath);
+            operation.Complete(operation.Pack, recovered);
+            recovered.SaveActiveSettings();
+            CollectionAssert.AreEqual(
+                new[] { first },
+                CreateSettings(_settingsPath)
+                    .Settings.Content.GetModLoadOrder(_fixturePack.Definition.ID)
+            );
+        }
+
+        [Test]
+        public async Task Complete_ReloadInterruptedAfterEditorSave_KeepsEditorSelectionOnQuitAsync()
+        {
+            string mod = CreateMod("patrol");
+            SetSavedMods(_settings, mod);
+            var operation = CreateOperation();
+            var pack = _fixturePack.Definition;
+            await operation.PrepareContentReloadAsync(pack.ID, Array.Empty<string>());
+            SetSavedMods(CreateSettings(_settingsPath));
+
+            Assert.IsTrue(operation.BeginRecovery());
+            var recovered = CreateSettings(_settingsPath);
+            operation.Complete(operation.Pack, recovered);
+            recovered.SaveActiveSettings();
+
+            var saved = CreateSettings(_settingsPath).Settings.Content;
+            Assert.IsEmpty(saved.GetModLoadOrder(pack.ID, pack.Version));
+            CollectionAssert.Contains(saved.DisabledModIDs, mod);
+        }
+
+        [TestCase("2.0.0", "")]
+        [TestCase("1.0.0", "draft")]
+        public async Task Complete_EditorChangesReleaseBeforeRestart_KeepsEditorSelectionAsync(
+            string version,
+            string folder
+        )
+        {
+            var pack = _fixturePack.Definition;
+            string mod = CreateMod("patrol");
+            SetSavedMods(_settings, mod);
+            var operation = CreateOperation();
+            var assemblies = Directory.CreateDirectory(Path.Combine(_modDirectory, "Assemblies"));
+            TestPackFixture.WriteAssembly(Path.Combine(assemblies.FullName, "Mod.dll"), "updated");
+            await operation.PrepareContentReloadAsync(
+                pack.ID,
+                Array.Empty<string>(),
+                restartCodeIdentity: CodeMod.Identity(OpenModSelection().CodeMods)
+            );
+            var editor = CreateSettings(_settingsPath);
+            editor.Settings.Content.SetModLoadOrder(
+                pack.ID,
+                new[] { mod },
+                new[] { version },
+                pack.Version,
+                modProjectFolders: folder == "" ? Array.Empty<string>() : new[] { folder }
+            );
+            editor.Save();
+            byte[] latest = File.ReadAllBytes(_settingsPath);
+
+            Assert.Throws<InvalidOperationException>(() =>
+                operation.Complete(operation.Pack, _settings)
+            );
+            Assert.IsFalse(operation.HasCommittedContent);
+            CollectionAssert.AreEqual(latest, File.ReadAllBytes(_settingsPath));
+            Assert.That(
+                _settings.Settings.Content.GetModVersions(pack.ID),
+                Is.EqualTo(new[] { version })
+            );
+            Assert.That(
+                _settings.Settings.Content.GetModProjectFolders(pack.ID).FirstOrDefault() ?? "",
+                Is.EqualTo(folder)
+            );
+        }
+
+        [Test]
+        public async Task Complete_EditorChangesAnotherPack_AppliesBothSelectionsAsync()
+        {
+            string mod = CreateMod("patrol");
+            SetSavedMods(_settings);
+            var operation = CreateOperation();
+            await operation.PrepareContentReloadAsync(
+                _fixturePack.Definition.ID,
+                Array.Empty<string>()
+            );
+            var editor = CreateSettings(_settingsPath);
+            editor.Settings.Content.SetModLoadOrder("another-pack", new[] { "unrelated" });
+            editor.Save();
+
+            operation.Complete(operation.Pack, CreateSettings(_settingsPath));
+
+            var saved = CreateSettings(_settingsPath).Settings.Content;
+            Assert.That(
+                saved.GetModLoadOrder(_fixturePack.Definition.ID),
+                Is.EqualTo(new[] { mod })
+            );
+            Assert.That(saved.GetModLoadOrder("another-pack"), Is.EqualTo(new[] { "unrelated" }));
+        }
+
         [Test]
         public void HasCommittedContent_ReplacementReady_ChangesOnlyAfterSuccessfulCommit()
         {
@@ -875,7 +999,7 @@ namespace Rebellion.Tests.Content
             );
             var operation = new ContentLoadOperation(
                 active,
-                preferences,
+                _settings,
                 new[] { "main-menu", "strategy" }
             );
 
@@ -961,11 +1085,7 @@ namespace Rebellion.Tests.Content
             var restarted = OpenModSelection();
             Assert.IsFalse(restarted.MatchesContentIdentity(metadata));
             Assert.IsFalse(restarted.MatchesContentIdentity(loaded.Summary));
-            var operation = new ContentLoadOperation(
-                restarted,
-                _settings.Settings.Content,
-                Array.Empty<string>()
-            );
+            var operation = new ContentLoadOperation(restarted, _settings, Array.Empty<string>());
             var error = Assert.ThrowsAsync<InvalidOperationException>(() =>
                 operation.PrepareSavedGameAsync(_saves, "campaign")
             );
@@ -988,11 +1108,7 @@ namespace Rebellion.Tests.Content
                 new GameRoot { Summary = current.CreateDefaultGameSummary() },
                 "campaign"
             );
-            var operation = new ContentLoadOperation(
-                current,
-                _settings.Settings.Content,
-                Array.Empty<string>()
-            );
+            var operation = new ContentLoadOperation(current, _settings, Array.Empty<string>());
             var error = Assert.ThrowsAsync<InvalidOperationException>(() =>
                 operation.PrepareSavedGameAsync(_saves, "campaign")
             );
@@ -1006,7 +1122,7 @@ namespace Rebellion.Tests.Content
             SaveGame(current);
             ContentLoadOperation operation = new ContentLoadOperation(
                 current,
-                _settings.Settings.Content,
+                _settings,
                 new[] { "main-menu", "strategy" }
             );
             byte[] before = File.ReadAllBytes(_settingsPath);
@@ -1107,7 +1223,7 @@ namespace Rebellion.Tests.Content
             SaveGame(current);
             ContentLoadOperation operation = new ContentLoadOperation(
                 current,
-                _settings.Settings.Content,
+                _settings,
                 new[] { "main-menu", "strategy" }
             );
             await operation.PrepareSavedGameAsync(_saves, "campaign");
@@ -1241,6 +1357,25 @@ namespace Rebellion.Tests.Content
         }
 
         /// <summary>
+        /// Saves the fixture pack with only the listed mods enabled.
+        /// </summary>
+        /// <param name="settings">The window writing the selection.</param>
+        /// <param name="enabled">Enabled mod IDs in load order.</param>
+        private void SetSavedMods(UserSettingsManager settings, params string[] enabled)
+        {
+            var pack = _fixturePack.Definition;
+            var selection = settings.Settings.Content;
+            selection.SetActivePack(pack.ID, pack.Version, _fixturePack.Scenario.ID);
+            selection.DisabledModIDs = ContentPackLoader
+                .DiscoverModResolver(_fixturePack.ContentRootPath, pack.ID, Array.Empty<string>())
+                .AvailableMods.Select(mod => mod.ID)
+                .Except(enabled)
+                .ToArray();
+            selection.SetModLoadOrder(pack.ID, enabled, enabled.Select(_ => "1.0.0"), pack.Version);
+            settings.Save();
+        }
+
+        /// <summary>
         /// Reopens the fixture with all installed mods enabled.
         /// </summary>
         /// <returns>The freshly resolved content selection.</returns>
@@ -1260,7 +1395,7 @@ namespace Rebellion.Tests.Content
         {
             return new ContentLoadOperation(
                 _previous,
-                _settings.Settings.Content,
+                _settings,
                 new[] { "main-menu", "strategy" }
             );
         }

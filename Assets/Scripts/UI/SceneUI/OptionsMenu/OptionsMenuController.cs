@@ -876,7 +876,11 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         catch (Exception exception)
         {
             if (!pending.IsCancellationRequested)
+            {
+                if (operation.HasModConflict)
+                    ResetContentSelection();
                 SetStatus(exception.Message, true);
+            }
         }
         finally
         {
@@ -1372,6 +1376,8 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         }
 
         _bindingSession.CancelRebind();
+        UserSettingsManager settings = _bootstrap.GetUserSettingsManager();
+        UserContentSettings previousContent = settings.Settings.Content;
         try
         {
             _settingsSession.Commit();
@@ -1382,6 +1388,8 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
             GameLogger.Warning($"Could not save settings: {exception.Message}");
             return;
         }
+        if (_showModsTab && !settings.MatchesSavedContent(previousContent))
+            ResetContentSelection();
         SetStatus("Settings applied.", false);
     }
 

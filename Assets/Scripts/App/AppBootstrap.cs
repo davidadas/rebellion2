@@ -508,7 +508,7 @@ public sealed class AppBootstrap : MonoBehaviour
     {
         return new ContentLoadOperation(
             _contentPack,
-            _userSettingsManager.Settings.Content,
+            _userSettingsManager,
             new[] { _mainMenuPreloadID, _strategyPreloadID },
             _menuPack
         );

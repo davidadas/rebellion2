@@ -1166,6 +1166,45 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
             Assert.IsTrue(_controller.IsOpen);
         }
 
+        [Test]
+        [Timeout(30000)]
+        public async Task HandleApply_EditorSwitchesPackDuringRestartPrompt_RefreshesSelectionAsync()
+        {
+            var game = UseTemporarySettings();
+            ContentPack pack = _bootstrap.GetContentPack();
+            CreateNewerRelease(pack);
+            game.Settings.Content.SetActivePack(
+                pack.Definition.ID,
+                pack.Definition.Version,
+                pack.Scenario.ID
+            );
+            OptionsMenuView view = OpenCodeMod(out Button toggle, out var dialog);
+            game.SaveActiveSettings();
+            toggle.onClick.Invoke();
+            Button accept = GetField<Button>(dialog, "confirmButton");
+            accept.onClick.Invoke();
+            GetField<Button>(view, "_applyButton").onClick.Invoke();
+
+            var editor = LoadEditorSettings(game);
+            editor.Settings.Content.SetPackVersion(pack.Definition.ID, "9.0.0");
+            editor.SaveActiveSettings();
+            accept.onClick.Invoke();
+            while (dialog.gameObject.activeSelf)
+                await Task.Yield();
+
+            _controller.RenderWindows();
+            Assert.IsTrue(_controller.IsOpen);
+            Assert.IsFalse(LoadingScreenController.IsLoadInProgress);
+            StringAssert.Contains(
+                "Mods changed",
+                GetField<TextMeshProUGUI>(view, "_settingsStatusTextField").text
+            );
+            StringAssert.StartsWith(
+                "Newer release",
+                GetField<TextMeshProUGUI>(view, "_contentPackValueField").text
+            );
+        }
+
         [TestCase(true)]
         [TestCase(false)]
         [Timeout(30000)]
@@ -1473,22 +1512,40 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         }
 
         [Test]
+        public void HandleApply_EditorDisablesModWhileSavingGameplay_ShowsUpdatedToggle()
+        {
+            var game = UseTemporarySettings();
+            PrepareReleaseMembership(true, additionalRelease: false);
+            game.SaveActiveSettings();
+            OptionsMenuView view = OpenAndRender(OptionsMenuTab.Gameplay);
+            var pack = _bootstrap.GetContentPack().Definition;
+            var editor = LoadEditorSettings(game);
+            editor.Settings.Content.SetModLoadOrder(
+                pack.ID,
+                Array.Empty<string>(),
+                packVersion: pack.Version
+            );
+            editor.SaveActiveSettings();
+
+            GetField<Button>(view, "_applyButton").onClick.Invoke();
+            GetField<Button[]>(view, "_tabButtons")[(int)OptionsMenuTab.Mods].onClick.Invoke();
+            _controller.RenderWindows();
+
+            Assert.IsEmpty(game.Settings.Content.GetModLoadOrder(pack.ID, pack.Version));
+            var mod = view.GetComponentsInChildren<SortableRowView>()
+                .Single(row => row.ItemID == "versioned-selection");
+            Assert.That(
+                mod.Trailing.GetComponentsInChildren<TMP_Text>().Select(label => label.text),
+                Does.Contain("OFF")
+            );
+        }
+
+        [Test]
         public void HandleApply_SettingsFileLocked_ReportsFailureAndAllowsRetry()
         {
-            _controller.Dispose();
-            string path = Path.Combine(_saveDirectoryPath, "user-settings.json");
-            var settings = new UserSettingsManager(
-                _bootstrap.GetAudioManager(),
-                _bootstrap.GetDisplayManager(),
-                _bootstrap.GetInputManager(),
-                path
-            );
-            settings.Load();
+            var settings = UseTemporarySettings();
+            string path = settings.GetSettingsFilePath();
             settings.SaveActiveSettings();
-            typeof(AppBootstrap)
-                .GetField("_userSettingsManager", BindingFlags.Instance | BindingFlags.NonPublic)
-                .SetValue(_bootstrap, settings);
-            _controller = CreateController(GetPrefab());
             OptionsMenuView view = OpenStrategyControls();
             var preset = view.Controls.GetComponentInChildren<TMP_Dropdown>(true);
             preset.value = 1 - preset.value;
@@ -2557,6 +2614,44 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         }
 
         /// <summary>
+        /// Opens the controller with a private settings file for this test.
+        /// </summary>
+        /// <returns>The settings manager used by the game.</returns>
+        private UserSettingsManager UseTemporarySettings()
+        {
+            _controller.Dispose();
+            var settings = new UserSettingsManager(
+                _bootstrap.GetAudioManager(),
+                _bootstrap.GetDisplayManager(),
+                _bootstrap.GetInputManager(),
+                Path.Combine(_saveDirectoryPath, "user-settings.json")
+            );
+            settings.Load();
+            typeof(AppBootstrap)
+                .GetField("_userSettingsManager", BindingFlags.Instance | BindingFlags.NonPublic)
+                .SetValue(_bootstrap, settings);
+            _controller = CreateController(GetPrefab());
+            return settings;
+        }
+
+        /// <summary>
+        /// Opens the same settings file as the game with a separate in-memory selection.
+        /// </summary>
+        /// <param name="game">The game window's settings manager.</param>
+        /// <returns>The editor window's copy of the saved settings.</returns>
+        private UserSettingsManager LoadEditorSettings(UserSettingsManager game)
+        {
+            var editor = new UserSettingsManager(
+                null,
+                _bootstrap.GetDisplayManager(),
+                null,
+                game.GetSettingsFilePath()
+            );
+            editor.Load();
+            return editor;
+        }
+
+        /// <summary>
         /// Opens Mods with a disabled release that has never been approved.
         /// </summary>
         /// <param name="toggle">The test mod's enable button.</param>
@@ -2722,6 +2817,24 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         }
 
         /// <summary>
+        /// Adds another release of the current pack to the Mods picker.
+        /// </summary>
+        /// <param name="pack">The pack whose ID the new release shares.</param>
+        private void CreateNewerRelease(ContentPack pack)
+        {
+            _testPackDirectoryPath = Path.Combine(
+                pack.ContentRootPath,
+                "Packs",
+                "newer-" + Guid.NewGuid().ToString("N")
+            );
+            Directory.CreateDirectory(_testPackDirectoryPath);
+            File.WriteAllText(
+                Path.Combine(_testPackDirectoryPath, "pack.xml"),
+                $"<ContentPack><ID>{pack.Definition.ID}</ID><Version>9.0.0</Version><DisplayName>Newer release</DisplayName></ContentPack>"
+            );
+        }
+
+        /// <summary>
         /// Sets up a saved pack-release selection that differs from the global disabled list.
         /// </summary>
         /// <param name="enabled">Whether this release includes the installed add-on.</param>
@@ -2746,18 +2859,7 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
                 $"<ContentPackage Type='Mod'><ID>{modID}</ID><Version>1.0.0</Version><DisplayName>Versioned selection</DisplayName><BasePackID>{pack.Definition.ID}</BasePackID><BasePackVersion>{pack.Definition.Version}</BasePackVersion></ContentPackage>"
             );
             if (additionalRelease)
-            {
-                _testPackDirectoryPath = Path.Combine(
-                    pack.ContentRootPath,
-                    "Packs",
-                    "newer-" + Guid.NewGuid().ToString("N")
-                );
-                Directory.CreateDirectory(_testPackDirectoryPath);
-                File.WriteAllText(
-                    Path.Combine(_testPackDirectoryPath, "pack.xml"),
-                    $"<ContentPack><ID>{pack.Definition.ID}</ID><Version>9.0.0</Version><DisplayName>Newer release</DisplayName></ContentPack>"
-                );
-            }
+                CreateNewerRelease(pack);
             if (retained)
             {
                 string archive = Path.Combine(

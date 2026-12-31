@@ -1179,18 +1179,37 @@ public sealed class UserSettingsManager
     /// <summary>
     /// Captures current runtime settings and writes them to disk.
     /// </summary>
-    public void Save() => Save(null);
-
-    /// <summary>
-    /// Saves changes relative to the mod selection the player edited, even if the
-    /// settings manager was rebuilt during a content reload.
-    /// </summary>
-    /// <param name="previousMods">The selection before the reload, or null for a regular save.</param>
-    internal void Save(UserContentSettings previousMods)
+    public void Save()
     {
         Settings ??= CreateDefaults();
         CaptureRuntimeSettings(Settings);
-        SaveToDisk(Settings, previousMods: previousMods);
+        SaveToDisk(Settings);
+    }
+
+    /// <summary>
+    /// Captures the disk selection before a reload replaces this settings manager.
+    /// </summary>
+    /// <returns>The last saved preferences, independent of startup and menu edits.</returns>
+    internal UserContentSettings CaptureSavedContent() => CopyContentSelection(_savedContent);
+
+    /// <summary>
+    /// Compares all persisted preferences, including inactive packs and disabled mod priorities.
+    /// </summary>
+    /// <param name="before">The selection held before loading or saving settings.</param>
+    /// <returns>True when the saved preferences still match the snapshot.</returns>
+    internal bool MatchesSavedContent(UserContentSettings before) =>
+        JsonUtility.ToJson(_savedContent) == JsonUtility.ToJson(before);
+
+    /// <summary>
+    /// Saves the reviewed selection or refreshes it if another window changed it first.
+    /// </summary>
+    /// <param name="previousMods">The saved selection before the reload.</param>
+    /// <param name="restarting">Whether the next launch must use the reviewed code.</param>
+    /// <returns>False when the selection needs another review.</returns>
+    internal bool TrySaveModSelection(UserContentSettings previousMods, bool restarting)
+    {
+        CaptureRuntimeSettings(Settings);
+        return SaveToDisk(Settings, previousMods: previousMods, restarting: restarting);
     }
 
     /// <summary>
@@ -1307,21 +1326,33 @@ public sealed class UserSettingsManager
     /// <param name="settings">The runtime settings.</param>
     /// <param name="acceptedAgreementVersion">An explicitly accepted agreement, if any.</param>
     /// <param name="previousMods">The mod selection when the player started editing.</param>
-    private void SaveToDisk(
+    /// <param name="restarting">Whether the next launch must use the reviewed code.</param>
+    /// <returns>Whether the settings were published.</returns>
+    private bool SaveToDisk(
         UserSettings settings,
         string acceptedAgreementVersion = null,
-        UserContentSettings previousMods = null
+        UserContentSettings previousMods = null,
+        bool restarting = false
     )
     {
         settings ??= CreateDefaults();
         settings.Normalize();
         string path = GetSettingsFilePath();
         UserSettings persisted = null;
-        AtomicTextFile.UpdateAllText(
+        bool saved = false;
+        AtomicTextFile.UpdateIfReady(
             path,
             () =>
             {
                 UserSettings latest = ReadSettingsForUpdate(path, settings);
+                if (
+                    previousMods != null
+                    && HasModConflict(previousMods, settings.Content, latest.Content, restarting)
+                )
+                {
+                    persisted = latest;
+                    return null;
+                }
                 persisted = JsonUtility.FromJson<UserSettings>(JsonUtility.ToJson(settings));
                 persisted.AcceptedAgreementVersion =
                     acceptedAgreementVersion ?? latest.AcceptedAgreementVersion;
@@ -1330,13 +1361,75 @@ public sealed class UserSettingsManager
                     latest.Content,
                     previousMods ?? _savedContent
                 );
+                saved = true;
                 return JsonUtility.ToJson(persisted, true);
             }
         );
         settings.AcceptedAgreementVersion = persisted.AcceptedAgreementVersion;
         settings.Content = persisted.Content;
         RememberContentSelection(settings.Content);
+        return saved;
     }
+
+    /// <summary>
+    /// Checks the selected release while holding the settings file lock. Only a priority
+    /// edit that leaves the enabled stack unchanged can follow a different editor selection.
+    /// </summary>
+    /// <param name="before">The saved selection when editing began.</param>
+    /// <param name="current">The validated selection.</param>
+    /// <param name="latest">The current selection on disk.</param>
+    /// <param name="restarting">Whether this save commits a code change.</param>
+    /// <returns>Whether the player must review the other window's changes.</returns>
+    private static bool HasModConflict(
+        UserContentSettings before,
+        UserContentSettings current,
+        UserContentSettings latest,
+        bool restarting
+    )
+    {
+        if (!SameActivePack(before, latest) && !SameActivePack(current, latest))
+            return true;
+
+        var packID = current.ActivePackID;
+        var version = current.ActivePackVersion;
+        var savedVersion = latest.GetPackVersion(packID);
+        if (savedVersion != before.GetPackVersion(packID) && savedVersion != version)
+            return true;
+
+        var original = GetReleaseOrder(before, packID, version);
+        var selected = GetReleaseOrder(current, packID, version);
+        var saved = GetReleaseOrder(latest, packID, version);
+        return (restarting || !SameEnabledMods(original, selected))
+            && !SameEnabledMods(original, saved)
+            && !SameEnabledMods(selected, saved);
+    }
+
+    /// <summary>
+    /// Compares the pack and scenario selected for the next launch.
+    /// </summary>
+    /// <param name="left">The first selection.</param>
+    /// <param name="right">The second selection.</param>
+    /// <returns>Whether both launch the same scenario and pack release.</returns>
+    private static bool SameActivePack(UserContentSettings left, UserContentSettings right) =>
+        left.ActivePackID == right.ActivePackID
+        && left.ActivePackVersion == right.ActivePackVersion
+        && left.ActiveScenarioID == right.ActiveScenarioID;
+
+    /// <summary>
+    /// Finds the saved mod order for a particular release.
+    /// </summary>
+    /// <param name="content">The preferences to inspect.</param>
+    /// <param name="packID">The selected pack.</param>
+    /// <param name="version">The selected pack version.</param>
+    /// <returns>The stored order, or null for an unsaved release.</returns>
+    private static ContentModOrderPreference GetReleaseOrder(
+        UserContentSettings content,
+        string packID,
+        string version
+    ) =>
+        content.ModLoadOrders.FirstOrDefault(order =>
+            order != null && order.PackID == packID && order.PackVersion == version
+        );
 
     /// <summary>
     /// Reads authoritative settings under the publication lock, preserving invalid files before runtime recovery.
@@ -1380,10 +1473,7 @@ public sealed class UserSettingsManager
         UserContentSettings previousMods
     )
     {
-        bool changedPack =
-            current.ActivePackID != _savedContent.ActivePackID
-            || current.ActivePackVersion != _savedContent.ActivePackVersion
-            || current.ActiveScenarioID != _savedContent.ActiveScenarioID;
+        bool changedPack = !SameActivePack(current, _savedContent);
         HashSet<string> disabled = new(latest.DisabledModIDs, StringComparer.Ordinal);
         disabled.ExceptWith(
             previousMods.DisabledModIDs.Except(current.DisabledModIDs, StringComparer.Ordinal)
@@ -1396,10 +1486,10 @@ public sealed class UserSettingsManager
             .ToLookup(order => (order.PackID, Version: order.PackVersion ?? string.Empty));
         // Only the selected release was edited before the reload. Keep the saved
         // baseline for other releases and treat an unsaved first order as new.
-        var original = previousMods.ModLoadOrders.FirstOrDefault(order =>
-            order != null
-            && order.PackID == current.ActivePackID
-            && order.PackVersion == current.ActivePackVersion
+        var original = GetReleaseOrder(
+            previousMods,
+            current.ActivePackID,
+            current.ActivePackVersion
         );
         var savedOrders = _savedContent
             .ModLoadOrders.Where(order => order != null)

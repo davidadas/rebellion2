@@ -29,6 +29,7 @@ internal sealed class ContentLoadOperation
     private readonly ContentPack _previousPack;
     private readonly ContentPack _previousMenuPack;
     private readonly UserContentSettings _previousSettings;
+    private readonly UserContentSettings _savedSelection;
     private readonly string[] _applicationPreloadIDs;
     private readonly object _stateLock = new object();
     private ContentPack _candidate;
@@ -65,6 +66,11 @@ internal sealed class ContentLoadOperation
     internal bool HasCommittedContent => _state == LoadState.Ready && _candidate != null;
 
     /// <summary>
+    /// Indicates that a newer selection on disk superseded the pending edit.
+    /// </summary>
+    internal bool HasModConflict { get; private set; }
+
+    /// <summary>
     /// Gets whether this operation is recovering, has recovered, or cannot recover further.
     /// </summary>
     internal bool IsRecovering =>
@@ -91,18 +97,21 @@ internal sealed class ContentLoadOperation
     /// Captures the active content and committed preferences before any preparation starts.
     /// </summary>
     /// <param name="previousPack">The content to retain if loading fails.</param>
-    /// <param name="previousSettings">The preferences to retain if loading fails.</param>
+    /// <param name="settings">The current preferences and the last selection read from disk.</param>
     /// <param name="applicationPreloadIDs">The application manifests required by replacement content.</param>
     /// <param name="previousMenuPack">The new-game content retained while playing a saved campaign.</param>
     internal ContentLoadOperation(
         ContentPack previousPack,
-        UserContentSettings previousSettings,
+        UserSettingsManager settings,
         IEnumerable<string> applicationPreloadIDs,
         ContentPack previousMenuPack = null
     )
     {
         _previousPack = previousPack ?? throw new ArgumentNullException(nameof(previousPack));
-        _previousSettings = CopySettings(previousSettings);
+        if (settings == null)
+            throw new ArgumentNullException(nameof(settings));
+        _previousSettings = CopySettings(settings.Settings.Content);
+        _savedSelection = settings.CaptureSavedContent();
         _previousMenuPack = previousMenuPack;
         _applicationPreloadIDs = (
             applicationPreloadIDs ?? throw new ArgumentNullException(nameof(applicationPreloadIDs))
@@ -298,7 +307,9 @@ internal sealed class ContentLoadOperation
 
             if (IsRecovering)
             {
-                RestoreSettings(settings.Settings.Content);
+                // A failed load can rebuild the manager before we reach the save check.
+                if (settings.MatchesSavedContent(_savedSelection))
+                    RestoreSettings(settings.Settings.Content);
                 _state = LoadState.Restored;
                 return;
             }
@@ -335,13 +346,23 @@ internal sealed class ContentLoadOperation
                     );
                 try
                 {
-                    settings.Save(_isContentReload ? _previousSettings : null);
+                    if (_isContentReload)
+                        HasModConflict = !settings.TrySaveModSelection(
+                            _savedSelection,
+                            _restartCodeIdentity != null
+                        );
+                    else
+                        settings.Save();
                 }
                 catch
                 {
                     RestoreSettings(content);
                     throw;
                 }
+                if (HasModConflict)
+                    throw new InvalidOperationException(
+                        "Mods changed in another window. Review the list and apply again."
+                    );
             }
             _state = LoadState.Ready;
         }
