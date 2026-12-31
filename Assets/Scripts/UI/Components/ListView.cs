@@ -202,9 +202,9 @@ public sealed class ListView<TRowView>
     }
 
     /// <summary>
-    /// Clears focus owned by a list that is being hidden or cleared.
+    /// Clears focus only when the selected object belongs to this list.
     /// </summary>
-    private void ClearFocus()
+    internal void ClearFocus()
     {
         if (GetFocusedRow() != null)
             EventSystem.current.SetSelectedGameObject(null);

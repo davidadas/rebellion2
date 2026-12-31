@@ -130,20 +130,28 @@ public sealed class EncyclopediaWindowView : MonoBehaviour
     }
 
     /// <summary>
+    /// Reserves article navigation while a detail panel owns the keyboard.
+    /// </summary>
+    /// <param name="key">The pressed key.</param>
+    /// <returns>Whether the article handles this key.</returns>
+    internal bool OwnsShortcut(Key key) =>
+        key is Key.LeftArrow or Key.RightArrow
+        && lastData?.Panel == true
+        && GetComponent<UIWindow>().ActiveWindow
+        && !UIInputFocus.BlocksShortcuts;
+
+    /// <summary>
     /// Processes keyboard entry navigation while this window owns focus.
     /// </summary>
     private void Update()
     {
-        if (lastData?.Frame?.ActiveWindow != true || !lastData.Panel)
-            return;
-
         Keyboard keyboard = Keyboard.current;
         if (keyboard == null)
             return;
 
-        if (keyboard.leftArrowKey.wasPressedThisFrame)
+        if (UIInputFocus.WasPressed(keyboard.leftArrowKey) && OwnsShortcut(Key.LeftArrow))
             RequestPreviousEntry();
-        else if (keyboard.rightArrowKey.wasPressedThisFrame)
+        else if (UIInputFocus.WasPressed(keyboard.rightArrowKey) && OwnsShortcut(Key.RightArrow))
             RequestNextEntry();
     }
 
@@ -393,6 +401,18 @@ public sealed class EncyclopediaWindowView : MonoBehaviour
         }
 
         return EncyclopediaWindowCommand.None;
+    }
+
+    /// <summary>
+    /// Moves focus in the index or scrolls an open article by one line.
+    /// </summary>
+    /// <param name="movement">The movement in displayed row order.</param>
+    internal void NavigateRows(ListNavigation movement)
+    {
+        if (lastData?.Panel == false)
+            indexPanel.NavigateRows(movement);
+        else if (lastData?.Panel == true && movement is ListNavigation.Up or ListNavigation.Down)
+            detailPanel.ScrollLine(movement == ListNavigation.Down);
     }
 
     /// <summary>

@@ -647,16 +647,11 @@ namespace Rebellion.Gameplay
             List<Starfighter> fighters = null;
             foreach (CapitalShip ship in leavingBehind)
             {
-                foreach (IMovable unit in ship.GetChildren<IMovable>())
+                foreach (IMovable unit in ship.GetEmbarkedUnits<IMovable>())
                 {
                     if (
                         MovementQueries.GetMovementControlOwner(unit) != ownerInstanceId
                         || unit.GetTransitMovement() != null
-                        || unit
-                            is IManufacturable
-                            {
-                                ManufacturingStatus: not ManufacturingStatus.Complete
-                            }
                         || (blockaded && unit is Starfighter or Regiment)
                     )
                         continue;
@@ -682,12 +677,13 @@ namespace Rebellion.Gameplay
                 {
                     var officers = departing
                         .Where(SpaceCombatQueries.IsActiveCapitalShip)
-                        .SelectMany(ship => ship.GetChildren<Officer>())
+                        .SelectMany(ship => ship.GetEmbarkedUnits<Officer>())
                         .Concat(transfers.Select(transfer => transfer.Unit).OfType<Officer>());
-                    var command = SpaceCombatCommands.GetDepartingCommandModifiers(
-                        officers.ToList(),
-                        ownerInstanceId
-                    );
+                    SpaceCombatCommandModifiers command =
+                        SpaceCombatCommands.GetFleetCommandModifiers(
+                            officers.ToList(),
+                            ownerInstanceId
+                        );
                     foreach (
                         Starfighter fighter in fighters.OrderByDescending(fighter =>
                             SpaceCombatStrengthCalculator.GetProjectedCarriedStarfighterCombatValue(
@@ -2636,11 +2632,9 @@ namespace Rebellion.Gameplay
             if (!BlockadeQueries.IsBlockadedFor(_game, destinationPlanet, movableOwner))
                 return false;
             Fleet blockadingFleet = destinationPlanet
-                .GetChildren<Fleet>()
+                .GetStationedUnits<Fleet>()
                 .FirstOrDefault(fleet =>
-                    fleet.Movement == null
-                    && fleet.GetOwnerInstanceID() != movableOwner
-                    && fleet.HasOperationalCapitalShips()
+                    fleet.GetOwnerInstanceID() != movableOwner && fleet.HasOperationalCapitalShips()
                 );
             if (blockadingFleet == null)
                 return false;

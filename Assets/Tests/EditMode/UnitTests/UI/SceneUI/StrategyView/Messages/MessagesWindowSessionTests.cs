@@ -48,7 +48,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Messages
             _session.SelectOnly(message);
             _session.ShowDetail();
 
-            _session.SelectTab(MessagesTab.Mission);
+            _session.SelectTab(MessagesTab.Mission, Array.Empty<Message>());
 
             Assert.AreEqual(MessagesTab.Mission, _session.ActiveTab);
             Assert.IsFalse(_session.DetailVisible);
@@ -64,7 +64,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Messages
             _session.SelectOnly(message);
             _session.ShowDetail();
 
-            _session.SelectTab(MessagesTab.All);
+            _session.SelectTab(MessagesTab.All, new[] { message });
 
             Assert.AreEqual(MessagesTab.All, _session.ActiveTab);
             Assert.IsFalse(_session.DetailVisible);

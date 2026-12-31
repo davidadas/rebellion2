@@ -12,6 +12,8 @@ using UnityEngine.Video;
 /// </summary>
 public sealed class CutscenePlayer : MonoBehaviour
 {
+    private const double _firstFrameTimeoutSeconds = 10d;
+
     [SerializeField]
     private RawImage screen;
 
@@ -22,13 +24,20 @@ public sealed class CutscenePlayer : MonoBehaviour
     private AudioSource audioSource;
 
     private Action onFinished;
-    private bool isEnding;
+    private bool _isPlaying;
+    private double _firstFrameDeadline;
     private Color authoredScreenColor;
-    private CutsceneSkipInput skipInput;
-    private int skipInputStartFrame;
+    private readonly CutsceneSkipHold _skipHold = new();
+    private CutsceneSkipPrompt _skipPrompt;
+    private bool _hasFocus;
     private Rect authoredUvRect;
     private LinuxCutsceneDecoder linuxDecoder;
     private Texture2D decodedTexture;
+
+    /// <summary>
+    /// Gets the skip policy selected for this playback request.
+    /// </summary>
+    internal CutsceneSkipInput SkipInput { get; private set; } = CutsceneSkipInput.HoldToSkip;
 
     /// <summary>
     /// Gets whether a fresh key or pointer press can skip an unrestricted sequence.
@@ -56,8 +65,8 @@ public sealed class CutscenePlayer : MonoBehaviour
     /// <param name="input">The skip gestures admitted by the caller.</param>
     internal void SetSkipInput(CutsceneSkipInput input)
     {
-        skipInput = input;
-        skipInputStartFrame = Time.frameCount;
+        SkipInput = input;
+        ResetSkip();
     }
 
     /// <summary>
@@ -94,6 +103,25 @@ public sealed class CutscenePlayer : MonoBehaviour
     }
 
     /// <summary>
+    /// Resets playback state and blocks pointer events from reaching controls behind the movie.
+    /// </summary>
+    /// <param name="finished">The completion callback for this request.</param>
+    private void BeginPlayback(Action finished)
+    {
+        _isPlaying = true;
+        _firstFrameDeadline = Time.unscaledTimeAsDouble + _firstFrameTimeoutSeconds;
+        onFinished = finished;
+        BlankScreen();
+        if (SkipInput != CutsceneSkipInput.AnyInput && TryGetComponent(out Canvas _))
+        {
+            if (!TryGetComponent(out GraphicRaycaster _))
+                gameObject.AddComponent<GraphicRaycaster>();
+            if (TryGetComponent(out Image background))
+                background.raycastTarget = true;
+        }
+    }
+
+    /// <summary>
     /// Begins playback of the specified <see cref="VideoClip"/>.
     /// </summary>
     /// <param name="clip">The video clip to play.</param>
@@ -101,10 +129,8 @@ public sealed class CutscenePlayer : MonoBehaviour
     public void Play(VideoClip clip, Action finished)
     {
         ReleaseLinuxPlayback();
-        isEnding = false;
-        onFinished = finished;
-
-        HideUntilFirstFrame();
+        BeginPlayback(finished);
+        WaitForFirstFrame();
         videoPlayer.loopPointReached += HandleFinished;
         videoPlayer.source = VideoSource.VideoClip;
         videoPlayer.clip = clip;
@@ -159,9 +185,7 @@ public sealed class CutscenePlayer : MonoBehaviour
             return false;
         }
 
-        isEnding = false;
-        onFinished = finished;
-        BlankScreen();
+        BeginPlayback(finished);
         return true;
     }
 
@@ -175,10 +199,8 @@ public sealed class CutscenePlayer : MonoBehaviour
         if (string.IsNullOrWhiteSpace(videoUrl))
             throw new ArgumentException("A video URL is required.", nameof(videoUrl));
 
-        isEnding = false;
-        onFinished = finished;
-
-        HideUntilFirstFrame();
+        BeginPlayback(finished);
+        WaitForFirstFrame();
         videoPlayer.loopPointReached += HandleFinished;
         videoPlayer.source = VideoSource.Url;
         videoPlayer.url = videoUrl;
@@ -188,11 +210,11 @@ public sealed class CutscenePlayer : MonoBehaviour
     }
 
     /// <summary>
-    /// Monitors input to allow skipping the cutscene.
+    /// Allows skipping during startup and releases playback if no picture arrives.
     /// </summary>
     private void Update()
     {
-        if (isEnding)
+        if (!_isPlaying)
             return;
 
         if (IsSkipPressed())
@@ -203,6 +225,14 @@ public sealed class CutscenePlayer : MonoBehaviour
 
         if (linuxDecoder != null)
             UpdateLinuxPlayback();
+
+        // An audio-only pipeline can keep playing without a decoder error or a video frame.
+        if (
+            _isPlaying
+            && screen.texture == null
+            && Time.unscaledTimeAsDouble >= _firstFrameDeadline
+        )
+            HandlePlaybackError(videoPlayer, "Timed out waiting for the first video frame.");
     }
 
     /// <summary>
@@ -280,17 +310,73 @@ public sealed class CutscenePlayer : MonoBehaviour
     }
 
     /// <summary>
-    /// Determines whether a user input event should skip the cutscene.
+    /// Allows one-press startup skips and fresh holds even while waiting for the first frame.
     /// </summary>
     /// <returns>
     /// True if a skip-triggering input was detected; otherwise false.
     /// </returns>
     private bool IsSkipPressed()
     {
-        if (skipInput == CutsceneSkipInput.EscapeOrPrimaryPointer)
-            return Time.frameCount != skipInputStartFrame
-                && (Input.GetKeyDown(KeyCode.Escape) || Input.GetMouseButtonDown(0));
-        return AnySkipInputPressed;
+        if (SkipInput == CutsceneSkipInput.AnyInput)
+            return AnySkipInputPressed;
+        if (!_hasFocus)
+            return false;
+
+        bool skip = _skipHold.Advance(SkipInput, Time.unscaledTimeAsDouble);
+        if (_skipPrompt == null)
+        {
+            if (_skipHold.Opacity <= 0f)
+                return false;
+            _skipPrompt = CutsceneSkipPrompt.Create(screen.rectTransform);
+        }
+        _skipPrompt.Render(_skipHold);
+        return skip;
+    }
+
+    /// <summary>
+    /// Samples initial focus even when a movie starts while the app is in the background.
+    /// </summary>
+    private void OnEnable()
+    {
+        _hasFocus = Application.isFocused;
+    }
+
+    /// <summary>
+    /// Discards unfinished gestures whenever focus changes.
+    /// </summary>
+    /// <param name="hasFocus">Whether the game now owns input.</param>
+    internal void OnApplicationFocus(bool hasFocus)
+    {
+        _hasFocus = hasFocus;
+        ResetSkip();
+    }
+
+    /// <summary>
+    /// Prevents suspended time from counting toward a skip.
+    /// </summary>
+    /// <param name="paused">Whether the application has been suspended.</param>
+    private void OnApplicationPause(bool paused)
+    {
+        if (paused)
+            ResetSkip();
+    }
+
+    /// <summary>
+    /// Requires a fresh gesture after the player is re-enabled.
+    /// </summary>
+    private void OnDisable()
+    {
+        ResetSkip();
+    }
+
+    /// <summary>
+    /// Clears any partial hold and dismisses its prompt.
+    /// </summary>
+    private void ResetSkip()
+    {
+        _skipHold.Reset();
+        if (_skipPrompt != null)
+            _skipPrompt.gameObject.SetActive(false);
     }
 
     /// <summary>
@@ -347,10 +433,10 @@ public sealed class CutscenePlayer : MonoBehaviour
     /// </summary>
     private void EndCutscene()
     {
-        if (isEnding)
+        if (!_isPlaying)
             return;
 
-        isEnding = true;
+        _isPlaying = false;
 
         videoPlayer.loopPointReached -= HandleFinished;
         BlankScreen();
@@ -365,11 +451,10 @@ public sealed class CutscenePlayer : MonoBehaviour
     }
 
     /// <summary>
-    /// Blanks the cutscene surface until the current clip produces its first frame.
+    /// Reveals the video when Unity produces its first frame.
     /// </summary>
-    private void HideUntilFirstFrame()
+    private void WaitForFirstFrame()
     {
-        BlankScreen();
         videoPlayer.frameReady -= HandleFirstFrameReady;
         videoPlayer.frameReady += HandleFirstFrameReady;
         videoPlayer.sendFrameReadyEvents = true;
@@ -380,6 +465,7 @@ public sealed class CutscenePlayer : MonoBehaviour
     /// </summary>
     private void BlankScreen()
     {
+        ResetSkip();
         if (screen != null)
         {
             screen.texture = null;

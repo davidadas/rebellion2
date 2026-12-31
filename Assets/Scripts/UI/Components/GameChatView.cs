@@ -249,7 +249,8 @@ public sealed class GameChatView : MonoBehaviour, ICancelable
                 0.3f * Mathf.PingPong(Time.unscaledTime * 2, 1)
             );
         if (
-            panel.gameObject.activeSelf
+            !CutsceneManager.HasInputFocus
+            && panel.gameObject.activeSelf
             && EventSystem.current?.currentSelectedGameObject == panel.MessageInput.gameObject
             && Input.GetKeyDown(KeyCode.Escape)
         )

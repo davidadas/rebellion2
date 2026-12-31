@@ -1067,10 +1067,15 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Status
                 new Officer { InstanceID = "ship-officer", OwnerInstanceID = _ownerId },
                 ship
             );
+            _game.AttachNode(
+                new SpecialForces { InstanceID = "ship-team", OwnerInstanceID = _ownerId },
+                ship
+            );
 
             StrategyStatusInfo info = _builder.Build(new StrategyStatusTarget(_mapPlanet, ship));
 
             Assert.AreEqual("Capital Ship Status", info.Header);
+            Assert.AreEqual("2", info.Rows.Single(row => row.Left == "Personnel:").Right);
             Assert.AreEqual("Assault Frigate", info.Rows.Single(row => row.Left == "Class:").Right);
             Assert.AreEqual("Second Fleet", info.Rows.Single(row => row.Left == "Fleet:").Right);
             Assert.AreEqual("Active", info.Rows.Single(row => row.Left == "Status:").Right);

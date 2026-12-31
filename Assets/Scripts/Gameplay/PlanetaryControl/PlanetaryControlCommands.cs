@@ -144,10 +144,9 @@ namespace Rebellion.Gameplay
         private Faction GetBlockadingFaction(Planet planet)
         {
             Fleet blockadingFleet = planet
-                .GetChildren<Fleet>()
+                .GetStationedUnits<Fleet>()
                 .FirstOrDefault(fleet =>
-                    fleet.Movement == null
-                    && fleet.HasOperationalCapitalShips()
+                    fleet.HasOperationalCapitalShips()
                     && fleet.OwnerInstanceID != planet.OwnerInstanceID
                 );
             return _game.GetFactionByOwnerInstanceID(blockadingFleet?.OwnerInstanceID);

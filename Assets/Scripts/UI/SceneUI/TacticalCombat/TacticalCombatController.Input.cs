@@ -14,6 +14,32 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         private const float _keyboardPanSpeed = 0.35f;
         private const float _keyboardOrbitStepsPerSecond = 10f;
         private const float _mouseOrbitStepsPerViewport = 24f;
+        private static readonly string[] _taskForceShortcuts =
+        {
+            "SelectTaskForce1",
+            "SelectTaskForce2",
+            "SelectTaskForce3",
+            "SelectTaskForce4",
+            "SelectTaskForce5",
+            "SelectTaskForce6",
+            "SelectTaskForce7",
+            "SelectTaskForce8",
+        };
+        private static readonly string[] _followShortcuts =
+        {
+            "FollowTaskForce1",
+            "FollowTaskForce2",
+            "FollowTaskForce3",
+            "FollowTaskForce4",
+            "FollowTaskForce5",
+            "FollowTaskForce6",
+            "FollowTaskForce7",
+            "FollowTaskForce8",
+            "FollowRedGroup",
+            "FollowBlueGroup",
+            "FollowGreenGroup",
+            "FollowGoldGroup",
+        };
         private static readonly (string Action, TacticalCombatControl Control)[] _cameraShortcuts =
         {
             ("ZoomIn", TacticalCombatControl.CameraZoomIn),
@@ -38,6 +64,14 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         public void SetApplicationMenuOpen(bool open)
         {
             _applicationMenuOpen = open;
+            if (_ready && !_disposed && _tacticalInput != null)
+            {
+                _inputManager.ResetWheel();
+                if (open)
+                    _tacticalInput.Disable();
+                else
+                    _tacticalInput.Enable();
+            }
             if (open)
             {
                 _view.CancelViewportSelection();
@@ -57,7 +91,8 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         /// </summary>
         private void CaptureHeldKeys()
         {
-            _inspectionKeyHeld = Keyboard.current?.tabKey.isPressed == true;
+            _inspectionKeyHeld =
+                _tacticalInput == null && Keyboard.current?.tabKey.isPressed == true;
             _escapeKeyHeld = Keyboard.current?.escapeKey.isPressed == true;
         }
 
@@ -69,6 +104,9 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         /// <returns>Whether the battle currently owns the addressed transition.</returns>
         private bool HandleKeyboardEvent(KeyCode key, bool pressed)
         {
+            // The native fallback is only needed for hosts without the shared action map.
+            if (_tacticalInput != null && key != KeyCode.Escape)
+                return false;
             if (key == KeyCode.Tab && !pressed)
                 _inspectionKeyHeld = false;
             if (key == KeyCode.Escape && !pressed)
@@ -84,13 +122,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                 }
                 return true;
             }
-            if (
-                _tacticalInput == null
-                && TacticalCombatKeyboard.TryGetCameraControl(
-                    key,
-                    out TacticalCombatControl control
-                )
-            )
+            if (TacticalCombatKeyboard.TryGetCameraControl(key, out TacticalCombatControl control))
             {
                 _view.ApplyFrameKeyboardActivation(control, pressed);
                 return true;
@@ -100,13 +132,8 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                 if (pressed && _inspectionKeyHeld)
                     return true;
                 _inspectionKeyHeld = pressed;
-                Keyboard keyboard = Keyboard.current;
-                bool shift =
-                    keyboard != null
-                    && (keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed);
-                _view.HandleInspectionKey(Key.Tab, pressed, shift);
                 if (pressed)
-                    _view.HandleInspectionKey(Key.Tab, false, shift);
+                    InspectShip(Keyboard.current?.shiftKey.isPressed == true);
                 return true;
             }
             if (key == KeyCode.Space)
@@ -118,10 +145,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             if (TacticalCombatKeyboard.TryGetObjectCategoryControl(key, out control))
             {
                 if (pressed)
-                {
-                    _view.ClearCategoryKeyboardState();
-                    _view.ApplyFrameKeyboardActivation(control, true);
-                }
+                    SelectTaskForce(control);
                 return true;
             }
             if (pressed && TacticalCombatKeyboard.TryGetCameraCategory(key, out int category))
@@ -133,18 +157,101 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         }
 
         /// <summary>
-        /// Applies a shared shortcut transition to its camera button.
+        /// Selects a group through its HUD button, preserving command and network ownership.
         /// </summary>
-        /// <param name="context">The Input System action transition.</param>
-        private void HandleCameraShortcut(InputAction.CallbackContext context)
+        /// <param name="control">The requested group button.</param>
+        private void SelectTaskForce(TacticalCombatControl control)
         {
-            if (!CanUseBattleInput || (!context.performed && !context.canceled))
+            _view.ClearCategoryKeyboardState();
+            _view.ApplyFrameKeyboardActivation(control, true);
+        }
+
+        /// <summary>
+        /// Advances the inspection panel once per press.
+        /// </summary>
+        /// <param name="previous">Whether to inspect the previous ship.</param>
+        private void InspectShip(bool previous)
+        {
+            _view.HandleInspectionKey(Key.Tab, true, previous);
+            _view.HandleInspectionKey(Key.Tab, false, previous);
+        }
+
+        /// <summary>
+        /// A discrete wheel step is a tap. The viewport handles proportional zoom at the cursor.
+        /// </summary>
+        /// <param name="action">The requested battle shortcut.</param>
+        /// <param name="control">The triggering button or wheel direction.</param>
+        /// <param name="complete">Whether this input has reached a full press or wheel step.</param>
+        private void HandleTacticalShortcut(InputAction action, InputControl control, bool complete)
+        {
+            if (action.actionMap != _tacticalInput || !CanUseBattleInput)
                 return;
+            string name = action.name;
+            // Only zoom needs Unity's scroll event for the pointer position and exact travel.
+            bool wheelZoom =
+                name is "ZoomIn" or "ZoomOut"
+                && control.device is Mouse mouse
+                && control.parent == mouse.scroll;
+            if (!wheelZoom)
+                UIInputFocus.ConsumeShortcut(control);
+            if (!complete)
+                return;
+            switch (name)
+            {
+                case "AttackNearest":
+                    _session.Selection.QueueNearestTarget();
+                    return;
+                case "NextShip":
+                case "PreviousShip":
+                    InspectShip(name == "PreviousShip");
+                    return;
+            }
+            int group = Array.IndexOf(_taskForceShortcuts, name);
+            if (group >= 0)
+            {
+                SelectTaskForce(TacticalCombatControl.ObjectGroup1 + group);
+                return;
+            }
+            int category = Array.IndexOf(_followShortcuts, name);
+            if (category >= 0)
+            {
+                _view.Renderer.ShowCategory(category);
+                return;
+            }
+            ApplyCameraShortcut(name, control, true);
+        }
+
+        /// <summary>
+        /// Releases the camera button even when the wheel took over the action from a key.
+        /// </summary>
+        /// <param name="context">The tactical action transition.</param>
+        private void HandleTacticalRelease(InputAction.CallbackContext context)
+        {
+            if (context.canceled && CanUseBattleInput)
+                ApplyCameraShortcut(context.action.name, context.control, false);
+        }
+
+        /// <summary>
+        /// Routes camera keys through the HUD. Wheel taps leave pointer clicks alone and
+        /// the viewport handles their zoom at the cursor.
+        /// </summary>
+        /// <param name="name">The tactical action.</param>
+        /// <param name="control">The key or wheel direction driving the action.</param>
+        /// <param name="pressed">Whether the control was pressed.</param>
+        private void ApplyCameraShortcut(string name, InputControl control, bool pressed)
+        {
             foreach ((string action, TacticalCombatControl button) in _cameraShortcuts)
             {
-                if (context.action.name != action)
+                if (name != action)
                     continue;
-                _view.ApplyFrameKeyboardActivation(button, context.performed);
+                if (control.device is Mouse mouse && control.parent == mouse.scroll)
+                {
+                    if (pressed && name is not ("ZoomIn" or "ZoomOut"))
+                        _view.ApplyFrameKeyboardActivation(button, true);
+                    _view.SetFrameKeyboardHeld(button, false);
+                }
+                else
+                    _view.ApplyFrameKeyboardActivation(button, pressed);
                 return;
             }
         }
@@ -197,13 +304,30 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         {
             if (!CanUseBattleInput || eventData.scrollDelta.y == 0)
                 return;
+            float direction = Mathf.Sign(eventData.scrollDelta.y);
+            float amount = Mathf.Abs(eventData.scrollDelta.y);
+            if (_tacticalInput != null)
+            {
+                string action;
+                (action, amount) = _inputManager.GetViewportScroll(
+                    _tacticalInput,
+                    eventData.scrollDelta.y
+                );
+                direction = action switch
+                {
+                    "ZoomIn" => 1f,
+                    "ZoomOut" => -1f,
+                    _ => 0f,
+                };
+                if (direction == 0)
+                    return;
+            }
             Vector2 point = _view.GetViewportPoint(eventData.position, eventData.enterEventCamera);
-            float direction = _inputSettings.TacticalInvertZoom ? -1f : 1f;
             _view.Renderer.QueueZoom(
                 point,
-                Mathf.Clamp(eventData.scrollDelta.y, -8f, 8f)
+                Mathf.Min(amount, 8f)
                     * _inputSettings.TacticalZoomSpeed
-                    * direction
+                    * (_inputSettings.TacticalInvertZoom ? -direction : direction)
             );
         }
 
@@ -269,10 +393,12 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
 
             if (_tacticalInput != null)
             {
-                bool left = _tacticalInput.FindAction("OrbitLeft", true).IsPressed();
-                bool right = _tacticalInput.FindAction("OrbitRight", true).IsPressed();
-                bool up = _tacticalInput.FindAction("OrbitUp", true).IsPressed();
-                bool down = _tacticalInput.FindAction("OrbitDown", true).IsPressed();
+                bool Held(string name) =>
+                    InputManager.IsShortcutHeld(_tacticalInput.FindAction(name, true));
+                bool left = Held("OrbitLeft");
+                bool right = Held("OrbitRight");
+                bool up = Held("OrbitUp");
+                bool down = Held("OrbitDown");
                 _view.SetFrameKeyboardHeld(TacticalCombatControl.CameraRotateLeft, left);
                 _view.SetFrameKeyboardHeld(TacticalCombatControl.CameraRotateRight, right);
                 _view.SetFrameKeyboardHeld(TacticalCombatControl.CameraTiltUp, up);
@@ -282,16 +408,12 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                     (up ? 1 : 0) - (down ? 1 : 0)
                 );
                 Vector2 pan = new(
-                    (_tacticalInput.FindAction("PanRight", true).IsPressed() ? 1 : 0)
-                        - (_tacticalInput.FindAction("PanLeft", true).IsPressed() ? 1 : 0),
-                    (_tacticalInput.FindAction("PanForward", true).IsPressed() ? 1 : 0)
-                        - (_tacticalInput.FindAction("PanBackward", true).IsPressed() ? 1 : 0)
+                    (Held("PanRight") ? 1 : 0) - (Held("PanLeft") ? 1 : 0),
+                    (Held("PanForward") ? 1 : 0) - (Held("PanBackward") ? 1 : 0)
                 );
                 if (orbit != Vector2.zero || pan != Vector2.zero)
                 {
-                    float boost = _tacticalInput.FindAction("PanBoost", true).IsPressed()
-                        ? _inputSettings.TacticalPanBoost
-                        : 1f;
+                    float boost = Held("PanBoost") ? _inputSettings.TacticalPanBoost : 1f;
                     float boostedSeconds = elapsedSeconds * boost;
                     if (orbit != Vector2.zero)
                         _view.Renderer.Orbit(

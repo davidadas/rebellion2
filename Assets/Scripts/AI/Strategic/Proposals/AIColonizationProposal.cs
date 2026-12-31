@@ -202,11 +202,8 @@ namespace Rebellion.AI.Proposals
         internal static CapitalShip FindCarrier(Fleet fleet)
         {
             return fleet
-                ?.GetChildren<CapitalShip>()
-                .Where(ship =>
-                    ship.IsAtAssignedContainer()
-                    && ship.GetChildren<Regiment>().Any(IsReadyRegiment)
-                )
+                ?.GetOperationalCapitalShips()
+                .Where(ship => ship.GetEmbarkedUnits<Regiment>().Any(IsReadyRegiment))
                 .OrderByDescending(ship => ship.HasRole(CapitalShipRole.Transport))
                 .ThenBy(ship => ship.GetCombatValue())
                 .ThenBy(ship => ship.RegimentCapacity)

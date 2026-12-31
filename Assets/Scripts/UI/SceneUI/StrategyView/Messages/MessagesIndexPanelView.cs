@@ -315,6 +315,12 @@ public sealed class MessagesIndexPanelView : MonoBehaviour, IContentInitializabl
     }
 
     /// <summary>
+    /// Navigates the visible index with the same selection callback as a row click.
+    /// </summary>
+    /// <param name="movement">The movement in displayed row order.</param>
+    internal void NavigateRows(ListNavigation movement) => RowsList.Navigate(movement);
+
+    /// <summary>
     /// Reconciles repeated row views and their scroll state.
     /// </summary>
     /// <param name="activeTab">The active semantic Messages tab.</param>

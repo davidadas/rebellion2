@@ -188,7 +188,7 @@ public sealed class FinderWindowRowBuilder
                 if (!string.Equals(fleet.OwnerInstanceID, ownerId, StringComparison.Ordinal))
                     continue;
 
-                List<Regiment> fleetRegiments = fleet.GetRegiments().ToList();
+                List<Regiment> fleetRegiments = fleet.GetAssignedRegiments().ToList();
                 if (fleetRegiments.Count == 0)
                     continue;
 
@@ -249,7 +249,7 @@ public sealed class FinderWindowRowBuilder
                     seen,
                     planet,
                     PlanetIcon.Fleet,
-                    fleet.GetOfficers(),
+                    fleet.GetAssignedOfficers(),
                     fleet: fleet
                 );
             }
@@ -405,7 +405,7 @@ public sealed class FinderWindowRowBuilder
         }
 
         foreach (Fleet fleet in planet.Planet.GetChildren<Fleet>())
-            specialForces.AddRange(fleet.GetSpecialForces());
+            specialForces.AddRange(fleet.GetAssignedSpecialForces());
 
         return specialForces;
     }

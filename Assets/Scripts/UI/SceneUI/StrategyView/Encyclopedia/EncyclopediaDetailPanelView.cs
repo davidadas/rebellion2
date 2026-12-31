@@ -276,6 +276,12 @@ public sealed class EncyclopediaDetailPanelView : MonoBehaviour, IContentInitial
     }
 
     /// <summary>
+    /// Scrolls the open text without navigating to another entry.
+    /// </summary>
+    /// <param name="down">Whether to move toward the end of the text.</param>
+    internal void ScrollLine(bool down) => linesScrollArea.ScrollLine(down);
+
+    /// <summary>
     /// Hides the complete detail panel while retaining reusable text instances.
     /// </summary>
     public void Hide()

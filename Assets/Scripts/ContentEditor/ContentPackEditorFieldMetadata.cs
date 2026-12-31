@@ -346,6 +346,8 @@ internal static class ContentPackEditorFieldMetadata
             "Points this faction contributes when it gains or loses a fixed capital. A direct takeover adds both factions' values.",
         ["FixedCapitalOpposingSupportLimit"] =
             "When this faction gains support from a capital changing hands, skip planets where enemy support reaches this percentage.",
+        ["LossPenalty"] =
+            "Support points this faction loses on each populated planet in the sector when its mobile headquarters is destroyed. Set to 0 to disable.",
         ["BattleLossLoyaltyDivisor"] =
             "Higher values reduce the effect of battle losses on officer loyalty.",
         ["RecruitingFactionInstanceIDs"] = "Factions allowed to recruit this officer.",
@@ -682,6 +684,7 @@ internal static class ContentPackEditorFieldMetadata
             "GarrisonTroopTypeID" => "Garrison troop",
             "FixedCapitalSupportShift" => "Capital support shift",
             "FixedCapitalOpposingSupportLimit" => "Enemy support limit",
+            "LossPenalty" => "HQ loss penalty",
             "CivilianBombardmentCoreSupportPenalty" => "Civilian penalty (core)",
             "CivilianBombardmentOuterRimSupportPenalty" => "Civilian penalty (Outer Rim)",
             "ResourceProcessingPointsPerFacility" => "Maintenance per resource pair",

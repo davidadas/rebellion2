@@ -58,7 +58,7 @@ public sealed class StrategyWindowLayerView : MonoBehaviour
     private BattleAlertWindowView battleAlertWindowPrefab;
 
     [SerializeField]
-    private ActionDialogView tacticalLaunchDialogPrefab;
+    private ActionDialogView actionDialogPrefab;
 
     [SerializeField]
     private FinderWindowView finderWindowPrefab;
@@ -102,7 +102,7 @@ public sealed class StrategyWindowLayerView : MonoBehaviour
 
     internal BattleAlertWindowView BattleAlertWindowPrefab => battleAlertWindowPrefab;
 
-    internal ActionDialogView TacticalLaunchDialogPrefab => tacticalLaunchDialogPrefab;
+    internal ActionDialogView ActionDialogPrefab => actionDialogPrefab;
 
     internal FinderWindowView FinderWindowPrefab => finderWindowPrefab;
 
