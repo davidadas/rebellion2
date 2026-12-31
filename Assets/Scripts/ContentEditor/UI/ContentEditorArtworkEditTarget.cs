@@ -121,6 +121,19 @@ public sealed class ContentEditorArtworkEditTarget
         && releasedField.Group == nameof(FactionTheme.GalaxyBackground);
 
     /// <summary>
+    /// Checks the coordinate instances emitted by this target when moved or resized.
+    /// </summary>
+    /// <param name="field">A coordinate from the completed gesture.</param>
+    /// <returns>Whether the coordinate belongs to this target.</returns>
+    internal bool OwnsCoordinate(ContentPackEditorField field)
+    {
+        bool Matches(ContentEditorArtworkPlacement pair) =>
+            pair != null && (pair.XField == field || pair.YField == field);
+
+        return Matches(dimensions) || placements.Any(pair => Matches(pair) || Matches(pair.Size));
+    }
+
+    /// <summary>
     /// Keeps the edited control outlined while focus is in its property panel.
     /// </summary>
     /// <param name="selected">Whether the inspector is editing this control.</param>

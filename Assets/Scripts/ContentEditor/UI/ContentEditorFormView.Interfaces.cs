@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using System.Xml.Linq;
 using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 public sealed partial class ContentEditorFormView
@@ -626,6 +627,15 @@ public sealed partial class ContentEditorFormView
         int width = Mathf.FloorToInt(area.width);
         int height = Mathf.FloorToInt(area.height);
         bool columns = HasRoomForInterfaceColumns;
+        if (!columns && reflowingFields)
+        {
+            GameObject focused = EventSystem.current?.currentSelectedGameObject;
+            if (
+                RejectedField != null
+                || focused && focused.transform.IsChildOf(fieldScroll.ScrollArea.ContentRoot)
+            )
+                interfacePropertiesOnly = true;
+        }
         interfacePaneButton.gameObject.SetActive(!columns);
         if (interfacePaneButton.gameObject.activeSelf)
         {
@@ -673,7 +683,7 @@ public sealed partial class ContentEditorFormView
             30
         );
         RefreshInterfacePreview(selectedElement);
-        RenderInterfaceProperties();
+        RenderInterfaceProperties(selectedElement);
         interfaceCanvas.gameObject.SetActive(showPreview);
         interfaceElementSelector.LoadSelectedImage();
         if (!columns && !interfacePropertiesOnly)
@@ -1388,10 +1398,20 @@ public sealed partial class ContentEditorFormView
     /// <summary>
     /// Shows the selected control's image states beside its preview.
     /// </summary>
-    private void RenderInterfaceProperties()
+    /// <param name="retainedKey">The element displayed before a workspace layout change.</param>
+    private void RenderInterfaceProperties(string retainedKey = null)
     {
-        foreach (ContentEditorFieldView field in fieldViews)
-            field.Clear();
+        ContentPackEditorField[] fields = interfaceElements.ElementAtOrDefault(
+            interfaceElementIndex
+        );
+        bool keepRows =
+            reflowingFields
+            && fields != null
+            && retainedKey != null
+            && GetInterfaceElementKey(fields) == retainedKey;
+        if (!keepRows)
+            foreach (ContentEditorFieldView field in fieldViews)
+                field.Clear();
         useSolidSectorColor?.gameObject.SetActive(false);
         foreach (ContentEditorColorPickerView picker in colorPickers)
             picker.gameObject.SetActive(false);
@@ -1405,9 +1425,15 @@ public sealed partial class ContentEditorFormView
             labelIndex = 0,
             fieldIndex = 0,
             imageIndex = 0;
-        ContentPackEditorField[] fields = interfaceElements.ElementAtOrDefault(
-            interfaceElementIndex
-        );
+        void Finish(int height)
+        {
+            if (keepRows)
+                for (int index = fieldIndex; index < fieldViews.Count; index++)
+                    fieldViews[index].Clear();
+            fieldScroll.SetContentHeight(height, !reflowingFields);
+            PresentationChanged?.Invoke();
+        }
+
         if (fields == null)
         {
             y += PlaceLabel(
@@ -1418,7 +1444,7 @@ public sealed partial class ContentEditorFormView
                 width - 8,
                 false
             );
-            fieldScroll.SetContentHeight(y);
+            Finish(y);
             return;
         }
         ContentPackEditorField element = fields[0];
@@ -1436,10 +1462,7 @@ public sealed partial class ContentEditorFormView
                 (field, value) => SubmitField(field, new[] { value }),
                 HandleFieldChanged
             );
-            fieldScroll.SetContentHeight(
-                y + picker.SetLayout(4, y, width - 8) + 12,
-                !reflowingFields
-            );
+            Finish(y + picker.SetLayout(4, y, width - 8) + 12);
             return;
         }
         bool planetaryPosition = ContentEditorContentSections.IsPlanetaryResultPositionField(
@@ -1609,7 +1632,7 @@ public sealed partial class ContentEditorFormView
             && !fields.Any(field => field.IsMedia)
         )
         {
-            fieldScroll.SetContentHeight(y + 8, !reflowingFields);
+            Finish(y + 8);
             return;
         }
         if (region && !statusWindow)
@@ -1627,7 +1650,7 @@ public sealed partial class ContentEditorFormView
             );
             y += picker.SetLayout(4, y, width - 8) + 12;
             PlaceSectorBackgroundColorAction(element, y, width);
-            fieldScroll.SetContentHeight(y + 48, !reflowingFields);
+            Finish(y + 48);
             return;
         }
         IReadOnlyList<ContentPackEditorField> rendered = artworkSectorPreview
@@ -1716,7 +1739,7 @@ public sealed partial class ContentEditorFormView
             }
             y += Mathf.Max(72, fieldHeight) + 12;
         }
-        fieldScroll.SetContentHeight(y + 8, !reflowingFields);
+        Finish(y + 8);
     }
 
     /// <summary>

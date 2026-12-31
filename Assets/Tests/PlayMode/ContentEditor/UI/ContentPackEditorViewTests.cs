@@ -394,6 +394,147 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [UnityTest]
+        public IEnumerator HandleKeyboardShortcut_ZoomWhileEditingFinder_KeepsCoordinateAndFocus()
+        {
+            OpenSystemFinder();
+            yield return null;
+            GameObject testEvents =
+                EventSystem.current == null
+                    ? new GameObject("Inspector events", typeof(EventSystem))
+                    : null;
+            EventSystem events = EventSystem.current;
+            GameObject previousSelection = events.currentSelectedGameObject;
+            try
+            {
+                TMP_InputField input = FinderRow(nameof(SourceRectLayout.X))
+                    .GetComponentInChildren<TMP_InputField>();
+                events.SetSelectedGameObject(input.gameObject);
+                input.ActivateInputField();
+                yield return null;
+                Assert.That(input.isFocused, Is.True);
+                input.text = "7";
+                Assert.That(
+                    view.HandleKeyboardShortcut(
+                        new Event
+                        {
+                            type = EventType.KeyDown,
+                            control = true,
+                            keyCode = KeyCode.Equals,
+                        }
+                    ),
+                    Is.True
+                );
+                yield return null;
+                yield return null;
+
+                Assert.That(input.text, Is.EqualTo("7"));
+                Assert.That(input.isFocused, Is.True);
+                Assert.That(view.CommitFields(), Is.True);
+                Assert.That(FinderRow(nameof(SourceRectLayout.X)).Field.Value, Is.EqualTo("7"));
+            }
+            finally
+            {
+                events.SetSelectedGameObject(previousSelection);
+                if (testEvents != null)
+                    Object.Destroy(testEvents);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator CommitFields_InvalidFinderWidth_KeepsErrorUntilReverted()
+        {
+            OpenSystemFinder();
+            yield return null;
+            ContentEditorFieldView row = FinderRow(nameof(SourceRectLayout.Width));
+            TMP_InputField input = row.GetComponentInChildren<TMP_InputField>();
+            string original = input.text;
+            input.text = "0";
+            input.onEndEdit.Invoke(input.text);
+            Assert.That(row.HasRejectedDraft, Is.True);
+            RectTransform root = (RectTransform)view.transform;
+            Vector2 size = root.sizeDelta;
+            root.sizeDelta = new Vector2(900, size.y);
+            yield return null;
+            yield return null;
+
+            Assert.That(row.gameObject.activeInHierarchy, Is.True);
+            Assert.That(input.text, Is.EqualTo("0"));
+            Assert.That(row.HasError, Is.True);
+            Assert.That(view.CommitFields(), Is.False);
+            root.sizeDelta = size;
+            yield return null;
+            yield return null;
+            ContentEditorArtworkWindowPreview preview =
+                view.GetComponentInChildren<ContentEditorArtworkWindowPreview>();
+            RectTransform tab = preview
+                .GetComponentsInChildren<RawImage>()
+                .Single(image => image.name == "TabSlot2ButtonImage")
+                .rectTransform;
+            RectInt before = UILayout.GetSourceRect(tab);
+            Vector2 start = RectTransformUtility.WorldToScreenPoint(
+                null,
+                tab.TransformPoint(tab.rect.center)
+            );
+            void DragTab()
+            {
+                PointerEventData drag = new(null) { pressPosition = start, position = start };
+                preview.OnBeginDrag(drag);
+                drag.position += new Vector2(12, -6);
+                preview.OnDrag(drag);
+                preview.OnEndDrag(drag);
+            }
+
+            DragTab();
+            yield return null;
+
+            Assert.That(UILayout.GetSourceRect(tab), Is.EqualTo(before));
+            Assert.That(project.CanUndo, Is.False);
+            Assert.That(row.HasRejectedDraft, Is.True);
+            row.RevertDraft();
+            Assert.That(input.text, Is.EqualTo(original));
+            Assert.That(row.HasError, Is.False);
+            Assert.That(view.CommitFields(), Is.True);
+            DragTab();
+            Assert.That(UILayout.GetSourceRect(tab), Is.Not.EqualTo(before));
+            Assert.That(project.CanUndo, Is.True);
+        }
+
+        [UnityTest]
+        public IEnumerator RenderProject_ChangingFinderElement_UpdatesResetForSelectedOverride()
+        {
+            OpenSystemFinder();
+            yield return null;
+            TMP_Dropdown picker = view.GetComponentsInChildren<TMP_Dropdown>()
+                .Single(control => control.name == "InterfaceElement");
+            Button reset = view.GetComponentsInChildren<Button>(true)
+                .Single(button => button.name == "ResetSection");
+            int background = picker.value;
+            int empire = picker.options.FindIndex(option => option.text == "Empire tab");
+            Assert.That(empire, Is.GreaterThanOrEqualTo(0));
+            picker.value = empire;
+            ContentPackEditorField up = FinderRow(nameof(WindowButtonImageTheme.UpImagePath)).Field;
+            string original = up.Document.Text;
+            project.SetField(
+                up,
+                FinderRow(nameof(WindowButtonImageTheme.DownImagePath)).Field.Value
+            );
+            picker.value = background;
+            Assert.That(reset.gameObject.activeInHierarchy, Is.False);
+
+            picker.value = empire;
+            Assert.That(reset.gameObject.activeInHierarchy, Is.True);
+            picker.value = background;
+            Assert.That(reset.gameObject.activeInHierarchy, Is.False);
+            picker.value = empire;
+            reset.onClick.Invoke();
+            Assert.That(
+                project.Documents.Single(document => document.Address == up.Document.Address).Text,
+                Is.EqualTo(original)
+            );
+            Assert.That(reset.gameObject.activeInHierarchy, Is.False);
+        }
+
+        [UnityTest]
         public IEnumerator RenderProject_EditOutsideInterfaces_RefreshesFinderThumbnail()
         {
             RequireGraphics();
@@ -556,6 +697,39 @@ namespace Rebellion.Tests.ContentEditor.UI
             card.OnDrag(pointer);
             card.OnEndDrag(pointer);
         }
+
+        /// <summary>
+        /// Opens the systems Finder with inherited artwork and no local layout.
+        /// </summary>
+        private void OpenSystemFinder()
+        {
+            project = ContentPackEditorStorage.CreateInFolder(
+                TestContent.Pack.ContentRootPath,
+                TestContent.Pack.Definition.ID,
+                Path.Combine(folder, "finder"),
+                "finder-test",
+                "Finder test",
+                "1.0.0",
+                asMod: true
+            );
+            workspace.RenderProject(project, assets);
+            ContentEditorNavigation navigation = new();
+            navigation.Render(project.GetCatalogs());
+            SelectPage(
+                navigation
+                    .Find("interfaces")
+                    .Children.Single(node => node.Caption == "Finder window (systems)")
+            );
+        }
+
+        /// <summary>
+        /// Finds a visible property of the selected Finder element.
+        /// </summary>
+        /// <param name="member">The property name.</param>
+        /// <returns>The inspector row for the property.</returns>
+        private ContentEditorFieldView FinderRow(string member) =>
+            view.GetComponentsInChildren<ContentEditorFieldView>()
+                .Single(row => row.Field?.MemberName == member);
 
         /// <summary>
         /// Skips pixel capture checks when Unity is running without a graphics device.

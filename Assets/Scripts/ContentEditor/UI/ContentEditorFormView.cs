@@ -6067,10 +6067,32 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     {
         if (selectedPage?.InterfaceCategory != null)
         {
+            if (RejectedField is { } rejected)
+            {
+                // Undo the temporary preview movement without discarding the invalid input.
+                Refresh(rebind: false);
+                rejected.Focus();
+                return;
+            }
             int index = Array.FindIndex(
                 interfaceElements,
                 fields => changes.Any(change => fields.Any(field => SameField(field, change.Field)))
             );
+            if (index < 0)
+            {
+                // Artwork entries such as Finder tabs expose their images in the picker.
+                // Their layout belongs to the preview target, even when two tabs share an image.
+                var owner = interfaceCanvas
+                    .GetComponentsInChildren<ContentEditorArtworkEditTarget>()
+                    .FirstOrDefault(target =>
+                        changes.Any(change => target.OwnsCoordinate(change.Field))
+                    );
+                if (owner != null)
+                    index = Array.FindIndex(
+                        interfaceElements,
+                        fields => RepresentsInterfaceElement(owner, fields)
+                    );
+            }
             if (index >= 0)
                 interfaceElementIndex = index;
         }
@@ -7282,15 +7304,23 @@ public sealed partial class ContentEditorFormView : MonoBehaviour
     /// <param name="view">The existing pooled control.</param>
     /// <param name="field">The property being laid out.</param>
     /// <returns>Whether the control represents the same authored or pending property.</returns>
-    private static bool IsBoundTo(ContentEditorFieldView view, ContentPackEditorField field) =>
+    private bool IsBoundTo(ContentEditorFieldView view, ContentPackEditorField field) =>
         view.gameObject.activeSelf
         && view.Field != null
         && view.Field.MemberName == field.MemberName
         && (
             view.Field.XmlElement == field.XmlElement
             || view.Field.Record.Element == field.Record.Element
-                && view.Field.Container == field.Container
                 && view.Field.Name == field.Name
+                && (
+                    view.Field.Container == field.Container
+                    // The same interface element can recreate an unattached layout on reflow.
+                    || interfaceWorkspace.gameObject.activeSelf
+                        && field.IsNumber
+                        && view.Field.Container is { Parent: null } previous
+                        && field.Container is { Parent: null } current
+                        && previous.Name == current.Name
+                )
         )
         && view.Field.XmlAttributeName == field.XmlAttributeName;
 

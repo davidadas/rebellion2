@@ -7732,6 +7732,13 @@ namespace Rebellion.Tests.ContentEditor.UI
                 Is.Null
             );
             RenderForm();
+            Assert.That(GetInterfaceElementPicker().captionText.text, Is.EqualTo("Empire tab"));
+            Assert.That(
+                view.GetComponentsInChildren<ContentEditorFieldView>()
+                    .Single(row => row.Field.MemberName == nameof(SourceRectLayout.X))
+                    .Field.Value,
+                Is.EqualTo("6")
+            );
             Assert.That(
                 UILayout.GetSourceRect(rival.rectTransform).position,
                 Is.EqualTo(original + new Vector2Int(6, 3))
