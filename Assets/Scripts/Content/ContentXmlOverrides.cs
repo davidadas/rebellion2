@@ -7,6 +7,7 @@ using System.Xml.Linq;
 using Rebellion.Content;
 using Rebellion.Game;
 using Rebellion.Game.Messages;
+using Rebellion.Game.Missions;
 using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Util.Serialization;
@@ -98,7 +99,20 @@ public static class ContentXmlOverrides
         baseline.LoadXml(defaults);
         XmlDocument overlay = new XmlDocument();
         overlay.LoadXml(authored);
-        return new GameSerializer(typeof(GameConfig)).Compose(baseline, overlay).OuterXml;
+        XmlDocument rules = new GameSerializer(typeof(GameConfig)).Compose(baseline, overlay);
+
+        // Legacy packs replaced their sabotage curve before a second curve existed.
+        // Explicit setting overlays above inherit each curve independently.
+        XmlElement mission = overlay.DocumentElement["ProbabilityTables"]?["Mission"];
+        if (
+            mission?[MissionTypeIDs.Sabotage] != null
+            && mission[MissionTypeIDs.DeathStarSabotage] == null
+            && rules.DocumentElement["ProbabilityTables"]?["Mission"] is { } resolved
+            && resolved[MissionTypeIDs.DeathStarSabotage] is { } station
+        )
+            station.InnerXml = resolved[MissionTypeIDs.Sabotage].InnerXml;
+
+        return rules.OuterXml;
     }
 
     /// <summary>
@@ -240,16 +254,30 @@ public static class ContentXmlOverrides
     {
         XElement legacy = XElement.Parse(Update(applicationDefaults, effective, previous));
         legacy.Attribute(_inherit)?.Remove();
+        XElement edited = XElement.Parse(effective);
+
+        // A legacy table replaces all scores. Try retaining the single authored curve
+        // before falling back to an explicit overlay if the editor separated the odds.
+        XElement mission = legacy.Element("ProbabilityTables")?.Element("Mission");
+        if (
+            mission?.Element(MissionTypeIDs.DeathStarSabotage) is { } station
+            && mission.Element(MissionTypeIDs.Sabotage) is { } sabotage
+            && previous != null
+            && !IsOverridden(previous, station)
+            && FindEquivalent(sabotage, edited) is { } curve
+        )
+        {
+            sabotage.ReplaceWith(curve);
+            station.Remove();
+        }
+
         string authored = legacy.ToString();
         if (
             !legacy
                 .DescendantsAndSelf()
                 .Attributes()
                 .Any(attribute => attribute.Name == _remove || attribute.Name == _removeAttributes)
-            && XNode.DeepEquals(
-                XElement.Parse(MergeRules(applicationDefaults, authored)),
-                XElement.Parse(effective)
-            )
+            && XNode.DeepEquals(XElement.Parse(MergeRules(applicationDefaults, authored)), edited)
         )
             return authored;
 

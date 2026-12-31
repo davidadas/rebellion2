@@ -345,6 +345,10 @@ For ships with `CanDestroyPlanets` enabled, edit the success chances under
 special forces permissions and mission triggers. Both sabotage missions use the timing and
 icon configured under **Sabotage**.
 
+Legacy rules files that define only `ProbabilityTables/Mission/Sabotage` use those odds
+for both missions. Define `DeathStarSabotage` alongside `Sabotage` to give it separate odds.
+With `Inherit="true"`, each curve inherits independently.
+
 ### Fixed capital support
 
 In each faction's `faction.xml`, `Settings/FixedCapitalSupportShift` sets how many points that

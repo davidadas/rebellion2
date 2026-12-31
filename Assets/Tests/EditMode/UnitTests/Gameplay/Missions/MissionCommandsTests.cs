@@ -4495,8 +4495,12 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(0, game.GetSceneNodesByType<Mission>().Count);
         }
 
-        [Test]
-        public void ProcessTick_PlanetDestroyerLeavesBeforeArrival_ReportsTargetUnavailable()
+        [TestCase(ManufacturingStatus.Complete, true)]
+        [TestCase(ManufacturingStatus.Delivering, false)]
+        public void ProcessTick_PlanetDestroyerUnavailableOnArrival_ReportsTargetUnavailable(
+            ManufacturingStatus status,
+            bool fleetInTransit
+        )
         {
             var (game, _, planet, participant, _, missions) = BuildOfficerTargetMissionScene(
                 friendlyTarget: false,
@@ -4513,7 +4517,9 @@ namespace Rebellion.Tests.Gameplay
                     )
                 )
             );
-            ship.GetParentOfType<Fleet>().Movement = TestMovement.Create(transitTicks: 10);
+            ship.ManufacturingStatus = status;
+            if (fleetInTransit)
+                ship.GetParentOfType<Fleet>().Movement = TestMovement.Create(transitTicks: 10);
             participant.Movement = null;
 
             List<GameResult> results = missions.ProcessMissionTick(game);

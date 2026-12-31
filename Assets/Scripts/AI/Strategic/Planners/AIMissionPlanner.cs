@@ -2007,7 +2007,7 @@ namespace Rebellion.AI.Planners
                 )
                 .Where(target =>
                     target.GetOwnerInstanceID() != context.Faction.InstanceID
-                    && target.IsAtAssignedContainer()
+                    && target.IsPresentAtDestination()
                     && !HasActiveSabotageTarget(target.InstanceID)
                 )
                 .ToList();

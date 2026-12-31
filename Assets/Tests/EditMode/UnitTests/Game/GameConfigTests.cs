@@ -32,6 +32,36 @@ namespace Rebellion.Tests.Game
             Assert.AreSame(ranges.Sabotage, ranges.GetTickConfig(MissionTypeIDs.DeathStarSabotage));
         }
 
+        [TestCase(false, false, 73)]
+        [TestCase(false, true, 29)]
+        [TestCase(true, false, 1)]
+        public void MergeRules_SabotageOverride_RespectsDeathStarCurve(
+            bool inherit,
+            bool separateCurve,
+            int expected
+        )
+        {
+            string defaults = SerializationHelper.Serialize(TestConfig.Create());
+            string rules =
+                (inherit ? "<GameConfig Inherit='true'>" : "<GameConfig>")
+                + "<ProbabilityTables><Mission>"
+                + "<Sabotage><Entry><Key>0</Key><Value>73</Value></Entry></Sabotage>"
+                + (
+                    separateCurve
+                        ? "<DeathStarSabotage><Entry><Key>0</Key><Value>29</Value></Entry></DeathStarSabotage>"
+                        : string.Empty
+                )
+                + "</Mission></ProbabilityTables></GameConfig>";
+
+            GameConfig config = SerializationHelper.Deserialize<GameConfig>(
+                ContentXmlOverrides.MergeRules(defaults, rules)
+            );
+
+            var tables = config.ProbabilityTables.Mission;
+            Assert.AreEqual(73, tables.Sabotage[0]);
+            Assert.AreEqual(expected, tables.GetSuccessTable(MissionTypeIDs.DeathStarSabotage)[0]);
+        }
+
         [Test]
         [Category("RequiresMedia")]
         public void BattleSupport_AuthoredSettings_RetainSharedAndDifficultyWeights()

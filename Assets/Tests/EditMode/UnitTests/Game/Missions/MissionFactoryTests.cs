@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
@@ -708,11 +709,17 @@ namespace Rebellion.Tests.Game.Missions
             Assert.IsEmpty(options);
         }
 
-        [Test]
-        public void GetAvailableMissionOptions_PlanetDestroyingShip_OffersOnlyDeathStarSabotage()
+        [TestCase(ManufacturingStatus.Building, false)]
+        [TestCase(ManufacturingStatus.Delivering, false)]
+        [TestCase(ManufacturingStatus.Complete, true)]
+        public void GetAvailableMissionOptions_PlanetDestroyingShip_RequiresCompletedDelivery(
+            ManufacturingStatus status,
+            bool available
+        )
         {
             (GameRoot game, Planet planet, Officer officer, MissionFactory factory) = BuildScene();
             CapitalShip target = MissionSceneBuilder.AddPlanetDestroyer(game, planet, "rebels");
+            target.ManufacturingStatus = status;
             MissionContext context = CreateContext(
                 game,
                 null,
@@ -725,7 +732,7 @@ namespace Rebellion.Tests.Game.Missions
             List<MissionOption> options = factory.GetAvailableMissionOptions(context);
 
             CollectionAssert.AreEqual(
-                new[] { MissionTypeIDs.DeathStarSabotage },
+                available ? new[] { MissionTypeIDs.DeathStarSabotage } : Array.Empty<string>(),
                 options.Select(option => option.MissionTypeID)
             );
         }

@@ -822,6 +822,44 @@ namespace Rebellion.Tests.ContentEditor.Integration
             Assert.That(project.IsDirty, Is.False);
         }
 
+        [Test]
+        [Category("RequiresMedia")]
+        public void Save_LegacySabotageOdds_KeepDeathStarFallbackThroughUnrelatedEdits()
+        {
+            using ContentPackEditorProject original = CreateLegacyRulesProject();
+            string path = Path.Combine(original.PackRootPath, original.Definition.GameConfigPath);
+            File.WriteAllText(
+                path,
+                "<GameConfig><ProbabilityTables><Mission><Sabotage>"
+                    + "<Entry><Key>0</Key><Value>73</Value></Entry>"
+                    + "</Sabotage></Mission></ProbabilityTables></GameConfig>"
+            );
+            using ContentPackEditorProject project = ContentPackEditorStorage.OpenFolder(
+                contentRoot,
+                original.PackRootPath
+            );
+            ContentEditorNumericGrid curve = SabotageCurve(
+                project,
+                MissionTypeIDs.DeathStarSabotage
+            );
+            Assert.AreEqual("73", curve.GetCell(0, 0).Value);
+            project.SetField(RulesField(project), "11");
+            ContentPackEditorStorage.Save(project);
+
+            Assert.IsEmpty(XElement.Load(path).Descendants(MissionTypeIDs.DeathStarSabotage));
+            GameConfig config = ContentPackLoader.LoadGameConfig(
+                contentRoot,
+                project.PackRootPath,
+                project.Definition.GameConfigPath
+            );
+            var tables = config.ProbabilityTables.Mission;
+            Assert.AreEqual(73, tables.Sabotage[0]);
+            CollectionAssert.AreEquivalent(
+                tables.Sabotage,
+                tables.GetSuccessTable(MissionTypeIDs.DeathStarSabotage)
+            );
+        }
+
         [TestCase(MissionTypeIDs.Sabotage, MissionTypeIDs.DeathStarSabotage)]
         [TestCase(MissionTypeIDs.DeathStarSabotage, MissionTypeIDs.Sabotage)]
         [Category("RequiresMedia")]
