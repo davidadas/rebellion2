@@ -888,6 +888,19 @@ namespace Rebellion.Tests.ContentEditor.Integration
             Assert.IsEmpty(tables.DeathStarSabotage);
             Assert.AreEqual(17, tables.GetSuccessProbability(MissionTypeIDs.DeathStarSabotage, 0));
             Assert.AreEqual(1, tables.Sabotage[0]);
+
+            string updatedParent =
+                "<GameConfig><ProbabilityTables><Mission><DeathStarSabotage>"
+                + "<Entry><Key>77</Key><Value>91</Value></Entry>"
+                + "</DeathStarSabotage></Mission></ProbabilityTables></GameConfig>";
+            string merged = ContentXmlOverrides.Merge(updatedParent, File.ReadAllText(path));
+            Assert.IsEmpty(
+                XElement
+                    .Parse(merged)
+                    .Descendants(MissionTypeIDs.DeathStarSabotage)
+                    .Single()
+                    .Elements()
+            );
         }
 
         [TestCase(MissionTypeIDs.Sabotage, MissionTypeIDs.DeathStarSabotage)]

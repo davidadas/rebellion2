@@ -30,6 +30,8 @@ namespace Rebellion.AI
         > _diplomacyConcentrationValues = new();
         private ResourceProductionQueries.OperatingEconomyProjection _resourceEconomyProjection;
         private readonly Dictionary<string, int> _specialForcesReserveTargets = new();
+        private IReadOnlyCollection<SpecialForces> _manufacturingInterceptionAgents =
+            Array.Empty<SpecialForces>();
         private readonly Dictionary<BuildingType, int> _infrastructureCounts = new();
         private readonly Dictionary<BuildingType, int> _infrastructureTargets = new();
         private readonly Dictionary<BuildingType, int> _infrastructureDeficits = new();
@@ -122,10 +124,7 @@ namespace Rebellion.AI
         /// <returns>The desired role supply, excluding a dedicated headquarters agent.</returns>
         public int GetSpecialForcesReserveTarget(SpecialForces template)
         {
-            string role = string.Join(
-                "|",
-                template.AllowedMissionTypeIDs.OrderBy(id => id, StringComparer.Ordinal)
-            );
+            string role = GetSpecialForcesRole(template);
             if (_specialForcesReserveTargets.TryGetValue(role, out int target))
                 return target;
             GameConfig.AIInfrastructureConfig config = _game.Config.AI.Infrastructure;
@@ -157,7 +156,11 @@ namespace Rebellion.AI
                 int coverage = Math.Clamp(config.SpecialForcesMissionCoveragePercent, 0, 100);
                 target = (missions * coverage + 99) / 100;
             }
-            if (template.CanPerformMission(MissionTypeIDs.DeathStarSabotage))
+            if (
+                template.CanPerformMission(MissionTypeIDs.DeathStarSabotage)
+                && _assessment.DeathStarSabotageTargetCount > 0
+                && config.SaboteursPerEnemyDefense > 0
+            )
             {
                 int destroyerReserve =
                     _assessment.DeathStarSabotageTargetCount * config.SaboteursPerEnemyDefense;
@@ -166,10 +169,34 @@ namespace Rebellion.AI
                     sabotage || espionage
                         ? target + destroyerReserve
                         : Math.Max(target, destroyerReserve);
+
+                // The planner needs a leader and a decoy outside the local interception detail.
+                int guards = _manufacturingInterceptionAgents.Count(unit =>
+                    GetSpecialForcesRole(unit) == role
+                );
+                target = Math.Max(target, guards + 2);
             }
             _specialForcesReserveTargets.Add(role, target);
             return target;
         }
+
+        /// <summary>
+        /// Accounts for agents assigned to manufacturing hubs when planning mobile teams.
+        /// </summary>
+        /// <param name="agents">This turn's local interception assignments.</param>
+        internal void SetManufacturingInterceptionAgents(IReadOnlyCollection<SpecialForces> agents)
+        {
+            _manufacturingInterceptionAgents = agents;
+            _specialForcesReserveTargets.Clear();
+        }
+
+        /// <summary>
+        /// Identifies interchangeable agents by their full set of mission permissions.
+        /// </summary>
+        /// <param name="unit">The agent or template to group.</param>
+        /// <returns>The stable mission role key.</returns>
+        private static string GetSpecialForcesRole(SpecialForces unit) =>
+            string.Join("|", unit.AllowedMissionTypeIDs.OrderBy(id => id, StringComparer.Ordinal));
 
         /// <summary>
         /// Refreshes economy expectations from active missions and this turn's selected assignments.

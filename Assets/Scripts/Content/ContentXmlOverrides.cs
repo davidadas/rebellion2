@@ -500,17 +500,7 @@ public static class ContentXmlOverrides
             }
             target.SetAttributeValue(attribute.Name, attribute.Value);
         }
-        // An explicitly empty Death Star curve selects the default chance even in a sparse pack.
-        if (
-            !source.HasElements
-            && (
-                !target.HasElements
-                || source.Name == MissionTypeIDs.DeathStarSabotage
-                    && target.Parent != null
-                    && ElementType(target.Parent)
-                        == typeof(GameConfig.MissionProbabilityTablesConfig)
-            )
-        )
+        if (!source.HasElements && (!target.HasElements || IsDeathStarCurve(target)))
         {
             target.ReplaceNodes(source.Nodes().Select(CloneNode));
             return;
@@ -618,6 +608,17 @@ public static class ContentXmlOverrides
         source.Element(member) is { } child && (bool?)child.Attribute(_remove) != true;
 
     /// <summary>
+    /// An empty Death Star curve explicitly selects the default probability, even if a
+    /// parent pack adds new scores later.
+    /// </summary>
+    /// <param name="element">The rule being merged or saved.</param>
+    /// <returns>Whether the rule is the dedicated Death Star sabotage table.</returns>
+    private static bool IsDeathStarCurve(XElement element) =>
+        element.Name == MissionTypeIDs.DeathStarSabotage
+        && element.Parent != null
+        && ElementType(element.Parent) == typeof(GameConfig.MissionProbabilityTablesConfig);
+
+    /// <summary>
     /// Builds the authored differences while retaining previously explicit settings.
     /// </summary>
     /// <param name="baseline">The inherited branch.</param>
@@ -648,6 +649,7 @@ public static class ContentXmlOverrides
         if (
             IsAtomicCollection(baseline)
             || replaceEquipmentCollection
+            || !edited.HasElements && previous is { HasElements: false } && IsDeathStarCurve(edited)
             || !inheritedHardpoint && !baseline.HasElements && !edited.HasElements
         )
         {

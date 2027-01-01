@@ -346,7 +346,9 @@ special forces permissions and mission triggers. Both sabotage missions use the 
 icon configured under **Sabotage**.
 
 For special forces with this permission, the AI uses `SaboteursPerEnemyDefense` to plan
-reserves for each known enemy planet destroyer eligible for sabotage.
+reserves for each known enemy planet destroyer eligible for sabotage. A positive value
+reserves at least one leader and one decoy in addition to agents guarding manufacturing
+sites. Set it to zero to disable this reserve.
 
 Legacy rules files that define only `ProbabilityTables/Mission/Sabotage` use those odds
 for both missions. Define `DeathStarSabotage` alongside `Sabotage` to give it separate odds.
