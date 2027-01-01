@@ -352,8 +352,10 @@ sites. Set it to zero to disable this reserve.
 
 Legacy rules files that define only `ProbabilityTables/Mission/Sabotage` use those odds
 for both missions. Define `DeathStarSabotage` alongside `Sabotage` to give it separate odds.
-With `Inherit="true"`, each curve inherits independently. Clearing all entries in the
-Death Star curve uses `DefaultSuccessProbability`.
+With `Inherit="true"` on the file, each mission inherits scores independently. Set
+`Inherit="false"` on a mission table to replace all its scores, including any added later
+by the parent pack. The editor keeps existing legacy tables this way when you override
+one score in another table. Clearing the Death Star curve uses `DefaultSuccessProbability`.
 
 ### Fixed capital support
 

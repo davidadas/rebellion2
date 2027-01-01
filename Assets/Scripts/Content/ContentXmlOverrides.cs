@@ -138,6 +138,12 @@ public static class ContentXmlOverrides
             return defaults;
         ValidateShipOverrides(source);
         MergeElement(target, source);
+        // A new branch is copied intact when the parent has no matching defaults.
+        MissionSettings(target)
+            ?.Elements()
+            .Where(ReplacesMissionTable)
+            .Attributes(_inherit)
+            .Remove();
         target
             .Descendants()
             .Where(element =>
@@ -224,6 +230,8 @@ public static class ContentXmlOverrides
             return XNode.DeepEquals(baseline, edited) && (previous == null || IsEmpty(previous))
                 ? Create(defaults)
                 : edited.ToString();
+
+        PreserveMissionTables(authored, edited);
         XElement result = Difference(baseline, edited, authored) ?? new XElement(baseline.Name);
         result.SetAttributeValue(_inherit, true);
         if (baseline.Name.LocalName == "MessageDefinitions")
@@ -256,28 +264,17 @@ public static class ContentXmlOverrides
         string previous
     )
     {
-        XElement legacy = XElement.Parse(Update(applicationDefaults, effective, previous));
-        legacy.Attribute(_inherit)?.Remove();
+        // Compare against what the author opened. Keys absent from a legacy replacement
+        // table were never inherited, so they must not become per-key deletions on save.
+        string original =
+            previous == null ? applicationDefaults : MergeRules(applicationDefaults, previous);
         XElement edited = XElement.Parse(effective);
-
-        // Legacy curves replace the entire table. Per-score deletions would force an
-        // inheritance overlay and silently admit future scores from the parent.
-        XElement mission = legacy.Element("ProbabilityTables")?.Element("Mission");
-        if (previous != null && mission?.Element(MissionTypeIDs.DeathStarSabotage) is { } station)
-        {
-            bool hasDedicatedCurve = IsOverridden(previous, station);
-            if (
-                mission.Element(MissionTypeIDs.Sabotage) is { } sabotage
-                && FindEquivalent(sabotage, edited) is { } curve
-            )
-            {
-                sabotage.ReplaceWith(curve);
-                if (!hasDedicatedCurve)
-                    station.Remove();
-            }
-            if (hasDedicatedCurve && FindEquivalent(station, edited) is { } dedicated)
-                station.ReplaceWith(dedicated);
-        }
+        XElement legacy =
+            Difference(
+                XElement.Parse(original),
+                edited,
+                previous == null ? null : XElement.Parse(previous)
+            ) ?? new XElement(edited.Name);
 
         string authored = legacy.ToString();
         if (
@@ -512,6 +509,7 @@ public static class ContentXmlOverrides
         bool keepsEquipmentOrder = KeepsEquipmentInsertionOrder(type);
         if (
             keepsEquipmentOrder && (bool?)source.Attribute(_inherit) == false
+            || ReplacesMissionTable(source)
             || IsAtomicCollection(target)
             || target.Name.LocalName == "MessageDefinitions" && IsAtomicCollection(source)
         )
@@ -612,6 +610,55 @@ public static class ContentXmlOverrides
         source.Element(member) is { } child && (bool?)child.Attribute(_remove) != true;
 
     /// <summary>
+    /// Gets the mission settings in a game rules document.
+    /// </summary>
+    /// <param name="rules">The game rules or another content document.</param>
+    /// <returns>The mission settings, if present.</returns>
+    private static XElement MissionSettings(XElement rules) =>
+        rules?.Name == nameof(GameConfig)
+            ? rules.Element("ProbabilityTables")?.Element("Mission")
+            : null;
+
+    /// <summary>
+    /// Keeps whole tables when the editor needs a per-score overlay for a different mission.
+    /// </summary>
+    /// <param name="previous">The preceding authored layer.</param>
+    /// <param name="edited">The working copy of the displayed rules.</param>
+    private static void PreserveMissionTables(XElement previous, XElement edited)
+    {
+        if (
+            MissionSettings(previous) is not { } prior
+            || MissionSettings(edited) is not { } current
+        )
+            return;
+
+        bool legacy = (bool?)previous.Attribute(_inherit) != true;
+        foreach (XElement table in current.Elements())
+        {
+            XElement original = prior.Element(table.Name);
+            if (legacy && table.Name == MissionTypeIDs.DeathStarSabotage)
+                original ??= prior.Element(MissionTypeIDs.Sabotage);
+            if (
+                original != null
+                && (legacy || (bool?)original.Attribute(_inherit) == false)
+                && ElementType(table) == typeof(Dictionary<int, int>)
+            )
+                table.SetAttributeValue(_inherit, false);
+        }
+    }
+
+    /// <summary>
+    /// Identifies an entire mission probability table retained in a sparse overlay.
+    /// </summary>
+    /// <param name="table">The authored setting.</param>
+    /// <returns>True when the table explicitly opts out of per-score inheritance.</returns>
+    private static bool ReplacesMissionTable(XElement table) =>
+        (bool?)table.Attribute(_inherit) == false
+        && table.Parent != null
+        && ElementType(table.Parent) == typeof(GameConfig.MissionProbabilityTablesConfig)
+        && ElementType(table) == typeof(Dictionary<int, int>);
+
+    /// <summary>
     /// An empty Death Star curve explicitly selects the default probability, even if a
     /// parent pack adds new scores later.
     /// </summary>
@@ -638,7 +685,7 @@ public static class ContentXmlOverrides
             return removed;
         }
 
-        if (baseline == null)
+        if (baseline == null || ReplacesMissionTable(edited))
             return new XElement(edited);
 
         if (!edited.HasElements && IsDeathStarCurve(edited))
@@ -1099,7 +1146,7 @@ public static class ContentXmlOverrides
         Type type = ElementType(element);
         if (KeepsEquipmentInsertionOrder(type))
             return (bool?)element.Attribute(_inherit) == false;
-        if (type == typeof(FlightPath))
+        if (type == typeof(FlightPath) || ReplacesMissionTable(element))
             return true;
 
         XElement[] children = element.Elements().ToArray();
