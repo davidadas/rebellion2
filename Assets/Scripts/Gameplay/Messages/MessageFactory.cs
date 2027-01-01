@@ -3696,42 +3696,31 @@ namespace Rebellion.Gameplay
             foreach (PlanetUprisingStartedResult result in startedResults)
             {
                 Faction controller = GetPoliticalFaction(game, result.Planet?.OwnerInstanceID);
-                AddPoliticalDelivery(
-                    deliveries,
-                    controller,
-                    CreateUprisingStarted(controller, result, controller)
-                );
-                if (result.InstigatorFaction?.InstanceID != controller?.InstanceID)
+                if (controller == null || !result.Planet.IsInUprising)
+                    continue;
+
+                foreach (
+                    Faction recipient in GetUprisingRecipients(game, result.Planet, controller)
+                )
                 {
                     AddPoliticalDelivery(
                         deliveries,
-                        result.InstigatorFaction,
-                        CreateUprisingStarted(result.InstigatorFaction, result, controller)
+                        recipient,
+                        CreateUprisingStarted(recipient, result, controller)
                     );
                 }
             }
 
             foreach (PlanetUprisingEndedResult result in endedResults)
             {
-                Faction controller =
-                    GetPoliticalFaction(game, result.Planet?.OwnerInstanceID) ?? result.Faction;
-                AddPoliticalDelivery(
-                    deliveries,
-                    controller,
-                    CreateUprisingEnded(controller, result, controller)
-                );
-                if (controller == null || result.Planet == null)
+                Faction controller = GetPoliticalFaction(game, result.Planet?.OwnerInstanceID);
+                if (controller == null || result.Planet.IsInUprising)
                     continue;
 
-                FogOfWarQueries visibility = new(game);
-                foreach (Faction recipient in game.GetFactions())
+                foreach (
+                    Faction recipient in GetUprisingRecipients(game, result.Planet, controller)
+                )
                 {
-                    if (
-                        recipient.InstanceID == controller.InstanceID
-                        || !visibility.IsPlanetControlVisible(result.Planet, recipient)
-                    )
-                        continue;
-
                     AddPoliticalDelivery(
                         deliveries,
                         recipient,
@@ -3752,6 +3741,32 @@ namespace Rebellion.Gameplay
                 if (message != null)
                     message.AdvisorSubjectNotification = AdvisorSubjectNotification.Report;
                 AddPoliticalDelivery(deliveries, result.Recipient, message);
+            }
+        }
+
+        /// <summary>
+        /// Lists the controller first, then other factions that can see the planet's political state.
+        /// </summary>
+        /// <param name="game">The current campaign.</param>
+        /// <param name="planet">The planet whose uprising changed.</param>
+        /// <param name="controller">The planet's current owner.</param>
+        /// <returns>The factions that receive the uprising report.</returns>
+        private static IEnumerable<Faction> GetUprisingRecipients(
+            GameRoot game,
+            Planet planet,
+            Faction controller
+        )
+        {
+            yield return controller;
+
+            FogOfWarQueries visibility = new(game);
+            foreach (Faction faction in game.GetFactions())
+            {
+                if (
+                    faction.InstanceID != controller.InstanceID
+                    && visibility.IsPlanetControlVisible(planet, faction)
+                )
+                    yield return faction;
             }
         }
 

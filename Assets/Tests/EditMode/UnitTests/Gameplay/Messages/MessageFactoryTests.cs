@@ -4957,11 +4957,15 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual("research-image", message.DisplayImagePath);
         }
 
-        [Test]
-        public void CreateMessages_UprisingStarted_ReturnsControllerAndInstigatorReports()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void CreateMessages_UprisingStartedOnCorePlanet_NotifiesBothFactions(
+            bool hasInstigator
+        )
         {
             (GameRoot game, Faction alliance, Faction empire, _, Planet target) =
                 BuildTwoFactionMessageScene();
+            target.BeginUprising();
 
             List<MessageDelivery> deliveries = CreateMessages(
                 game,
@@ -4975,11 +4979,45 @@ namespace Rebellion.Tests.Gameplay
                         imagePaths: FactionImages()
                     ),
                 },
-                new PlanetUprisingStartedResult { Planet = target, InstigatorFaction = alliance }
+                new PlanetUprisingStartedResult
+                {
+                    Planet = target,
+                    InstigatorFaction = hasInstigator ? alliance : null,
+                }
             );
 
+            Assert.AreEqual(2, deliveries.Count);
             Assert.AreEqual("started:Empire:Yavin", FirstMessageFor(deliveries, empire).Title);
             Assert.AreEqual("started:Empire:Yavin", FirstMessageFor(deliveries, alliance).Title);
+        }
+
+        [Test]
+        public void CreateMessages_UprisingAlreadyEnded_SkipsStartReport()
+        {
+            (GameRoot game, Faction alliance, _, _, Planet target) = BuildTwoFactionMessageScene();
+            target.BeginUprising();
+            PlanetUprisingStartedResult started = new()
+            {
+                Planet = target,
+                InstigatorFaction = alliance,
+            };
+            target.EndUprising();
+
+            List<MessageDelivery> deliveries = CreateMessages(
+                game,
+                new[]
+                {
+                    Definition(
+                        MessageResultType.UprisingStarted,
+                        MessageType.PopularSupport,
+                        "started:{system}",
+                        "body:{system}"
+                    ),
+                },
+                started
+            );
+
+            Assert.IsEmpty(deliveries);
         }
 
         [Test]
@@ -5111,11 +5149,16 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual(target.InstanceID, enemy.Message.NavigationTargetInstanceID);
         }
 
-        [TestCase(false, false, false, 1)]
-        [TestCase(true, false, false, 1)]
-        [TestCase(true, true, true, 1)]
-        [TestCase(true, true, false, 2)]
-        public void CreateMessages_UprisingEndedOnOuterRimPlanet_OnlyNotifiesCurrentObservers(
+        [TestCase(MessageResultType.UprisingStarted, false, false, false, 1)]
+        [TestCase(MessageResultType.UprisingStarted, true, false, false, 1)]
+        [TestCase(MessageResultType.UprisingStarted, true, true, true, 1)]
+        [TestCase(MessageResultType.UprisingStarted, true, true, false, 2)]
+        [TestCase(MessageResultType.UprisingEnded, false, false, false, 1)]
+        [TestCase(MessageResultType.UprisingEnded, true, false, false, 1)]
+        [TestCase(MessageResultType.UprisingEnded, true, true, true, 1)]
+        [TestCase(MessageResultType.UprisingEnded, true, true, false, 2)]
+        public void CreateMessages_UprisingOnOuterRimPlanet_OnlyNotifiesCurrentObservers(
+            MessageResultType type,
             bool hasFleet,
             bool hasShip,
             bool moving,
@@ -5125,6 +5168,10 @@ namespace Rebellion.Tests.Gameplay
             (GameRoot game, Faction alliance, Faction empire, _, Planet target) =
                 BuildTwoFactionMessageScene();
             target.GetParentOfType<PlanetSector>().SectorType = PlanetSectorType.OuterRim;
+            target.AddVisitor(alliance.InstanceID);
+            if (type == MessageResultType.UprisingStarted)
+                target.BeginUprising();
+
             if (hasFleet)
             {
                 Fleet fleet = new()
@@ -5151,13 +5198,19 @@ namespace Rebellion.Tests.Gameplay
                 new[]
                 {
                     Definition(
-                        MessageResultType.UprisingEnded,
+                        type,
                         MessageType.PopularSupport,
-                        "ended:{system}",
+                        "uprising:{system}",
                         "body:{system}"
                     ),
                 },
-                new PlanetUprisingEndedResult { Planet = target, Faction = empire }
+                type == MessageResultType.UprisingStarted
+                    ? new PlanetUprisingStartedResult
+                    {
+                        Planet = target,
+                        InstigatorFaction = alliance,
+                    }
+                    : new PlanetUprisingEndedResult { Planet = target, Faction = empire }
             );
 
             Assert.AreEqual(expectedReports, deliveries.Count);
@@ -5168,10 +5221,13 @@ namespace Rebellion.Tests.Gameplay
             );
         }
 
-        [Test]
-        public void CreateMessages_UprisingEndedWithoutController_ReturnsNoReports()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void CreateMessages_UprisingEndedWithoutController_ReturnsNoReports(
+            bool hasFormerOwner
+        )
         {
-            (GameRoot game, _, _, _, Planet target) = BuildTwoFactionMessageScene();
+            (GameRoot game, _, Faction empire, _, Planet target) = BuildTwoFactionMessageScene();
             target.OwnerInstanceID = null;
 
             List<MessageDelivery> deliveries = CreateMessages(
@@ -5185,7 +5241,11 @@ namespace Rebellion.Tests.Gameplay
                         "body:{system}"
                     ),
                 },
-                new PlanetUprisingEndedResult { Planet = target }
+                new PlanetUprisingEndedResult
+                {
+                    Planet = target,
+                    Faction = hasFormerOwner ? empire : null,
+                }
             );
 
             Assert.IsEmpty(deliveries);

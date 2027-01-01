@@ -3798,6 +3798,60 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreSame(result, observedResults[0]);
         }
 
+        [TestCase(45, MessageResultType.UprisingStarted)]
+        [TestCase(55, MessageResultType.UprisingEnded)]
+        public void PlanetaryAssaultCommands_CapturingRevoltingPlanet_ReportsFinalUprisingState(
+            int attackerSupport,
+            MessageResultType expectedReport
+        )
+        {
+            GameRoot game = TestGame.Create(TestConfig.Create());
+            Faction attacker = new() { InstanceID = "attacker" };
+            Faction defender = new() { InstanceID = "defender" };
+            game.GetFactions().Add(attacker);
+            game.GetFactions().Add(defender);
+            PlanetSector sector = new() { InstanceID = "sector" };
+            Planet planet = CreatePlanet("planet", defender.InstanceID, 0);
+            planet.SetPopularSupport(defender.InstanceID, 100 - attackerSupport);
+            planet.SetPopularSupport(attacker.InstanceID, attackerSupport);
+            planet.BeginUprising();
+            game.AttachNode(sector, game.Galaxy);
+            game.AttachNode(planet, sector);
+            Regiment garrison = EntityFactory.CreateRegiment("garrison", defender.InstanceID);
+            garrison.ManufacturingStatus = ManufacturingStatus.Complete;
+            game.AttachNode(garrison, planet);
+            Fleet fleet = CreateCombatFleet(game, "fleet", attacker.InstanceID, planet, 100, 0);
+            CapitalShip ship = fleet.GetChildren<CapitalShip>().Single();
+            ship.RegimentCapacity = 1;
+            Regiment troop = EntityFactory.CreateRegiment("troop", attacker.InstanceID);
+            troop.ManufacturingStatus = ManufacturingStatus.Complete;
+            troop.AttackRating = game.Config.Combat.PlanetaryAssault.AttackerWinsMinimum;
+            game.AttachNode(troop, ship);
+            using GameSession session = TestGameData.CreateSession(
+                game,
+                CreateMessageDefinition(
+                    MessageResultType.UprisingStarted,
+                    MessageType.PopularSupport
+                ),
+                CreateMessageDefinition(MessageResultType.UprisingEnded, MessageType.PopularSupport)
+            );
+
+            PlanetaryAssaultResult result = session
+                .GetService<PlanetaryAssaultCommands>()
+                .TryExecute(new[] { fleet }, planet);
+
+            Assert.IsTrue(result.Success);
+            Assert.AreEqual(
+                expectedReport == MessageResultType.UprisingStarted,
+                planet.IsInUprising
+            );
+            MessageResultType[] reports = attacker
+                .Messages[MessageType.PopularSupport]
+                .Select(message => message.ResultType)
+                .ToArray();
+            Assert.That(reports, Is.EqualTo(new[] { expectedReport }), string.Join(", ", reports));
+        }
+
         [Test]
         public void PlanetaryAssaultCommands_HeadquartersCapture_PreservesNotificationOrder()
         {
@@ -4757,6 +4811,7 @@ namespace Rebellion.Tests.Gameplay
                     .Messages[MessageType.PopularSupport]
                     .Any(message => message.ResultType == MessageResultType.UprisingStarted)
             );
+            Assert.IsEmpty(opposition.Messages[MessageType.PopularSupport]);
 
             diplomat.Movement = null;
             IReadOnlyList<GameResult> missionResults = new MissionTickProcessor(
