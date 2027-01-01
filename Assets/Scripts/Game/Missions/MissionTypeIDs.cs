@@ -18,13 +18,5 @@ namespace Rebellion.Game.Missions
         public const string Research = ResearchMission.MissionTypeID;
         public const string Sabotage = SabotageMission.MissionTypeID;
         public const string SubdueUprising = SubdueUprisingMission.MissionTypeID;
-
-        /// <summary>
-        /// Identifies missions that use sabotage targeting and team rules.
-        /// </summary>
-        /// <param name="missionTypeID">The requested mission identifier.</param>
-        /// <returns>True for either sabotage objective.</returns>
-        public static bool IsSabotage(string missionTypeID) =>
-            missionTypeID is Sabotage or DeathStarSabotage;
     }
 }

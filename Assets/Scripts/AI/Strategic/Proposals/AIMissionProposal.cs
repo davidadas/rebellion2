@@ -38,7 +38,7 @@ namespace Rebellion.AI.Proposals
 
         // Mission Definition.
         public string MissionTypeID { get; }
-        internal bool IsSabotage => MissionTypeIDs.IsSabotage(MissionTypeID);
+        internal bool IsSabotage => SabotageMission.IsSabotage(MissionTypeID);
         public Planet TargetPlanet { get; }
         public Officer TargetOfficer { get; }
 

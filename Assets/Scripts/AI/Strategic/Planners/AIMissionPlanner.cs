@@ -498,7 +498,7 @@ namespace Rebellion.AI.Planners
                     AddSabotageTeamProposals(
                         context,
                         planet,
-                        (ISceneNode)target,
+                        target,
                         assembly.Leader,
                         teammates,
                         proposals,
@@ -1197,7 +1197,7 @@ namespace Rebellion.AI.Planners
                     AddSabotageTeamProposals(
                         context,
                         planet,
-                        (ISceneNode)target,
+                        target,
                         leader,
                         immediateCandidates,
                         proposals
@@ -1212,7 +1212,7 @@ namespace Rebellion.AI.Planners
                         AddSabotageTeamProposals(
                             context,
                             planet,
-                            (ISceneNode)target,
+                            target,
                             leader,
                             stagingCandidatesByLeaderKind[allowsOfficers],
                             proposals,
@@ -1239,7 +1239,7 @@ namespace Rebellion.AI.Planners
         private void AddSabotageTeamProposals(
             AITurnContext context,
             Planet planet,
-            ISceneNode target,
+            IManufacturable target,
             IMissionParticipant leader,
             IReadOnlyList<IMissionParticipant> candidates,
             List<AIProposal> proposals,
@@ -1922,9 +1922,12 @@ namespace Rebellion.AI.Planners
         private void IndexSabotageObjectives(AITurnContext context)
         {
             var planets = context
-                .Assessment.EnemyPlanets.Select(planet =>
-                    (Planet: planet, Targets: GetSabotageTargets(context, planet))
+                .Assessment.KnownColonizedPlanets.Concat(context.Assessment.KnownUncolonizedPlanets)
+                .Where(planet =>
+                    context.Assessment.IsEnemyPlanet(planet)
+                    || context.Assessment.HasKnownHostileFleet(planet)
                 )
+                .Select(planet => (Planet: planet, Targets: GetSabotageTargets(context, planet)))
                 .Where(item => item.Targets.Count > 0)
                 .Shuffle(context.Random)
                 .OrderByDescending(item =>
@@ -1966,7 +1969,23 @@ namespace Rebellion.AI.Planners
             Planet planet
         )
         {
-            return GetEligibleSabotageTargets(context, planet)
+            // A known planet destroyer is a target regardless of planet ownership or attack orders.
+            bool enemyPlanet = context.Assessment.IsEnemyPlanet(planet);
+            bool preparingAttack =
+                enemyPlanet && context.Assessment.IsAttackPreparationTarget(planet);
+            IEnumerable<IManufacturable> targets = context
+                .Assessment.GetHostileFleets(planet)
+                .SelectMany(fleet => fleet.GetChildren<CapitalShip>())
+                .Where(ship =>
+                    (ship.CanDestroyPlanets || preparingAttack)
+                    && IsAvailableSabotageTarget(context, ship)
+                );
+            if (enemyPlanet)
+                targets = targets.Concat(
+                    GetPlanetarySabotageTargets(context, planet, preparingAttack)
+                );
+
+            return targets
                 .Select(target =>
                     (
                         Target: target,
@@ -1986,33 +2005,24 @@ namespace Rebellion.AI.Planners
         }
 
         /// <summary>
-        /// Returns completed, stationary targets allowed by the planet's current campaign.
-        /// Attack campaigns exclude economic facilities. Other planets offer production facilities
-        /// first and economic facilities only when no production target remains available.
+        /// Prioritizes critical garrisons, production and economic facilities outside an attack.
         /// </summary>
         /// <param name="context">The current AI turn context.</param>
-        /// <param name="planet">The planet to evaluate.</param>
-        /// <returns>Eligible sabotage targets.</returns>
-        private IEnumerable<IManufacturable> GetEligibleSabotageTargets(
+        /// <param name="planet">The observed enemy planet.</param>
+        /// <param name="preparingAttack">Whether an attack on this planet is underway.</param>
+        /// <returns>Surface targets eligible for the current campaign.</returns>
+        private IEnumerable<IManufacturable> GetPlanetarySabotageTargets(
             AITurnContext context,
-            Planet planet
+            Planet planet,
+            bool preparingAttack
         )
         {
             List<IManufacturable> eligible = planet
                 .GetChildren<IManufacturable>()
-                .Concat(
-                    context
-                        .Assessment.GetHostileFleets(planet)
-                        .SelectMany(fleet => fleet.GetChildren<CapitalShip>())
-                )
-                .Where(target =>
-                    target.GetOwnerInstanceID() != context.Faction.InstanceID
-                    && target.IsPresentAtDestination()
-                    && !HasActiveSabotageTarget(target.InstanceID)
-                )
+                .Where(target => IsAvailableSabotageTarget(context, target))
                 .ToList();
 
-            if (context.Assessment.IsAttackPreparationTarget(planet))
+            if (preparingAttack)
             {
                 return eligible.Where(target =>
                     target is not Building building
@@ -2273,14 +2283,15 @@ namespace Rebellion.AI.Planners
         }
 
         /// <summary>
-        /// Returns whether an active sabotage mission targets the supplied unit.
+        /// Checks that the observed target has arrived and has no sabotage team assigned.
         /// </summary>
-        /// <param name="targetId">The target instance identifier.</param>
-        /// <returns>True when a matching mission is active.</returns>
-        private bool HasActiveSabotageTarget(string targetId)
-        {
-            return _activeSabotageTargets.Contains(targetId);
-        }
+        /// <param name="context">The current AI turn context.</param>
+        /// <param name="target">The observed ship or surface unit.</param>
+        /// <returns>True when the unit is available for sabotage.</returns>
+        private bool IsAvailableSabotageTarget(AITurnContext context, IManufacturable target) =>
+            target.GetOwnerInstanceID() != context.Faction.InstanceID
+            && target.IsPresentAtDestination()
+            && !_activeSabotageTargets.Contains(target.InstanceID);
 
         /// <summary>
         /// Returns diplomacy candidate priority.

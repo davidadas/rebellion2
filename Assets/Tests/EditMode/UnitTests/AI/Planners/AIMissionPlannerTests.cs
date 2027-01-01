@@ -1533,11 +1533,16 @@ namespace Rebellion.Tests.AI.Planners
             );
         }
 
-        [TestCase(100, 0, MissionTypeIDs.Sabotage, "ship")]
-        [TestCase(0, 100, MissionTypeIDs.DeathStarSabotage, "station")]
-        public void Plan_MixedHostileFleet_OffersOnlyTheShipMeetingItsSuccessFloor(
+        [TestCase(100, 0, true, "rebels", MissionTypeIDs.Sabotage, "ship")]
+        [TestCase(0, 100, true, "rebels", MissionTypeIDs.DeathStarSabotage, "station")]
+        [TestCase(100, 100, false, "rebels", MissionTypeIDs.DeathStarSabotage, "station")]
+        [TestCase(100, 100, false, "empire", MissionTypeIDs.DeathStarSabotage, "station")]
+        [TestCase(100, 100, false, null, MissionTypeIDs.DeathStarSabotage, "station")]
+        public void Plan_MixedHostileFleet_RespectsSuccessFloorAndAttackOrders(
             int regularChance,
             int stationChance,
+            bool preparingAttack,
+            string planetOwner,
             string expectedMission,
             string expectedTarget
         )
@@ -1557,7 +1562,7 @@ namespace Rebellion.Tests.AI.Planners
             );
             decoy.Ratings[SkillRating.Espionage] = 99;
             game.AttachNode(decoy, origin);
-            Planet target = AITestSceneBuilder.AddPlanet(game, sector, "target", rebels.InstanceID);
+            Planet target = AITestSceneBuilder.AddPlanet(game, sector, "target", planetOwner);
             Fleet hostileFleet = EntityFactory.CreateFleet("hostile-fleet", rebels.InstanceID);
             CapitalShip ship = AITestSceneBuilder.CreateCapitalShip("ship", rebels.InstanceID);
             game.AttachNode(hostileFleet, target);
@@ -1576,13 +1581,16 @@ namespace Rebellion.Tests.AI.Planners
                 AITestSceneBuilder.CreateStarfighter("cargo-fighter", rebels.InstanceID),
                 ship
             );
-            Fleet attackFleet = EntityFactory.CreateFleet("attack-fleet", empire.InstanceID);
-            attackFleet.Order = new FleetOrder
+            if (preparingAttack)
             {
-                OrderType = FleetOrderType.Attack,
-                TargetPlanetId = target.InstanceID,
-            };
-            game.AttachNode(attackFleet, origin);
+                Fleet attackFleet = EntityFactory.CreateFleet("attack-fleet", empire.InstanceID);
+                attackFleet.Order = new FleetOrder
+                {
+                    OrderType = FleetOrderType.Attack,
+                    TargetPlanetId = target.InstanceID,
+                };
+                game.AttachNode(attackFleet, origin);
+            }
             SpecialForces saboteur = CreateSpecialForces(
                 "saboteur",
                 empire.InstanceID,
@@ -1597,7 +1605,7 @@ namespace Rebellion.Tests.AI.Planners
             AIMissionProposal proposal = new AIMissionPlanner()
                 .Plan(context)
                 .OfType<AIMissionProposal>()
-                .Single(candidate => MissionTypeIDs.IsSabotage(candidate.MissionTypeID));
+                .Single(candidate => candidate.IsSabotage);
 
             Assert.AreEqual(expectedMission, proposal.MissionTypeID);
             Assert.AreEqual(expectedTarget, proposal.SelectedTarget.InstanceID);

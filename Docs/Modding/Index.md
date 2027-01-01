@@ -347,7 +347,8 @@ icon configured under **Sabotage**.
 
 Legacy rules files that define only `ProbabilityTables/Mission/Sabotage` use those odds
 for both missions. Define `DeathStarSabotage` alongside `Sabotage` to give it separate odds.
-With `Inherit="true"`, each curve inherits independently.
+With `Inherit="true"`, each curve inherits independently. Clearing all entries in the
+Death Star curve uses `DefaultSuccessProbability`.
 
 ### Fixed capital support
 

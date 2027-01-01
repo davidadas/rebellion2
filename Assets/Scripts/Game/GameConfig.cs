@@ -2677,8 +2677,8 @@ namespace Rebellion.Game
 
             public int FoilFlatScoreAdjustment { get; set; }
 
-            public Dictionary<int, int> DeathStarSabotage { get; set; } =
-                new Dictionary<int, int>();
+            // Older saves omit this table. An explicitly empty table uses DefaultSuccessProbability.
+            public Dictionary<int, int> DeathStarSabotage { get; set; }
 
             public Dictionary<int, int> Diplomacy { get; set; } = new Dictionary<int, int>();
 
@@ -2715,15 +2715,13 @@ namespace Rebellion.Game
                 {
                     "Abduction" => Abduction,
                     "Assassination" => Assassination,
-                    MissionTypeIDs.DeathStarSabotage => DeathStarSabotage is { Count: > 0 }
-                        ? DeathStarSabotage
-                        : Sabotage,
+                    MissionTypeIDs.DeathStarSabotage => DeathStarSabotage ?? Sabotage,
                     "Diplomacy" => Diplomacy,
                     "Espionage" => Espionage,
                     "InciteUprising" => InciteUprising,
                     "Recruitment" => Recruitment,
                     "Rescue" => Rescue,
-                    "Sabotage" => Sabotage,
+                    MissionTypeIDs.Sabotage => Sabotage,
                     "SubdueUprising" => SubdueUprising,
                     _ => null,
                 };

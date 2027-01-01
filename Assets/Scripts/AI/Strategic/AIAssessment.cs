@@ -2202,7 +2202,7 @@ namespace Rebellion.AI
                     key.RequireArrival
                 );
                 bool sharesSabotageEncounters =
-                    MissionTypeIDs.IsSabotage(context.MissionTypeID)
+                    SabotageMission.IsSabotage(context.MissionTypeID)
                     && context.SelectedTarget is IManufacturable;
                 if (
                     sharesSabotageEncounters

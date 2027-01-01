@@ -2852,14 +2852,25 @@ namespace Rebellion.Game.Missions
         }
 
         /// <summary>
+        /// Identifies missions that use sabotage targeting and team rules.
+        /// </summary>
+        /// <param name="missionTypeID">The requested mission identifier.</param>
+        /// <returns>True for either sabotage objective.</returns>
+        internal static bool IsSabotage(string missionTypeID) =>
+            missionTypeID is MissionTypeID or DeathStarMissionTypeID;
+
+        /// <summary>
         /// Selects the sabotage objective from the ship capability visible on the supplied target.
         /// </summary>
         /// <param name="target">The observed or actual sabotage target.</param>
         /// <returns>The mission identifier required to sabotage this target.</returns>
-        public static string GetMissionTypeID(ISceneNode target) =>
-            target is CapitalShip { CanDestroyPlanets: true }
-                ? DeathStarMissionTypeID
-                : MissionTypeID;
+        internal static string GetMissionTypeID(IManufacturable target) =>
+            target switch
+            {
+                null => throw new ArgumentNullException(nameof(target)),
+                CapitalShip { CanDestroyPlanets: true } => DeathStarMissionTypeID,
+                _ => MissionTypeID,
+            };
 
         /// <summary>
         /// Returns a new SabotageMission if the target can be sabotaged.
@@ -2877,8 +2888,7 @@ namespace Rebellion.Game.Missions
             if (!IsValidTarget(selectedTarget, ctx.OwnerInstanceId, missionTypeID))
                 return null;
 
-            Planet missionPlanet =
-                ctx.Location as Planet ?? selectedTarget.GetParentOfType<Planet>();
+            Planet missionPlanet = ctx.Location as Planet ?? ctx.Location.GetParentOfType<Planet>();
             if (missionPlanet == null)
                 return null;
 
@@ -2943,8 +2953,8 @@ namespace Rebellion.Game.Missions
         )
         {
             if (
-                target is not IManufacturable
-                || missionTypeID != GetMissionTypeID(target)
+                target is not IManufacturable unit
+                || missionTypeID != GetMissionTypeID(unit)
                 || string.IsNullOrEmpty(target.GetOwnerInstanceID())
                 || target.GetOwnerInstanceID() == ownerInstanceId
             )

@@ -10,18 +10,29 @@ namespace Rebellion.Tests.Game
     [TestFixture]
     public class GameConfigTests
     {
-        [Test]
-        public void GetSuccessTable_MissingDeathStarCurve_UsesConfiguredSabotageOdds()
+        [TestCase(false, 37)]
+        [TestCase(true, 12)]
+        public void Serialize_DeathStarCurve_PreservesMissingAndEmptyTables(
+            bool empty,
+            int expected
+        )
         {
-            GameConfig.MissionProbabilityTablesConfig tables = new()
-            {
-                Sabotage = new() { [25] = 37 },
-            };
+            GameConfig config = new();
+            var tables = config.ProbabilityTables.Mission;
+            tables.DefaultSuccessProbability = 12;
+            tables.Sabotage[25] = 37;
+            if (empty)
+                tables.DeathStarSabotage = new();
 
-            Assert.AreSame(
-                tables.Sabotage,
-                tables.GetSuccessTable(MissionTypeIDs.DeathStarSabotage)
+            GameConfig restored = SerializationHelper.Deserialize<GameConfig>(
+                SerializationHelper.Serialize(config.CreateCopy())
             );
+            var saved = restored.ProbabilityTables.Mission;
+            Assert.AreEqual(
+                expected,
+                saved.GetSuccessProbability(MissionTypeIDs.DeathStarSabotage, 25)
+            );
+            Assert.AreEqual(37, saved.GetSuccessProbability(MissionTypeIDs.Sabotage, 25));
         }
 
         [Test]
@@ -249,7 +260,7 @@ namespace Rebellion.Tests.Game
                 new DifficultyModifiers { ManufacturingSpeedPercent = 125 }
             );
             config.Movement.DistanceDivisor = 4;
-            config.ProbabilityTables.Mission.DeathStarSabotage.Add(0, 1);
+            config.ProbabilityTables.Mission.DeathStarSabotage = new() { [0] = 1 };
             config.Uprising.SuppressionRegiments.Add("test-guard", "test-faction");
             config.Uprising.IncidentIntelligence.Add(PlanetIntelligenceCategory.Officers);
             return config;
