@@ -266,6 +266,23 @@ namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
                 ExecuteEvents.GetEventHandler<IScrollHandler>(row.viewport.gameObject)
             );
             Assert.AreEqual(160, row.content.rect.width);
+            var bar = row.horizontalScrollbar;
+            Assert.AreEqual(
+                new RectInt(0, 33, 124, 12),
+                UILayout.GetSourceRect((RectTransform)bar.transform)
+            );
+            Assert.AreEqual(
+                new RectInt(20, 2, 84, 9),
+                UILayout.GetSourceRect((RectTransform)bar.handleRect.parent)
+            );
+            Assert.AreEqual(
+                new RectInt(0, 2, 20, 8),
+                UILayout.GetSourceRect((RectTransform)bar.transform.Find("Left"))
+            );
+            Assert.AreEqual(
+                new RectInt(104, 2, 20, 8),
+                UILayout.GetSourceRect((RectTransform)bar.transform.Find("Right"))
+            );
             RawImage[] icons = row.content.GetComponentsInChildren<RawImage>();
             Assert.AreEqual(data.Personnel.Count, icons.Length);
             for (int index = 0; index < icons.Length; index++)

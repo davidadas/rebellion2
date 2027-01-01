@@ -177,19 +177,27 @@ public static class TacticalCombatPrefabBuilder
         RawImage portrait = CreateImage("Portrait", content, new RectInt(0, 0, 32, 32));
         portrait.gameObject.SetActive(false);
 
-        RectTransform track = CreateRect("Scrollbar", root);
-        UILayout.SetSourceRect(track, 0, 37, 124, 7);
+        RectTransform bar = CreateRect("Scrollbar", root);
+        UILayout.SetSourceRect(bar, 0, 33, 124, 12);
+        RectTransform track = CreateRect("Track", bar);
+        UILayout.SetSourceRect(track, 20, 2, 84, 9);
         track.gameObject.AddComponent<Image>().color = Color.black;
         RectTransform handle = CreateRect("Handle", track);
+        handle.offsetMin = Vector2.up;
         Image grip = handle.gameObject.AddComponent<Image>();
-        grip.color = new Color(0.72f, 0.72f, 0.72f);
-        Scrollbar scrollbar = track.gameObject.AddComponent<Scrollbar>();
+        grip.type = Image.Type.Sliced;
+        TacticalPersonnelScrollbar scrollbar =
+            bar.gameObject.AddComponent<TacticalPersonnelScrollbar>();
         scrollbar.targetGraphic = grip;
         scrollbar.handleRect = handle;
         scrollbar.direction = Scrollbar.Direction.LeftToRight;
+        scrollbar.transition = Selectable.Transition.None;
         scrollbar.navigation = new Navigation { mode = Navigation.Mode.None };
+        Assign(scrollbar, "_left", CreateScrollArrow("Left", bar, 0));
+        Assign(scrollbar, "_right", CreateScrollArrow("Right", bar, 104));
 
         ScrollRect list = root.gameObject.AddComponent<ScrollRect>();
+        Assign(scrollbar, "_row", list);
         list.viewport = viewport;
         list.content = content;
         list.vertical = false;
@@ -202,6 +210,20 @@ public static class TacticalCombatPrefabBuilder
         Assign(view, "_personnel", list);
         Assign(view, "_portraitTemplate", portrait);
         root.gameObject.SetActive(false);
+    }
+
+    /// <summary>
+    /// Places one end button beside the passenger scrollbar track.
+    /// </summary>
+    /// <param name="name">The arrow's direction.</param>
+    /// <param name="parent">The scrollbar containing the button.</param>
+    /// <param name="x">The left edge in panel coordinates.</param>
+    /// <returns>The button's pointer target.</returns>
+    private static Image CreateScrollArrow(string name, Transform parent, int x)
+    {
+        RectTransform arrow = CreateRect(name, parent);
+        UILayout.SetSourceRect(arrow, x, 2, 20, 8);
+        return arrow.gameObject.AddComponent<Image>();
     }
 
     /// <summary>

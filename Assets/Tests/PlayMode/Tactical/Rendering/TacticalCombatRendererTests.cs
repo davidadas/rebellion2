@@ -2557,31 +2557,9 @@ namespace Rebellion.Tests.Tactical.Rendering
         [UnityTest]
         public IEnumerator Advance_InspectingTransport_ScrollsToLastPassengerUntilShipChanges()
         {
-            var (game, planet, _, _, _) = MissionSceneBuilder.Build();
-            var fleet = EntityFactory.CreateFleet("fleet", planet.OwnerInstanceID);
-            game.AttachNode(fleet, planet);
             var encounter = CreateEncounter(_pack.GameData, allCapitalsPlayer: true);
-            encounter.IsPaused = true;
-            var transport = new CapitalShip
-            {
-                InstanceID = "ALCS008",
-                OwnerInstanceID = fleet.OwnerInstanceID,
-                ManufacturingStatus = ManufacturingStatus.Complete,
-                RegimentCapacity = 5,
-            };
-            game.AttachNode(transport, fleet);
-            foreach (Regiment definition in _pack.GameData.Regiments.Take(5))
-            {
-                var troop = (Regiment)definition.CreateCopy();
-                troop.InstanceID = definition.TypeID;
-                troop.OwnerInstanceID = fleet.OwnerInstanceID;
-                troop.ManufacturingStatus = ManufacturingStatus.Complete;
-                game.AttachNode(troop, transport);
-            }
-            yield return PrepareController(encounter, game: game);
-            SelectInspectionButton(encounter);
-            yield return null;
-            Canvas.ForceUpdateCanvases();
+            yield return InspectTransport(encounter);
+            var transport = encounter.Selection.PrimaryUnit;
             var row = view.GetComponentInChildren<ScrollRect>();
             var portraits = row.content.GetComponentsInChildren<RawImage>();
             Assert.AreEqual(5, portraits.Length);
@@ -2611,6 +2589,88 @@ namespace Rebellion.Tests.Tactical.Rendering
             Assert.AreEqual(Vector2.zero, row.content.anchoredPosition);
             Assert.IsEmpty(row.content.GetComponentsInChildren<RawImage>());
             Assert.IsFalse(row.horizontalScrollbar.gameObject.activeInHierarchy);
+        }
+
+        [UnityTest]
+        public IEnumerator PrepareArtwork_ThemeWithoutPassengerButtons_KeepsFullWidthScrollbar()
+        {
+            var encounter = CreateEncounter(_pack.GameData, allCapitalsPlayer: true);
+            yield return InspectTransport(encounter);
+            var neutral = new FactionTheme
+            {
+                SpaceCombat = new()
+                {
+                    Hud = _themes
+                        .GetTheme(null)
+                        .SpaceCombat.Hud.Where(image =>
+                            !image.Key.StartsWith("personnel-", StringComparison.Ordinal)
+                        )
+                        .ToList(),
+                },
+            };
+            view.PrepareArtwork(neutral, new FactionTheme(), assets);
+            controller.Advance(0.2f);
+            yield return null;
+            var row = view.GetComponentInChildren<ScrollRect>();
+            Assert.IsNotNull(row);
+            var bar = row.horizontalScrollbar;
+            Assert.IsFalse(bar.transform.Find("Left").GetComponent<Image>().enabled);
+            Assert.IsFalse(bar.transform.Find("Right").GetComponent<Image>().enabled);
+            Assert.AreEqual(
+                row.viewport.rect.width,
+                ((RectTransform)bar.handleRect.parent).rect.width
+            );
+            bar.value = 1;
+            Assert.AreEqual(-36, row.content.anchoredPosition.x, 0.01f);
+        }
+
+        [UnityTest]
+        public IEnumerator PointerClick_PassengerScrollbar_ScrollsByArrowTrackAndGrip()
+        {
+            var encounter = CreateEncounter(_pack.GameData, allCapitalsPlayer: true);
+            yield return InspectTransport(encounter);
+            var row = view.GetComponentInChildren<ScrollRect>();
+            var bar = row.horizontalScrollbar;
+            var left = bar.transform.Find("Left").GetComponent<Image>();
+            var right = bar.transform.Find("Right").GetComponent<Image>();
+            Assert.AreEqual(new Vector4(5, 0, 5, 0), bar.image.sprite.border);
+            Assert.AreEqual(8, bar.handleRect.rect.height);
+            InputTestFixture input = new();
+            input.Setup();
+            QueuedMouseTestEventSystem events = null;
+            try
+            {
+                Mouse mouse = InputSystem.AddDevice<Mouse>();
+                events = CreateQueuedMouseEventSystem(1);
+                Vector2 next = ScreenPoint(right.rectTransform);
+                SampleMouse(events, mouse, next, 0);
+                SampleMouse(events, mouse, next, 1);
+                Assert.AreNotSame(right.sprite, right.overrideSprite);
+                SampleMouse(events, mouse, next, 0);
+                Assert.AreSame(right.sprite, right.overrideSprite);
+                Assert.AreEqual(-32, row.content.anchoredPosition.x, 0.01f);
+
+                Vector2 previous = ScreenPoint(left.rectTransform);
+                SampleMouse(events, mouse, previous, 1);
+                SampleMouse(events, mouse, previous, 0);
+                Assert.AreEqual(0, row.content.anchoredPosition.x, 0.01f);
+
+                Vector2 track = ScreenPoint((RectTransform)bar.handleRect.parent, 0.95f);
+                SampleMouse(events, mouse, track, 1);
+                SampleMouse(events, mouse, track, 0);
+                Assert.AreEqual(-36, row.content.anchoredPosition.x, 0.01f);
+
+                Vector2 grip = ScreenPoint(bar.handleRect);
+                SampleMouse(events, mouse, grip, 1);
+                SampleMouse(events, mouse, previous, 1);
+                SampleMouse(events, mouse, previous, 0);
+                Assert.AreEqual(0, row.content.anchoredPosition.x, 0.01f);
+            }
+            finally
+            {
+                DestroyQueuedMouseEventSystem(events);
+                input.TearDown();
+            }
         }
 
         [UnityTest]
@@ -3966,6 +4026,54 @@ namespace Rebellion.Tests.Tactical.Rendering
                 );
             Assert.IsTrue(button.interactable);
             button.onClick.Invoke();
+        }
+
+        /// <summary>
+        /// Opens the passenger row for a transport carrying five regiments.
+        /// </summary>
+        /// <param name="encounter">The battle containing the transport.</param>
+        /// <returns>The frames required to prepare and lay out the inspection panel.</returns>
+        private IEnumerator InspectTransport(TacticalCombatSession encounter)
+        {
+            var (game, planet, _, _, _) = MissionSceneBuilder.Build();
+            var fleet = EntityFactory.CreateFleet("fleet", planet.OwnerInstanceID);
+            game.AttachNode(fleet, planet);
+            encounter.IsPaused = true;
+            var transport = new CapitalShip
+            {
+                InstanceID = "ALCS008",
+                OwnerInstanceID = fleet.OwnerInstanceID,
+                ManufacturingStatus = ManufacturingStatus.Complete,
+                RegimentCapacity = 5,
+            };
+            game.AttachNode(transport, fleet);
+            foreach (Regiment definition in _pack.GameData.Regiments.Take(5))
+            {
+                var troop = (Regiment)definition.CreateCopy();
+                troop.InstanceID = definition.TypeID;
+                troop.OwnerInstanceID = fleet.OwnerInstanceID;
+                troop.ManufacturingStatus = ManufacturingStatus.Complete;
+                game.AttachNode(troop, transport);
+            }
+            yield return PrepareController(encounter, game: game);
+            SelectInspectionButton(encounter);
+            yield return null;
+            Canvas.ForceUpdateCanvases();
+        }
+
+        /// <summary>
+        /// Locates a point along the horizontal centerline of a HUD control.
+        /// </summary>
+        /// <param name="rect">The control to target.</param>
+        /// <param name="fraction">The horizontal fraction from the left edge.</param>
+        /// <returns>The pointer position in screen pixels.</returns>
+        private static Vector2 ScreenPoint(RectTransform rect, float fraction = 0.5f)
+        {
+            Vector2 point = new(
+                Mathf.Lerp(rect.rect.xMin, rect.rect.xMax, fraction),
+                rect.rect.center.y
+            );
+            return RectTransformUtility.WorldToScreenPoint(null, rect.TransformPoint(point));
         }
 
         /// <summary>

@@ -481,6 +481,17 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             _objectHeader.texture = Texture("object-header");
             _fighterHeader.texture = Texture("fighter-header");
             _stationCharge.texture = Texture("station-charge");
+            var scrollbar = (TacticalPersonnelScrollbar)_personnel.horizontalScrollbar;
+            if (_images.ContainsKey("personnel-grip"))
+                scrollbar.SetArtwork(
+                    Sprite("personnel-left-up"),
+                    Sprite("personnel-left-down"),
+                    Sprite("personnel-right-up"),
+                    Sprite("personnel-right-down"),
+                    Sprite("personnel-grip", new Vector4(5, 0, 5, 0))
+                );
+            else
+                scrollbar.UsePlainTrack();
             foreach (ControlBinding binding in _controls)
             {
                 binding.Up = Sprite(binding.ArtworkKey + "-up");
@@ -643,6 +654,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             if (ReferenceEquals(_displayedPersonnel, personnel))
                 return;
 
+            ((TacticalPersonnelScrollbar)_personnel.horizontalScrollbar).CancelPress();
             RectInt slot = UILayout.GetSourceRect(_portraitTemplate.rectTransform);
             while (_portraits.Count < personnel.Count)
                 _portraits.Add(Instantiate(_portraitTemplate, _personnel.content));
@@ -846,9 +858,10 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         /// Resolves a required sprite through the active content owner.
         /// </summary>
         /// <param name="key">The semantic image key.</param>
+        /// <param name="border">The edges to keep fixed when resizing a sliced sprite.</param>
         /// <returns>The retained image sprite.</returns>
-        private Sprite Sprite(string key) =>
-            _assets.GetSprite(ImagePath(key))
+        private Sprite Sprite(string key, Vector4 border = default) =>
+            _assets.GetSprite(ImagePath(key), border)
             ?? throw new InvalidDataException(
                 $"Tactical combat HUD image '{key}' could not be loaded."
             );
