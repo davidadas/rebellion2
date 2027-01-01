@@ -466,6 +466,29 @@ namespace Rebellion.Tests.Multiplayer.Tactical
             Assert.IsNull(peers.Guest.Failure);
         }
 
+        [TestCase(MultiplayerRole.Host)]
+        [TestCase(MultiplayerRole.Guest)]
+        public void Advance_ResumeRequestedDuringArrival_KeepsBothPlayersPaused(
+            MultiplayerRole player
+        )
+        {
+            using PeerPair peers = new("FNALL1");
+            peers.StartDay();
+            peers.Begin(MultiplayerRole.Host);
+            peers.Step(0.5f);
+            TacticalCombatSession battle = peers.Driver(player).Session;
+            Assert.IsTrue(battle.IsArriving);
+
+            battle.IsPaused = false;
+            for (int frame = 0; frame < 12; frame++)
+                peers.Step(0.5f);
+
+            Assert.IsFalse(peers.HostDriver.Session.IsArriving);
+            Assert.IsFalse(peers.GuestDriver.Session.IsArriving);
+            Assert.IsTrue(peers.HostDriver.Session.IsPaused);
+            Assert.IsTrue(peers.GuestDriver.Session.IsPaused);
+        }
+
         [TestCase(MultiplayerRole.Host, true)]
         [TestCase(MultiplayerRole.Host, false)]
         [TestCase(MultiplayerRole.Guest, true)]

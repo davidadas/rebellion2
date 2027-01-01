@@ -1856,6 +1856,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                 root.localPosition
             );
             Image pause = view.transform.Find("Canvas/Frame/Pause").GetComponent<Image>();
+            Assert.IsFalse(pause.GetComponent<TacticalCombatHudButton>().interactable);
             Assert.AreSame(
                 assets.GetSprite(
                     _themes

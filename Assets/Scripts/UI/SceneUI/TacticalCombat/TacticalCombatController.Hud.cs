@@ -85,8 +85,12 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         /// Projects the arrival pause image independently of the user's current pause state.
         /// </summary>
         /// <param name="active">Whether the arrival sequence currently owns the pause strobe.</param>
-        private void HandleArrivalStrobe(bool active) =>
+        private void HandleArrivalStrobe(bool active)
+        {
             _view.SetControlSelected(TacticalCombatControl.Pause, active || _session.IsPaused);
+            if (!active)
+                RefreshControls();
+        }
 
         /// <summary>
         /// Projects context-specific controls without adding actions to unrelated inspection surfaces.
@@ -100,6 +104,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                 && _session.PendingAttackRunMovie == null;
             foreach (TacticalCombatHudControl definition in TacticalCombatHudLayout.Controls)
                 _view.SetControlEnabled(definition.Control, active);
+            _view.SetControlEnabled(TacticalCombatControl.Pause, active && !_session.IsArriving);
             for (int category = 0; category < 4; category++)
                 _view.SetControlEnabled(
                     (TacticalCombatControl)((int)TacticalCombatControl.FighterGroup1 + category),

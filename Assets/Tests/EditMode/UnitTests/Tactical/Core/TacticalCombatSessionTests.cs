@@ -707,6 +707,7 @@ namespace Rebellion.Tests.Tactical
             Assert.IsTrue(session.IsArriving);
             Assert.AreEqual(0, reads);
 
+            session.IsPaused = false;
             now += 500;
             session.AdvanceClocked(500);
 
