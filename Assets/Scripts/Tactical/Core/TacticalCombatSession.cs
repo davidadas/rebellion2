@@ -102,6 +102,9 @@ namespace Rebellion.Tactical
             get => _userPaused || _moviePauses > 0;
             set
             {
+                // Discard arrival input before it can be queued for a peer that is still loading.
+                if (IsArriving)
+                    return;
                 if (
                     !RequestSynchronizedCommand(
                         new() { Kind = TacticalCombatCommandKind.Pause, Paused = value }

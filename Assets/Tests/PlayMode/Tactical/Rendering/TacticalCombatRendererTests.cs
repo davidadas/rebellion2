@@ -1229,6 +1229,11 @@ namespace Rebellion.Tests.Tactical.Rendering
                 );
                 int guestStart = peers.GuestDriver.Session.SystemTime;
                 int hostStart = peers.HostDriver.Session.SystemTime;
+                for (int frame = 0; frame < 100 && peers.GuestDriver.Session.IsArriving; frame++)
+                    peers.Step(0.05f);
+                Assert.IsFalse(peers.GuestDriver.Session.IsArriving);
+                Assert.IsTrue(peers.GuestDriver.Session.IsPaused);
+                PressControl(TacticalCombatControl.Pause);
                 for (int frame = 0; frame < 1200; frame++)
                 {
                     peers.Step(0.05f);
@@ -1851,6 +1856,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                 root.localPosition
             );
             Image pause = view.transform.Find("Canvas/Frame/Pause").GetComponent<Image>();
+            Assert.IsFalse(pause.GetComponent<TacticalCombatHudButton>().interactable);
             Assert.AreSame(
                 assets.GetSprite(
                     _themes
@@ -1866,11 +1872,16 @@ namespace Rebellion.Tests.Tactical.Rendering
 
             Assert.IsFalse(encounter.IsArriving);
             Assert.IsFalse(view.Renderer.IsPresentingArrival);
+            Assert.IsTrue(encounter.IsPaused);
             Assert.IsTrue(encounter.IsDirectControlEnabled);
             Assert.AreEqual(
                 new Vector3(unit.Position.X, unit.Position.Y, unit.Position.Z),
                 root.localPosition
             );
+
+            PressControl(TacticalCombatControl.Pause);
+
+            Assert.IsFalse(encounter.IsPaused);
         }
 
         [UnityTest]

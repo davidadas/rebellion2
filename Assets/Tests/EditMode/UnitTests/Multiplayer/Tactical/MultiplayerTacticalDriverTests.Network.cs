@@ -32,7 +32,7 @@ namespace Rebellion.Tests.Multiplayer.Tactical
             for (int frame = 0; frame < 60000 && !peers.HostDriver.CompletionReady; frame++)
             {
                 if (frame % 10 == 0 && !peers.HostDriver.Session.IsComplete)
-                    peers.TargetManualForces();
+                    peers.ResumeAndTargetManualForces();
                 if (frame == 3000 && !peers.HostDriver.Session.IsComplete)
                     peers.HostDriver.Session.Selection.QueueWithdrawal();
                 peers.AdvanceViews(0.05f);

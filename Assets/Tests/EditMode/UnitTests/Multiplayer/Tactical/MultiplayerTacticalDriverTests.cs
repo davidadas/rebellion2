@@ -457,11 +457,36 @@ namespace Rebellion.Tests.Multiplayer.Tactical
             foreach (MultiplayerRole role in new[] { MultiplayerRole.Host, MultiplayerRole.Guest })
             {
                 TacticalCombatSession battle = peers.Driver(role).Session;
+                Assert.IsFalse(battle.IsArriving);
+                Assert.IsTrue(battle.IsPaused);
                 Assert.IsFalse(battle.GetSide(battle.PlayerSide).IsAutomated);
             }
             Assert.Throws<InvalidOperationException>(() => peers.GuestDriver.Session.Advance(50));
             Assert.IsNull(peers.Host.Failure);
             Assert.IsNull(peers.Guest.Failure);
+        }
+
+        [TestCase(MultiplayerRole.Host)]
+        [TestCase(MultiplayerRole.Guest)]
+        public void Advance_ResumeRequestedDuringArrival_KeepsBothPlayersPaused(
+            MultiplayerRole player
+        )
+        {
+            using PeerPair peers = new("FNALL1");
+            peers.StartDay();
+            peers.Begin(MultiplayerRole.Host);
+            peers.Step(0.5f);
+            TacticalCombatSession battle = peers.Driver(player).Session;
+            Assert.IsTrue(battle.IsArriving);
+
+            battle.IsPaused = false;
+            for (int frame = 0; frame < 12; frame++)
+                peers.Step(0.5f);
+
+            Assert.IsFalse(peers.HostDriver.Session.IsArriving);
+            Assert.IsFalse(peers.GuestDriver.Session.IsArriving);
+            Assert.IsTrue(peers.HostDriver.Session.IsPaused);
+            Assert.IsTrue(peers.GuestDriver.Session.IsPaused);
         }
 
         [TestCase(MultiplayerRole.Host, true)]
@@ -518,7 +543,7 @@ namespace Rebellion.Tests.Multiplayer.Tactical
             for (int frame = 0; frame < 60000 && !host.IsComplete; frame++)
             {
                 if (frame % 20 == 0)
-                    peers.TargetManualForces();
+                    peers.ResumeAndTargetManualForces();
                 peers.AdvanceViews(0.1f);
                 if (!host.IsComplete)
                     peers.Flush();
@@ -624,6 +649,7 @@ namespace Rebellion.Tests.Multiplayer.Tactical
                 for (int frame = 0; frame < 100 && peers.HostDriver.Session.IsArriving; frame++)
                     peers.Step(0.1f);
                 peers.HostDriver.Session.Selection.QueueWithdrawal();
+                peers.HostDriver.Session.IsPaused = false;
                 peers.Flush();
                 for (int frame = 0; frame < 10000 && !peers.HostDriver.CompletionReady; frame++)
                     peers.Step(0.1f);
@@ -1146,10 +1172,12 @@ namespace Rebellion.Tests.Multiplayer.Tactical
             }
 
             /// <summary>
-            /// Targets active opponents through each local view's semantic input boundary.
+            /// Releases the opening pause and targets active opponents through each local view.
             /// </summary>
-            public void TargetManualForces()
+            public void ResumeAndTargetManualForces()
             {
+                if (!HostDriver.Session.IsArriving && HostDriver.Session.IsPaused)
+                    HostDriver.Session.IsPaused = false;
                 foreach (MultiplayerTacticalDriver driver in new[] { HostDriver, GuestDriver })
                 {
                     TacticalCombatSession session = driver.Session;
