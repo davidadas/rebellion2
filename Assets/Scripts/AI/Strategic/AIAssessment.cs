@@ -402,6 +402,11 @@ namespace Rebellion.AI
         public int UnfinishedPlanetStarfighterCount { get; }
 
         /// <summary>
+        /// Distinct observed planet destroyers this faction can currently sabotage.
+        /// </summary>
+        internal int DeathStarSabotageTargetCount { get; private set; }
+
+        /// <summary>
         /// Returns a capital ship's fighter-target firepower under the current combat rules.
         /// </summary>
         /// <param name="ship">The capital ship to inspect.</param>
@@ -773,30 +778,6 @@ namespace Rebellion.AI
                 + travel
                 - (intelAge == int.MaxValue ? 0 : intelAge);
             return (int)Math.Clamp(remaining, 0, int.MaxValue);
-        }
-
-        /// <summary>
-        /// Counts distinct planet destroyers the faction can sabotage from its fleet reports.
-        /// </summary>
-        /// <returns>The number of observed, eligible targets for reserve planning.</returns>
-        internal int GetDeathStarSabotageTargetCount()
-        {
-            if (_faction.DisallowedMissionTypeIDs.Contains(MissionTypeIDs.DeathStarSabotage))
-                return 0;
-
-            return _observedFleetUnits
-                .Values.SelectMany(units => units)
-                .OfType<CapitalShip>()
-                .Where(ship =>
-                    SabotageMission.IsValidTarget(
-                        ship,
-                        _faction.InstanceID,
-                        MissionTypeIDs.DeathStarSabotage
-                    )
-                )
-                .Select(ship => ship.InstanceID)
-                .Distinct()
-                .Count();
         }
 
         /// <summary>
@@ -2371,6 +2352,7 @@ namespace Rebellion.AI
                 return;
 
             IReadOnlyList<ISceneNode> visibleNodes = _factionView.GetChildren(recursive: true);
+            HashSet<string> planetDestroyers = null;
             List<CapitalShip> capitalShips = new List<CapitalShip>();
             Dictionary<string, List<Starfighter>> starfightersByCapitalShip = new Dictionary<
                 string,
@@ -2390,7 +2372,18 @@ namespace Rebellion.AI
                         parent is Fleet observed
                         && _observedFleetUnits.TryGetValue(observed, out List<IMovable> units)
                     )
+                    {
                         units.Add((IMovable)node);
+                        if (
+                            node is CapitalShip { CanDestroyPlanets: true } ship
+                            && SabotageMission.IsValidTarget(
+                                ship,
+                                _faction.InstanceID,
+                                MissionTypeIDs.DeathStarSabotage
+                            )
+                        )
+                            (planetDestroyers ??= new(StringComparer.Ordinal)).Add(ship.InstanceID);
+                    }
                 }
 
                 switch (node)
@@ -2434,6 +2427,12 @@ namespace Rebellion.AI
                         break;
                 }
             }
+
+            if (
+                planetDestroyers != null
+                && !_faction.DisallowedMissionTypeIDs.Contains(MissionTypeIDs.DeathStarSabotage)
+            )
+                DeathStarSabotageTargetCount = planetDestroyers.Count;
 
             foreach (List<Fleet> fleets in _hostileFleetsByPlanetId.Values)
                 fleets.Sort(

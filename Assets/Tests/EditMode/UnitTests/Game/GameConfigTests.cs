@@ -43,28 +43,36 @@ namespace Rebellion.Tests.Game
             Assert.AreSame(ranges.Sabotage, ranges.GetTickConfig(MissionTypeIDs.DeathStarSabotage));
         }
 
-        [TestCase(1)]
-        [TestCase(2)]
-        public void MergeRules_EmptyDeathStarCurve_ClearsInheritedOdds(int entries)
+        [TestCase(false, 0)]
+        [TestCase(false, 1)]
+        [TestCase(false, 2)]
+        [TestCase(true, 1)]
+        [TestCase(true, 2)]
+        public void MergeRules_EmptyDeathStarCurve_UsesDefaultSuccessProbability(
+            bool inherit,
+            int inheritedEntries
+        )
         {
             GameConfig defaults = TestConfig.Create();
-            var mission = defaults.ProbabilityTables.Mission;
-            mission.DefaultSuccessProbability = 12;
-            mission.Sabotage = new() { [0] = 37 };
-            mission.DeathStarSabotage = new();
-            for (int i = 0; i < entries; i++)
-                mission.DeathStarSabotage[i] = 99;
+            var odds = defaults.ProbabilityTables.Mission;
+            odds.DefaultSuccessProbability = 17;
+            odds.Sabotage = new() { [0] = 41 };
+            odds.DeathStarSabotage = new();
+            for (int i = 0; i < inheritedEntries; i++)
+                odds.DeathStarSabotage[i] = 73;
 
-            const string rules =
-                "<GameConfig><ProbabilityTables><Mission><DeathStarSabotage/>"
+            string rules =
+                (inherit ? "<GameConfig Inherit='true'>" : "<GameConfig>")
+                + "<ProbabilityTables><Mission><DeathStarSabotage/>"
                 + "</Mission></ProbabilityTables></GameConfig>";
             GameConfig config = SerializationHelper.Deserialize<GameConfig>(
                 ContentXmlOverrides.MergeRules(SerializationHelper.Serialize(defaults), rules)
             );
 
             var tables = config.ProbabilityTables.Mission;
-            Assert.AreEqual(12, tables.GetSuccessProbability(MissionTypeIDs.DeathStarSabotage, 0));
-            Assert.AreEqual(37, tables.GetSuccessProbability(MissionTypeIDs.Sabotage, 0));
+            Assert.IsEmpty(tables.DeathStarSabotage);
+            Assert.AreEqual(17, tables.GetSuccessProbability(MissionTypeIDs.DeathStarSabotage, 0));
+            Assert.AreEqual(41, tables.GetSuccessProbability(MissionTypeIDs.Sabotage, 0));
         }
 
         [TestCase(false, false, 73)]

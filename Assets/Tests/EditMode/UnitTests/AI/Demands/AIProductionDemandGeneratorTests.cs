@@ -137,9 +137,11 @@ namespace Rebellion.Tests.AI.Demands
         [TestCase(0, 0)]
         [TestCase(1, 2)]
         [TestCase(3, 6)]
+        [TestCase(1, 1, true)]
         public void BuildDemands_DualSaboteurs_CountDefenseAndStationaryDestroyer(
             int multiplier,
-            int expected
+            int expected,
+            bool fleetInTransit = false
         )
         {
             GameRoot game = CreateAgentProductionGame(
@@ -164,7 +166,10 @@ namespace Rebellion.Tests.AI.Demands
             );
             pending.CanDestroyPlanets = true;
             pending.ManufacturingStatus = ManufacturingStatus.Delivering;
-            game.AttachNode(pending, station.GetParentOfType<Fleet>());
+            Fleet fleet = station.GetParentOfType<Fleet>();
+            game.AttachNode(pending, fleet);
+            if (fleetInTransit)
+                fleet.Movement = TestMovement.Create(transitTicks: 4);
             AITestSceneBuilder.RevealPlanet(game, faction, target);
 
             int requested = new AIProductionDemandGenerator()

@@ -1697,6 +1697,46 @@ namespace Rebellion.Tests.AI.Planners
             );
         }
 
+        [TestCase(false, true)]
+        [TestCase(true, false)]
+        public void Plan_PlanetDestroyer_OffersSabotageOnlyAfterFleetArrival(
+            bool fleetInTransit,
+            bool expected
+        )
+        {
+            GameRoot game = AITestSceneBuilder.CreateGame(out Faction empire, out Faction rebels);
+            game.Config.ProbabilityTables.Mission.DeathStarSabotage = new() { [0] = 100 };
+            PlanetSector sector = AITestSceneBuilder.AddSector(game, "sector");
+            Planet origin = AITestSceneBuilder.AddPlanet(game, sector, "origin", empire.InstanceID);
+            Planet target = AITestSceneBuilder.AddPlanet(game, sector, "target", rebels.InstanceID);
+            CapitalShip ship = MissionSceneBuilder.AddPlanetDestroyer(
+                game,
+                target,
+                rebels.InstanceID
+            );
+            if (fleetInTransit)
+                ship.GetParentOfType<Fleet>().Movement = TestMovement.Create(transitTicks: 4);
+            AITestSceneBuilder.RevealPlanet(game, empire, target);
+            foreach (string id in new[] { "saboteur", "decoy" })
+            {
+                SpecialForces agent = CreateSpecialForces(
+                    id,
+                    empire.InstanceID,
+                    MissionTypeIDs.DeathStarSabotage
+                );
+                agent.Ratings[SkillRating.Espionage] = 100;
+                game.AttachNode(agent, origin);
+            }
+
+            bool offered = new AIMissionPlanner()
+                .Plan(AITestSceneBuilder.CreateContext(game, empire))
+                .OfType<AIMissionProposal>()
+                .Any(proposal => proposal.MissionTypeID == MissionTypeIDs.DeathStarSabotage);
+
+            Assert.IsNull(ship.Movement);
+            Assert.AreEqual(expected, offered);
+        }
+
         [TestCase(ManufacturingStatus.Building, false)]
         [TestCase(ManufacturingStatus.Delivering, false)]
         [TestCase(ManufacturingStatus.Complete, true)]

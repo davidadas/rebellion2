@@ -500,7 +500,17 @@ public static class ContentXmlOverrides
             }
             target.SetAttributeValue(attribute.Name, attribute.Value);
         }
-        if (!source.HasElements && !target.HasElements)
+        // An explicitly empty Death Star curve selects the default chance even in a sparse pack.
+        if (
+            !source.HasElements
+            && (
+                !target.HasElements
+                || source.Name == MissionTypeIDs.DeathStarSabotage
+                    && target.Parent != null
+                    && ElementType(target.Parent)
+                        == typeof(GameConfig.MissionProbabilityTablesConfig)
+            )
+        )
         {
             target.ReplaceNodes(source.Nodes().Select(CloneNode));
             return;

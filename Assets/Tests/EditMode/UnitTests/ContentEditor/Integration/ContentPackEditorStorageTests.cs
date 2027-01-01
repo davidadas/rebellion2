@@ -860,6 +860,36 @@ namespace Rebellion.Tests.ContentEditor.Integration
             );
         }
 
+        [Test]
+        [Category("RequiresMedia")]
+        public void Save_EmptyInheritedDeathStarCurve_PreservesDefaultChanceAcrossOtherEdits()
+        {
+            using ContentPackEditorProject original = CreateLegacyRulesProject();
+            string path = Path.Combine(original.PackRootPath, original.Definition.GameConfigPath);
+            File.WriteAllText(
+                path,
+                "<GameConfig Inherit='true'><ProbabilityTables><Mission>"
+                    + "<DefaultSuccessProbability>17</DefaultSuccessProbability>"
+                    + "<DeathStarSabotage/></Mission></ProbabilityTables></GameConfig>"
+            );
+            using ContentPackEditorProject project = ContentPackEditorStorage.OpenFolder(
+                contentRoot,
+                original.PackRootPath
+            );
+            project.SetField(RulesField(project), "11");
+            ContentPackEditorStorage.Save(project);
+
+            GameConfig config = ContentPackLoader.LoadGameConfig(
+                contentRoot,
+                project.PackRootPath,
+                project.Definition.GameConfigPath
+            );
+            var tables = config.ProbabilityTables.Mission;
+            Assert.IsEmpty(tables.DeathStarSabotage);
+            Assert.AreEqual(17, tables.GetSuccessProbability(MissionTypeIDs.DeathStarSabotage, 0));
+            Assert.AreEqual(1, tables.Sabotage[0]);
+        }
+
         [TestCase(MissionTypeIDs.Sabotage, MissionTypeIDs.DeathStarSabotage)]
         [TestCase(MissionTypeIDs.DeathStarSabotage, MissionTypeIDs.Sabotage)]
         [Category("RequiresMedia")]

@@ -160,7 +160,7 @@ namespace Rebellion.AI
             if (template.CanPerformMission(MissionTypeIDs.DeathStarSabotage))
             {
                 int destroyerReserve =
-                    _assessment.GetDeathStarSabotageTargetCount() * config.SaboteursPerEnemyDefense;
+                    _assessment.DeathStarSabotageTargetCount * config.SaboteursPerEnemyDefense;
                 // Officer-led sabotage missions can already contribute to mission coverage.
                 target =
                     sabotage || espionage

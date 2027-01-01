@@ -7,6 +7,7 @@ using Rebellion.AI.Proposals;
 using Rebellion.Game;
 using Rebellion.Game.Factions;
 using Rebellion.Game.Galaxy;
+using Rebellion.Game.Missions;
 using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
@@ -175,6 +176,52 @@ namespace Rebellion.Tests.AI.Proposals
             AIMaintenanceRecoveryProposal proposal = SelectProposal();
 
             Assert.That(proposal.SelectedUnits.All(choice => choice.Unit != ship), Is.True);
+        }
+
+        [TestCase("a", "b")]
+        [TestCase("b", "a")]
+        public void Select_VisiblePlanetDestroyer_KeepsSpecialistOverSurplusAgent(
+            string specialistId,
+            string surplusId
+        )
+        {
+            foreach (Regiment regiment in _planet.GetChildren<Regiment>())
+                regiment.MaintenanceCost = 0;
+            _game.Config.AI.Infrastructure.SaboteursPerEnemyDefense = 1;
+            _game.Config.AI.Selection.MaintenanceRecovery.AgentWeight = 1;
+            Faction enemy = _game.GetFactions().Single(faction => faction != _faction);
+            Planet target = AITestSceneBuilder.AddPlanet(
+                _game,
+                _planet.GetParentOfType<PlanetSector>(),
+                "target",
+                enemy.InstanceID
+            );
+            MissionSceneBuilder.AddPlanetDestroyer(_game, target, enemy.InstanceID);
+            AITestSceneBuilder.RevealPlanet(_game, _faction, target);
+            SpecialForces specialist = AITestSceneBuilder.CreateSpecialForces(
+                specialistId,
+                _faction.InstanceID,
+                MissionTypeIDs.DeathStarSabotage
+            );
+            SpecialForces surplus = AITestSceneBuilder.CreateSpecialForces(
+                surplusId,
+                _faction.InstanceID,
+                MissionTypeIDs.Sabotage
+            );
+            specialist.InstanceID = specialistId;
+            surplus.InstanceID = surplusId;
+            specialist.MaintenanceCost = surplus.MaintenanceCost = 40;
+            _game.AttachNode(specialist, _planet);
+            _game.AttachNode(surplus, _planet);
+            _context = AITestSceneBuilder.CreateContext(_game, _faction);
+            Assert.That(
+                ResourceProductionQueries.CalculateMaintenanceHeadroom(_game, _faction),
+                Is.InRange(-surplus.MaintenanceCost, -1)
+            );
+
+            AIMaintenanceRecoveryProposal proposal = SelectProposal();
+
+            Assert.AreSame(surplus, proposal.SelectedUnits.Single().Unit);
         }
 
         [Test]
