@@ -27,7 +27,6 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
     private readonly Func<IReadOnlyList<SaveGameEntry>> _getSavedGames;
     private readonly IContentAssetSource _contentAssets;
     private readonly ContentPack _contentPack;
-    private readonly IReadOnlyList<InstalledContentPack> _availablePacks;
     private readonly bool _showModsTab;
     private readonly bool _allowSaveLoad;
     private readonly bool _inTacticalCombat;
@@ -50,6 +49,8 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
     private GameRoot _pausedGame;
     private bool _disposed;
     private bool _persistencePending;
+    private IReadOnlyList<InstalledContentPack> _availablePacks =
+        Array.Empty<InstalledContentPack>();
     private int _selectedPackIndex = -1;
     private ContentFileResolver _selectedModResolver;
     private IReadOnlyList<ContentModDefinition> _orderedModChoices =
@@ -120,39 +121,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         _inTacticalCombat = inTacticalCombat;
         _getSavedGames = getSavedGames ?? (() => _saveGameManager.GetSavedGames());
         _contentAssets = _bootstrap.GetContentAssets();
-        ContentPack contentPack = _bootstrap.GetContentPack();
-        _contentPack = contentPack;
-        UserContentSettings contentSelection = _bootstrap.GetUserSettingsManager().Settings.Content;
-        _availablePacks = _showModsTab
-            ? ContentPackLoader.DiscoverInstalledPacks(
-                contentPack.ContentRootPath,
-                new[]
-                {
-                    new ContentPackDependency
-                    {
-                        ID = contentSelection.ActivePackID,
-                        Version = contentSelection.GetPackVersion(contentSelection.ActivePackID),
-                    },
-                    new ContentPackDependency
-                    {
-                        ID = contentPack.Definition.ID,
-                        Version = contentPack.Definition.Version,
-                    },
-                },
-                includeInstalledReleases: true
-            )
-            : new[]
-            {
-                new InstalledContentPack(
-                    contentPack.Definition.ID,
-                    string.IsNullOrWhiteSpace(contentPack.Definition.DisplayName)
-                        ? contentPack.Definition.ID
-                        : contentPack.Definition.DisplayName,
-                    contentPack.Definition,
-                    string.Empty
-                ),
-            };
-        ResetContentSelection();
+        _contentPack = _bootstrap.GetContentPack();
         InputManager bindings = _bootstrap.GetInputManager();
         _settingsSession = new OptionsSettingsSession(
             _bootstrap.GetUserSettingsManager(),
@@ -726,11 +695,58 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
     }
 
     /// <summary>
-    /// Restores the pending content selection from persisted settings.
+    /// Reads the current pack catalog, including retained copies of the saved and running releases.
+    /// </summary>
+    /// <param name="content">The latest saved pack selection.</param>
+    /// <returns>The pack choices available to this menu.</returns>
+    private IReadOnlyList<InstalledContentPack> DiscoverAvailablePacks(UserContentSettings content)
+    {
+        return _showModsTab
+            ? ContentPackLoader.DiscoverInstalledPacks(
+                _contentPack.ContentRootPath,
+                new[]
+                {
+                    new ContentPackDependency
+                    {
+                        ID = content.ActivePackID,
+                        Version = content.GetPackVersion(content.ActivePackID),
+                    },
+                    new ContentPackDependency
+                    {
+                        ID = _contentPack.Definition.ID,
+                        Version = _contentPack.Definition.Version,
+                    },
+                },
+                includeInstalledReleases: true
+            )
+            : new[]
+            {
+                new InstalledContentPack(
+                    _contentPack.Definition.ID,
+                    string.IsNullOrWhiteSpace(_contentPack.Definition.DisplayName)
+                        ? _contentPack.Definition.ID
+                        : _contentPack.Definition.DisplayName,
+                    _contentPack.Definition,
+                    string.Empty
+                ),
+            };
+    }
+
+    /// <summary>
+    /// Restores the pending content selection from persisted settings and the installed packs.
     /// </summary>
     private void ResetContentSelection()
     {
         UserContentSettings content = _bootstrap.GetUserSettingsManager().Settings.Content;
+        try
+        {
+            _availablePacks = DiscoverAvailablePacks(content);
+        }
+        catch (Exception exception) when (ContentPackLoader.IsContentDiscoveryException(exception))
+        {
+            _availablePacks = Array.Empty<InstalledContentPack>();
+            GameLogger.Warning($"Could not refresh game packs: {exception.Message}");
+        }
         _selectedPackIndex = ResolveSavedPackIndex(content);
         _pendingModOrder = null;
         _selectedDisabledModIDs.Clear();
@@ -923,6 +939,8 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
             {
                 if (operation.HasModConflict)
                     ResetContentSelection();
+                else
+                    RefreshSelectedModResolver(keepNewModsDisabled: true);
                 SetStatus(exception.Message, true);
             }
         }

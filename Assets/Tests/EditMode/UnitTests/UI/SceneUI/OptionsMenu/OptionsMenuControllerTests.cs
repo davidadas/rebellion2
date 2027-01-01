@@ -1246,11 +1246,47 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
 
         [Test]
         [Timeout(30000)]
+        public async Task HandleApply_ModUpdatedDuringRestartPrompt_RetryRequestsApprovalForNewVersionAsync()
+        {
+            var view = OpenCodeMod(out Button toggle, out var dialog);
+            var accept = GetField<Button>(dialog, "confirmButton");
+            var apply = GetField<Button>(view, "_applyButton");
+            toggle.onClick.Invoke();
+            accept.onClick.Invoke();
+            apply.onClick.Invoke();
+
+            string manifest = Path.Combine(_testModDirectoryPath, "mod.xml");
+            string updated = File.ReadAllText(manifest)
+                .Replace("<Version>1.0.0</Version>", "<Version>1.0.1</Version>")
+                .Replace("Patrol", "Updated patrol");
+            File.WriteAllText(manifest, updated);
+            _testPackDirectoryPath = _testModDirectoryPath + "-new";
+            Directory.CreateDirectory(_testPackDirectoryPath);
+            File.WriteAllText(
+                Path.Combine(_testPackDirectoryPath, "mod.xml"),
+                updated.Replace("approval-test", "new-install")
+            );
+            accept.onClick.Invoke();
+            while (dialog.gameObject.activeSelf)
+                await Task.Yield();
+
+            _controller.RenderWindows();
+            var added = view.GetComponentsInChildren<SortableRowView>()
+                .Single(row => row.ItemID == "new-install");
+            AssertToggleState(added.Trailing.GetComponentInChildren<OptionsToggleRowView>(), false);
+            apply.onClick.Invoke();
+            StringAssert.Contains(
+                "Updated patrol\u201d contains executable code",
+                dialog.MessageAreaTransform.GetComponent<TMP_Text>().text
+            );
+        }
+
+        [Test]
+        [Timeout(30000)]
         public async Task HandleApply_EditorSwitchesPackDuringRestartPrompt_RefreshesSelectionAsync()
         {
             var game = UseTemporarySettings();
             ContentPack pack = _bootstrap.GetContentPack();
-            CreateNewerRelease(pack);
             game.Settings.Content.SetActivePack(
                 pack.Definition.ID,
                 pack.Definition.Version,
@@ -1263,6 +1299,7 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
             accept.onClick.Invoke();
             GetField<Button>(view, "_applyButton").onClick.Invoke();
 
+            CreateNewerRelease(pack);
             var editor = LoadEditorSettings(game);
             editor.Settings.Content.SetPackVersion(pack.Definition.ID, "9.0.0");
             editor.SaveActiveSettings();
@@ -1586,6 +1623,44 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
             Assert.AreEqual(
                 "Settings applied.",
                 GetField<TextMeshProUGUI>(view, "_settingsStatusTextField").text
+            );
+        }
+
+        [Test]
+        public void HandleApply_EditorInstallsPackWhileSavingGameplay_ApplyingModsKeepsNewPack()
+        {
+            var game = UseTemporarySettings();
+            ContentPack pack = _bootstrap.GetContentPack();
+            game.Settings.Content.SetActivePack(
+                pack.Definition.ID,
+                pack.Definition.Version,
+                pack.Scenario.ID
+            );
+            game.SaveActiveSettings();
+            var view = OpenAndRender(OptionsMenuTab.Gameplay);
+            _testPackDirectoryPath = Path.Combine(
+                pack.ContentRootPath,
+                "Packs",
+                "new-pack-" + Guid.NewGuid().ToString("N")
+            );
+            FileUtil.CopyFileOrDirectory(TestPackFixture.SourceRoot, _testPackDirectoryPath);
+            var editor = LoadEditorSettings(game);
+            editor.Settings.Content.SetActivePack("editor-fixture", "1.0.0", "standard");
+            editor.SaveActiveSettings();
+
+            var apply = GetField<Button>(view, "_applyButton");
+            apply.onClick.Invoke();
+            GetField<Button[]>(view, "_tabButtons")[(int)OptionsMenuTab.Mods].onClick.Invoke();
+            _controller.RenderWindows();
+            apply.onClick.Invoke();
+            var loading = UnityEngine.Object.FindAnyObjectByType<LoadingScreenController>(
+                FindObjectsInactive.Include
+            );
+            var operation = GetField<ContentLoadOperation>(loading, "_operation");
+            operation.Complete(operation.Pack, game);
+            Assert.AreEqual(
+                "editor-fixture",
+                LoadEditorSettings(game).Settings.Content.ActivePackID
             );
         }
 
