@@ -2591,6 +2591,15 @@ namespace Rebellion.Tests.Tactical.Rendering
                 new RectInt(0, 0, 32, 32)
             );
             Assert.IsTrue(row.horizontalScrollbar.gameObject.activeInHierarchy);
+
+            GameObject viewport = row.viewport.gameObject;
+            PointerEventData wheel = new(null) { scrollDelta = Vector2.down };
+            ExecuteEvents.ExecuteHierarchy(viewport, wheel, ExecuteEvents.scrollHandler);
+            Assert.AreEqual(-32, row.content.anchoredPosition.x, 0.01f);
+            wheel.scrollDelta = Vector2.up;
+            ExecuteEvents.ExecuteHierarchy(viewport, wheel, ExecuteEvents.scrollHandler);
+            Assert.AreEqual(0, row.content.anchoredPosition.x, 0.01f);
+
             row.horizontalScrollbar.value = 1;
             controller.Advance(0.2f);
             yield return null;

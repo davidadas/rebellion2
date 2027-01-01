@@ -195,7 +195,8 @@ public static class TacticalCombatPrefabBuilder
         list.vertical = false;
         list.inertia = false;
         list.movementType = ScrollRect.MovementType.Clamped;
-        list.scrollSensitivity = portrait.rectTransform.rect.width;
+        // Wheel-down must move the portraits left to reveal the next passenger.
+        list.scrollSensitivity = -portrait.rectTransform.rect.width;
         list.horizontalScrollbar = scrollbar;
         list.horizontalScrollbarVisibility = ScrollRect.ScrollbarVisibility.AutoHide;
         Assign(view, "_personnel", list);
