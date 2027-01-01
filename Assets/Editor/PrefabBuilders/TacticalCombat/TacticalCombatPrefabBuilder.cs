@@ -169,7 +169,8 @@ public static class TacticalCombatPrefabBuilder
         RectTransform root = CreateRect("Personnel", parent);
         UILayout.SetSourceRect(root, 13, 126, 124, 45);
         RectTransform viewport = CreateRect("Viewport", root);
-        UILayout.SetSourceRect(viewport, 0, 0, 124, 32);
+        // The blue grid starts two pixels inside the scrollbar's left edge.
+        UILayout.SetSourceRect(viewport, 2, 0, 122, 32);
         viewport.gameObject.AddComponent<Image>().color = Color.clear;
         viewport.gameObject.AddComponent<RectMask2D>();
         RectTransform content = CreateRect("Portraits", viewport);

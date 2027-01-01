@@ -261,6 +261,7 @@ namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
                 UILayout.GetSourceRect((RectTransform)row.transform)
             );
             Assert.IsNotNull(row.viewport.GetComponent<RectMask2D>());
+            Assert.AreEqual(new RectInt(2, 0, 122, 32), UILayout.GetSourceRect(row.viewport));
             Assert.AreSame(
                 row.gameObject,
                 ExecuteEvents.GetEventHandler<IScrollHandler>(row.viewport.gameObject)

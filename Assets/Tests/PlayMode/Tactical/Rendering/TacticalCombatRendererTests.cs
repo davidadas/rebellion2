@@ -2581,7 +2581,7 @@ namespace Rebellion.Tests.Tactical.Rendering
             row.horizontalScrollbar.value = 1;
             controller.Advance(0.2f);
             yield return null;
-            Assert.AreEqual(-36, row.content.anchoredPosition.x, 0.01f);
+            Assert.AreEqual(-38, row.content.anchoredPosition.x, 0.01f);
             encounter.Selection.QueueDisplayMode(true);
             controller.Advance(0.2f);
             Assert.AreNotEqual(transport.InstanceID, encounter.Selection.PrimaryUnit.InstanceID);
@@ -2617,11 +2617,11 @@ namespace Rebellion.Tests.Tactical.Rendering
             Assert.IsFalse(bar.transform.Find("Left").GetComponent<Image>().enabled);
             Assert.IsFalse(bar.transform.Find("Right").GetComponent<Image>().enabled);
             Assert.AreEqual(
-                row.viewport.rect.width,
+                ((RectTransform)bar.transform).rect.width,
                 ((RectTransform)bar.handleRect.parent).rect.width
             );
             bar.value = 1;
-            Assert.AreEqual(-36, row.content.anchoredPosition.x, 0.01f);
+            Assert.AreEqual(-38, row.content.anchoredPosition.x, 0.01f);
         }
 
         [UnityTest]
@@ -2658,7 +2658,7 @@ namespace Rebellion.Tests.Tactical.Rendering
                 Vector2 track = ScreenPoint((RectTransform)bar.handleRect.parent, 0.95f);
                 SampleMouse(events, mouse, track, 1);
                 SampleMouse(events, mouse, track, 0);
-                Assert.AreEqual(-36, row.content.anchoredPosition.x, 0.01f);
+                Assert.AreEqual(-38, row.content.anchoredPosition.x, 0.01f);
 
                 Vector2 grip = ScreenPoint(bar.handleRect);
                 SampleMouse(events, mouse, grip, 1);

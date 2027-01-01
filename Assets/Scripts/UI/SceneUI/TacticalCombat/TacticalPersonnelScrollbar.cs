@@ -140,7 +140,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             track.SetInsetAndSizeFromParentEdge(
                 RectTransform.Edge.Left,
                 inset,
-                _row.viewport.rect.width - 2 * inset
+                ((RectTransform)transform).rect.width - 2 * inset
             );
         }
 
