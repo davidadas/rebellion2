@@ -1785,7 +1785,7 @@ namespace Rebellion.Tests.Content
                 new[] { ".wav", ".ogg" }
             );
 
-            Assert.That(next, Is.EqualTo(proposed));
+            Assert.That(next, Is.EqualTo(Path.GetFullPath(proposed)));
             Assert.That(resolver.ResolveFile(address, ".wav", ".ogg"), Is.EqualTo(current));
         }
 

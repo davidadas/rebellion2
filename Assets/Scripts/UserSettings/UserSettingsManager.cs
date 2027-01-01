@@ -1681,25 +1681,55 @@ public sealed class UserSettingsManager
         var latestOrders = latest
             .ModLoadOrders.Where(order => order != null)
             .ToLookup(order => (order.PackID, Version: order.PackVersion ?? string.Empty));
-        var active = latestOrders[(current.ActivePackID, current.ActivePackVersion)]
-            .FirstOrDefault();
-        if (active?.ModIDs != null && !SameEnabledMods(original, active))
-            disabled.ExceptWith(active.ModIDs);
-        var changedOrderIDs = currentOrders
-            .Select(order => order.Key)
-            .Union(savedOrders.Select(order => order.Key))
-            .Where(id => !string.IsNullOrEmpty(id.PackID))
-            .Where(id =>
-                !SameEnabledMods(
-                    currentOrders[id].FirstOrDefault(),
-                    savedOrders[id].FirstOrDefault()
-                )
-                && SameEnabledMods(
-                    savedOrders[id].FirstOrDefault(),
-                    latestOrders[id].FirstOrDefault()
-                )
-            )
-            .ToHashSet();
+        (string PackID, string Version) activeKey = (
+            current.ActivePackID,
+            current.ActivePackVersion
+        );
+        ContentModOrderPreference active = GetReleaseOrder(
+            latest,
+            activeKey.PackID,
+            activeKey.Version
+        );
+        HashSet<(string PackID, string Version)> changedOrderIDs = new();
+        foreach (
+            (string PackID, string Version) key in currentOrders
+                .Select(row => row.Key)
+                .Union(savedOrders.Select(row => row.Key))
+        )
+        {
+            if (string.IsNullOrEmpty(key.PackID))
+                continue;
+            ContentModOrderPreference requested = currentOrders[key].FirstOrDefault();
+            ContentModOrderPreference previous = savedOrders[key].FirstOrDefault();
+            ContentModOrderPreference stored = latestOrders[key].FirstOrDefault();
+            string[] priority = requested?.PreferredModIDs;
+            bool moved =
+                priority?.SequenceEqual(previous?.PreferredModIDs ?? Array.Empty<string>())
+                == false;
+            if (!moved && SameEnabledMods(requested, previous))
+                continue;
+
+            // A missing row can mean no mods are enabled. Compare the effective selection
+            // for conflicts, but keep the first explicit row that records disabled priority.
+            bool unchanged =
+                key == activeKey
+                    ? SameEnabledMods(original, active)
+                    : SameEnabledMods(previous, stored);
+            if (unchanged && !SameEnabledMods(requested, stored))
+                changedOrderIDs.Add(key);
+            else if (moved && stored != null)
+                stored.PreferredModIDs = unchanged
+                    ? priority
+                    : ContentModLoadOrder.MergePriority(
+                        stored.ModIDs ?? Array.Empty<string>(),
+                        priority
+                    );
+        }
+        ContentModOrderPreference applied = changedOrderIDs.Contains(activeKey)
+            ? currentOrders[activeKey].FirstOrDefault()
+            : active;
+        if (applied?.ModIDs != null && !SameEnabledMods(original, applied))
+            disabled.ExceptWith(applied.ModIDs);
         var currentVersions = current.PackVersions.ToDictionary(
             selection => selection.PackID,
             StringComparer.Ordinal
@@ -1752,28 +1782,6 @@ public sealed class UserSettingsManager
                 )
                 .ToArray(),
         };
-        // Moving a disabled mod changes priority without changing the enabled releases.
-        // Preserve any selection the editor saved while Options was open.
-        foreach (var order in merged.ModLoadOrders)
-        {
-            var key = (order.PackID, order.PackVersion ?? string.Empty);
-            if (
-                changedOrderIDs.Contains(key)
-                || currentOrders[key].FirstOrDefault()?.PreferredModIDs is not { } priority
-            )
-                continue;
-
-            var previous = savedOrders[key].FirstOrDefault();
-            if (priority.SequenceEqual(previous?.PreferredModIDs ?? Array.Empty<string>()))
-                continue;
-
-            order.PreferredModIDs = SameEnabledMods(order, previous)
-                ? priority
-                : ContentModLoadOrder.MergePriority(
-                    order.ModIDs ?? Array.Empty<string>(),
-                    priority
-                );
-        }
         merged.Normalize();
         return merged;
     }

@@ -2147,6 +2147,41 @@ namespace Rebellion.Tests.Managers
             );
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Save_ImplicitEmptyOrderOnDisk_PreservesDisabledModPriority(bool hadOrder)
+        {
+            WithSettingsFile(path =>
+            {
+                var game = new UserSettingsManager(null, CreateDisplayManager(), null, path);
+                var content = game.Load().Content;
+                content.SetActivePack("pack", "1.0.0", "scenario");
+                content.HasModLoadOrderPreferences = true;
+                if (hadOrder)
+                    content.SetModLoadOrder("pack", Array.Empty<string>());
+                game.Save();
+
+                if (hadOrder)
+                {
+                    var editor = new UserSettingsManager(null, CreateDisplayManager(), null, path);
+                    editor.Load().Content.ModLoadOrders = Array.Empty<ContentModOrderPreference>();
+                    editor.Save();
+                }
+                string[] priority = { "second", "first" };
+                game.Settings.Content.SetModLoadOrder(
+                    "pack",
+                    Array.Empty<string>(),
+                    preferredModIDs: priority
+                );
+                game.Save();
+
+                CollectionAssert.AreEqual(
+                    priority,
+                    game.Load().Content.GetPreferredModOrder("pack", "1.0.0")
+                );
+            });
+        }
+
         [Test]
         public void SaveActiveSettings_FirstStartupOrder_PreservesEditorSelection()
         {

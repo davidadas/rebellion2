@@ -628,6 +628,44 @@ namespace Rebellion.Tests.Content
             );
         }
 
+        [Test]
+        public async Task Complete_EditorRecordsEmptyOrder_RestartsWithFirstEnabledCodeModAsync()
+        {
+            string id = CreateMod("patrol");
+            var folder = Directory.CreateDirectory(Path.Combine(_modDirectory, "Assemblies"));
+            TestPackFixture.WriteAssembly(Path.Combine(folder.FullName, "Mod.dll"), "reviewed");
+            var pack = _fixturePack.Definition;
+            var content = _settings.Settings.Content;
+            content.SetActivePack(pack.ID, pack.Version, _fixturePack.Scenario.ID);
+            content.HasModLoadOrderPreferences = true;
+            _settings.Save();
+            var operation = CreateOperation();
+            await operation.PrepareContentReloadAsync(
+                pack.ID,
+                Array.Empty<string>(),
+                new[] { id },
+                restartCodeIdentity: CodeMod.Identity(OpenModSelection().CodeMods)
+            );
+
+            SetSavedMods(CreateSettings(_settingsPath));
+            operation.Complete(operation.Pack, _settings);
+
+            var saved = CreateSettings(_settingsPath).Settings.Content;
+            var reopened = ContentPackLoader.OpenActive(
+                _fixturePack.ContentRootPath,
+                saved.ActivePackID,
+                saved.ActiveScenarioID,
+                saved.DisabledModIDs,
+                saved.GetModLoadOrder,
+                getModVersions: saved.GetModVersions
+            );
+            CollectionAssert.AreEqual(
+                new[] { id },
+                reopened.FileResolver.Mods.Select(mod => mod.ID)
+            );
+            CollectionAssert.DoesNotContain(saved.DisabledModIDs, id);
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public async Task Complete_EditorEnablesModDuringReorder_KeepsItsEnabledStateAsync(
