@@ -161,6 +161,21 @@ namespace Rebellion.AI.Proposals
         }
 
         /// <summary>
+        /// Checks target eligibility for both relocation and waiting. A hostile planet destroyer
+        /// can be sabotaged regardless of who owns the planet it orbits.
+        /// </summary>
+        /// <param name="assessment">The acting faction's assessment.</param>
+        /// <returns>True when the finalized team can stage for this sabotage target.</returns>
+        internal bool CanStageSabotage(AIAssessment assessment) =>
+            IsTeamFinal
+            && IsSabotage
+            && TargetPlanet != null
+            && (
+                MissionTypeID == MissionTypeIDs.DeathStarSabotage
+                || assessment.IsEnemyPlanet(TargetPlanet)
+            );
+
+        /// <summary>
         /// Returns whether this mission proposal may be selected.
         /// </summary>
         /// <param name="context">The current AI turn context.</param>

@@ -308,6 +308,11 @@ namespace Rebellion.AI
         private readonly IReadOnlyList<string> _opposingFactionIds;
 
         // Planet Intelligence.
+        /// <summary>
+        /// All explored, intact worlds, including claims awaiting colonization.
+        /// </summary>
+        internal IReadOnlyCollection<Planet> KnownPlanets => _knownPlanets.Values;
+
         public IReadOnlyList<Planet> KnownColonizedPlanets { get; }
 
         public IReadOnlyList<Planet> KnownUncolonizedPlanets { get; }

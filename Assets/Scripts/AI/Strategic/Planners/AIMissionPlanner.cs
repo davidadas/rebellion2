@@ -181,10 +181,8 @@ namespace Rebellion.AI.Planners
             foreach (AIMissionProposal mission in _sabotageTeams)
             {
                 if (
-                    !mission.IsTeamFinal
-                    || !mission.IsSabotage
+                    !mission.CanStageSabotage(context.Assessment)
                     || !mission.CanSelect(context)
-                    || !context.Assessment.IsEnemyPlanet(mission.TargetPlanet)
                     || mission.Participants.Any(participant =>
                         participant.GetParentOfType<Planet>() == null
                     )
@@ -1922,9 +1920,8 @@ namespace Rebellion.AI.Planners
         private void IndexSabotageObjectives(AITurnContext context)
         {
             var planets = context
-                .Assessment.KnownColonizedPlanets.Concat(context.Assessment.KnownUncolonizedPlanets)
-                .Where(planet =>
-                    context.Assessment.IsEnemyPlanet(planet)
+                .Assessment.KnownPlanets.Where(planet =>
+                    planet.IsColonized && context.Assessment.IsEnemyPlanet(planet)
                     || context.Assessment.HasKnownHostileFleet(planet)
                 )
                 .Select(planet => (Planet: planet, Targets: GetSabotageTargets(context, planet)))
@@ -1970,9 +1967,9 @@ namespace Rebellion.AI.Planners
         )
         {
             // A known planet destroyer is a target regardless of planet ownership or attack orders.
-            bool enemyPlanet = context.Assessment.IsEnemyPlanet(planet);
+            bool enemyColony = planet.IsColonized && context.Assessment.IsEnemyPlanet(planet);
             bool preparingAttack =
-                enemyPlanet && context.Assessment.IsAttackPreparationTarget(planet);
+                enemyColony && context.Assessment.IsAttackPreparationTarget(planet);
             IEnumerable<IManufacturable> targets = context
                 .Assessment.GetHostileFleets(planet)
                 .SelectMany(fleet => fleet.GetChildren<CapitalShip>())
@@ -1980,7 +1977,7 @@ namespace Rebellion.AI.Planners
                     (ship.CanDestroyPlanets || preparingAttack)
                     && IsAvailableSabotageTarget(context, ship)
                 );
-            if (enemyPlanet)
+            if (enemyColony)
                 targets = targets.Concat(
                     GetPlanetarySabotageTargets(context, planet, preparingAttack)
                 );

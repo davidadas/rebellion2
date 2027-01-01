@@ -132,6 +132,81 @@ namespace Rebellion.Tests.AI.Planners
             );
         }
 
+        [TestCase("empire", false)]
+        [TestCase(null, false)]
+        [TestCase("empire", true)]
+        [TestCase(null, true)]
+        public void Plan_PlanetDestroyersOverNonEnemyWorld_StagesAtSafeDeparture(
+            string planetOwner,
+            bool waiting
+        )
+        {
+            GameRoot game = AITestSceneBuilder.CreateGame(out Faction empire, out Faction rebels);
+            game.Config.ProbabilityTables.Mission.DeathStarSabotage = new() { [0] = 100 };
+            PlanetSector sector = AITestSceneBuilder.AddSector(game, "sector");
+            Planet origin = AITestSceneBuilder.AddPlanet(game, sector, "origin", empire.InstanceID);
+            Planet departure = AITestSceneBuilder.AddPlanet(
+                game,
+                sector,
+                "departure",
+                empire.InstanceID,
+                positionX: 190
+            );
+            Planet target = AITestSceneBuilder.AddPlanet(
+                game,
+                sector,
+                "target",
+                planetOwner,
+                positionX: 200
+            );
+            CapitalShip first = MissionSceneBuilder.AddPlanetDestroyer(
+                game,
+                target,
+                rebels.InstanceID
+            );
+            // Relocation must save travel across multiple missions. Waiting needs only one target.
+            if (!waiting)
+            {
+                CapitalShip second = AITestSceneBuilder.CreateCapitalShip(
+                    "second",
+                    rebels.InstanceID
+                );
+                second.CanDestroyPlanets = true;
+                game.AttachNode(second, first.GetParentOfType<Fleet>());
+            }
+            AITestSceneBuilder.RevealPlanet(game, empire, target);
+
+            SpecialForces local = CreateSpecialForces(
+                "local",
+                empire.InstanceID,
+                MissionTypeIDs.DeathStarSabotage
+            );
+            SpecialForces remote = CreateSpecialForces(
+                "remote",
+                empire.InstanceID,
+                MissionTypeIDs.DeathStarSabotage
+            );
+            local.Ratings[SkillRating.Espionage] = 100;
+            remote.Ratings[SkillRating.Espionage] = 99;
+            game.AttachNode(local, departure);
+            game.AttachNode(remote, waiting ? departure : origin);
+            if (waiting)
+                remote.Movement = TestMovement.Create(transitTicks: 13);
+
+            AITurnContext context = AITestSceneBuilder.CreateContext(game, empire);
+            Assert.IsTrue(
+                new AIMissionPlanner()
+                    .Plan(context)
+                    .OfType<AIMissionStagingProposal>()
+                    .Any(proposal =>
+                        proposal.Mission.MissionTypeID == MissionTypeIDs.DeathStarSabotage
+                        && proposal.Destination == departure
+                        && proposal.IsWaiting == waiting
+                        && proposal.CanExecute(context)
+                    )
+            );
+        }
+
         [Test]
         public void Plan_RegularSaboteursStagingNearPlanetDestroyer_CountsOnlyOrdinaryTargets()
         {
@@ -1538,13 +1613,17 @@ namespace Rebellion.Tests.AI.Planners
         [TestCase(100, 100, false, "rebels", MissionTypeIDs.DeathStarSabotage, "station")]
         [TestCase(100, 100, false, "empire", MissionTypeIDs.DeathStarSabotage, "station")]
         [TestCase(100, 100, false, null, MissionTypeIDs.DeathStarSabotage, "station")]
+        [TestCase(100, 100, false, "empire", MissionTypeIDs.DeathStarSabotage, "station", false)]
+        [TestCase(100, 100, false, "rebels", MissionTypeIDs.DeathStarSabotage, "station", false)]
+        [TestCase(100, 100, true, "rebels", MissionTypeIDs.DeathStarSabotage, "station", false)]
         public void Plan_MixedHostileFleet_RespectsSuccessFloorAndAttackOrders(
             int regularChance,
             int stationChance,
             bool preparingAttack,
             string planetOwner,
             string expectedMission,
-            string expectedTarget
+            string expectedTarget,
+            bool colonized = true
         )
         {
             GameRoot game = AITestSceneBuilder.CreateGame(out Faction empire, out Faction rebels);
@@ -1563,6 +1642,7 @@ namespace Rebellion.Tests.AI.Planners
             decoy.Ratings[SkillRating.Espionage] = 99;
             game.AttachNode(decoy, origin);
             Planet target = AITestSceneBuilder.AddPlanet(game, sector, "target", planetOwner);
+            target.IsColonized = colonized;
             Fleet hostileFleet = EntityFactory.CreateFleet("hostile-fleet", rebels.InstanceID);
             CapitalShip ship = AITestSceneBuilder.CreateCapitalShip("ship", rebels.InstanceID);
             game.AttachNode(hostileFleet, target);

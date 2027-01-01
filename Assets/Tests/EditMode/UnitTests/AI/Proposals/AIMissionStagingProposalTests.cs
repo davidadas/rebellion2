@@ -47,6 +47,16 @@ namespace Rebellion.Tests.AI.Proposals
             Assert.IsFalse(waiting.CanSelect(context));
         }
 
+        [TestCase("empire")]
+        [TestCase(null)]
+        public void CanSelect_OrdinarySabotageTargetNoLongerEnemyOwned_RejectsWaiting(string owner)
+        {
+            var (context, waiting) = CreateWaitingContext();
+            waiting.Mission.TargetPlanet.OwnerInstanceID = owner;
+
+            Assert.IsFalse(waiting.CanSelect(context));
+        }
+
         [Test]
         public void CanSelect_InboundTeammateRedirected_ReturnsFalse()
         {

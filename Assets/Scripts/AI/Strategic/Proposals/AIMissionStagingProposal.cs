@@ -213,13 +213,11 @@ namespace Rebellion.AI.Proposals
             if (
                 context.MovementQueries == null
                 || context.MissionQueries == null
-                || !Mission.IsSabotage
-                || !Mission.IsTeamFinal
+                || !Mission.CanStageSabotage(context.Assessment)
                 || Participants.Count == 0 && !IsWaiting
                 || Participants.Any(participant =>
                     participant.IsOnMission() || participant.GetTransitMovement() != null
                 )
-                || !context.Assessment.IsEnemyPlanet(Mission.TargetPlanet)
                 || !IsOwnedBy(context, Destination)
                 || context.Assessment.HasKnownHostileFleet(Destination)
             )
