@@ -4,6 +4,7 @@
     "references": [
         "GLTFSerialization",
         "UnityGLTFScripts",
+        "Unity.Localization",
         "Rebellion.Game",
         "Rebellion.SceneGraph",
         "Rebellion.Util"

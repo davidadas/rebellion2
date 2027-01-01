@@ -68,6 +68,7 @@ internal sealed class OptionsSettingsSession
     private int _snapshotAutosaveIntervalTicks;
     private int _snapshotAutosavesToKeep;
     private IdleBarLocation _snapshotIdleBarLocation;
+    private string _snapshotLanguage;
     private GameLaunchSpeed _snapshotGameLaunchSpeed;
     private bool _snapshotOriginalControls;
     private string _snapshotBindingOverrides = string.Empty;
@@ -385,6 +386,16 @@ internal sealed class OptionsSettingsSession
     }
 
     /// <summary>
+    /// Stages a language for the current player without changing the active interface.
+    /// </summary>
+    /// <param name="language">The installed language code.</param>
+    internal void SetLanguage(string language)
+    {
+        UserInterface.Language = language;
+        RefreshDirtyState();
+    }
+
+    /// <summary>
     /// Sets the strategy-desktop corner used by the idle bar.
     /// </summary>
     /// <param name="location">The requested idle-bar corner.</param>
@@ -591,6 +602,7 @@ internal sealed class OptionsSettingsSession
         _snapshotAutosaveIntervalTicks = Gameplay.AutosaveIntervalTicks;
         _snapshotAutosavesToKeep = Gameplay.AutosavesToKeep;
         _snapshotIdleBarLocation = UserInterface.IdleBarLocation;
+        _snapshotLanguage = UserInterface.Language;
         _snapshotGameLaunchSpeed = Gameplay.GameLaunchSpeed;
         _snapshotAnalyticsConsent = Analytics.Consent;
         _snapshotOriginalControls = Input.OriginalControls;
@@ -626,6 +638,7 @@ internal sealed class OptionsSettingsSession
         if (
             Audio.ChatSoundsEnabled != _snapshotChatSoundsEnabled
             || UserInterface.IdleBarLocation != _snapshotIdleBarLocation
+            || UserInterface.Language != _snapshotLanguage
             || Gameplay.GameLaunchSpeed != _snapshotGameLaunchSpeed
             || Analytics.Consent != _snapshotAnalyticsConsent
         )
@@ -815,9 +828,9 @@ internal sealed class OptionsSettingsSession
     {
         return (FullScreenMode)mode switch
         {
-            FullScreenMode.FullScreenWindow => "Borderless",
-            FullScreenMode.Windowed => "Windowed",
-            _ => "Borderless",
+            FullScreenMode.FullScreenWindow => GameText.Label("Borderless"),
+            FullScreenMode.Windowed => GameText.Label("Windowed"),
+            _ => GameText.Label("Borderless"),
         };
     }
 
@@ -831,21 +844,21 @@ internal sealed class OptionsSettingsSession
         return setting switch
         {
             UserGraphicsSetting.QualityPreset => Video.GraphicsPresetCustomized
-                ? "Custom"
+                ? GameText.Label("Custom")
                 : GetQualityLabel(Video.QualityLevel),
             UserGraphicsSetting.AntiAliasing => (
                 (UserAntiAliasingMode)Video.AntiAliasingMode
             ) switch
             {
-                UserAntiAliasingMode.Fxaa => "FXAA",
-                UserAntiAliasingMode.Smaa => "SMAA",
-                UserAntiAliasingMode.Taa => "TAA",
-                _ => "Off",
+                UserAntiAliasingMode.Fxaa => GameText.Label("FXAA"),
+                UserAntiAliasingMode.Smaa => GameText.Label("SMAA"),
+                UserAntiAliasingMode.Taa => GameText.Label("TAA"),
+                _ => GameText.Label("Off"),
             },
             UserGraphicsSetting.VerticalSync => GetToggleLabel(Video.VerticalSync),
             UserGraphicsSetting.FrameRateLimit => Video.FrameRateLimit == 0
-                ? "Unlimited"
-                : $"{Video.FrameRateLimit} FPS",
+                ? GameText.Label("Unlimited")
+                : GameText.Format("Options.FPS", $"{Video.FrameRateLimit} FPS"),
             UserGraphicsSetting.AmbientOcclusion => GetToggleLabel(Video.AmbientOcclusion),
             UserGraphicsSetting.Bloom => GetToggleLabel(Video.Bloom),
             UserGraphicsSetting.MotionBlur => GetToggleLabel(Video.MotionBlur),
@@ -877,8 +890,8 @@ internal sealed class OptionsSettingsSession
     private string GetUnavailableGraphicsLabel(UserGraphicsSetting setting)
     {
         if (setting == UserGraphicsSetting.FrameRateLimit && Video.VerticalSync)
-            return "Controlled by VSync";
-        return "Unavailable";
+            return GameText.Label("Controlled by VSync");
+        return GameText.Label("Unavailable");
     }
 
     /// <summary>
@@ -904,7 +917,7 @@ internal sealed class OptionsSettingsSession
     {
         string[] names = QualitySettings.names;
         if (names.Length == 0)
-            return "Default";
+            return GameText.Label("Default");
         return names[Mathf.Clamp(qualityLevel, 0, names.Length - 1)];
     }
 
@@ -915,7 +928,7 @@ internal sealed class OptionsSettingsSession
     /// <returns>On or Off.</returns>
     private static string GetToggleLabel(bool enabled)
     {
-        return enabled ? "On" : "Off";
+        return enabled ? GameText.Label("On") : GameText.Label("Off");
     }
 
     /// <summary>

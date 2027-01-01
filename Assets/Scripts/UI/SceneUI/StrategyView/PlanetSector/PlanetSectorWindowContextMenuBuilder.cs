@@ -34,10 +34,18 @@ internal static class PlanetSectorWindowContextMenuBuilder
         {
             return new List<StrategyMenuCommand>
             {
-                new StrategyMenuCommand(StrategyMenuAction.Move, "Move", true),
-                new StrategyMenuCommand(StrategyMenuAction.MoveConfirm, "Confirmed Move", true),
-                new StrategyMenuCommand(StrategyMenuAction.Encyclopedia, "Encyclopedia", true),
-                new StrategyMenuCommand(StrategyMenuAction.Status, "Status", true),
+                new StrategyMenuCommand(StrategyMenuAction.Move, GameText.Label("Move"), true),
+                new StrategyMenuCommand(
+                    StrategyMenuAction.MoveConfirm,
+                    GameText.Label("Confirmed Move"),
+                    true
+                ),
+                new StrategyMenuCommand(
+                    StrategyMenuAction.Encyclopedia,
+                    GameText.Label("Encyclopedia"),
+                    true
+                ),
+                new StrategyMenuCommand(StrategyMenuAction.Status, GameText.Label("Status"), true),
             };
         }
         if (hit.PlanetImage || hit.Icon == PlanetIcon.None)
@@ -72,11 +80,15 @@ internal static class PlanetSectorWindowContextMenuBuilder
     {
         return new List<StrategyMenuCommand>
         {
-            new StrategyMenuCommand(StrategyMenuAction.Encyclopedia, "Encyclopedia", false),
-            new StrategyMenuCommand(StrategyMenuAction.Status, "Status", false),
+            new StrategyMenuCommand(
+                StrategyMenuAction.Encyclopedia,
+                GameText.Label("Encyclopedia"),
+                false
+            ),
+            new StrategyMenuCommand(StrategyMenuAction.Status, GameText.Label("Status"), false),
             new StrategyMenuCommand(
                 StrategyMenuAction.Abort,
-                "Abort",
+                GameText.Label("Abort"),
                 StrategyContextMenuAvailability.CanAbortMissions(missionItems, playerFactionId)
             ),
         };
@@ -91,8 +103,12 @@ internal static class PlanetSectorWindowContextMenuBuilder
     {
         return new List<StrategyMenuCommand>
         {
-            new StrategyMenuCommand(StrategyMenuAction.Encyclopedia, "Encyclopedia", enabled),
-            new StrategyMenuCommand(StrategyMenuAction.Status, "Status", enabled),
+            new StrategyMenuCommand(
+                StrategyMenuAction.Encyclopedia,
+                GameText.Label("Encyclopedia"),
+                enabled
+            ),
+            new StrategyMenuCommand(StrategyMenuAction.Status, GameText.Label("Status"), enabled),
         };
     }
 
@@ -130,15 +146,19 @@ internal static class PlanetSectorWindowContextMenuBuilder
             && fleetItems.TrueForAll(fleet => fleet is Fleet { Movement: not null });
         return new List<StrategyMenuCommand>
         {
-            new StrategyMenuCommand(StrategyMenuAction.Move, "Move", canCommandFleets),
+            new StrategyMenuCommand(
+                StrategyMenuAction.Move,
+                GameText.Label("Move"),
+                canCommandFleets
+            ),
             new StrategyMenuCommand(
                 StrategyMenuAction.MoveConfirm,
-                "Confirmed Move",
+                GameText.Label("Confirmed Move"),
                 canCommandFleets
             ),
             new StrategyMenuCommand(
                 StrategyMenuAction.WaypointMove,
-                hasWaypoints ? "Clear Waypoints" : "Waypoint Move",
+                hasWaypoints ? GameText.Label("Clear Waypoints") : GameText.Label("Waypoint Move"),
                 playerControlsFleets && (canCommandFleets || allFleetsAreMoving || hasWaypoints)
             ),
             StrategyBombardmentMenuBuilder.Build(
@@ -147,14 +167,22 @@ internal static class PlanetSectorWindowContextMenuBuilder
             ),
             new StrategyMenuCommand(
                 StrategyMenuAction.PlanetaryAssault,
-                "Planetary Assault",
+                GameText.Label("Planetary Assault"),
                 playerControlsFleets && canAssault
             ),
-            new StrategyMenuCommand(StrategyMenuAction.Encyclopedia, "Encyclopedia", false),
-            new StrategyMenuCommand(StrategyMenuAction.Status, "Status", canShowSingleFleetInfo),
+            new StrategyMenuCommand(
+                StrategyMenuAction.Encyclopedia,
+                GameText.Label("Encyclopedia"),
+                false
+            ),
+            new StrategyMenuCommand(
+                StrategyMenuAction.Status,
+                GameText.Label("Status"),
+                canShowSingleFleetInfo
+            ),
             new StrategyMenuCommand(
                 StrategyMenuAction.Scrap,
-                "Scrap",
+                GameText.Label("Scrap"),
                 canCommandFleets && StrategyContextMenuAvailability.CanScrapItems(fleetItems)
             ),
         };

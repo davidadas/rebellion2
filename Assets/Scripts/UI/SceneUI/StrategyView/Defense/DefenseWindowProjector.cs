@@ -96,7 +96,7 @@ internal sealed class DefenseWindowProjector
                     ? FactionMaskColor.ActiveWindowTitleColorHex
                     : FactionMaskColor.InactiveWindowTitleColorHex
             ),
-            planet?.Planet?.GetDisplayName(),
+            planet?.Planet?.LocalizedName(),
             normalizedTab,
             GetTabTitle(normalizedTab),
             GetGarrisonRequirementText(uiContext, planet, normalizedTab),
@@ -114,11 +114,11 @@ internal sealed class DefenseWindowProjector
     {
         return tab switch
         {
-            DefenseWindowTab.Personnel => "Personnel",
-            DefenseWindowTab.Regiments => "Trooper Regiments",
-            DefenseWindowTab.Starfighters => "Fighter Squadrons",
-            DefenseWindowTab.Shields => "Planetary Shields",
-            DefenseWindowTab.Batteries => "Planetary Batteries",
+            DefenseWindowTab.Personnel => GameText.Label("Personnel"),
+            DefenseWindowTab.Regiments => GameText.Label("Trooper Regiments"),
+            DefenseWindowTab.Starfighters => GameText.Label("Fighter Squadrons"),
+            DefenseWindowTab.Shields => GameText.Label("Planetary Shields"),
+            DefenseWindowTab.Batteries => GameText.Label("Planetary Batteries"),
             _ => string.Empty,
         };
     }
@@ -184,7 +184,10 @@ internal sealed class DefenseWindowProjector
             playerFaction,
             uiContext.GetGarrisonConfig()
         );
-        return $"Garrison Requirement: {requirement}";
+        return GameText.Format(
+            "Strategy.GarrisonRequirement",
+            $"Garrison Requirement: {requirement}"
+        );
     }
 
     /// <summary>
@@ -303,7 +306,7 @@ internal sealed class DefenseWindowProjector
     {
         bool selected = selectedItems?.Contains(index) == true;
         return new StrategyUnitCardRenderData(
-            name: item?.GetDisplayName(),
+            name: item?.LocalizedName(),
             nameColor: selected ? GetHighlightTextColor(uiContext, ownerFactionId) : _white,
             showName: true,
             useAlternateNameLayout: false,

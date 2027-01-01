@@ -168,7 +168,7 @@ public sealed class GalacticInformationDisplayProjector
             new RectInt(arrow.X, row.Y + arrow.Y, arrow.Width, arrow.Height)
         );
         GalacticInformationTextRenderData labelData = new GalacticInformationTextRenderData(
-            category.Label,
+            GameText.Label(category.Label),
             active ? highlightColor : Color.white,
             new RectInt(row.X + text.X, row.Y + text.Y, row.Width - text.X, text.Height)
         );
@@ -300,7 +300,7 @@ public sealed class GalacticInformationDisplayProjector
                 new RectInt(row.X + icon.X, row.Y + icon.Y, icon.Width, icon.Height)
             ),
             new GalacticInformationTextRenderData(
-                filter.Label,
+                GameText.Label(filter.Label),
                 hovered ? highlightColor : Color.white,
                 new RectInt(row.X + text.X, row.Y + text.Y, row.Width - text.X, text.Height)
             )
@@ -338,7 +338,7 @@ public sealed class GalacticInformationDisplayProjector
                 )
             ),
             new GalacticInformationTextRenderData(
-                theme.DisplayOffLabel,
+                GameText.Label(theme.DisplayOffLabel),
                 hovered ? highlightColor : Color.white,
                 bounds
             )

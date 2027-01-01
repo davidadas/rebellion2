@@ -117,7 +117,7 @@ namespace Rebellion.Multiplayer
                     new MultiplayerChatMessage
                     {
                         isSystem = true,
-                        text = "General chat unavailable: " + exception.Message,
+                        text = GameText.Label("General chat unavailable: ") + exception.Message,
                     }
                 );
             }

@@ -75,9 +75,9 @@ internal sealed class CutsceneSkipPrompt : MaskableGraphic
             _control = hold.Control;
             _label.text = _control switch
             {
-                KeyCode.Escape => "Hold Esc to skip",
-                KeyCode.Space => "Hold Space to skip",
-                _ => "Hold to skip",
+                KeyCode.Escape => GameText.Label("Hold Esc to skip"),
+                KeyCode.Space => GameText.Label("Hold Space to skip"),
+                _ => GameText.Label("Hold to skip"),
             };
             rectTransform.sizeDelta = new Vector2(86f + Mathf.Ceil(_label.preferredWidth), 58f);
             SetVerticesDirty();

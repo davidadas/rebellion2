@@ -194,8 +194,8 @@ public sealed class OptionsSaveSlot
             false,
             entry.FileName,
             entry.Metadata?.IsCustomGame == true
-                ? "Custom"
-                : entry.Metadata?.Difficulty?.ToString(),
+                ? GameText.Label("Custom")
+                : GameText.Label(entry.Metadata?.Difficulty?.ToString()),
             entry.Metadata?.CurrentTick
         );
     }
@@ -220,6 +220,7 @@ public sealed class OptionsMenuRenderData
     public IReadOnlyDictionary<UserTacticalOption, bool> TacticalStates { get; }
     public IReadOnlyDictionary<UserGameplayOption, bool> GameplayStates { get; }
     public IReadOnlyDictionary<UserInterfaceOption, bool> UserInterfaceStates { get; }
+    public string Language { get; }
     public IdleBarLocation IdleBarLocation { get; }
     public GameLaunchSpeed GameLaunchSpeed { get; }
     public int AutosaveIntervalTicks { get; }
@@ -278,6 +279,7 @@ public sealed class OptionsMenuRenderData
     /// <param name="inputSettings">The current user input settings.</param>
     /// <param name="inTacticalCombat">Whether this menu belongs to a space battle.</param>
     /// <param name="chatSoundsEnabled">Whether incoming chat messages play a sound.</param>
+    /// <param name="language">The language selected in the current draft.</param>
     public OptionsMenuRenderData(
         int x,
         int y,
@@ -309,7 +311,8 @@ public sealed class OptionsMenuRenderData
         bool canLoad = true,
         UserInputSettings inputSettings = null,
         bool inTacticalCombat = false,
-        bool chatSoundsEnabled = true
+        bool chatSoundsEnabled = true,
+        string language = "en"
     )
     {
         X = x;
@@ -325,6 +328,7 @@ public sealed class OptionsMenuRenderData
         GameplayStates = gameplayStates ?? new Dictionary<UserGameplayOption, bool>();
         UserInterfaceStates = userInterfaceStates ?? new Dictionary<UserInterfaceOption, bool>();
         IdleBarLocation = idleBarLocation;
+        Language = language;
         GameLaunchSpeed = gameLaunchSpeed;
         AutosaveIntervalTicks = autosaveIntervalTicks;
         AutosavesToKeep = autosavesToKeep;

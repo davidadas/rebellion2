@@ -135,7 +135,7 @@ namespace Rebellion.Multiplayer
             var cancellationToken = BeginSession(MultiplayerRole.Guest);
             _recoveryRecord = record;
             _returningToRecovery = true;
-            SetStatus("Reconnecting to your previous game...");
+            SetStatus(GameText.Label("Reconnecting to your previous game..."));
             try
             {
                 await _leaveTask;
@@ -223,7 +223,7 @@ namespace Rebellion.Multiplayer
                     )
                 )
             );
-            SetStatus("Could not reconnect to your previous game.");
+            SetStatus(GameText.Label("Could not reconnect to your previous game."));
         }
 
         /// <summary>
@@ -236,7 +236,7 @@ namespace Rebellion.Multiplayer
             Disconnect();
             _recoveryRecord = record;
             Failure = exception;
-            SetStatus("Could not reconnect to your previous game.");
+            SetStatus(GameText.Label("Could not reconnect to your previous game."));
         }
 
         /// <summary>
@@ -330,9 +330,9 @@ namespace Rebellion.Multiplayer
         /// </summary>
         /// <returns>The compact galaxy-area connection notice.</returns>
         private string CreateRejoinNotice() =>
-            "Waiting for "
+            GameText.Label("Waiting for ")
             + (_role == MultiplayerRole.Host ? _recoveryRecord?.guestName : _hostPlayerName)
-            + " to reconnect...";
+            + GameText.Label(" to reconnect...");
 
         /// <summary>
         /// Captures only requested lifecycle checkpoints at a writable simulation boundary.
@@ -405,7 +405,8 @@ namespace Rebellion.Multiplayer
                 {
                     HandleGameplayFailure(exception);
                     SetStatus(
-                        "The recovery checkpoint could not be prepared: " + exception.Message
+                        GameText.Label("The recovery checkpoint could not be prepared: ")
+                            + exception.Message
                     );
                     return;
                 }
@@ -455,7 +456,10 @@ namespace Rebellion.Multiplayer
             {
                 GameLogger.LogException(exception);
                 if (!_disposed && ReferenceEquals(_recoveryRecord, record))
-                    SetStatus("The recovery checkpoint could not be saved: " + exception.Message);
+                    SetStatus(
+                        GameText.Label("The recovery checkpoint could not be saved: ")
+                            + exception.Message
+                    );
             }
         }
 
@@ -564,7 +568,7 @@ namespace Rebellion.Multiplayer
                         snapshot.Payload
                     )
                 );
-                SetStatus("The returning player is loading the paused game");
+                SetStatus(GameText.Label("The returning player is loading the paused game"));
             }
             catch (Exception exception)
             {
@@ -645,7 +649,7 @@ namespace Rebellion.Multiplayer
                 _recoveryPausePending = false;
                 _checkpointPending = false;
                 _recoveryOfferSent = true;
-                SetStatus("Synchronizing the game");
+                SetStatus(GameText.Label("Synchronizing the game"));
                 NotifyPresentationReady(_sessionManager);
                 return;
             }
@@ -710,7 +714,7 @@ namespace Rebellion.Multiplayer
                 _recoveryRecord.guestFactionID,
                 state
             );
-            SetStatus("Rejoining the paused game");
+            SetStatus(GameText.Label("Rejoining the paused game"));
             LaunchGame(_lobbyContent, _launchConfiguration);
         }
 

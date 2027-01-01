@@ -232,7 +232,7 @@ internal sealed class BattleResultTableProjector
             List<BattleResultItemRenderData> destination = unit.Destroyed ? destroyed : operational;
             destination.Add(
                 new BattleResultItemRenderData(
-                    unit.DisplayName,
+                    GameText.Label(unit.DisplayName),
                     GetTexture(
                         uiContext,
                         BattleResultPresentation.FirstNonBlank(
@@ -369,9 +369,9 @@ internal sealed class BattleResultTableProjector
     )
     {
         if (operational.Count == 0)
-            operational.Add(new BattleResultItemRenderData("None", null));
+            operational.Add(new BattleResultItemRenderData(GameText.Label("None"), null));
         if (destroyed.Count == 0)
-            destroyed.Add(new BattleResultItemRenderData("No Casualties", null));
+            destroyed.Add(new BattleResultItemRenderData(GameText.Label("No Casualties"), null));
     }
 
     /// <summary>
@@ -381,8 +381,8 @@ internal sealed class BattleResultTableProjector
     private static BattleResultTableRenderData CreateEmptyTable()
     {
         return new BattleResultTableRenderData(
-            new[] { new BattleResultItemRenderData("None", null) },
-            new[] { new BattleResultItemRenderData("No Casualties", null) }
+            new[] { new BattleResultItemRenderData(GameText.Label("None"), null) },
+            new[] { new BattleResultItemRenderData(GameText.Label("No Casualties"), null) }
         );
     }
 
@@ -412,7 +412,7 @@ internal sealed class BattleResultTableProjector
 
         items.Add(
             new BattleResultItemRenderData(
-                node.GetDisplayName(),
+                node.LocalizedName(),
                 GetBaseTexture(uiContext, node),
                 GetWithdrawingOverlayTexture(uiContext, node, state),
                 GetDamagedOverlayTexture(uiContext, node, state),

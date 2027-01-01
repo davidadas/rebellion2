@@ -434,7 +434,10 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
         if (LaunchArguments.DisableVideos)
         {
             RequestConfirmation(
-                "Video playback is disabled. To watch the credits, enable videos in the launcher and restart the game.",
+                GameText.Get(
+                    "Main.VideosDisabled",
+                    "Video playback is disabled. To watch the credits, enable videos in the launcher and restart the game."
+                ),
                 null
             );
             return;
@@ -757,7 +760,12 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
         }
         catch (Exception exception)
         {
-            _legalDocumentsView.ShowError("Your acceptance could not be saved. Please try again.");
+            _legalDocumentsView.ShowError(
+                GameText.Get(
+                    "Main.AcceptanceFailed",
+                    "Your acceptance could not be saved. Please try again."
+                )
+            );
             GameLogger.LogException(exception);
             return;
         }
@@ -897,8 +905,8 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
         _reconnectOffered = true;
         string message =
             _multiplayerCoordinator.RecoveryRole == MultiplayerRole.Host
-                ? "Resume your previous game as host?"
-                : "Reconnect to your previous game?";
+                ? GameText.Label("Resume your previous game as host?")
+                : GameText.Label("Reconnect to your previous game?");
         RequestConfirmation(message, ResumePreviousGame);
         _pendingCancelAction = DiscardPreviousGame;
     }
@@ -965,7 +973,7 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
         }
         string message = _multiplayerCoordinator.IsRejoining
             ? _multiplayerCoordinator.Status
-            : "Reconnecting to your previous game...";
+            : GameText.Label("Reconnecting to your previous game...");
         EnsureConfirmationWindow();
         _pendingConfirmAction = null;
         _pendingCancelAction = CancelReconnect;
@@ -980,7 +988,10 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
     {
         _reconnecting = false;
         _multiplayerCoordinator.ClearFailure();
-        RequestConfirmation("Unable to reconnect.\n\n" + failure.Message, null);
+        RequestConfirmation(
+            GameText.Get("Main.UnableToReconnect", "Unable to reconnect.\n\n") + failure.Message,
+            null
+        );
     }
 
     /// <summary>
@@ -1006,7 +1017,10 @@ public sealed class MainMenuController : MonoBehaviour, ICancelable
         {
             Debug.LogException(exception);
             RequestConfirmation(
-                "The reconnect offer could not be cleared. Please try again.",
+                GameText.Get(
+                    "Main.ReconnectOfferFailed",
+                    "The reconnect offer could not be cleared. Please try again."
+                ),
                 null
             );
         }

@@ -301,7 +301,9 @@ public sealed class OptionsSaveListView : MonoBehaviour, IContentInitializable
             if (slot.IsCreateNew)
                 name.alignment = TextAlignmentOptions.Midline;
 
-            string turn = slot.Turn.HasValue ? $"Turn {slot.Turn.Value}" : string.Empty;
+            string turn = slot.Turn.HasValue
+                ? GameText.Format("Options.Turn", $"Turn {slot.Turn.Value}")
+                : string.Empty;
             string metadata =
                 string.IsNullOrEmpty(slot.Difficulty) ? turn
                 : string.IsNullOrEmpty(turn) ? slot.Difficulty

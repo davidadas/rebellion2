@@ -69,6 +69,7 @@ internal static class SortableRowPrefabBuilder
             AssignReference(row, "trailing", trailing.GetComponent<RectTransform>());
             row.Place(0, 0, 320);
             Directory.CreateDirectory(Path.GetDirectoryName(_prefabPath));
+            CommonUIPrefabBuilder.BindLocalizedLabels(root);
             PrefabUtility.SaveAsPrefabAsset(root, _prefabPath);
         }
         finally

@@ -76,7 +76,8 @@ public sealed class GalaxyMapProjector
                 playerTheme?.GalacticInformationDisplay,
                 filter,
                 briefing == null ? null
-                    : string.IsNullOrWhiteSpace(briefing.Label) ? "Briefing"
+                    : string.IsNullOrWhiteSpace(briefing.Label)
+                        ? GameText.Get("Briefing.Title", "Briefing")
                     : briefing.Label
             ),
             clusters,
@@ -197,7 +198,7 @@ public sealed class GalaxyMapProjector
     )
     {
         SourceRectLayout layout = theme?.ActiveFilterLabelSourceLayout;
-        string label = labelOverride ?? filter?.Label;
+        string label = labelOverride ?? GameText.Label(filter?.Label);
         if (string.IsNullOrEmpty(label) || layout == null)
             return default;
 
@@ -277,7 +278,7 @@ public sealed class GalaxyMapProjector
                     sector.PlanetSector.InstanceID,
                     sectorPosition.X,
                     sectorPosition.Y,
-                    sector.PlanetSector.DisplayName,
+                    sector.PlanetSector.LocalizedName(),
                     string.Equals(
                         sector.PlanetSector.InstanceID,
                         hoveredSectorInstanceId,

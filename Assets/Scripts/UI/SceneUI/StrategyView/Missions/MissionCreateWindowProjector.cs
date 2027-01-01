@@ -67,7 +67,7 @@ internal sealed class MissionCreateWindowProjector
             uiContext.GetTexture(theme?.TitleImagePath),
             selectedChoice?.Name,
             GetMissionChoiceTexture(uiContext, selectedChoice),
-            target?.GetDisplayName(),
+            target?.LocalizedName(),
             GetTargetTexture(uiContext, target),
             target is Planet,
             uiContext.GetTexture(theme?.AgentsHeaderImagePath),
@@ -268,7 +268,7 @@ internal sealed class MissionCreateWindowProjector
             Texture backgroundTexture = isInTransit ? enrouteBackground : normalBackground;
             rows.Add(
                 new MissionParticipantRowRenderData(
-                    node.GetDisplayName(),
+                    node.LocalizedName(),
                     selection.Contains(index) ? _white : _gray,
                     backgroundTexture,
                     uiContext.GetEntityTexture(node, true),

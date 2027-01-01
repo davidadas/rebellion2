@@ -172,7 +172,7 @@ namespace Rebellion.Multiplayer
             );
             var cancellationToken = cancellation.Token;
             IsLoadingSave = true;
-            SetStatus("Verifying saved game and required content");
+            SetStatus(GameText.Label("Verifying saved game and required content"));
             try
             {
                 ContentPack active = _getActiveContent();
@@ -202,7 +202,7 @@ namespace Rebellion.Multiplayer
                 if (!cancellationToken.IsCancellationRequested)
                 {
                     Failure = exception;
-                    SetStatus("Could not load save: " + exception.Message);
+                    SetStatus(GameText.Label("Could not load save: ") + exception.Message);
                 }
             }
             finally
@@ -352,7 +352,9 @@ namespace Rebellion.Multiplayer
                 {
                     Disconnect();
                     Failure = exception;
-                    SetStatus("Required content is unavailable: " + exception.Message);
+                    SetStatus(
+                        GameText.Label("Required content is unavailable: ") + exception.Message
+                    );
                 }
             }
             finally
@@ -460,7 +462,7 @@ namespace Rebellion.Multiplayer
                 state.guestFactionID,
                 _role == MultiplayerRole.Host ? _restoredGame : null
             );
-            SetStatus("Launching game");
+            SetStatus(GameText.Label("Launching game"));
             LaunchGame(_lobbyContent, _launchConfiguration);
         }
 
@@ -485,7 +487,7 @@ namespace Rebellion.Multiplayer
             }
             catch (Exception exception)
             {
-                SetStatus("Could not remove rejected player: " + exception.Message);
+                SetStatus(GameText.Label("Could not remove rejected player: ") + exception.Message);
             }
         }
 
@@ -557,7 +559,7 @@ namespace Rebellion.Multiplayer
             if (_launchConfiguration == null && _role == MultiplayerRole.Host && _lobby != null)
             {
                 if (previous.guestName != null)
-                    AddLobbyNotice(previous.guestName + " left the lobby.", false);
+                    AddLobbyNotice(previous.guestName + GameText.Label(" left the lobby."), false);
                 _lobby.RemoveGuest();
                 _rejectingGuest = false;
                 _backend.ReopenHostPeer();
@@ -576,7 +578,9 @@ namespace Rebellion.Multiplayer
                     _lobbyContent = content;
                     _chat.AddRange(messages);
                     IsLobbyClosed = true;
-                    AddLobbyNotice(previous.hostName + " left the lobby. The lobby has ended.");
+                    AddLobbyNotice(
+                        previous.hostName + GameText.Label(" left the lobby. The lobby has ended.")
+                    );
                 }
             }
             SetStatus(_launchConfiguration == null ? string.Empty : reason);

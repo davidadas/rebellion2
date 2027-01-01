@@ -98,13 +98,13 @@ public static class EncyclopediaWindowTabCatalog
     {
         return tab switch
         {
-            EncyclopediaWindowTab.AllDatabases => "All Databases",
-            EncyclopediaWindowTab.Systems => "System Database",
-            EncyclopediaWindowTab.Ships => "Ship Database",
-            EncyclopediaWindowTab.Facilities => "Facilities Database",
-            EncyclopediaWindowTab.Missions => "Missions Database",
-            EncyclopediaWindowTab.Troops => "Troop Database",
-            EncyclopediaWindowTab.Personnel => "Personnel Database",
+            EncyclopediaWindowTab.AllDatabases => GameText.Label("All Databases"),
+            EncyclopediaWindowTab.Systems => GameText.Label("System Database"),
+            EncyclopediaWindowTab.Ships => GameText.Label("Ship Database"),
+            EncyclopediaWindowTab.Facilities => GameText.Label("Facilities Database"),
+            EncyclopediaWindowTab.Missions => GameText.Label("Missions Database"),
+            EncyclopediaWindowTab.Troops => GameText.Label("Troop Database"),
+            EncyclopediaWindowTab.Personnel => GameText.Label("Personnel Database"),
             _ => string.Empty,
         };
     }

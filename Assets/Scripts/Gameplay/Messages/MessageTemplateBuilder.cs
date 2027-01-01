@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.Text.RegularExpressions;
+using System.Linq;
 using Rebellion.Game.Factions;
 using Rebellion.Game.Messages;
 
@@ -11,11 +11,6 @@ namespace Rebellion.Gameplay
     /// </summary>
     internal sealed class MessageTemplateBuilder
     {
-        private static readonly Regex _tokenPattern = new Regex(
-            "\\{(?<name>[^{}]+)\\}",
-            RegexOptions.Compiled | RegexOptions.CultureInvariant
-        );
-
         /// <summary>
         /// Resolves a message definition and template values into prepared message content.
         /// </summary>
@@ -28,6 +23,7 @@ namespace Rebellion.Gameplay
         /// <param name="officerVoicePath">The officer voice path to assign to the message.</param>
         /// <param name="subjectTemplate">The optional subject template override.</param>
         /// <param name="bodyTemplate">The optional body template override.</param>
+        /// <param name="phrases">Independently translated phrases embedded in the message.</param>
         /// <param name="messageType">The category selected for this report, if specified.</param>
         /// <returns>The prepared delivery, or null when no definition was provided.</returns>
         public MessageDelivery Build(
@@ -40,7 +36,8 @@ namespace Rebellion.Gameplay
             string officerVoicePath = null,
             string subjectTemplate = null,
             string bodyTemplate = null,
-            MessageType? messageType = null
+            MessageType? messageType = null,
+            IReadOnlyDictionary<string, ReportText> phrases = null
         )
         {
             if (definition == null)
@@ -59,14 +56,28 @@ namespace Rebellion.Gameplay
                     );
             }
 
-            string title = Interpolate(subjectTemplate ?? definition.Subject, values);
-            string body = Interpolate(bodyTemplate ?? definition.Body, values);
+            var title = new ReportText(subjectTemplate ?? definition.Subject, values, phrases);
+            ReportText body =
+                bodyTemplate == null && definition.SelectedBodySections != null
+                    ? ReportText.Join(
+                        definition.SelectedBodySections.Select(section => new ReportText(
+                            section,
+                            values
+                        ))
+                    )
+                    : new ReportText(bodyTemplate ?? definition.Body, values, phrases);
 
             return new MessageDelivery
             {
                 Recipient = faction,
-                Message = new StatusMessage(messageType ?? definition.MessageType, title, body)
+                Message = new StatusMessage(
+                    messageType ?? definition.MessageType,
+                    title.Text,
+                    body.Text
+                )
                 {
+                    TitleSource = title,
+                    BodySource = body,
                     ResultType = definition.ResultType,
                     BackgroundImageKey = definition.BackgroundImage?.Key,
                     DisplayImagePath =
@@ -105,29 +116,6 @@ namespace Rebellion.Gameplay
                 return path;
 
             return defaultPath;
-        }
-
-        /// <summary>
-        /// Applies template values to configured message text.
-        /// </summary>
-        /// <param name="template">The text template.</param>
-        /// <param name="values">The template values to apply.</param>
-        /// <returns>The interpolated text.</returns>
-        internal static string Interpolate(string template, Dictionary<string, string> values)
-        {
-            string source = template ?? string.Empty;
-            return _tokenPattern.Replace(
-                source,
-                match =>
-                {
-                    string name = match.Groups["name"].Value;
-                    if (values == null || !values.TryGetValue(name, out string value))
-                        throw new InvalidOperationException(
-                            $"Message template references unknown value '{name}'."
-                        );
-                    return value ?? string.Empty;
-                }
-            );
         }
     }
 }

@@ -259,28 +259,28 @@ internal static class StrategyBombardmentMenuBuilder
     {
         return new StrategyMenuCommand(
             StrategyMenuAction.PlanetaryBombardment,
-            "Planetary Bombardment",
+            GameText.Label("Planetary Bombardment"),
             canBombard || canDestroyPlanet,
             submenuCommands: new List<StrategyMenuCommand>
             {
                 new StrategyMenuCommand(
                     StrategyMenuAction.BombardMilitaryFacilities,
-                    "Target Military Facilities",
+                    GameText.Label("Target Military Facilities"),
                     canBombard
                 ),
                 new StrategyMenuCommand(
                     StrategyMenuAction.BombardCivilianFacilities,
-                    "Target Civilian Facilities",
+                    GameText.Label("Target Civilian Facilities"),
                     canBombard
                 ),
                 new StrategyMenuCommand(
                     StrategyMenuAction.GeneralBombardment,
-                    "General Bombardment",
+                    GameText.Label("General Bombardment"),
                     canBombard
                 ),
                 new StrategyMenuCommand(
                     StrategyMenuAction.DestroyPlanet,
-                    "Destroy Planet",
+                    GameText.Label("Destroy Planet"),
                     canDestroyPlanet
                 ),
             }

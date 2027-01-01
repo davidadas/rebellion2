@@ -240,13 +240,17 @@ namespace Rebellion.UI.SceneUI.MainMenu.Multiplayer
                 preferences
             );
             contentPackDropdown.ClearOptions();
-            contentPackDropdown.AddOptions(_packs.Select(pack => pack.DisplayName).ToList());
+            contentPackDropdown.AddOptions(
+                _packs.Select(pack => GameText.Label(pack.DisplayName)).ToList()
+            );
             contentPackDropdown.SetValueWithoutNotify(
                 Math.Max(0, _packs.ToList().FindIndex(pack => pack.ID == current.Definition.ID))
             );
             packFilter.ClearOptions();
             packFilter.AddOptions(
-                new[] { "All game packs" }.Concat(_packs.Select(pack => pack.DisplayName)).ToList()
+                new[] { GameText.Label("All game packs") }
+                    .Concat(_packs.Select(pack => GameText.Label(pack.DisplayName)))
+                    .ToList()
             );
             gameNameInput.characterLimit = 64;
             lobbyChatInput.characterLimit = 512;
@@ -259,7 +263,10 @@ namespace Rebellion.UI.SceneUI.MainMenu.Multiplayer
             if (_coordinator.PlayerSession != null)
                 Run(RefreshBrowserAsync);
             else if (!_coordinator.IsSigningIn)
-                RequestConfirmation("You are not signed in. Sign in now to play online?", SignIn);
+                RequestConfirmation(
+                    GameText.Label("You are not signed in. Sign in now to play online?"),
+                    SignIn
+                );
         }
 
         /// <summary>
@@ -373,9 +380,18 @@ namespace Rebellion.UI.SceneUI.MainMenu.Multiplayer
             hostFactionDropdown.onValueChanged.AddListener(SelectHostFaction);
             guestFactionDropdown.onValueChanged.AddListener(SelectGuestFaction);
             galaxySizeDropdown.ClearOptions();
-            galaxySizeDropdown.AddOptions(new List<string> { "Small", "Medium", "Large" });
+            galaxySizeDropdown.AddOptions(
+                new List<string>
+                {
+                    GameText.Label("Small"),
+                    GameText.Label("Medium"),
+                    GameText.Label("Large"),
+                }
+            );
             victoryConditionDropdown.ClearOptions();
-            victoryConditionDropdown.AddOptions(new List<string> { "Conquest", "Headquarters" });
+            victoryConditionDropdown.AddOptions(
+                new List<string> { GameText.Label("Conquest"), GameText.Label("Headquarters") }
+            );
             galaxySizeDropdown.onValueChanged.AddListener(SelectGalaxySize);
             victoryConditionDropdown.onValueChanged.AddListener(SelectVictoryCondition);
         }
@@ -395,9 +411,9 @@ namespace Rebellion.UI.SceneUI.MainMenu.Multiplayer
                 && !_coordinator.IsSigningIn
                 && !_coordinator.IsLoadingSave;
             identityText.text =
-                signedIn ? _coordinator.PlayerSession.DisplayName + "  |  Online"
-                : _coordinator.IsSigningIn ? "Signing in..."
-                : "Sign in to play online";
+                signedIn ? _coordinator.PlayerSession.DisplayName + GameText.Label("  |  Online")
+                : _coordinator.IsSigningIn ? GameText.Label("Signing in...")
+                : GameText.Label("Sign in to play online");
             identityText.fontStyle = signedIn ? FontStyles.Normal : FontStyles.Underline;
             signInButton.interactable = !signedIn && idle;
             string error = FormatError(_operation.Error ?? _coordinator.Failure);
@@ -412,15 +428,20 @@ namespace Rebellion.UI.SceneUI.MainMenu.Multiplayer
                     : string.Empty;
             createStatusText.text =
                 _operation.Page == MultiplayerMenuPage.Create
-                    ? error ?? (_busy ? "Creating game..." : string.Empty)
+                    ? error ?? (_busy ? GameText.Label("Creating game...") : string.Empty)
                     : string.Empty;
             passwordStatusText.text =
                 _operation.Page == MultiplayerMenuPage.Password
-                    ? error ?? (_busy || _coordinator.IsConnecting ? "Connecting..." : string.Empty)
+                    ? error
+                        ?? (
+                            _busy || _coordinator.IsConnecting
+                                ? GameText.Label("Connecting...")
+                                : string.Empty
+                        )
                     : string.Empty;
             saveStatusText.text =
                 _operation.Page == MultiplayerMenuPage.Save
-                    ? error ?? (_busy ? "Checking saved game..." : string.Empty)
+                    ? error ?? (_busy ? GameText.Label("Checking saved game...") : string.Empty)
                     : string.Empty;
             statusText.gameObject.SetActive(
                 !inLobby && !createDialog.activeSelf && !passwordDialog.activeSelf
@@ -429,7 +450,9 @@ namespace Rebellion.UI.SceneUI.MainMenu.Multiplayer
             saveLoadButton.interactable = idle && _selectedSave != null;
             browserPage.SetActive(!inLobby);
             lobbyPage.SetActive(inLobby);
-            pageTitle.text = inLobby ? _coordinator.Lobby.gameName : "SERVER BROWSER";
+            pageTitle.text = inLobby
+                ? _coordinator.Lobby.gameName
+                : GameText.Label("SERVER BROWSER");
             hostButton.interactable = refreshButton.interactable = signedIn && idle;
             createButton.interactable = signedIn && idle && _packs.Count > 0;
             contentPackDropdown.interactable =
@@ -491,7 +514,11 @@ namespace Rebellion.UI.SceneUI.MainMenu.Multiplayer
                 {
                     _factionIDs = factions;
                     List<string> labels = factions
-                        .Select(id => pack.Factions.First(faction => faction.ID == id).DisplayName)
+                        .Select(id =>
+                            GameText.Label(
+                                pack.Factions.First(faction => faction.ID == id).DisplayName
+                            )
+                        )
                         .ToList();
                     hostFactionDropdown.ClearOptions();
                     guestFactionDropdown.ClearOptions();
@@ -499,28 +526,30 @@ namespace Rebellion.UI.SceneUI.MainMenu.Multiplayer
                     guestFactionDropdown.AddOptions(labels);
                 }
                 campaignText.text =
-                    pack.Definition.DisplayName
+                    GameText.Label(pack.Definition.DisplayName)
                     + "\n"
-                    + pack.Scenario.DisplayName
+                    + GameText.Label(pack.Scenario.DisplayName)
                     + "\n"
                     + (
                         string.IsNullOrWhiteSpace(state.saveName)
-                            ? "New game"
-                            : "Save: " + state.saveName
+                            ? GameText.Label("New game")
+                            : GameText.Label("Save: ") + state.saveName
                     );
             }
             else
-                campaignText.text = "Verifying required content...";
+                campaignText.text = GameText.Label("Verifying required content...");
             if (state.FactionSelectionError != null)
-                campaignText.text += "\n" + state.FactionSelectionError;
-            hostNameText.text = state.hostName + "  (Host)";
-            guestNameText.text = state.guestName ?? "Waiting for a player...";
-            hostReadyText.text = state.hostReady ? "Ready" : "Not ready";
+                campaignText.text += "\n" + GameText.Label(state.FactionSelectionError);
+            hostNameText.text = state.hostName + GameText.Label("  (Host)");
+            guestNameText.text = state.guestName ?? GameText.Label("Waiting for a player...");
+            hostReadyText.text = state.hostReady
+                ? GameText.Label("Ready")
+                : GameText.Label("Not ready");
             guestReadyText.text =
-                state.guestName == null ? "Open slot"
-                : !state.guestContentReady ? "Verifying content..."
-                : state.guestReady ? "Ready"
-                : "Not ready";
+                state.guestName == null ? GameText.Label("Open slot")
+                : !state.guestContentReady ? GameText.Label("Verifying content...")
+                : state.guestReady ? GameText.Label("Ready")
+                : GameText.Label("Not ready");
             hostFactionDropdown.SetValueWithoutNotify(
                 Math.Max(0, Array.IndexOf(_factionIDs, state.hostFactionID))
             );
@@ -543,7 +572,10 @@ namespace Rebellion.UI.SceneUI.MainMenu.Multiplayer
                 && (host || state.guestContentReady)
                 && !state.launching
                 && !_coordinator.IsLobbyClosed;
-            SetButtonLabel(readyButton, localReady ? "NOT READY" : "READY");
+            SetButtonLabel(
+                readyButton,
+                localReady ? GameText.Label("NOT READY") : GameText.Label("READY")
+            );
             launchButton.gameObject.SetActive(host);
             launchButton.interactable = idle && state.CanLaunch;
             loadButton.gameObject.SetActive(host);
@@ -592,7 +624,7 @@ namespace Rebellion.UI.SceneUI.MainMenu.Multiplayer
                 row.GetComponent<MenuServerRowView>()
                     .Render(
                         game.name,
-                        game.packName ?? game.packID,
+                        GameText.Label(game.packName) ?? game.packID,
                         game.currentPlayers + "/2",
                         game.passwordProtected,
                         game.id == selectedID
@@ -605,14 +637,22 @@ namespace Rebellion.UI.SceneUI.MainMenu.Multiplayer
             gameScrollArea.SetContentHeight(_gameRows.Count * 38, 38, true);
             emptyBrowserText.gameObject.SetActive(_gameRows.Count == 0);
             emptyBrowserText.text =
-                _coordinator.PlayerSession == null ? "Sign in to play online."
-                : _coordinator.IsSearchingGames ? "Searching for games..."
-                : "No games found.";
+                _coordinator.PlayerSession == null ? GameText.Label("Sign in to play online.")
+                : _coordinator.IsSearchingGames ? GameText.Label("Searching for games...")
+                : GameText.Label("No games found.");
             browserCountText.text =
-                _coordinator.IsSearchingGames && _gameRows.Count > 0 ? "Searching..."
+                _coordinator.IsSearchingGames && _gameRows.Count > 0
+                    ? GameText.Label("Searching...")
                 : _gameRows.Count == 0 ? string.Empty
-                : _gameRows.Count + (_gameRows.Count == 1 ? " game" : " games");
-            string[] headers = { "GAME", "GAME PACK", "PLAYERS", "ACCESS" };
+                : _gameRows.Count
+                    + (_gameRows.Count == 1 ? GameText.Label(" game") : GameText.Label(" games"));
+            string[] headers =
+            {
+                GameText.Label("GAME"),
+                GameText.Label("GAME PACK"),
+                GameText.Label("PLAYERS"),
+                GameText.Label("ACCESS"),
+            };
             for (int index = 0; index < sortButtons.Length; index++)
                 SetButtonLabel(
                     sortButtons[index],
@@ -639,7 +679,7 @@ namespace Rebellion.UI.SceneUI.MainMenu.Multiplayer
                 row.GetComponent<MenuServerRowView>()
                     .Render(
                         game.name,
-                        game.packName ?? game.packID,
+                        GameText.Label(game.packName) ?? game.packID,
                         game.currentPlayers + "/2",
                         game.passwordProtected,
                         game.id == _selectedGame?.id
@@ -664,7 +704,10 @@ namespace Rebellion.UI.SceneUI.MainMenu.Multiplayer
         private void ShowCreate()
         {
             if (string.IsNullOrWhiteSpace(gameNameInput.text))
-                gameNameInput.text = _coordinator.PlayerSession.DisplayName + "'s Game";
+                gameNameInput.text = GameText.Format(
+                    "Lobby.DefaultGameName",
+                    $"{_coordinator.PlayerSession.DisplayName}'s Game"
+                );
             hostPasswordInput.text = string.Empty;
             createDialog.SetActive(true);
             gameNameInput.ActivateInputField();
@@ -794,7 +837,10 @@ namespace Rebellion.UI.SceneUI.MainMenu.Multiplayer
         private void LeaveLobby()
         {
             _closeAfterLeaving = false;
-            RequestConfirmation("Are you sure you want to leave this lobby?", ConfirmLeave);
+            RequestConfirmation(
+                GameText.Label("Are you sure you want to leave this lobby?"),
+                ConfirmLeave
+            );
         }
 
         /// <summary>
@@ -990,8 +1036,10 @@ namespace Rebellion.UI.SceneUI.MainMenu.Multiplayer
                 .GetComponentInParent<MenuChatPanelView>()
                 .SetTitle(
                     _coordinator.IsGeneralChatConnected
-                        ? "GENERAL CHAT (" + _coordinator.GeneralChatMemberCount + " connected)"
-                        : "GENERAL CHAT"
+                        ? GameText.Label("GENERAL CHAT (")
+                            + _coordinator.GeneralChatMemberCount
+                            + GameText.Label(" connected)")
+                        : GameText.Label("GENERAL CHAT")
                 );
             generalSendButton.interactable = _coordinator.IsGeneralChatConnected;
             if (_generalChatCount == _coordinator.GeneralChat.Count)
@@ -1050,7 +1098,10 @@ namespace Rebellion.UI.SceneUI.MainMenu.Multiplayer
             else
             {
                 _closeAfterLeaving = true;
-                RequestConfirmation("Are you sure you want to leave this lobby?", ConfirmLeave);
+                RequestConfirmation(
+                    GameText.Label("Are you sure you want to leave this lobby?"),
+                    ConfirmLeave
+                );
             }
         }
 
@@ -1122,7 +1173,10 @@ namespace Rebellion.UI.SceneUI.MainMenu.Multiplayer
         {
             for (Exception current = exception; current != null; current = current.InnerException)
                 if (current is XmlException || current is XmlSchemaException)
-                    return "Unable to load this game pack. Check that its files are up to date.";
+                    return GameText.Get(
+                        "Lobby.PackLoadError",
+                        "Unable to load this game pack. Check that its files are up to date."
+                    );
             return exception?.Message;
         }
 

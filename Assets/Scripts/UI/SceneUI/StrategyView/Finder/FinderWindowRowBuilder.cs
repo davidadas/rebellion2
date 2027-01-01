@@ -86,8 +86,8 @@ public sealed class FinderWindowRowBuilder
         return sectors
             .SelectMany(sector => sector.Planets)
             .Where(planet => MatchesSystemFinderTab(planet, tab))
-            .OrderBy(planet => planet.Planet.GetDisplayName(), StringComparer.OrdinalIgnoreCase)
-            .Select(planet => new FinderWindowRow(planet.Planet.GetDisplayName(), planet))
+            .OrderBy(planet => planet.Planet.LocalizedName(), StringComparer.OrdinalIgnoreCase)
+            .Select(planet => new FinderWindowRow(planet.Planet.LocalizedName(), planet))
             .ToList();
     }
 
@@ -104,7 +104,7 @@ public sealed class FinderWindowRowBuilder
                 planet
                     .Planet.GetChildren<Fleet>()
                     .Select(fleet => new FinderWindowRow(
-                        fleet.GetDisplayName(),
+                        fleet.LocalizedName(),
                         planet,
                         PlanetIcon.Fleet,
                         fleet
@@ -131,7 +131,7 @@ public sealed class FinderWindowRowBuilder
                         fleet
                             .GetChildren<CapitalShip>()
                             .Select(ship => new FinderWindowRow(
-                                ship.GetDisplayName(),
+                                ship.LocalizedName(),
                                 planet,
                                 PlanetIcon.Fleet,
                                 ship,
@@ -174,7 +174,7 @@ public sealed class FinderWindowRowBuilder
             {
                 rows.Add(
                     new FinderWindowRow(
-                        planet.Planet.GetDisplayName(),
+                        planet.Planet.LocalizedName(),
                         planet,
                         PlanetIcon.Defense,
                         planet.Planet,
@@ -194,7 +194,7 @@ public sealed class FinderWindowRowBuilder
 
                 rows.Add(
                     new FinderWindowRow(
-                        fleet.GetDisplayName(),
+                        fleet.LocalizedName(),
                         planet,
                         PlanetIcon.Fleet,
                         fleet,
@@ -326,7 +326,7 @@ public sealed class FinderWindowRowBuilder
                     )
                     .ToList();
                 return new FinderWindowRow(
-                    planet.Planet.GetDisplayName(),
+                    planet.Planet.LocalizedName(),
                     planet,
                     PlanetIcon.Defense,
                     planet.Planet,
@@ -438,7 +438,7 @@ public sealed class FinderWindowRowBuilder
             if (candidate == null)
                 continue;
 
-            string key = candidate.InstanceID ?? candidate.GetDisplayName();
+            string key = candidate.InstanceID ?? candidate.LocalizedName();
             if (!seen.Add(key))
                 continue;
 
@@ -478,7 +478,7 @@ public sealed class FinderWindowRowBuilder
         Fleet fleet = null
     )
     {
-        string name = personnel?.GetDisplayName() ?? string.Empty;
+        string name = personnel?.LocalizedName() ?? string.Empty;
         string location = GetPersonnelLocationName(personnel, planet, fleet);
         string status = GetPersonnelStatusText(personnel);
         string display = $"{name} - {location}";
@@ -508,27 +508,27 @@ public sealed class FinderWindowRowBuilder
         )
         {
             return !string.IsNullOrWhiteSpace(unavailableOfficer.DisplayStatus)
-                ? unavailableOfficer.DisplayStatus
-                : "Location Unknown";
+                ? GameText.Label(unavailableOfficer.DisplayStatus)
+                : GameText.Label("Location Unknown");
         }
         if (TryGetOffMapLocation(personnel, out string offMapLocation))
-            return offMapLocation;
+            return GameText.Label(offMapLocation);
         if (fleet != null)
-            return fleet.GetDisplayName();
+            return fleet.LocalizedName();
         if (personnel?.GetParentOfType<Fleet>() is Fleet parentFleet)
-            return parentFleet.GetDisplayName();
+            return parentFleet.LocalizedName();
         if (personnel?.GetParentOfType<Planet>() is Planet parentPlanet)
-            return parentPlanet.GetDisplayName();
+            return parentPlanet.LocalizedName();
         if (personnel is { IsEnabled: false })
         {
             return
                 personnel is BaseGameEntity entity
                 && !string.IsNullOrWhiteSpace(entity.DisplayStatus)
-                ? entity.DisplayStatus
-                : "Location Unknown";
+                ? GameText.Label(entity.DisplayStatus)
+                : GameText.Label("Location Unknown");
         }
 
-        return planet?.Planet?.GetDisplayName() ?? "Location Unknown";
+        return planet?.Planet?.LocalizedName() ?? GameText.Label("Location Unknown");
     }
 
     /// <summary>
@@ -539,30 +539,30 @@ public sealed class FinderWindowRowBuilder
     private static string GetPersonnelStatusText(ISceneNode personnel)
     {
         if (personnel is Officer { IsKilled: true })
-            return "Killed";
+            return GameText.Label("Killed");
         if (personnel is Officer { IsRetired: true })
-            return "Retired";
+            return GameText.Label("Retired");
         if (personnel is Officer { IsCaptured: true })
-            return "Captured";
+            return GameText.Label("Captured");
         if (personnel is Officer { InjuryPoints: > 0 })
-            return "Injured";
+            return GameText.Label("Injured");
         if (HasOnMissionDisplayStatus(personnel))
-            return "On Mission";
+            return GameText.Label("On Mission");
         if (personnel is { IsEnabled: false })
             return string.Empty;
         if (personnel is IMovable movable && movable.GetTransitMovement() != null)
-            return "Enroute";
+            return GameText.Label("Enroute");
         if (personnel is Officer officerOnMission && officerOnMission.IsOnMission())
-            return "On Mission";
+            return GameText.Label("On Mission");
 
         if (
             personnel is BaseGameEntity statusEntity
             && !string.IsNullOrWhiteSpace(statusEntity.DisplayStatus)
         )
-            return statusEntity.DisplayStatus;
+            return GameText.Label(statusEntity.DisplayStatus);
         if (personnel is SpecialForces specialForces && specialForces.IsOnMission())
         {
-            return "On Mission";
+            return GameText.Label("On Mission");
         }
 
         return string.Empty;

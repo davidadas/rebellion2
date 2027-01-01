@@ -198,6 +198,10 @@ namespace Rebellion.Game.Messages
         public string FactionInstanceID { get; set; }
         public string GameObjectTypeID { get; set; }
         public bool PlanetDestroyed { get; set; }
+
+        [PersistableIgnore]
+        internal string[] SelectedBodySections { get; set; }
+
         public string Subject { get; set; }
         public string Body { get; set; }
         public string UnattributedSubject { get; set; }

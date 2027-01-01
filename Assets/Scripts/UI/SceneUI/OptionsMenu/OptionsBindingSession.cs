@@ -12,8 +12,11 @@ using UnityEngine.InputSystem.LowLevel;
 /// </summary>
 internal sealed class OptionsBindingSession : IDisposable
 {
-    private const string _restartMessage =
-        "The shortcut change failed. Restart the game before changing shortcuts again.";
+    private static string RestartMessage =>
+        GameText.Get(
+            "Options.RebindingFailed",
+            "The shortcut change failed. Restart the game before changing shortcuts again."
+        );
 
     private static readonly string[] _modifierControlPaths =
     {
@@ -395,7 +398,10 @@ internal sealed class OptionsBindingSession : IDisposable
                 conflicts.Select(entry => GetActionLabel(entry.action.name)).Distinct()
             );
             ConflictRequested?.Invoke(
-                $"Reset these shortcuts and clear conflicting bindings on {names}?"
+                GameText.Format(
+                    "Options.ResetShortcuts",
+                    $"Reset these shortcuts and clear conflicting bindings on {names}?"
+                )
             );
             return;
         }
@@ -639,7 +645,7 @@ internal sealed class OptionsBindingSession : IDisposable
                 PresentationChanged?.Invoke();
                 ClearEdit();
                 if (completed)
-                    NotifyFailure("Use at most two modifier keys for a shortcut.");
+                    NotifyFailure(GameText.Label("Use at most two modifier keys for a shortcut."));
                 return;
             }
 
@@ -655,7 +661,10 @@ internal sealed class OptionsBindingSession : IDisposable
                 Rebuild();
                 PresentationChanged?.Invoke();
                 ConflictRequested?.Invoke(
-                    $"That input is already bound to \"{GetActionLabel(other.name)}\". Move it here and clear the old binding?"
+                    GameText.Format(
+                        "Options.BindingConflict",
+                        $"That input is already bound to \"{GetActionLabel(other.name)}\". Move it here and clear the old binding?"
+                    )
                 );
                 return;
             }
@@ -730,8 +739,11 @@ internal sealed class OptionsBindingSession : IDisposable
         GameLogger.Log($"Shortcut rebinding failed: {failure}", GameLogger.LogLevel.Error);
         NotifyFailure(
             restored
-                ? "Couldn't change this shortcut. Your previous bindings were restored. Try again."
-                : _restartMessage
+                ? GameText.Get(
+                    "Options.BindingRestored",
+                    "Couldn't change this shortcut. Your previous bindings were restored. Try again."
+                )
+                : RestartMessage
         );
     }
 
@@ -743,7 +755,7 @@ internal sealed class OptionsBindingSession : IDisposable
     {
         if (!_inputManager.RequiresInputRestart)
             return true;
-        NotifyFailure(_restartMessage);
+        NotifyFailure(RestartMessage);
         return false;
     }
 
@@ -1092,7 +1104,7 @@ internal sealed class OptionsBindingSession : IDisposable
         int composite = GetActiveTopLevelIndex(action, slot);
         string signature = InputManager.GetBindingSignature(action, composite);
         return string.IsNullOrEmpty(signature)
-            ? "UNBOUND"
+            ? GameText.Label("UNBOUND")
             : string.Join("+", signature.Split('+').Select(ShortenPath));
     }
 
@@ -1104,13 +1116,13 @@ internal sealed class OptionsBindingSession : IDisposable
     private static string ShortenPath(string path)
     {
         if (path == "<Keyboard>/rightMeta")
-            return "R CMD";
+            return GameText.Label("R CMD");
         if (path == "<Keyboard>/leftMeta")
             return "CMD";
         if (path == "<Mouse>/scroll/up")
-            return "WHEEL UP";
+            return GameText.Label("WHEEL UP");
         if (path == "<Mouse>/scroll/down")
-            return "WHEEL DOWN";
+            return GameText.Label("WHEEL DOWN");
 
         string display = InputControlPath.ToHumanReadableString(
             path,
@@ -1158,7 +1170,7 @@ internal sealed class OptionsBindingSession : IDisposable
     private static string ShortenKey(string display)
     {
         if (string.IsNullOrWhiteSpace(display))
-            return "UNBOUND";
+            return GameText.Label("UNBOUND");
         return display
             .ToUpperInvariant()
             .Replace("ESCAPE", "ESC")
@@ -1213,14 +1225,14 @@ internal sealed class OptionsBindingSession : IDisposable
         {
             "CancelOrSettings" or "OpenGameMenu" or "QuickSave" or "QuickLoad" => (0, ""),
             "PauseGame" or "IncreaseGameSpeed" or "DecreaseGameSpeed" or "OpenChat" or "QuitGame" =>
-                (0, "Campaign"),
+                (0, GameText.Label("Campaign")),
             "MultiSelectModifier"
             or "RangeSelectModifier"
             or "OpenMissionSetup"
             or "IssueMoveOrder"
             or "ConfirmMoveOrder"
             or "DestroySelectedUnits"
-            or "ShowUnitStatus" => (1, "Units and orders"),
+            or "ShowUnitStatus" => (1, GameText.Label("Units and orders")),
             "NextWindow"
             or "PreviousWindow"
             or "CloseAllWindows"
@@ -1234,27 +1246,39 @@ internal sealed class OptionsBindingSession : IDisposable
             or "DecreaseBuildQuantity"
             or "ScrollPageUp"
             or "ScrollPageDown"
-            or "ReturnToIndex" => (2, "Windows and lists"),
+            or "ReturnToIndex" => (2, GameText.Label("Windows and lists")),
             "OpenSystemFinder"
             or "OpenFleetFinder"
             or "OpenPersonnelFinder"
             or "OpenPlanetFinder"
             or "OpenAllMessages"
-            or "OpenEncyclopedia" => (3, "Finders and reports"),
-            _ when name.StartsWith("Show", StringComparison.Ordinal) => (5, "Galaxy overlays"),
-            _ when name.StartsWith("BookmarkSlot", StringComparison.Ordinal) => (6, "Bookmarks"),
+            or "OpenEncyclopedia" => (3, GameText.Label("Finders and reports")),
+            _ when name.StartsWith("Show", StringComparison.Ordinal) => (
+                5,
+                GameText.Label("Galaxy overlays")
+            ),
+            _ when name.StartsWith("BookmarkSlot", StringComparison.Ordinal) => (
+                6,
+                GameText.Label("Bookmarks")
+            ),
             _ when name.StartsWith("SelectTaskForce", StringComparison.Ordinal) => (
                 2,
-                "Task forces"
+                GameText.Label("Task forces")
             ),
-            _ when name.StartsWith("Follow", StringComparison.Ordinal) => (3, "Follow camera"),
-            "AttackNearest" or "NextShip" or "PreviousShip" => (0, "Orders and selection"),
+            _ when name.StartsWith("Follow", StringComparison.Ordinal) => (
+                3,
+                GameText.Label("Follow camera")
+            ),
+            "AttackNearest" or "NextShip" or "PreviousShip" => (
+                0,
+                GameText.Label("Orders and selection")
+            ),
             _ when name.StartsWith("Pan", StringComparison.Ordinal)
                     || name.StartsWith("Orbit", StringComparison.Ordinal)
                     || name.StartsWith("Zoom", StringComparison.Ordinal)
                     || name.EndsWith("Camera", StringComparison.Ordinal)
-                    || name == "FocusSelection" => (1, "Camera"),
-            _ => (4, "Advisor"),
+                    || name == "FocusSelection" => (1, GameText.Label("Camera")),
+            _ => (4, GameText.Label("Advisor")),
         };
 
     /// <summary>
@@ -1266,26 +1290,28 @@ internal sealed class OptionsBindingSession : IDisposable
     {
         return actionName switch
         {
-            "CancelOrSettings" => "Cancel",
-            "OpenPlanetFinder" => "Open Troop Finder",
-            "PauseGame" => _input?.OriginalControls == true ? "Pause" : "Pause / Resume",
-            "QuitGame" => "Quit to Desktop",
-            "DestroySelectedUnits" => "Scrap Selected Units",
-            "ShowFleetsEnroute" => "Show Fleets En Route",
-            "ShowIdleConstructionYards" => "Idle Construction Yards",
-            "ShowIdleTrainingFacilities" => "Idle Training Facilities",
-            "ShowPlanetaryDefenseBatteries" => "Planetary Defense Batteries",
-            "ShowPlanetaryShieldGenerators" => "Planetary Shields",
-            "ShowUnitShieldGenerators" => "Unit Shield Generators",
-            "ShowAvailableRawMaterial" => "Available Raw Material",
-            "AgentAdvice" => "Advisor Advice",
-            "MultiSelectModifier" => "Toggle Selection Modifier",
-            "RangeSelectModifier" => "Range Selection Modifier",
-            "PanBoost" => "Pan & Orbit Boost",
-            "AdvisorBuildShips" => "Build Ships",
-            "AdvisorBuildTroops" => "Build Troops",
-            "AdvisorBuildFacilities" => "Build Facilities",
-            _ => Humanize(actionName),
+            "CancelOrSettings" => GameText.Label("Cancel"),
+            "OpenPlanetFinder" => GameText.Label("Open Troop Finder"),
+            "PauseGame" => _input?.OriginalControls == true
+                ? GameText.Label("Pause")
+                : GameText.Label("Pause / Resume"),
+            "QuitGame" => GameText.Label("Quit to Desktop"),
+            "DestroySelectedUnits" => GameText.Label("Scrap Selected Units"),
+            "ShowFleetsEnroute" => GameText.Label("Show Fleets En Route"),
+            "ShowIdleConstructionYards" => GameText.Label("Idle Construction Yards"),
+            "ShowIdleTrainingFacilities" => GameText.Label("Idle Training Facilities"),
+            "ShowPlanetaryDefenseBatteries" => GameText.Label("Planetary Defense Batteries"),
+            "ShowPlanetaryShieldGenerators" => GameText.Label("Planetary Shields"),
+            "ShowUnitShieldGenerators" => GameText.Label("Unit Shield Generators"),
+            "ShowAvailableRawMaterial" => GameText.Label("Available Raw Material"),
+            "AgentAdvice" => GameText.Label("Advisor Advice"),
+            "MultiSelectModifier" => GameText.Label("Toggle Selection Modifier"),
+            "RangeSelectModifier" => GameText.Label("Range Selection Modifier"),
+            "PanBoost" => GameText.Label("Pan & Orbit Boost"),
+            "AdvisorBuildShips" => GameText.Label("Build Ships"),
+            "AdvisorBuildTroops" => GameText.Label("Build Troops"),
+            "AdvisorBuildFacilities" => GameText.Label("Build Facilities"),
+            _ => GameText.Label(Humanize(actionName)),
         };
     }
 

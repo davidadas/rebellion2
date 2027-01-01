@@ -92,12 +92,16 @@ public sealed class StrategyWindowTargetingSource : IStrategyTargetingSource
     {
         return action switch
         {
-            StrategyMenuAction.CreateMission => "Select mission target",
-            StrategyMenuAction.Destination => "Select destination",
-            StrategyMenuAction.Move or StrategyMenuAction.MoveConfirm => "Select move destination",
-            StrategyMenuAction.WaypointMove =>
-                "Select waypoints; press Enter to move or Escape to undo",
-            _ => "Select target",
+            StrategyMenuAction.CreateMission => GameText.Label("Select mission target"),
+            StrategyMenuAction.Destination => GameText.Label("Select destination"),
+            StrategyMenuAction.Move or StrategyMenuAction.MoveConfirm => GameText.Label(
+                "Select move destination"
+            ),
+            StrategyMenuAction.WaypointMove => GameText.Get(
+                "Strategy.Waypoints",
+                "Select waypoints; press Enter to move or Escape to undo"
+            ),
+            _ => GameText.Label("Select target"),
         };
     }
 }

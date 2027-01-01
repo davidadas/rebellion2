@@ -106,26 +106,26 @@ internal sealed class StrategyStatusInfoBuilder
         IReadOnlyList<IManufacturable> queue = GetQueue(target.Planet.Planet, type);
         int facilityCount = GetFacilityCountForManufacturingType(target.Planet.Planet, type);
         string status =
-            facilityCount == 0 ? "No Facilities"
+            facilityCount == 0 ? GameText.Label("No Facilities")
             : queue.Count > 0
-                ? type == ManufacturingType.Troop ? "Training"
-                    : "Building"
-            : "Idle";
+                ? type == ManufacturingType.Troop ? GameText.Label("Training")
+                    : GameText.Label("Building")
+            : GameText.Label("Idle");
 
         StrategyStatusInfo info = new StrategyStatusInfo
         {
             OwnerFactionId = target.Planet.OwnerFactionId,
             Header = type switch
             {
-                ManufacturingType.Ship => "Ship Construction",
-                ManufacturingType.Troop => "Troops in Training",
-                _ => "Facilities Under Construction",
+                ManufacturingType.Ship => GameText.Label("Ship Construction"),
+                ManufacturingType.Troop => GameText.Label("Troops in Training"),
+                _ => GameText.Label("Facilities Under Construction"),
             },
             Label = type switch
             {
-                ManufacturingType.Ship => "Shipyards",
-                ManufacturingType.Troop => "Training Facilities",
-                _ => "Construction Yards",
+                ManufacturingType.Ship => GameText.Label("Shipyards"),
+                ManufacturingType.Troop => GameText.Label("Training Facilities"),
+                _ => GameText.Label("Construction Yards"),
             },
             CenterImage = true,
         };
@@ -137,11 +137,15 @@ internal sealed class StrategyStatusInfoBuilder
                 _ => StatusWindowImage.Construction,
             }
         );
-        info.Rows.Add(new StrategyStatusRow("Location:", target.Planet.Planet.GetDisplayName()));
-        info.Rows.Add(new StrategyStatusRow("Status:", status));
+        info.Rows.Add(
+            new StrategyStatusRow(GameText.Label("Location:"), target.Planet.Planet.LocalizedName())
+        );
+        info.Rows.Add(new StrategyStatusRow(GameText.Label("Status:"), status));
         if (queue.Count > 0)
         {
-            info.Rows.Add(new StrategyStatusRow("Items to Build:", queue.Count.ToString()));
+            info.Rows.Add(
+                new StrategyStatusRow(GameText.Label("Items to Build:"), queue.Count.ToString())
+            );
             int? completionTicks = ManufacturingQueries.EstimateQueueCompletionTicks(
                 target.Planet.Planet,
                 type
@@ -150,7 +154,7 @@ internal sealed class StrategyStatusInfoBuilder
             {
                 info.Rows.Add(
                     new StrategyStatusRow(
-                        "Estimated Day of Completion:",
+                        GameText.Label("Estimated Day of Completion:"),
                         ((long)currentTick + completionTicks.Value).ToString()
                     )
                 );
@@ -171,23 +175,23 @@ internal sealed class StrategyStatusInfoBuilder
         StrategyStatusInfo info = new StrategyStatusInfo
         {
             OwnerFactionId = strategyPlanet?.OwnerFactionId ?? planet.OwnerInstanceID,
-            Header = "Planet Status",
-            Label = planet.GetDisplayName(),
+            Header = GameText.Label("Planet Status"),
+            Label = planet.LocalizedName(),
             CenterImage = true,
         };
         info.ImageItems.Add(planet);
         info.Rows.Add(
             new StrategyStatusRow(
-                "Location:",
-                planet.GetParentOfType<PlanetSector>()?.GetDisplayName() ?? planet.GetDisplayName()
+                GameText.Label("Location:"),
+                planet.GetParentOfType<PlanetSector>()?.LocalizedName() ?? planet.LocalizedName()
             )
         );
         info.Rows.Add(
             new StrategyStatusRow(
-                "Status:",
-                planet.IsDestroyed ? "Destroyed"
-                    : string.IsNullOrEmpty(info.OwnerFactionId) ? "Neutral"
-                    : "Active"
+                GameText.Label("Status:"),
+                planet.IsDestroyed ? GameText.Label("Destroyed")
+                    : string.IsNullOrEmpty(info.OwnerFactionId) ? GameText.Label("Neutral")
+                    : GameText.Label("Active")
             )
         );
         if (planet.IsDestroyed)
@@ -195,19 +199,28 @@ internal sealed class StrategyStatusInfoBuilder
 
         AddHeadquartersEtaRow(info, planet);
         info.Rows.Add(
-            new StrategyStatusRow("General:", FindPlanetOfficerByRank(planet, OfficerRank.General))
+            new StrategyStatusRow(
+                GameText.Label("General:"),
+                FindPlanetOfficerByRank(planet, OfficerRank.General)
+            )
         );
         info.Rows.Add(
             new StrategyStatusRow(
-                "Commander:",
+                GameText.Label("Commander:"),
                 FindPlanetOfficerByRank(planet, OfficerRank.Commander)
             )
         );
         info.Rows.Add(
-            new StrategyStatusRow("Popular Support:", GetPlayerSupport(planet).ToString())
+            new StrategyStatusRow(
+                GameText.Label("Popular Support:"),
+                GetPlayerSupport(planet).ToString()
+            )
         );
         info.Rows.Add(
-            new StrategyStatusRow("Energy:", StrategyPlanetEnergy.GetAvailable(planet).ToString())
+            new StrategyStatusRow(
+                GameText.Label("Energy:"),
+                StrategyPlanetEnergy.GetAvailable(planet).ToString()
+            )
         );
         return info;
     }
@@ -236,7 +249,12 @@ internal sealed class StrategyStatusInfoBuilder
             return;
 
         long arrivalDay = (long)currentTick + Math.Max(movement.TicksRemaining(), 0);
-        info.Rows.Add(new StrategyStatusRow("Headquarters ETA:", $"Day {arrivalDay}"));
+        info.Rows.Add(
+            new StrategyStatusRow(
+                GameText.Label("Headquarters ETA:"),
+                GameText.Format("Status.Day", $"Day {arrivalDay}")
+            )
+        );
     }
 
     /// <summary>
@@ -266,32 +284,59 @@ internal sealed class StrategyStatusInfoBuilder
         StrategyStatusInfo info = CreateItemStatusInfo(
             target,
             building,
-            defense ? "Defense Facility Status" : "Manufacturing Status",
-            building.GetDisplayName()
+            defense
+                ? GameText.Label("Defense Facility Status")
+                : GameText.Label("Manufacturing Status"),
+            building.LocalizedName()
         );
-        info.Rows.Add(new StrategyStatusRow("Location:", GetStatusLocationName(target, building)));
+        info.Rows.Add(
+            new StrategyStatusRow(
+                GameText.Label("Location:"),
+                GetStatusLocationName(target, building)
+            )
+        );
         AddEtaDestinationRow(info, building);
         AddManufacturingStatusRows(info, building);
         info.Rows.Add(
-            new StrategyStatusRow("Maintenance Cost:", building.MaintenanceCost.ToString())
+            new StrategyStatusRow(
+                GameText.Label("Maintenance Cost:"),
+                building.MaintenanceCost.ToString()
+            )
         );
         if (!defense)
         {
             info.Rows.Add(
-                new StrategyStatusRow("Standard Processing Rate:", building.ProcessRate.ToString())
+                new StrategyStatusRow(
+                    GameText.Label("Standard Processing Rate:"),
+                    building.ProcessRate.ToString()
+                )
             );
             info.Rows.Add(
-                new StrategyStatusRow("Bombardment Resistance:", building.Bombardment.ToString())
+                new StrategyStatusRow(
+                    GameText.Label("Bombardment Resistance:"),
+                    building.Bombardment.ToString()
+                )
             );
         }
         else
         {
-            info.Rows.Add(new StrategyStatusRow("Weapon Power:", building.WeaponPower.ToString()));
             info.Rows.Add(
-                new StrategyStatusRow("Shield Strength:", building.ShieldStrength.ToString())
+                new StrategyStatusRow(
+                    GameText.Label("Weapon Power:"),
+                    building.WeaponPower.ToString()
+                )
             );
             info.Rows.Add(
-                new StrategyStatusRow("Bombardment Defense:", building.Bombardment.ToString())
+                new StrategyStatusRow(
+                    GameText.Label("Shield Strength:"),
+                    building.ShieldStrength.ToString()
+                )
+            );
+            info.Rows.Add(
+                new StrategyStatusRow(
+                    GameText.Label("Bombardment Defense:"),
+                    building.Bombardment.ToString()
+                )
             );
         }
         return info;
@@ -311,8 +356,8 @@ internal sealed class StrategyStatusInfoBuilder
         StrategyStatusInfo info = CreateItemStatusInfo(
             target,
             starfighter,
-            "Fighter Squadron Status",
-            starfighter.GetDisplayName()
+            GameText.Label("Fighter Squadron Status"),
+            starfighter.LocalizedName()
         );
         int laserRating = starfighter.LaserCannon * Math.Max(starfighter.CurrentSquadronSize, 0);
         int maxLaserRating = starfighter.LaserCannon * Math.Max(starfighter.MaxSquadronSize, 0);
@@ -326,40 +371,72 @@ internal sealed class StrategyStatusInfoBuilder
             AddManufacturingStatusRows(info, starfighter);
         AddEtaDestinationRow(info, starfighter);
         info.Rows.Add(
-            new StrategyStatusRow("Maintenance Cost:", starfighter.MaintenanceCost.ToString())
+            new StrategyStatusRow(
+                GameText.Label("Maintenance Cost:"),
+                starfighter.MaintenanceCost.ToString()
+            )
         );
         info.Rows.Add(
             new StrategyStatusRow(
-                "Squadron Size:",
+                GameText.Label("Squadron Size:"),
                 FormatStatusRatio(starfighter.CurrentSquadronSize, starfighter.MaxSquadronSize)
             )
         );
         AddEstimatedRepairCompletionRow(info, starfighter);
         info.Rows.Add(
-            new StrategyStatusRow("Hyperdrive Rating:", starfighter.Hyperdrive.ToString())
+            new StrategyStatusRow(
+                GameText.Label("Hyperdrive Rating:"),
+                starfighter.Hyperdrive.ToString()
+            )
         );
         info.Rows.Add(
-            new StrategyStatusRow("Max Shield Strength:", starfighter.ShieldStrength.ToString())
+            new StrategyStatusRow(
+                GameText.Label("Max Shield Strength:"),
+                starfighter.ShieldStrength.ToString()
+            )
         );
         info.Rows.Add(
-            new StrategyStatusRow("Sublight Engine Rate:", starfighter.SublightSpeed.ToString())
-        );
-        info.Rows.Add(new StrategyStatusRow("Maneuverability:", starfighter.Agility.ToString()));
-        info.Rows.Add(
-            new StrategyStatusRow("Detection Rating:", starfighter.DetectionRating.ToString())
-        );
-        info.Rows.Add(
-            new StrategyStatusRow("Bombardment Value:", starfighter.Bombardment.ToString())
-        );
-        info.Rows.Add(new StrategyStatusRow("Weapons Rating:", " "));
-        info.Rows.Add(
-            new StrategyStatusRow("Laser Rating:", FormatStatusRatio(laserRating, maxLaserRating))
+            new StrategyStatusRow(
+                GameText.Label("Sublight Engine Rate:"),
+                starfighter.SublightSpeed.ToString()
+            )
         );
         info.Rows.Add(
-            new StrategyStatusRow("Ion Cannon:", FormatStatusRatio(ionRating, maxIonRating))
+            new StrategyStatusRow(
+                GameText.Label("Maneuverability:"),
+                starfighter.Agility.ToString()
+            )
         );
         info.Rows.Add(
-            new StrategyStatusRow("Torpedoes:", FormatStatusRatio(torpedoRating, maxTorpedoRating))
+            new StrategyStatusRow(
+                GameText.Label("Detection Rating:"),
+                starfighter.DetectionRating.ToString()
+            )
+        );
+        info.Rows.Add(
+            new StrategyStatusRow(
+                GameText.Label("Bombardment Value:"),
+                starfighter.Bombardment.ToString()
+            )
+        );
+        info.Rows.Add(new StrategyStatusRow(GameText.Label("Weapons Rating:"), " "));
+        info.Rows.Add(
+            new StrategyStatusRow(
+                GameText.Label("Laser Rating:"),
+                FormatStatusRatio(laserRating, maxLaserRating)
+            )
+        );
+        info.Rows.Add(
+            new StrategyStatusRow(
+                GameText.Label("Ion Cannon:"),
+                FormatStatusRatio(ionRating, maxIonRating)
+            )
+        );
+        info.Rows.Add(
+            new StrategyStatusRow(
+                GameText.Label("Torpedoes:"),
+                FormatStatusRatio(torpedoRating, maxTorpedoRating)
+            )
         );
         return info;
     }
@@ -378,24 +455,41 @@ internal sealed class StrategyStatusInfoBuilder
         StrategyStatusInfo info = CreateItemStatusInfo(
             target,
             regiment,
-            "Trooper Regiment Status",
-            regiment.GetDisplayName()
+            GameText.Label("Trooper Regiment Status"),
+            regiment.LocalizedName()
         );
         AddAttachedRow(info, target, regiment);
         AddManufacturingStatusRows(info, regiment);
         AddEtaDestinationRow(info, regiment);
         info.Rows.Add(
-            new StrategyStatusRow("Maintenance Cost:", regiment.MaintenanceCost.ToString())
-        );
-        info.Rows.Add(new StrategyStatusRow("Attack Strength:", regiment.AttackRating.ToString()));
-        info.Rows.Add(
-            new StrategyStatusRow("Defense Strength:", regiment.DefenseRating.ToString())
-        );
-        info.Rows.Add(
-            new StrategyStatusRow("Bombardment Value:", regiment.BombardmentDefense.ToString())
+            new StrategyStatusRow(
+                GameText.Label("Maintenance Cost:"),
+                regiment.MaintenanceCost.ToString()
+            )
         );
         info.Rows.Add(
-            new StrategyStatusRow("Detection Value:", regiment.DetectionRating.ToString())
+            new StrategyStatusRow(
+                GameText.Label("Attack Strength:"),
+                regiment.AttackRating.ToString()
+            )
+        );
+        info.Rows.Add(
+            new StrategyStatusRow(
+                GameText.Label("Defense Strength:"),
+                regiment.DefenseRating.ToString()
+            )
+        );
+        info.Rows.Add(
+            new StrategyStatusRow(
+                GameText.Label("Bombardment Value:"),
+                regiment.BombardmentDefense.ToString()
+            )
+        );
+        info.Rows.Add(
+            new StrategyStatusRow(
+                GameText.Label("Detection Value:"),
+                regiment.DetectionRating.ToString()
+            )
         );
         return info;
     }
@@ -414,36 +508,39 @@ internal sealed class StrategyStatusInfoBuilder
         StrategyStatusInfo info = CreateItemStatusInfo(
             target,
             specialForces,
-            "Trooper Regiment Status",
-            specialForces.GetDisplayName()
+            GameText.Label("Trooper Regiment Status"),
+            specialForces.LocalizedName()
         );
         AddAttachedRow(info, target, specialForces);
         AddManufacturingStatusRows(info, specialForces);
         AddEtaDestinationRow(info, specialForces);
         info.Rows.Add(
-            new StrategyStatusRow("Maintenance Cost:", specialForces.MaintenanceCost.ToString())
+            new StrategyStatusRow(
+                GameText.Label("Maintenance Cost:"),
+                specialForces.MaintenanceCost.ToString()
+            )
         );
         info.Rows.Add(
             new StrategyStatusRow(
-                "Diplomacy Rating:",
+                GameText.Label("Diplomacy Rating:"),
                 GetRatingText(specialForces, SkillRating.Diplomacy)
             )
         );
         info.Rows.Add(
             new StrategyStatusRow(
-                "Espionage Rating:",
+                GameText.Label("Espionage Rating:"),
                 GetRatingText(specialForces, SkillRating.Espionage)
             )
         );
         info.Rows.Add(
             new StrategyStatusRow(
-                "Combat Rating:",
+                GameText.Label("Combat Rating:"),
                 GetRatingText(specialForces, SkillRating.Combat)
             )
         );
         info.Rows.Add(
             new StrategyStatusRow(
-                "Leadership Rating:",
+                GameText.Label("Leadership Rating:"),
                 GetRatingText(specialForces, SkillRating.Leadership)
             )
         );
@@ -461,71 +558,92 @@ internal sealed class StrategyStatusInfoBuilder
         StrategyStatusInfo info = CreateItemStatusInfo(
             target,
             officer,
-            "Character Status",
-            officer.GetDisplayName()
+            GameText.Label("Character Status"),
+            officer.LocalizedName()
         );
-        info.Rows.Add(new StrategyStatusRow("Commanding:", GetOfficerCommandingText(officer)));
+        info.Rows.Add(
+            new StrategyStatusRow(GameText.Label("Commanding:"), GetOfficerCommandingText(officer))
+        );
         AddAttachedRow(info, target, officer);
-        info.Rows.Add(new StrategyStatusRow("Status:", GetOfficerStatusText(officer)));
+        info.Rows.Add(
+            new StrategyStatusRow(GameText.Label("Status:"), GetOfficerStatusText(officer))
+        );
         AddEtaDestinationRow(info, officer);
-        info.Rows.Add(new StrategyStatusRow("Force Ranking:", GetForceRankText(officer)));
+        info.Rows.Add(
+            new StrategyStatusRow(GameText.Label("Force Ranking:"), GetForceRankText(officer))
+        );
         info.Rows.Add(
             new StrategyStatusRow(
-                "Diplomacy Rating:",
+                GameText.Label("Diplomacy Rating:"),
                 GetRatingText(officer, SkillRating.Diplomacy)
             )
         );
         info.Rows.Add(
             new StrategyStatusRow(
-                "Espionage Rating:",
+                GameText.Label("Espionage Rating:"),
                 GetRatingText(officer, SkillRating.Espionage)
             )
         );
         info.Rows.Add(
-            new StrategyStatusRow("Combat Rating:", GetRatingText(officer, SkillRating.Combat))
+            new StrategyStatusRow(
+                GameText.Label("Combat Rating:"),
+                GetRatingText(officer, SkillRating.Combat)
+            )
         );
         info.Rows.Add(
             new StrategyStatusRow(
-                "Leadership Rating:",
+                GameText.Label("Leadership Rating:"),
                 GetRatingText(officer, SkillRating.Leadership)
             )
         );
-        info.Rows.Add(new StrategyStatusRow("Research Capabilities:", " "));
+        info.Rows.Add(new StrategyStatusRow(GameText.Label("Research Capabilities:"), " "));
         info.Rows.Add(
             new StrategyStatusRow(
-                "Ship Design:",
-                officer.GetEffectiveRating(SkillRating.ShipResearch) > 0 ? "Yes" : "No"
+                GameText.Label("Ship Design:"),
+                officer.GetEffectiveRating(SkillRating.ShipResearch) > 0
+                    ? GameText.Label("Yes")
+                    : GameText.Label("No")
             )
         );
         info.Rows.Add(
             new StrategyStatusRow(
-                "Troop Training:",
-                officer.GetEffectiveRating(SkillRating.TroopResearch) > 0 ? "Yes" : "No"
+                GameText.Label("Troop Training:"),
+                officer.GetEffectiveRating(SkillRating.TroopResearch) > 0
+                    ? GameText.Label("Yes")
+                    : GameText.Label("No")
             )
         );
         info.Rows.Add(
             new StrategyStatusRow(
-                "Facility Design:",
-                officer.GetEffectiveRating(SkillRating.FacilityResearch) > 0 ? "Yes" : "No"
+                GameText.Label("Facility Design:"),
+                officer.GetEffectiveRating(SkillRating.FacilityResearch) > 0
+                    ? GameText.Label("Yes")
+                    : GameText.Label("No")
             )
         );
-        info.Rows.Add(new StrategyStatusRow("Possible Ranks:", " "));
+        info.Rows.Add(new StrategyStatusRow(GameText.Label("Possible Ranks:"), " "));
         info.Rows.Add(
             new StrategyStatusRow(
-                "Admiral:",
-                officer.AllowedRanks?.Contains(OfficerRank.Admiral) == true ? "Yes" : "No"
+                GameText.Label("Admiral:"),
+                officer.AllowedRanks?.Contains(OfficerRank.Admiral) == true
+                    ? GameText.Label("Yes")
+                    : GameText.Label("No")
             )
         );
         info.Rows.Add(
             new StrategyStatusRow(
-                "General:",
-                officer.AllowedRanks?.Contains(OfficerRank.General) == true ? "Yes" : "No"
+                GameText.Label("General:"),
+                officer.AllowedRanks?.Contains(OfficerRank.General) == true
+                    ? GameText.Label("Yes")
+                    : GameText.Label("No")
             )
         );
         info.Rows.Add(
             new StrategyStatusRow(
-                "Commander:",
-                officer.AllowedRanks?.Contains(OfficerRank.Commander) == true ? "Yes" : "No"
+                GameText.Label("Commander:"),
+                officer.AllowedRanks?.Contains(OfficerRank.Commander) == true
+                    ? GameText.Label("Yes")
+                    : GameText.Label("No")
             )
         );
         return info;
@@ -542,8 +660,8 @@ internal sealed class StrategyStatusInfoBuilder
         StrategyStatusInfo info = CreateItemStatusInfo(
             target,
             fleet,
-            "Fleet Status",
-            fleet.GetDisplayName()
+            GameText.Label("Fleet Status"),
+            fleet.LocalizedName()
         );
         IReadOnlyList<CapitalShip> ships = fleet.GetChildren<CapitalShip>();
         int damagedShips = ships.Count(ship => ship.NeedsRepair);
@@ -554,52 +672,78 @@ internal sealed class StrategyStatusInfoBuilder
             info.Images.Add(StatusWindowImage.FleetBannerDamaged);
         info.Images.Add(StatusWindowImage.FleetBanner);
         info.Rows.Add(
-            new StrategyStatusRow("Status:", fleet.Movement != null ? "Enroute" : "Awaiting Orders")
+            new StrategyStatusRow(
+                GameText.Label("Status:"),
+                fleet.Movement != null
+                    ? GameText.Label("Enroute")
+                    : GameText.Label("Awaiting Orders")
+            )
         );
         AddEtaDestinationRow(info, fleet);
         info.Rows.Add(
-            new StrategyStatusRow("Admiral:", FindFleetOfficerByRank(fleet, OfficerRank.Admiral))
-        );
-        info.Rows.Add(
-            new StrategyStatusRow("General:", FindFleetOfficerByRank(fleet, OfficerRank.General))
+            new StrategyStatusRow(
+                GameText.Label("Admiral:"),
+                FindFleetOfficerByRank(fleet, OfficerRank.Admiral)
+            )
         );
         info.Rows.Add(
             new StrategyStatusRow(
-                "Commander:",
+                GameText.Label("General:"),
+                FindFleetOfficerByRank(fleet, OfficerRank.General)
+            )
+        );
+        info.Rows.Add(
+            new StrategyStatusRow(
+                GameText.Label("Commander:"),
                 FindFleetOfficerByRank(fleet, OfficerRank.Commander)
             )
         );
-        info.Rows.Add(new StrategyStatusRow("Number of Ships:", ships.Count.ToString()));
-        info.Rows.Add(new StrategyStatusRow("Capacity:", " "));
         info.Rows.Add(
-            new StrategyStatusRow("Fighter Squadrons:", fleet.GetStarfighterCapacity().ToString())
+            new StrategyStatusRow(GameText.Label("Number of Ships:"), ships.Count.ToString())
         );
-        info.Rows.Add(
-            new StrategyStatusRow("Trooper Regiments:", fleet.GetRegimentCapacity().ToString())
-        );
-        info.Rows.Add(new StrategyStatusRow("Embarked:", " "));
+        info.Rows.Add(new StrategyStatusRow(GameText.Label("Capacity:"), " "));
         info.Rows.Add(
             new StrategyStatusRow(
-                "Fighter Squadrons:",
+                GameText.Label("Fighter Squadrons:"),
+                fleet.GetStarfighterCapacity().ToString()
+            )
+        );
+        info.Rows.Add(
+            new StrategyStatusRow(
+                GameText.Label("Trooper Regiments:"),
+                fleet.GetRegimentCapacity().ToString()
+            )
+        );
+        info.Rows.Add(new StrategyStatusRow(GameText.Label("Embarked:"), " "));
+        info.Rows.Add(
+            new StrategyStatusRow(
+                GameText.Label("Fighter Squadrons:"),
                 fleet.GetAssignedStarfighterCount().ToString()
             )
         );
         info.Rows.Add(
-            new StrategyStatusRow("Trooper Regiments:", fleet.GetAssignedRegimentCount().ToString())
+            new StrategyStatusRow(
+                GameText.Label("Trooper Regiments:"),
+                fleet.GetAssignedRegimentCount().ToString()
+            )
         );
         info.Rows.Add(
             new StrategyStatusRow(
-                "Personnel:",
+                GameText.Label("Personnel:"),
                 (
                     fleet.GetAssignedOfficers().Count() + fleet.GetAssignedSpecialForces().Count()
                 ).ToString()
             )
         );
-        info.Rows.Add(new StrategyStatusRow("Damaged Ships:", damagedShips.ToString()));
+        info.Rows.Add(
+            new StrategyStatusRow(GameText.Label("Damaged Ships:"), damagedShips.ToString())
+        );
         info.Rows.Add(
             new StrategyStatusRow(
-                "Hyperdrive Rating:",
-                MovementQueries.CanTravelBetweenPlanets(fleet) ? "Yes" : "No"
+                GameText.Label("Hyperdrive Rating:"),
+                MovementQueries.CanTravelBetweenPlanets(fleet)
+                    ? GameText.Label("Yes")
+                    : GameText.Label("No")
             )
         );
         return info;
@@ -619,83 +763,107 @@ internal sealed class StrategyStatusInfoBuilder
         StrategyStatusInfo info = CreateItemStatusInfo(
             target,
             capitalShip,
-            "Capital Ship Status",
-            capitalShip.GetDisplayName()
+            GameText.Label("Capital Ship Status"),
+            capitalShip.LocalizedName()
         );
         Fleet fleet = capitalShip.GetParentOfType<Fleet>();
         string className = findTypeDisplayName?.Invoke(capitalShip.TypeID);
         info.Rows.Add(
             new StrategyStatusRow(
-                "Class:",
-                string.IsNullOrWhiteSpace(className) ? capitalShip.GetDisplayName() : className
+                GameText.Label("Class:"),
+                string.IsNullOrWhiteSpace(className)
+                    ? capitalShip.LocalizedName()
+                    : LocalizedNames.ContentName(capitalShip.TypeID, className)
             )
         );
-        info.Rows.Add(new StrategyStatusRow("Fleet:", fleet?.GetDisplayName() ?? "None"));
+        info.Rows.Add(
+            new StrategyStatusRow(
+                GameText.Label("Fleet:"),
+                fleet?.LocalizedName() ?? GameText.Label("None")
+            )
+        );
         AddManufacturingStatusRows(info, capitalShip);
         AddEtaDestinationRow(info, capitalShip);
         info.Rows.Add(
-            new StrategyStatusRow("Maintenance Cost:", capitalShip.MaintenanceCost.ToString())
+            new StrategyStatusRow(
+                GameText.Label("Maintenance Cost:"),
+                capitalShip.MaintenanceCost.ToString()
+            )
         );
-        info.Rows.Add(new StrategyStatusRow("Capacity:", " "));
-        info.Rows.Add(
-            new StrategyStatusRow("Fighter Squadrons:", capitalShip.StarfighterCapacity.ToString())
-        );
-        info.Rows.Add(
-            new StrategyStatusRow("Trooper Regiments:", capitalShip.RegimentCapacity.ToString())
-        );
-        info.Rows.Add(new StrategyStatusRow("Embarked:", " "));
+        info.Rows.Add(new StrategyStatusRow(GameText.Label("Capacity:"), " "));
         info.Rows.Add(
             new StrategyStatusRow(
-                "Fighter Squadrons:",
+                GameText.Label("Fighter Squadrons:"),
+                capitalShip.StarfighterCapacity.ToString()
+            )
+        );
+        info.Rows.Add(
+            new StrategyStatusRow(
+                GameText.Label("Trooper Regiments:"),
+                capitalShip.RegimentCapacity.ToString()
+            )
+        );
+        info.Rows.Add(new StrategyStatusRow(GameText.Label("Embarked:"), " "));
+        info.Rows.Add(
+            new StrategyStatusRow(
+                GameText.Label("Fighter Squadrons:"),
                 capitalShip.GetChildren<Starfighter>().Count.ToString()
             )
         );
         info.Rows.Add(
             new StrategyStatusRow(
-                "Trooper Regiments:",
+                GameText.Label("Trooper Regiments:"),
                 capitalShip.GetChildren<Regiment>().Count.ToString()
             )
         );
         info.Rows.Add(
             new StrategyStatusRow(
-                "Personnel:",
+                GameText.Label("Personnel:"),
                 capitalShip.GetChildren<IMissionParticipant>().Count.ToString()
             )
         );
         info.Rows.Add(
-            new StrategyStatusRow("Ship Damaged:", capitalShip.NeedsRepair ? "Yes" : "No")
+            new StrategyStatusRow(
+                GameText.Label("Ship Damaged:"),
+                capitalShip.NeedsRepair ? GameText.Label("Yes") : GameText.Label("No")
+            )
         );
         info.Rows.Add(
             new StrategyStatusRow(
-                "Hyperdrive Rating:",
+                GameText.Label("Hyperdrive Rating:"),
                 FormatStatusRatio(capitalShip.GetOperationalHyperdrive(), capitalShip.Hyperdrive)
             )
         );
         info.Rows.Add(
             new StrategyStatusRow(
-                "Hull Value:",
+                GameText.Label("Hull Value:"),
                 FormatStatusRatio(capitalShip.CurrentHullStrength, capitalShip.MaxHullStrength)
             )
         );
         AddEstimatedRepairCompletionRow(info, capitalShip);
         info.Rows.Add(
-            new StrategyStatusRow("Damage Control Rating:", capitalShip.DamageControl.ToString())
+            new StrategyStatusRow(
+                GameText.Label("Damage Control Rating:"),
+                capitalShip.DamageControl.ToString()
+            )
         );
         (int recharge, int nominalRecharge, int capacity) =
             SpaceCombatComponentDamage.GetShieldRatings(capitalShip.Components);
         info.Rows.Add(
             new StrategyStatusRow(
-                "Shield Recharge Rate:",
+                GameText.Label("Shield Recharge Rate:"),
                 FormatStatusRatio(recharge, nominalRecharge)
             )
         );
-        info.Rows.Add(new StrategyStatusRow("Maximum Shield Strength:", capacity.ToString()));
+        info.Rows.Add(
+            new StrategyStatusRow(GameText.Label("Maximum Shield Strength:"), capacity.ToString())
+        );
         int nominalTractorPower = capitalShip
             .Components.Items.OfType<TractorBeam>()
             .Sum(beam => beam.Power);
         info.Rows.Add(
             new StrategyStatusRow(
-                "Tractor Beam Power:",
+                GameText.Label("Tractor Beam Power:"),
                 FormatStatusRatio(
                     SpaceCombatComponentDamage.GetEffectiveSystemRating(
                         capitalShip.Components,
@@ -712,7 +880,7 @@ internal sealed class StrategyStatusInfoBuilder
         int nominalSublightSpeed = (int)Math.Max(0, capitalShip.MaximumVelocity?.Z ?? 0);
         info.Rows.Add(
             new StrategyStatusRow(
-                "Sub-Light Engine Rating:",
+                GameText.Label("Sub-Light Engine Rating:"),
                 FormatStatusRatio(
                     SpaceCombatComponentDamage.GetEffectiveSystemRating(
                         capitalShip.Components,
@@ -727,14 +895,20 @@ internal sealed class StrategyStatusInfoBuilder
             )
         );
         info.Rows.Add(
-            new StrategyStatusRow("Maneuverability:", capitalShip.Maneuverability.ToString())
-        );
-        info.Rows.Add(
-            new StrategyStatusRow("Detection Rating:", capitalShip.DetectionRating.ToString())
+            new StrategyStatusRow(
+                GameText.Label("Maneuverability:"),
+                capitalShip.Maneuverability.ToString()
+            )
         );
         info.Rows.Add(
             new StrategyStatusRow(
-                "Weapon Recharge Rate:",
+                GameText.Label("Detection Rating:"),
+                capitalShip.DetectionRating.ToString()
+            )
+        );
+        info.Rows.Add(
+            new StrategyStatusRow(
+                GameText.Label("Weapon Recharge Rate:"),
                 FormatStatusRatio(
                     SpaceCombatComponentDamage.GetEffectiveSystemRating(
                         capitalShip.Components,
@@ -750,7 +924,7 @@ internal sealed class StrategyStatusInfoBuilder
         );
         info.Rows.Add(
             new StrategyStatusRow(
-                "Bombardment Modifier:",
+                GameText.Label("Bombardment Modifier:"),
                 ScaleByHull(
                         capitalShip.Bombardment,
                         capitalShip.CurrentHullStrength,
@@ -791,21 +965,24 @@ internal sealed class StrategyStatusInfoBuilder
         StrategyStatusInfo info = CreateItemStatusInfo(
             target,
             mission,
-            "Mission Status",
-            mission.GetDisplayName()
+            GameText.Label("Mission Status"),
+            mission.LocalizedName()
         );
         ISceneNode missionTarget = ResolveMissionTarget(mission);
         int teamSize =
             (mission.GetMainParticipants()?.Count ?? 0)
             + (mission.GetDecoyParticipants()?.Count ?? 0);
         info.Rows.Add(
-            new StrategyStatusRow("Target:", missionTarget?.GetDisplayName() ?? "Unknown")
+            new StrategyStatusRow(
+                GameText.Label("Target:"),
+                missionTarget?.LocalizedName() ?? GameText.Label("Unknown")
+            )
         );
         AddMissionEtaDestinationRow(info, mission);
-        info.Rows.Add(new StrategyStatusRow("Team Size:", teamSize.ToString()));
+        info.Rows.Add(new StrategyStatusRow(GameText.Label("Team Size:"), teamSize.ToString()));
         info.Rows.Add(
             new StrategyStatusRow(
-                "Decoys:",
+                GameText.Label("Decoys:"),
                 (mission.GetDecoyParticipants()?.Count ?? 0).ToString()
             )
         );
@@ -900,10 +1077,10 @@ internal sealed class StrategyStatusInfoBuilder
     {
         Planet planet = target.Planet?.Planet ?? GetStatusPlanet(item);
         if (planet != null)
-            return planet.GetDisplayName();
+            return planet.LocalizedName();
 
         ISceneNode parent = item?.GetParent();
-        return parent?.GetDisplayName() ?? "Unknown";
+        return parent?.LocalizedName() ?? GameText.Label("Unknown");
     }
 
     /// <summary>
@@ -922,7 +1099,7 @@ internal sealed class StrategyStatusInfoBuilder
             return;
         string location = GetStatusLocationName(target, item);
         if (!string.IsNullOrWhiteSpace(location))
-            info.Rows.Add(new StrategyStatusRow("Attached:", location));
+            info.Rows.Add(new StrategyStatusRow(GameText.Label("Attached:"), location));
     }
 
     /// <summary>
@@ -954,7 +1131,10 @@ internal sealed class StrategyStatusInfoBuilder
         if (completionTick.HasValue)
         {
             info.Rows.Add(
-                new StrategyStatusRow("Estimated Repair Completion:", $"Day {completionTick.Value}")
+                new StrategyStatusRow(
+                    GameText.Label("Estimated Repair Completion:"),
+                    GameText.Format("Status.Day", $"Day {completionTick.Value}")
+                )
             );
         }
     }
@@ -967,16 +1147,18 @@ internal sealed class StrategyStatusInfoBuilder
     private static string GetManufacturingStatusText(IManufacturable item)
     {
         if (item.GetManufacturingStatus() == ManufacturingStatus.Building)
-            return item is Regiment or SpecialForces ? "Training" : "Under Construction";
+            return item is Regiment or SpecialForces
+                ? GameText.Label("Training")
+                : GameText.Label("Under Construction");
 
         if (item is IMovable movable && movable.GetTransitMovement() != null)
-            return "Enroute";
+            return GameText.Label("Enroute");
 
         return item.GetManufacturingStatus() == ManufacturingStatus.Complete
             ? item is Regiment or SpecialForces
-                ? "Awaiting Orders"
-                : "Active"
-            : "Idle";
+                ? GameText.Label("Awaiting Orders")
+                : GameText.Label("Active")
+            : GameText.Label("Idle");
     }
 
     /// <summary>
@@ -986,7 +1168,9 @@ internal sealed class StrategyStatusInfoBuilder
     /// <param name="item">The manufacturable item to describe.</param>
     private void AddManufacturingStatusRows(StrategyStatusInfo info, IManufacturable item)
     {
-        info.Rows.Add(new StrategyStatusRow("Status:", GetManufacturingStatusText(item)));
+        info.Rows.Add(
+            new StrategyStatusRow(GameText.Label("Status:"), GetManufacturingStatusText(item))
+        );
         if (
             item?.GetManufacturingStatus() == ManufacturingStatus.Building
             && !string.IsNullOrWhiteSpace(playerFactionId)
@@ -995,7 +1179,9 @@ internal sealed class StrategyStatusInfoBuilder
             && producer.OwnerInstanceID == playerFactionId
         )
         {
-            info.Rows.Add(new StrategyStatusRow("Producer:", producer.GetDisplayName(), true));
+            info.Rows.Add(
+                new StrategyStatusRow(GameText.Label("Producer:"), producer.LocalizedName(), true)
+            );
         }
     }
 
@@ -1018,20 +1204,20 @@ internal sealed class StrategyStatusInfoBuilder
     private static string GetOfficerStatusText(Officer officer)
     {
         if (officer.IsKilled)
-            return "Killed";
+            return GameText.Label("Killed");
         if (officer.IsRetired)
-            return "Retired";
+            return GameText.Label("Retired");
         if (officer.IsCaptured)
-            return "Captured";
+            return GameText.Label("Captured");
         if (officer.InjuryPoints > 0)
-            return "Injured";
+            return GameText.Label("Injured");
         if (((IMovable)officer).GetTransitMovement() != null)
-            return "Enroute";
+            return GameText.Label("Enroute");
         if (officer.IsOnMission())
-            return "On Mission";
+            return GameText.Label("On Mission");
         if (!string.IsNullOrWhiteSpace(officer.DisplayStatus))
-            return officer.DisplayStatus;
-        return "Awaiting Orders";
+            return GameText.Label(officer.DisplayStatus);
+        return GameText.Label("Awaiting Orders");
     }
 
     /// <summary>
@@ -1106,7 +1292,12 @@ internal sealed class StrategyStatusInfoBuilder
     )
     {
         long arrivalDay = (long)(observedAtTick ?? currentTick) + Math.Max(remainingTicks, 0);
-        info.Rows.Add(new StrategyStatusRow("ETA Destination:", $"Day {arrivalDay}"));
+        info.Rows.Add(
+            new StrategyStatusRow(
+                GameText.Label("ETA Destination:"),
+                GameText.Format("Status.Day", $"Day {arrivalDay}")
+            )
+        );
     }
 
     /// <summary>
@@ -1127,14 +1318,14 @@ internal sealed class StrategyStatusInfoBuilder
     private string GetOfficerCommandingText(Officer officer)
     {
         if (officer.CurrentRank == OfficerRank.None)
-            return "Not Assigned";
+            return GameText.Label("Not Assigned");
 
         if (officer.Movement != null || officer.IsOnMission())
-            return "Not Assigned";
+            return GameText.Label("Not Assigned");
 
         ISceneNode commandTarget =
             officer.GetParentOfType<Fleet>() ?? (ISceneNode)officer.GetParentOfType<Planet>();
-        return commandTarget?.GetDisplayName() ?? "Not Assigned";
+        return commandTarget?.LocalizedName() ?? GameText.Label("Not Assigned");
     }
 
     /// <summary>
@@ -1145,16 +1336,16 @@ internal sealed class StrategyStatusInfoBuilder
     private string GetForceRankText(Officer officer)
     {
         if (jediConfig == null || !officer.IsForceSensitive)
-            return "None";
+            return GameText.Label("None");
 
         return jediConfig.GetRankLabel(officer.ForceRank) switch
         {
-            ForceRankLabel.ForceMaster => "Jedi Master",
-            ForceRankLabel.ForceKnight => "Jedi Knight",
-            ForceRankLabel.ForceStudent => "Jedi Student",
-            ForceRankLabel.Trainee => "Trainee",
-            ForceRankLabel.Novice => "Novice",
-            _ => "None",
+            ForceRankLabel.ForceMaster => GameText.Label("Jedi Master"),
+            ForceRankLabel.ForceKnight => GameText.Label("Jedi Knight"),
+            ForceRankLabel.ForceStudent => GameText.Label("Jedi Student"),
+            ForceRankLabel.Trainee => GameText.Label("Trainee"),
+            ForceRankLabel.Novice => GameText.Label("Novice"),
+            _ => GameText.Label("None"),
         };
     }
 
@@ -1167,7 +1358,7 @@ internal sealed class StrategyStatusInfoBuilder
     private static string FindFleetOfficerByRank(Fleet fleet, OfficerRank rank)
     {
         Officer officer = fleet.GetAssignedOfficers().FirstOrDefault(o => o.CurrentRank == rank);
-        return officer?.GetDisplayName() ?? "Not Assigned";
+        return officer?.LocalizedName() ?? GameText.Label("Not Assigned");
     }
 
     /// <summary>
@@ -1184,7 +1375,7 @@ internal sealed class StrategyStatusInfoBuilder
             .FirstOrDefault(candidate =>
                 candidate.GetParentOfType<Fleet>() == null && candidate.CurrentRank == rank
             );
-        return officer?.GetDisplayName() ?? "Not Assigned";
+        return officer?.LocalizedName() ?? GameText.Label("Not Assigned");
     }
 
     /// <summary>

@@ -179,6 +179,7 @@ public static class BootPrefabBuilder
     private static GameObject SavePrefab(GameObject root, string path)
     {
         EnsureDirectory(path);
+        CommonUIPrefabBuilder.BindLocalizedLabels(root);
         GameObject saved = PrefabUtility.SaveAsPrefabAsset(root, path, out bool success);
         if (!success || saved == null)
             throw new IOException($"Could not generate prefab: {path}");

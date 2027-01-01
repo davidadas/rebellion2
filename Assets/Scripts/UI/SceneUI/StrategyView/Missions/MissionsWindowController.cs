@@ -414,9 +414,17 @@ public sealed class MissionsWindowController : IStrategyContextMenuProvider, ICo
         bool canAbort = hasMission && !mission.IsWaitingForParticipants();
         return new List<StrategyMenuCommand>
         {
-            new StrategyMenuCommand(StrategyMenuAction.Encyclopedia, "Encyclopedia", hasMission),
-            new StrategyMenuCommand(StrategyMenuAction.Status, "Status", hasMission),
-            new StrategyMenuCommand(StrategyMenuAction.Abort, "Abort", canAbort),
+            new StrategyMenuCommand(
+                StrategyMenuAction.Encyclopedia,
+                GameText.Label("Encyclopedia"),
+                hasMission
+            ),
+            new StrategyMenuCommand(
+                StrategyMenuAction.Status,
+                GameText.Label("Status"),
+                hasMission
+            ),
+            new StrategyMenuCommand(StrategyMenuAction.Abort, GameText.Label("Abort"), canAbort),
         };
     }
 

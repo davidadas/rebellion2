@@ -100,7 +100,7 @@ internal sealed class PlanetSectorWindowProjector
             visibleSectors
         );
         return new PlanetSectorWindowRenderData(
-            sector?.GetDisplayName(),
+            sector?.LocalizedName(),
             presentations,
             waypointSegments,
             waypoints
@@ -323,7 +323,7 @@ internal sealed class PlanetSectorWindowProjector
                         ?.PlanetOverlayTheme?.PlanetSectorHeadquartersImagePath
                 )
                 : null,
-            planet?.GetDisplayName(),
+            planet?.LocalizedName(),
             uiContext.GetTheme(ownerFactionId)?.GetPrimaryColor() ?? Color.white,
             string.Equals(selectedPlanetInstanceId, planetInstanceId, StringComparison.Ordinal)
                 ? selectedIcon
@@ -446,7 +446,10 @@ internal sealed class PlanetSectorWindowProjector
         }
 
         int energyUsed = StrategyPlanetEnergy.GetUsed(planet);
-        string tooltipText = $"Energy Consumption {energyUsed}/{planet.EnergyCapacity}";
+        string tooltipText = GameText.Format(
+            "Strategy.EnergyConsumption",
+            $"Energy Consumption {energyUsed}/{planet.EnergyCapacity}"
+        );
         if (planet.EnergyCapacity <= 0)
         {
             return new PlanetSectorBarRenderData(
@@ -494,7 +497,10 @@ internal sealed class PlanetSectorWindowProjector
         }
 
         int minedResources = planet.GetRawMinedResources();
-        string tooltipText = $"Raw Materials {minedResources}/{planet.NumRawResourceNodes}";
+        string tooltipText = GameText.Format(
+            "Strategy.RawMaterials",
+            $"Raw Materials {minedResources}/{planet.NumRawResourceNodes}"
+        );
         if (planet.NumRawResourceNodes <= 0)
         {
             return new PlanetSectorBarRenderData(
@@ -545,7 +551,7 @@ internal sealed class PlanetSectorWindowProjector
             uiContext.GetPlayerFactionTheme().GetPrimaryColor(),
             Color.clear,
             GetOpposingSupportColor(uiContext, planet),
-            $"Popular Support {support}/100"
+            GameText.Format("Strategy.PopularSupport", $"Popular Support {support}/100")
         );
     }
 

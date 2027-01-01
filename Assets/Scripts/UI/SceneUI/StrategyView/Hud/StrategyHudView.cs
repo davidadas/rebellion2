@@ -372,7 +372,10 @@ public sealed class StrategyHudView : MonoBehaviour
 
         resourceBreakdownPrimaryTextFields[0].text = string.Join(
             "\n",
-            "<size=6><color=#A8A8A8>Mining per tick</color></size>",
+            GameText.Get(
+                "Strategy.MiningPerTick",
+                "<size=6><color=#A8A8A8>Mining per tick</color></size>"
+            ),
             $"<size=16><b>{FormatRate(data.Totals.RawOutputPerTick)}</b></size>"
         );
         resourceBreakdownForecastTextFields[0].text = FormatForecast(
@@ -388,7 +391,10 @@ public sealed class StrategyHudView : MonoBehaviour
 
         resourceBreakdownPrimaryTextFields[1].text = string.Join(
             "\n",
-            "<size=6><color=#A8A8A8>Refining per tick</color></size>",
+            GameText.Get(
+                "Strategy.RefiningPerTick",
+                "<size=6><color=#A8A8A8>Refining per tick</color></size>"
+            ),
             $"<size=16><b>{FormatRate(data.Totals.RefinedOutputPerTick)}</b></size>"
         );
         resourceBreakdownForecastTextFields[1].text = FormatForecast(
@@ -404,7 +410,10 @@ public sealed class StrategyHudView : MonoBehaviour
 
         resourceBreakdownPrimaryTextFields[2].text = string.Join(
             "\n",
-            "<size=6><color=#A8A8A8>Free maintenance</color></size>",
+            GameText.Get(
+                "Strategy.FreeMaintenance",
+                "<size=6><color=#A8A8A8>Free maintenance</color></size>"
+            ),
             $"<size=16><b>{FormatSigned(data.Totals.MaintenanceHeadroom)}</b></size>"
         );
         resourceBreakdownForecastTextFields[2].text = FormatForecast(
@@ -452,9 +461,15 @@ public sealed class StrategyHudView : MonoBehaviour
         return string.Join(
             "\n",
             $"<size=9><b>{deliveryValue}</b></size>",
-            "<size=5.5><color=#A8A8A8>After delivery</color></size>",
+            GameText.Get(
+                "Strategy.AfterDelivery",
+                "<size=5.5><color=#A8A8A8>After delivery</color></size>"
+            ),
             $"<size=9><b>{completionValue}</b></size>",
-            "<size=5.5><color=#A8A8A8>Built and delivered</color></size>"
+            GameText.Get(
+                "Strategy.BuiltAndDelivered",
+                "<size=5.5><color=#A8A8A8>Built and delivered</color></size>"
+            )
         );
     }
 
@@ -481,7 +496,10 @@ public sealed class StrategyHudView : MonoBehaviour
         return string.Join(
             "\n",
             $"<size=9><b>{deployed}</b></size><pos=25%><size=9><b>+{enRoute}</b></size><pos=50%><size=9><b>+{building}</b></size><pos=79%><size=9><b>{total}</b></size>",
-            "<size=5.5><color=#A8A8A8>Deployed</color></size><pos=25%><size=5.5><color=#A8A8A8>In transit</color></size><pos=50%><size=5.5><color=#A8A8A8>Building</color></size><pos=79%><size=5.5><color=#A8A8A8>Total</color></size>"
+            GameText.Get(
+                "Strategy.DeploymentCounts",
+                "<size=5.5><color=#A8A8A8>Deployed</color></size><pos=25%><size=5.5><color=#A8A8A8>In transit</color></size><pos=50%><size=5.5><color=#A8A8A8>Building</color></size><pos=79%><size=5.5><color=#A8A8A8>Total</color></size>"
+            )
         );
     }
 

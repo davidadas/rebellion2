@@ -1151,6 +1151,7 @@ public sealed class StrategyController
     /// </summary>
     private void OnEnable()
     {
+        GameText.Changed += MarkDirty;
         if (presentationActive)
             RegisterCancelHandlers();
     }
@@ -1160,6 +1161,7 @@ public sealed class StrategyController
     /// </summary>
     private void OnDisable()
     {
+        GameText.Changed -= MarkDirty;
         UnregisterCancelHandlers();
         targetingController?.Cancel();
         contextMenuController?.Cancel();
@@ -1385,7 +1387,9 @@ public sealed class StrategyController
         briefingController.Pause();
         AudioManager.EnsureExists().PauseSfx();
         SetBriefingInteractionEnabled(true);
-        briefingSkipConfirmation.Show("Do you wish to skip the tutorial?");
+        briefingSkipConfirmation.Show(
+            GameText.Get("Tutorial.Skip", "Do you wish to skip the tutorial?")
+        );
         dirty = true;
     }
 
@@ -1831,7 +1835,7 @@ public sealed class StrategyController
                             player.DisplayName
                                 ?? session
                                     .Game.GetFactionByOwnerInstanceID(player.FactionID)
-                                    ?.DisplayName
+                                    ?.LocalizedName()
                                 ?? player.FactionID,
                             player.RequestedGameSpeed ?? gameManager.GetGameSpeed(),
                             player.FactionID,
@@ -4507,7 +4511,12 @@ public sealed class StrategyController
             out ActionDialogView dialog
         );
         pauseShortcutSuppression = _appInputController.SuppressShortcuts();
-        dialog.Show("Game paused.", "Resume", Resume, allowCancel: false);
+        dialog.Show(
+            GameText.Label("Game paused."),
+            GameText.Label("Resume"),
+            Resume,
+            allowCancel: false
+        );
         gameManager.SetGameSpeed(TickSpeed.Paused);
 
         void Resume()
@@ -4594,7 +4603,7 @@ public sealed class StrategyController
         if (!commands.TryGetPendingTacticalRoster(out var roster))
         {
             tacticalArtworkRoster = null;
-            return (false, "3D combat is unavailable for these forces.");
+            return (false, GameText.Label("3D combat is unavailable for these forces."));
         }
 
         if (
@@ -4609,7 +4618,10 @@ public sealed class StrategyController
                 _appBootstrap.GetContentAssets()
             );
             tacticalUnavailableReason = missing is { } artwork
-                ? $"3D artwork missing for {artwork.Participant.GetDisplayName()}."
+                ? GameText.Format(
+                    "Strategy.MissingModel",
+                    $"3D artwork missing for {artwork.Participant.GetDisplayName()}."
+                )
                 : null;
             if (missing is { Path: { Length: > 0 } } missingFile)
                 Debug.LogWarning(
@@ -4690,13 +4702,19 @@ public sealed class StrategyController
             if (exception is OperationCanceledException)
                 return;
 
-            string message = "Couldn’t start 3D combat.";
-            string reason = "3D combat couldn’t start.";
+            string message = GameText.Label("Couldn’t start 3D combat.");
+            string reason = GameText.Label("3D combat couldn’t start.");
             if (exception is TacticalCombatRenderer.ParticipantArtworkLoadException artworkFailure)
             {
                 string ship = artworkFailure.Participant.GetDisplayName();
-                message = $"Couldn’t load the 3D artwork for {ship}.";
-                reason = $"3D artwork couldn’t load for {ship}.";
+                message = GameText.Format(
+                    "Strategy.ModelLoadError",
+                    $"Couldn’t load the 3D artwork for {ship}."
+                );
+                reason = GameText.Format(
+                    "Strategy.ModelLoadFailed",
+                    $"3D artwork couldn’t load for {ship}."
+                );
                 Debug.LogWarning(exception);
             }
             else

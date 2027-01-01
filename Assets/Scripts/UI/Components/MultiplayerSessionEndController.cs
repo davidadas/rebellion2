@@ -164,7 +164,7 @@ public sealed class MultiplayerSessionEndController : MonoBehaviour, ICancelable
         noticeOpen = true;
         shortcutSuppression = acquireSuppression();
         cancelStack.Register(this);
-        dialog.ShowAcknowledgment(MultiplayerSessionEndNotice.Message);
+        dialog.ShowAcknowledgment(GameText.Label(MultiplayerSessionEndNotice.Message));
     }
 
     /// <summary>

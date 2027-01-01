@@ -931,6 +931,7 @@ public static class MenuPrefabBuilder
     internal static GameObject SaveGeneratedPrefabAsset(GameObject root, string path)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path));
+        CommonUIPrefabBuilder.BindLocalizedLabels(root);
         GameObject saved = PrefabUtility.SaveAsPrefabAsset(root, path, out bool success);
         if (!success || saved == null)
             throw new InvalidOperationException($"Failed to save generated prefab at {path}.");

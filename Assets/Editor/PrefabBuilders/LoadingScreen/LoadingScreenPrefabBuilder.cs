@@ -480,6 +480,7 @@ public static class LoadingScreenPrefabBuilder
             Directory.CreateDirectory(directory);
             AssetDatabase.Refresh();
         }
+        CommonUIPrefabBuilder.BindLocalizedLabels(root);
         GameObject saved = PrefabUtility.SaveAsPrefabAsset(root, path, out bool success);
         UnityEngine.Object.DestroyImmediate(root);
         if (!success || saved == null)

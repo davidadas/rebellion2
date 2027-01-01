@@ -78,7 +78,7 @@ internal sealed class ConstructionWindowProjector
                     : FactionMaskColor.InactiveWindowTitleColorHex
             ),
             GetItemTexture(uiContext, selected),
-            selected?.GetDisplayName(),
+            selected?.LocalizedName(),
             buildCount,
             selected == null
                 ? string.Empty
@@ -116,7 +116,7 @@ internal sealed class ConstructionWindowProjector
             rows.Add(
                 new StrategyDropdownItemRenderData(
                     GetItemTexture(uiContext, item),
-                    item.GetDisplayName(),
+                    item.LocalizedName(),
                     index == selectedIndex
                         ? _selectedDropdownLabelColor
                         : _unselectedDropdownLabelColor
@@ -135,8 +135,11 @@ internal sealed class ConstructionWindowProjector
     private static string FormatEstimate(int? ticks)
     {
         return ticks.HasValue
-            ? $"{Math.Max(0, Math.Min(ticks.Value, _maximumDisplayedEstimate))} Days"
-            : "N/A";
+            ? GameText.Format(
+                "Strategy.Days",
+                $"{Math.Max(0, Math.Min(ticks.Value, _maximumDisplayedEstimate))} Days"
+            )
+            : GameText.Label("N/A");
     }
 
     /// <summary>

@@ -262,7 +262,10 @@ internal abstract class BattleResultPresentation
         internal override string DefenderOwnerInstanceID => result.DefenderOwnerInstanceID;
 
         internal override string Title =>
-            $"Battle at {BattleAlertWindowProjector.GetPlanetName(result.Planet)}";
+            GameText.Format(
+                "Battle.BattleAt",
+                $"Battle at {BattleAlertWindowProjector.GetPlanetName(result.Planet)}"
+            );
 
         internal override bool UsesPlanetaryLayout => false;
 
@@ -380,7 +383,10 @@ internal abstract class BattleResultPresentation
         internal override string SoundEffectPath => StrategyUISoundPaths.OrbitalBombardment;
 
         internal override string Title =>
-            $"Orbital bombardment of {BattleAlertWindowProjector.GetPlanetName(result.Planet)}";
+            GameText.Format(
+                "Battle.OrbitalBombardmentOf",
+                $"Orbital bombardment of {BattleAlertWindowProjector.GetPlanetName(result.Planet)}"
+            );
 
         internal override bool UsesPlanetaryLayout => true;
 
@@ -455,7 +461,10 @@ internal abstract class BattleResultPresentation
         internal override string SoundEffectPath => StrategyUISoundPaths.PlanetaryAssault;
 
         internal override string Title =>
-            $"Assault on {BattleAlertWindowProjector.GetPlanetName(result.Planet)}";
+            GameText.Format(
+                "Battle.AssaultOn",
+                $"Assault on {BattleAlertWindowProjector.GetPlanetName(result.Planet)}"
+            );
 
         internal override bool UsesPlanetaryLayout => true;
 
@@ -546,12 +555,21 @@ internal abstract class BattleResultPresentation
 
         internal override string Title =>
             !string.IsNullOrEmpty(report.Title)
-                ? report.Title
+                ? report.LocalizedTitle()
                 : report.CombatType switch
                 {
-                    CombatReportType.SpaceBattle => $"Battle at {GetPlanetName()}",
-                    CombatReportType.Bombardment => $"Orbital bombardment of {GetPlanetName()}",
-                    CombatReportType.PlanetaryAssault => $"Assault on {GetPlanetName()}",
+                    CombatReportType.SpaceBattle => GameText.Format(
+                        "Battle.BattleAt",
+                        $"Battle at {GetPlanetName()}"
+                    ),
+                    CombatReportType.Bombardment => GameText.Format(
+                        "Battle.OrbitalBombardmentOf",
+                        $"Orbital bombardment of {GetPlanetName()}"
+                    ),
+                    CombatReportType.PlanetaryAssault => GameText.Format(
+                        "Battle.AssaultOn",
+                        $"Assault on {GetPlanetName()}"
+                    ),
                     _ => string.Empty,
                 };
 
@@ -613,12 +631,12 @@ internal abstract class BattleResultPresentation
                         .ShipDamage?.Where(damage => damage != null)
                         .Select(damage => (damage.UnitName, damage.HullBefore, damage.HullAfter)),
                     report.DefenseFireAbsorbedByShields,
-                    report.Body
+                    report.LocalizedBody()
                 );
             }
 
             if (!string.IsNullOrEmpty(report.Body))
-                return report.Body;
+                return report.LocalizedBody();
 
             return report.CombatType switch
             {
@@ -640,7 +658,9 @@ internal abstract class BattleResultPresentation
         /// <returns>The report planet name.</returns>
         private string GetPlanetName()
         {
-            return string.IsNullOrEmpty(report.PlanetName) ? "Unknown Planet" : report.PlanetName;
+            return string.IsNullOrEmpty(report.PlanetName)
+                ? GameText.Label("Unknown Planet")
+                : GameText.Label(report.PlanetName);
         }
 
         /// <summary>

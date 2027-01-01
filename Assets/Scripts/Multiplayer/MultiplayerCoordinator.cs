@@ -135,13 +135,13 @@ namespace Rebellion.Multiplayer
                 return;
             Disconnect();
             IsSigningIn = true;
-            SetStatus("Signing in...");
+            SetStatus(GameText.Label("Signing in..."));
             try
             {
                 StorePlayerSession session = await _onlineClient.SignInAsync();
                 _backend = await _onlineClient.ConnectAsync();
                 RefreshRecoveryRecord();
-                SetStatus("Signed in as " + session.DisplayName);
+                SetStatus(GameText.Label("Signed in as ") + session.DisplayName);
             }
             catch (Exception exception)
             {
@@ -315,7 +315,7 @@ namespace Rebellion.Multiplayer
                     _getContentSettings?.Invoke()
                 );
                 _contentIdentity.GetFor(_lobbyContent);
-                SetStatus("Signing in for multiplayer");
+                SetStatus(GameText.Label("Signing in for multiplayer"));
                 await _leaveTask;
                 cancellationToken.ThrowIfCancellationRequested();
                 EpicMultiplayerBackend backend = await _onlineClient.ConnectAsync();
@@ -333,7 +333,12 @@ namespace Rebellion.Multiplayer
                 _peer = peer;
                 GetAnalyticsTracker()
                     ?.RecordLobbyCreated(_backend.LobbyId, _backend.LocalUserID, _hostSummary);
-                SetStatus($"Listed as '{_gameName}'; waiting for a player");
+                SetStatus(
+                    GameText.Format(
+                        "Online.Listed",
+                        $"Listed as '{_gameName}'; waiting for a player"
+                    )
+                );
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
             catch (Exception exception)
@@ -342,7 +347,9 @@ namespace Rebellion.Multiplayer
                     return;
                 Disconnect();
                 Failure = exception;
-                SetStatus($"Host failed: {exception.Message}");
+                SetStatus(
+                    GameText.Format("Online.HostFailed", $"Host failed: {exception.Message}")
+                );
             }
         }
 
@@ -367,7 +374,7 @@ namespace Rebellion.Multiplayer
                 _playerName = NormalizePlayerName(playerName);
                 _passwordProof = MultiplayerLobbyPassword.CreateProof(game.id, password);
                 _expectedFingerprint = game.contentFingerprint;
-                SetStatus($"Joining '{game.name}'");
+                SetStatus(GameText.Format("Online.Joining", $"Joining '{game.name}'"));
                 await _leaveTask;
                 cancellationToken.ThrowIfCancellationRequested();
                 EpicMultiplayerBackend backend = await _onlineClient.ConnectAsync();
@@ -396,7 +403,12 @@ namespace Rebellion.Multiplayer
         {
             Disconnect();
             Failure = exception;
-            SetStatus($"Connection failed: {exception.Message}");
+            SetStatus(
+                GameText.Format(
+                    "Online.ConnectionFailed",
+                    $"Connection failed: {exception.Message}"
+                )
+            );
         }
 
         /// <summary>
@@ -412,7 +424,7 @@ namespace Rebellion.Multiplayer
             Failure = null;
             try
             {
-                SetStatus("Finding online games");
+                SetStatus(GameText.Label("Finding online games"));
                 EpicMultiplayerBackend backend = await _onlineClient.ConnectAsync();
                 cancellationToken.ThrowIfCancellationRequested();
                 _backend = backend;
@@ -425,7 +437,11 @@ namespace Rebellion.Multiplayer
                     return;
                 _games.Clear();
                 _games.AddRange(games);
-                SetStatus($"Found {_games.Count} game{(_games.Count == 1 ? string.Empty : "s")}");
+                SetStatus(
+                    _games.Count == 1
+                        ? GameText.Label("Found 1 game")
+                        : GameText.Format("Online.FoundGames", $"Found {_games.Count} games")
+                );
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
             catch (Exception exception)
@@ -433,7 +449,12 @@ namespace Rebellion.Multiplayer
                 if (!cancellationToken.IsCancellationRequested && browseVersion == _browseVersion)
                 {
                     Failure = exception;
-                    SetStatus($"Game search failed: {exception.Message}");
+                    SetStatus(
+                        GameText.Format(
+                            "Online.GameSearchFailed",
+                            $"Game search failed: {exception.Message}"
+                        )
+                    );
                 }
             }
             finally
@@ -557,7 +578,7 @@ namespace Rebellion.Multiplayer
         {
             if (!_waitingForRejoin && !_returningToRecovery && _backend.IsLobbyOwner)
             {
-                SetStatus("Player connected; negotiating game");
+                SetStatus(GameText.Label("Player connected; negotiating game"));
                 return;
             }
 
@@ -713,7 +734,7 @@ namespace Rebellion.Multiplayer
                         break;
                     case MultiplayerMessageType.Disconnect:
                         HandlePeerDeparture(
-                            "The other player ended the session",
+                            GameText.Label("The other player ended the session"),
                             MultiplayerDisconnectReason.PeerEndedSession
                         );
                         break;
@@ -755,7 +776,12 @@ namespace Rebellion.Multiplayer
                 )
                     FailJoin(exception);
                 else
-                    SetStatus($"Network state rejected: {exception.Message}");
+                    SetStatus(
+                        GameText.Format(
+                            "Online.NetworkStateRejected",
+                            $"Network state rejected: {exception.Message}"
+                        )
+                    );
             }
         }
 
@@ -841,7 +867,12 @@ namespace Rebellion.Multiplayer
             );
             if (error != null)
             {
-                SetStatus($"Player rejected: {error}");
+                SetStatus(
+                    GameText.Format(
+                        "Online.PlayerRejected",
+                        $"Player rejected: {GameText.Label(error)}"
+                    )
+                );
                 _rejectingGuest = true;
                 return;
             }
@@ -868,7 +899,9 @@ namespace Rebellion.Multiplayer
             );
             if (welcome?.accepted != true)
             {
-                FinishRejectedJoin(welcome?.error ?? "The host rejected the join.");
+                FinishRejectedJoin(
+                    GameText.Label(welcome?.error) ?? GameText.Label("The host rejected the join.")
+                );
                 return;
             }
             if (_returningToRecovery || _waitingForRejoin)
@@ -889,7 +922,12 @@ namespace Rebellion.Multiplayer
             _chat.AddRange(welcome.chat ?? Array.Empty<MultiplayerChatMessage>());
             GetAnalyticsTracker()
                 ?.RecordLobbyJoined(_backend.LobbyId, _backend.LocalUserID, _hostSummary);
-            SetStatus($"Connected to {_hostPlayerName}; preparing the lobby");
+            SetStatus(
+                GameText.Format(
+                    "Online.Connected",
+                    $"Connected to {_hostPlayerName}; preparing the lobby"
+                )
+            );
         }
 
         /// <summary>
@@ -993,7 +1031,9 @@ namespace Rebellion.Multiplayer
                 else if (_sessionManager != null)
                     HandleGameplayFailure(exception);
                 else
-                    SetStatus($"Send failed: {exception.Message}");
+                    SetStatus(
+                        GameText.Format("Online.SendFailed", $"Send failed: {exception.Message}")
+                    );
             }
         }
 

@@ -194,9 +194,9 @@ public sealed class OptionsControlsView : MonoBehaviour
             {
                 string scope = binding.MapName switch
                 {
-                    "Global" => "General",
-                    "Tactical" => "Space combat",
-                    _ => "Strategy",
+                    "Global" => GameText.Label("General"),
+                    "Tactical" => GameText.Label("Space combat"),
+                    _ => GameText.Label("Strategy"),
                 };
                 section = string.IsNullOrEmpty(section) ? scope : $"{scope} / {section}";
             }
@@ -382,7 +382,7 @@ public sealed class OptionsControlsView : MonoBehaviour
             bool listening
         )
         {
-            bool unbound = string.IsNullOrEmpty(key) || key == "UNBOUND";
+            bool unbound = string.IsNullOrEmpty(key) || key == GameText.Label("UNBOUND");
             button.interactable = editable;
             SetButtonColor(
                 button,
@@ -392,7 +392,7 @@ public sealed class OptionsControlsView : MonoBehaviour
             );
             UILayout.SetTextContent(
                 field,
-                listening ? "Press key"
+                listening ? GameText.Label("Press key")
                     : unbound ? "+"
                     : CultureInfo.InvariantCulture.TextInfo.ToTitleCase(key.ToLowerInvariant()),
                 listening || (editable && !unbound) ? _textColor : _mutedColor

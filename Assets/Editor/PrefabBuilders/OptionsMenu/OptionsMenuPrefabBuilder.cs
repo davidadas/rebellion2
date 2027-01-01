@@ -735,6 +735,15 @@ public static class OptionsMenuPrefabBuilder
             );
         }
 
+        CreateOptionsSectionHeader(userInterfacePage, "LanguageHeader", "LANGUAGE", 260, accent);
+        TMP_Dropdown language = CreateOptionsDropdownRow(
+            userInterfacePage,
+            "Language",
+            "Language",
+            new[] { "English" },
+            282
+        );
+        AssignReference(view, "_languageDropdown", language);
         AssignReference(view, "_idleBarLocationDropdown", idleBarLocationDropdown);
         AssignReferenceArray(view, "_userInterfaceRows", rows);
     }

@@ -213,6 +213,7 @@ public static class MainMenuPrefabBuilder
             models.Add("VictoryConditionControl", InstallHqCitadel(root));
             InstallIconAtlas(root);
             ConfigureArtwork(viewport, models);
+            CommonUIPrefabBuilder.BindLocalizedLabels(root);
             PrefabUtility.SaveAsPrefabAsset(root, _prefabPath);
         }
         finally

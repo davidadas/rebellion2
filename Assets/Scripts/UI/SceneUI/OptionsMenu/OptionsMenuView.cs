@@ -158,12 +158,18 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
     [SerializeField]
     private TMP_Dropdown _gameLaunchSpeedDropdown;
 
+    private string[] _speedLabels;
+    private string[] _positionLabels;
+
     [SerializeField]
     private OptionsToggleRowView _analyticsRow;
 
     [Header("User Interface page")]
     [SerializeField]
     private TMP_Dropdown _idleBarLocationDropdown;
+
+    [SerializeField]
+    private TMP_Dropdown _languageDropdown;
 
     [SerializeField]
     private OptionsToggleRowView[] _userInterfaceRows = Array.Empty<OptionsToggleRowView>();
@@ -243,6 +249,7 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
 
     public event Action ChatSoundsToggleRequested;
     public event Action<UserInterfaceOption> UserInterfaceToggleRequested;
+    public event Action<string> LanguageRequested;
     public event Action<IdleBarLocation> IdleBarLocationRequested;
     public event Action<GameLaunchSpeed> GameLaunchSpeedRequested;
     public event Action<int> ModToggleRequested;
@@ -321,12 +328,14 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
         bool resetModsScroll =
             data.ActiveTab == OptionsMenuTab.Mods && _previousTab != OptionsMenuTab.Mods;
         UILayout.SetSourcePosition(transform as RectTransform, data.X, data.Y);
-        UILayout.SetTextContent(_headerTextField, "OPTIONS");
+        UILayout.SetTextContent(_headerTextField, GameText.Label("OPTIONS"));
         UILayout.SetTextContent(_pageTitleTextField, GetTabTitle(data.ActiveTab));
         if (data.ActiveTab != OptionsMenuTab.SaveLoad)
             _saveListView.CancelRename();
         if (data.ActiveTab != OptionsMenuTab.UserInterface && _idleBarLocationDropdown.IsExpanded)
             _idleBarLocationDropdown.Hide();
+        if (data.ActiveTab != OptionsMenuTab.UserInterface && _languageDropdown.IsExpanded)
+            _languageDropdown.Hide();
         if (data.ActiveTab != OptionsMenuTab.Mods || !data.ShowModsTab)
             TryCancelModDrag();
         RenderTabs(data.ActiveTab, data.ShowModsTab);
@@ -417,7 +426,9 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
                 _defaultsButton.interactable = true;
             UILayout.SetTextContent(
                 _defaultsButton.GetComponentInChildren<TextMeshProUGUI>(true),
-                activeTab == OptionsMenuTab.Controls ? "RESET TAB" : "APPLY DEFAULTS"
+                activeTab == OptionsMenuTab.Controls
+                    ? GameText.Label("RESET TAB")
+                    : GameText.Label("APPLY DEFAULTS")
             );
         }
         _applyButton?.gameObject.SetActive(activeTab != OptionsMenuTab.SaveLoad);
@@ -446,6 +457,9 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
             resetScroll,
             preserveScrollOffset: true
         );
+        _speedLabels ??= _gameLaunchSpeedDropdown.options.Select(option => option.text).ToArray();
+        for (int i = 0; i < _speedLabels.Length; i++)
+            _gameLaunchSpeedDropdown.options[i].text = GameText.Label(_speedLabels[i]);
         _gameLaunchSpeedDropdown.SetValueWithoutNotify((int)data.GameLaunchSpeed);
         _gameLaunchSpeedDropdown.RefreshShownValue();
         foreach (OptionsToggleRowView row in _gameplayRows)
@@ -487,8 +501,25 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
     /// <param name="data">The options state to present.</param>
     private void RenderUserInterfacePage(OptionsMenuRenderData data)
     {
+        _positionLabels ??= _idleBarLocationDropdown
+            .options.Select(option => option.text)
+            .ToArray();
+        for (int i = 0; i < _positionLabels.Length; i++)
+            _idleBarLocationDropdown.options[i].text = GameText.Label(_positionLabels[i]);
         _idleBarLocationDropdown.SetValueWithoutNotify((int)data.IdleBarLocation);
         _idleBarLocationDropdown.RefreshShownValue();
+        int selected = 0;
+        for (int i = 0; i < GameText.Languages.Count; i++)
+            if (
+                string.Equals(
+                    GameText.Languages[i].Name,
+                    data.Language,
+                    StringComparison.OrdinalIgnoreCase
+                )
+            )
+                selected = i;
+        _languageDropdown.SetValueWithoutNotify(selected);
+        _languageDropdown.RefreshShownValue();
         foreach (OptionsToggleRowView row in _userInterfaceRows)
         {
             if (row == null)
@@ -613,9 +644,9 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
         int errorCount = data.Mods.Count(mod => mod.HasError);
         int orderedCount = data.Mods.Count(mod => mod.LoadOrder > 0);
         string status =
-            data.Mods.Count == 0 ? "NO COMPATIBLE MODS FOUND"
-            : errorCount == 1 ? "1 ERROR"
-            : errorCount > 1 ? $"{errorCount} ERRORS"
+            data.Mods.Count == 0 ? GameText.Label("NO COMPATIBLE MODS FOUND")
+            : errorCount == 1 ? GameText.Label("1 ERROR")
+            : errorCount > 1 ? GameText.Format("Options.ErrorCount", $"{errorCount} ERRORS")
             : string.Empty;
         UILayout.SetTextContent(_modsStatusTextField, status);
         _modsStatusTextField.gameObject.SetActive(status.Length != 0);
@@ -720,13 +751,13 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
     {
         return tab switch
         {
-            OptionsMenuTab.Gameplay => "GAMEPLAY",
-            OptionsMenuTab.UserInterface => "UI",
-            OptionsMenuTab.Graphics => "GRAPHICS",
-            OptionsMenuTab.Audio => "AUDIO",
-            OptionsMenuTab.SaveLoad => "SAVE / LOAD",
-            OptionsMenuTab.Controls => "CONTROLS",
-            OptionsMenuTab.Mods => "MODS",
+            OptionsMenuTab.Gameplay => GameText.Label("GAMEPLAY"),
+            OptionsMenuTab.UserInterface => GameText.Label("UI"),
+            OptionsMenuTab.Graphics => GameText.Label("GRAPHICS"),
+            OptionsMenuTab.Audio => GameText.Label("AUDIO"),
+            OptionsMenuTab.SaveLoad => GameText.Label("SAVE / LOAD"),
+            OptionsMenuTab.Controls => GameText.Label("CONTROLS"),
+            OptionsMenuTab.Mods => GameText.Label("MODS"),
             _ => string.Empty,
         };
     }
@@ -797,6 +828,11 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
                 row.ToggleRequested += HandleUserInterfaceToggle;
         }
         _idleBarLocationDropdown.onValueChanged.AddListener(HandleIdleBarLocationChanged);
+        _languageDropdown.ClearOptions();
+        foreach (var language in GameText.Languages)
+            _languageDropdown.options.Add(new TMP_Dropdown.OptionData(language.NativeName));
+        _languageDropdown.RefreshShownValue();
+        _languageDropdown.onValueChanged.AddListener(HandleLanguageChanged);
         _gameLaunchSpeedDropdown.onValueChanged.AddListener(HandleGameLaunchSpeedChanged);
         foreach (OptionsToggleRowView row in _modRows)
         {
@@ -905,6 +941,7 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
                 row.ToggleRequested -= HandleUserInterfaceToggle;
         }
         _idleBarLocationDropdown.onValueChanged.RemoveListener(HandleIdleBarLocationChanged);
+        _languageDropdown.onValueChanged.RemoveListener(HandleLanguageChanged);
         _gameLaunchSpeedDropdown.onValueChanged.RemoveListener(HandleGameLaunchSpeedChanged);
         foreach (OptionsToggleRowView row in _modRows)
         {
@@ -1139,6 +1176,16 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
     }
 
     /// <summary>
+    /// Forwards the language code independently of the dropdown order.
+    /// </summary>
+    /// <param name="option">The selected language index.</param>
+    private void HandleLanguageChanged(int option)
+    {
+        if (option >= 0 && option < GameText.Languages.Count)
+            LanguageRequested?.Invoke(GameText.Languages[option].Name);
+    }
+
+    /// <summary>
     /// Forwards a valid idle-bar corner selection to subscribers.
     /// </summary>
     /// <param name="option">The selected dropdown index.</param>
@@ -1313,6 +1360,7 @@ public sealed partial class OptionsMenuView : MonoBehaviour, IContentInitializab
             _userInterfaceRows.Length != userInterfaceOptionCount
             || Array.Exists(_userInterfaceRows, row => row == null)
             || _idleBarLocationDropdown == null
+            || _languageDropdown == null
         )
             throw new MissingReferenceException(
                 $"{name} expects {userInterfaceOptionCount} user-interface rows."

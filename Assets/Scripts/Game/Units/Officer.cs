@@ -517,7 +517,7 @@ namespace Rebellion.Game.Units
         /// </summary>
         /// <param name="name">The authored officer name.</param>
         /// <returns>The name portion displayed after a command title.</returns>
-        private static string GetCommandName(string name)
+        internal static string GetCommandName(string name)
         {
             string commandName = name.Trim();
             string[] existingTitles = { "Commander ", "Admiral ", "General " };

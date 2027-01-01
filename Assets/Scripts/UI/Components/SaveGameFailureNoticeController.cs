@@ -138,8 +138,13 @@ public sealed class SaveGameFailureNoticeController : MonoBehaviour, ICancelable
         _dialog.ShowAcknowledgment(
             _notice.Operation.Value switch
             {
-                SaveGameOperation.Save => "The game could not be saved. Please try again.",
-                SaveGameOperation.Load => "The saved game could not be loaded. Please try again.",
+                SaveGameOperation.Save => GameText.Label(
+                    "The game could not be saved. Please try again."
+                ),
+                SaveGameOperation.Load => GameText.Get(
+                    "Common.LoadSaveFailed",
+                    "The saved game could not be loaded. Please try again."
+                ),
                 _ => throw new ArgumentOutOfRangeException(nameof(_notice.Operation)),
             }
         );

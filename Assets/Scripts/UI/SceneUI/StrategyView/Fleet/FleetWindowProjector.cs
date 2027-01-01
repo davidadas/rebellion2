@@ -103,7 +103,7 @@ internal sealed class FleetWindowProjector
             window.X,
             window.Y,
             GetTitleTexture(uiContext, ownerFactionId, active),
-            session.Planet.Planet.GetDisplayName(),
+            session.Planet.Planet.LocalizedName(),
             GetDetailBackgroundTexture(uiContext, selectedOwnerFactionId),
             rows,
             session.ActiveTab,
@@ -125,7 +125,7 @@ internal sealed class FleetWindowProjector
                 usesSummaryBanner,
                 selectedOwnerFactionId
             ),
-            singleSelectedSource?.GetDisplayName(),
+            singleSelectedSource?.LocalizedName(),
             GetHighlightTextColor(uiContext, selectedOwnerFactionId),
             showCapacity,
             capacityLeft,
@@ -202,7 +202,7 @@ internal sealed class FleetWindowProjector
             UnitTileIcons icons = theme?.PlanetOverlayTheme?.UnitTileIcons;
             rows.Add(
                 new FleetListRowRenderData(
-                    fleet.GetDisplayName(),
+                    fleet.LocalizedName(),
                     uiContext.GetTexture(icons?.FleetListIconImagePath),
                     IsFleetInTransit(fleet)
                         ? uiContext.GetTexture(icons?.FleetListEnrouteIconImagePath)
@@ -257,7 +257,7 @@ internal sealed class FleetWindowProjector
                 UnitTileIcons shipIcons = shipTheme?.PlanetOverlayTheme?.UnitTileIcons;
                 rows.Add(
                     new FleetListRowRenderData(
-                        capitalShip.GetDisplayName(),
+                        capitalShip.LocalizedName(),
                         uiContext.GetEntityTexture(capitalShip, true),
                         GetDetailEnrouteOverlayTexture(uiContext, fleet, capitalShip),
                         GetDetailDamagedOverlayTexture(uiContext, capitalShip),
@@ -373,7 +373,7 @@ internal sealed class FleetWindowProjector
                 ?.StrategyWindows?.Fleet;
             data.Add(
                 new StrategyUnitCardRenderData(
-                    name: item.GetDisplayName(),
+                    name: item.LocalizedName(),
                     nameColor: selected
                         ? GetHighlightTextColor(uiContext, fleet.OwnerInstanceID)
                         : Color.white,

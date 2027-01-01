@@ -71,22 +71,26 @@ internal static class FacilityWindowContextMenuBuilder
         {
             new StrategyMenuCommand(
                 StrategyMenuAction.Build,
-                "Build",
+                GameText.Label("Build"),
                 CanBuildFromCard(planet, manufacturingTab, playerControlsPlanet)
             ),
             new StrategyMenuCommand(
                 StrategyMenuAction.Stop,
-                "Stop",
+                GameText.Label("Stop"),
                 CanStopFromCard(planet, manufacturingTab, playerControlsPlanet)
             ),
             new StrategyMenuCommand(
                 StrategyMenuAction.Destination,
-                "Destination",
+                GameText.Label("Destination"),
                 playerControlsPlanet
             ),
-            new StrategyMenuCommand(StrategyMenuAction.None, "Rename", false),
-            new StrategyMenuCommand(StrategyMenuAction.Encyclopedia, "Encyclopedia", true),
-            new StrategyMenuCommand(StrategyMenuAction.Status, "Status", true),
+            new StrategyMenuCommand(StrategyMenuAction.None, GameText.Label("Rename"), false),
+            new StrategyMenuCommand(
+                StrategyMenuAction.Encyclopedia,
+                GameText.Label("Encyclopedia"),
+                true
+            ),
+            new StrategyMenuCommand(StrategyMenuAction.Status, GameText.Label("Status"), true),
         };
 
         ManufacturingType? manufacturingType =
@@ -96,7 +100,7 @@ internal static class FacilityWindowContextMenuBuilder
             commands.Add(
                 new StrategyMenuCommand(
                     StrategyMenuAction.Reserve,
-                    "Reserved",
+                    GameText.Label("Reserved"),
                     playerControlsPlanet,
                     planet?.IsManufacturingReserved(manufacturingType.Value) == true
                         ? StrategyContextMenuIconKeys.CheckMark
@@ -106,7 +110,7 @@ internal static class FacilityWindowContextMenuBuilder
             commands.Add(
                 new StrategyMenuCommand(
                     StrategyMenuAction.ToggleIdleBarTracking,
-                    "Tracked",
+                    GameText.Label("Tracked"),
                     playerControlsPlanet && trackingEnabled,
                     manufacturingTracked
                         ? StrategyContextMenuIconKeys.CheckMark
@@ -175,11 +179,15 @@ internal static class FacilityWindowContextMenuBuilder
         bool underConstruction = building?.GetManufacturingStatus() == ManufacturingStatus.Building;
         return new List<StrategyMenuCommand>
         {
-            new StrategyMenuCommand(StrategyMenuAction.Encyclopedia, "Encyclopedia", true),
-            new StrategyMenuCommand(StrategyMenuAction.Status, "Status", true),
+            new StrategyMenuCommand(
+                StrategyMenuAction.Encyclopedia,
+                GameText.Label("Encyclopedia"),
+                true
+            ),
+            new StrategyMenuCommand(StrategyMenuAction.Status, GameText.Label("Status"), true),
             new StrategyMenuCommand(
                 underConstruction ? StrategyMenuAction.Stop : StrategyMenuAction.Scrap,
-                underConstruction ? "Stop" : "Scrap",
+                underConstruction ? GameText.Label("Stop") : GameText.Label("Scrap"),
                 playerControlsPlanet
             ),
         };

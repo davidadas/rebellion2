@@ -446,11 +446,14 @@ internal sealed class CustomGameSettingsSession
         DifficultyModifiers aiValues
     )
     {
-        currentDifficultySection = "ECONOMY";
+        currentDifficultySection = GameText.Label("ECONOMY");
         Add(
             "mine-output",
-            "Mine Output Modifier",
-            "How fast mines produce raw materials. Higher is faster. Range: 0% to 1,000%.",
+            GameText.Label("Mine Output Modifier"),
+            GameText.Get(
+                "Setup.MiningSpeed",
+                "How fast mines produce raw materials. Higher is faster. Range: 0% to 1,000%."
+            ),
             false,
             0,
             false,
@@ -462,8 +465,11 @@ internal sealed class CustomGameSettingsSession
         );
         Add(
             "refinery-output",
-            "Refinery Output Modifier",
-            "How fast refineries produce refined materials. Higher is faster. Range: 0% to 1,000%.",
+            GameText.Label("Refinery Output Modifier"),
+            GameText.Get(
+                "Setup.RefiningSpeed",
+                "How fast refineries produce refined materials. Higher is faster. Range: 0% to 1,000%."
+            ),
             false,
             0,
             false,
@@ -475,8 +481,11 @@ internal sealed class CustomGameSettingsSession
         );
         Add(
             "maintenance",
-            "Maintenance Modifier",
-            "Maintenance from each working mine and refinery pair. Higher supports more units. Range: 0% or higher.",
+            GameText.Label("Maintenance Modifier"),
+            GameText.Get(
+                "Setup.MaintenanceModifier",
+                "Maintenance from each working mine and refinery pair. Higher supports more units. Range: 0% or higher."
+            ),
             false,
             0,
             false,
@@ -488,8 +497,11 @@ internal sealed class CustomGameSettingsSession
         );
         Add(
             "manufacturing-speed",
-            "Manufacturing Speed Modifier",
-            "How fast ships, fighters, troops, and facilities are built. Higher is faster. Range: 0% or higher.",
+            GameText.Label("Manufacturing Speed Modifier"),
+            GameText.Get(
+                "Setup.ManufacturingSpeed",
+                "How fast ships, fighters, troops, and facilities are built. Higher is faster. Range: 0% or higher."
+            ),
             false,
             0,
             false,
@@ -501,8 +513,11 @@ internal sealed class CustomGameSettingsSession
         );
         Add(
             "research-speed",
-            "Research Speed Modifier",
-            "How quickly technologies are unlocked. Higher is faster. Range: 0% or higher.",
+            GameText.Label("Research Speed Modifier"),
+            GameText.Get(
+                "Setup.ResearchSpeed",
+                "How quickly technologies are unlocked. Higher is faster. Range: 0% or higher."
+            ),
             false,
             0,
             false,
@@ -513,11 +528,14 @@ internal sealed class CustomGameSettingsSession
             aiValues.ResearchSpeedPercent
         );
 
-        currentDifficultySection = "MISSIONS AND INTELLIGENCE";
+        currentDifficultySection = GameText.Label("MISSIONS AND INTELLIGENCE");
         Add(
             "mission-success",
-            "Mission Success Bonus",
-            "Changes this faction's chance to complete missions successfully. Range: -100 to 100.",
+            GameText.Label("Mission Success Bonus"),
+            GameText.Get(
+                "Setup.MissionSuccess",
+                "Changes this faction's chance to complete missions successfully. Range: -100 to 100."
+            ),
             false,
             -100,
             false,
@@ -529,8 +547,11 @@ internal sealed class CustomGameSettingsSession
         );
         Add(
             "mission-foil",
-            "Mission Foil Bonus",
-            "Changes the chance that this faction's missions are detected and stopped. Range: -100 to 100.",
+            GameText.Label("Mission Foil Bonus"),
+            GameText.Get(
+                "Setup.MissionFoil",
+                "Changes the chance that this faction's missions are detected and stopped. Range: -100 to 100."
+            ),
             false,
             -100,
             false,
@@ -542,8 +563,11 @@ internal sealed class CustomGameSettingsSession
         );
         Add(
             "mission-speed",
-            "Mission Speed Bonus",
-            "How long this faction's missions take. Higher finishes them sooner. Range: 0% or higher.",
+            GameText.Label("Mission Speed Bonus"),
+            GameText.Get(
+                "Setup.MissionSpeed",
+                "How long this faction's missions take. Higher finishes them sooner. Range: 0% or higher."
+            ),
             false,
             0,
             false,
@@ -555,8 +579,11 @@ internal sealed class CustomGameSettingsSession
         );
         Add(
             "detection-rating",
-            "Detection Rating Multiplier",
-            "How easily this faction detects enemy missions. Higher improves detection. Range: greater than 0.",
+            GameText.Label("Detection Rating Multiplier"),
+            GameText.Get(
+                "Setup.DetectionRating",
+                "How easily this faction detects enemy missions. Higher improves detection. Range: greater than 0."
+            ),
             true,
             0,
             true,
@@ -695,24 +722,24 @@ internal sealed class CustomGameSettingsSession
     {
         generationEntries.Clear();
         BuildStartingIntelligenceEntries(summary.Difficulty);
-        currentGenerationSection = "FACTION STARTING CONDITIONS";
+        currentGenerationSection = GameText.Label("FACTION STARTING CONDITIONS");
         AddStartingResearchEntries(pack.GameData.Factions);
         AddOfficerEntries(pack.GameData.Factions, summary.GalaxySize);
         AddStartingForceEntries(pack.GameData.Factions, summary.GalaxySize);
         AddStartingUnitBonusEntries(pack.GameData.Factions, summary);
         AddGalaxyClassificationEntries(pack, summary);
         AddResourceEntries(summary.ResourceAvailability);
-        currentGenerationSection = "STARTING PLANET SUPPORT";
+        currentGenerationSection = GameText.Label("STARTING PLANET SUPPORT");
         AddPlanetSupportEntries();
-        currentGenerationSection = "STARTING FACILITIES";
+        currentGenerationSection = GameText.Label("STARTING FACILITIES");
         AddFacilityEntries();
-        currentGenerationSection = "STARTING GARRISONS";
+        currentGenerationSection = GameText.Label("STARTING GARRISONS");
         AddStartingGarrisonEntries();
-        currentGenerationSection = "LIVE GARRISON REQUIREMENTS";
+        currentGenerationSection = GameText.Label("LIVE GARRISON REQUIREMENTS");
         AddGarrisonRuleEntries();
-        currentGenerationSection = "MOVEMENT";
+        currentGenerationSection = GameText.Label("MOVEMENT");
         AddMovementRuleEntries();
-        currentGenerationSection = "AI behavior";
+        currentGenerationSection = GameText.Label("AI behavior");
         AddAIDecisionIntervalEntry();
         AddFactionModifierEntries(pack.GameData.Factions);
     }
@@ -729,9 +756,11 @@ internal sealed class CustomGameSettingsSession
             new ToggleEntry
             {
                 Key = "unexplored-planets",
-                Label = "Start with unexplored planets",
-                Description =
-                    "Starts neutral and enemy planets unexplored, including Core worlds. Owned planets and scenario visibility exceptions remain known. Applies to every faction.",
+                Label = GameText.Label("Start with unexplored planets"),
+                Description = GameText.Get(
+                    "Setup.UnexploredCore",
+                    "Starts neutral and enemy planets unexplored, including Core worlds. Owned planets and scenario visibility exceptions remain known. Applies to every faction."
+                ),
                 Read = () => profile.StartWithUnexploredPlanets,
                 Write = value => profile.StartWithUnexploredPlanets = value,
             }
@@ -740,9 +769,11 @@ internal sealed class CustomGameSettingsSession
             new ToggleEntry
             {
                 Key = "reveal-agents",
-                Label = "Reveal agents",
-                Description =
-                    "Reveals foreign officers and special forces on initially explored Core worlds. Passengers of hidden fleets stay hidden. Scenario visibility exceptions always apply.",
+                Label = GameText.Label("Reveal agents"),
+                Description = GameText.Get(
+                    "Setup.RevealPersonnel",
+                    "Reveals foreign officers and special forces on initially explored Core worlds. Passengers of hidden fleets stay hidden. Scenario visibility exceptions always apply."
+                ),
                 Read = () => profile.RevealAgents,
                 Write = value => profile.RevealAgents = value,
             }
@@ -751,9 +782,11 @@ internal sealed class CustomGameSettingsSession
             new ToggleEntry
             {
                 Key = "reveal-fleets",
-                Label = "Reveal fleets",
-                Description =
-                    "Reveals foreign fleets on initially explored Core worlds. Stationed starfighters remain visible on those worlds. Scenario visibility exceptions always apply.",
+                Label = GameText.Label("Reveal fleets"),
+                Description = GameText.Get(
+                    "Setup.RevealFleets",
+                    "Reveals foreign fleets on initially explored Core worlds. Stationed starfighters remain visible on those worlds. Scenario visibility exceptions always apply."
+                ),
                 Read = () => profile.RevealFleets,
                 Write = value => profile.RevealFleets = value,
             }
@@ -762,9 +795,11 @@ internal sealed class CustomGameSettingsSession
             new ToggleEntry
             {
                 Key = "reveal-buildings",
-                Label = "Reveal buildings",
-                Description =
-                    "Reveals foreign buildings on initially explored Core worlds. Scenario visibility exceptions always apply.",
+                Label = GameText.Label("Reveal buildings"),
+                Description = GameText.Get(
+                    "Setup.RevealBuildings",
+                    "Reveals foreign buildings on initially explored Core worlds. Scenario visibility exceptions always apply."
+                ),
                 Read = () => profile.RevealBuildings,
                 Write = value => profile.RevealBuildings = value,
             }
@@ -777,12 +812,15 @@ internal sealed class CustomGameSettingsSession
     /// <param name="factions">The active faction templates in display order.</param>
     private void AddFactionModifierEntries(IReadOnlyList<Faction> factions)
     {
-        currentGenerationSection = "ECONOMY";
+        currentGenerationSection = GameText.Label("ECONOMY");
         AddFactionModifierRow(
             factions,
             "refinement-multiplier",
-            "Refinement Multiplier",
-            "Usable supply gained from raw and refined materials. Higher provides more supply. Range: 1 or higher.",
+            GameText.Label("Refinement Multiplier"),
+            GameText.Get(
+                "Setup.Supply",
+                "Usable supply gained from raw and refined materials. Higher provides more supply. Range: 1 or higher."
+            ),
             1,
             int.MaxValue,
             settings => settings.RefinementMultiplier,
@@ -791,32 +829,41 @@ internal sealed class CustomGameSettingsSession
         AddFactionModifierRow(
             factions,
             "resource-processing",
-            "Maintenance per Pair",
-            "Maintenance from each working mine and refinery pair. Higher supports more units. Range: 1 to 500.",
+            GameText.Label("Maintenance per Pair"),
+            GameText.Get(
+                "Setup.Maintenance",
+                "Maintenance from each working mine and refinery pair. Higher supports more units. Range: 1 to 500."
+            ),
             1,
             _maximumResourceProcessingPointsPerFacility,
             settings => settings.ResourceProcessingPointsPerFacility,
             (settings, value) => settings.ResourceProcessingPointsPerFacility = value
         );
 
-        currentGenerationSection = "UPRISINGS";
+        currentGenerationSection = GameText.Label("UPRISINGS");
         AddFactionModifierRow(
             factions,
             "uprising-resistance",
-            "Uprising Resistance",
-            "Troop strength during uprising incidents when a ship provides sector suppression. Range: 1 or higher.",
+            GameText.Label("Uprising Resistance"),
+            GameText.Get(
+                "Setup.UprisingSuppression",
+                "Troop strength during uprising incidents when a ship provides sector suppression. Range: 1 or higher."
+            ),
             1,
             int.MaxValue,
             settings => settings.UprisingResistance,
             (settings, value) => settings.UprisingResistance = value
         );
 
-        currentGenerationSection = "POPULAR SUPPORT";
+        currentGenerationSection = GameText.Label("POPULAR SUPPORT");
         AddFactionModifierRow(
             factions,
             "core-bombardment-penalty",
-            "Core Bombardment Penalty",
-            "Sets the sector-wide support shift after civilian bombardment in a core sector.",
+            GameText.Label("Core Bombardment Penalty"),
+            GameText.Get(
+                "Setup.CoreBombardment",
+                "Sets the sector-wide support shift after civilian bombardment in a core sector."
+            ),
             int.MinValue,
             int.MaxValue,
             settings => settings.CivilianBombardmentCoreSupportPenalty,
@@ -825,8 +872,11 @@ internal sealed class CustomGameSettingsSession
         AddFactionModifierRow(
             factions,
             "rim-bombardment-penalty",
-            "Rim Bombardment Penalty",
-            "Sets the sector-wide support shift after civilian bombardment in a rim sector.",
+            GameText.Label("Rim Bombardment Penalty"),
+            GameText.Get(
+                "Setup.RimBombardment",
+                "Sets the sector-wide support shift after civilian bombardment in a rim sector."
+            ),
             int.MinValue,
             int.MaxValue,
             settings => settings.CivilianBombardmentOuterRimSupportPenalty,
@@ -835,8 +885,11 @@ internal sealed class CustomGameSettingsSession
         AddFactionModifierRow(
             factions,
             "battle-loss-loyalty-divisor",
-            "Battle-Loss Loyalty Divisor",
-            "How strongly battle losses affect officer loyalty. Higher reduces the effect. Range: 1 or higher.",
+            GameText.Label("Battle-Loss Loyalty Divisor"),
+            GameText.Get(
+                "Setup.OfficerLoyalty",
+                "How strongly battle losses affect officer loyalty. Higher reduces the effect. Range: 1 or higher."
+            ),
             1,
             int.MaxValue,
             settings => settings.BattleLossLoyaltyDivisor,
@@ -875,7 +928,7 @@ internal sealed class CustomGameSettingsSession
                 faction.InstanceID.ToLowerInvariant() + "-" + rowKey,
                 label,
                 description,
-                faction.GetDisplayName(),
+                faction.LocalizedName(),
                 minimum,
                 maximum,
                 config => read(config.FactionModifiers[index].Settings),
@@ -897,9 +950,12 @@ internal sealed class CustomGameSettingsSession
             AddGenerationTableCell(
                 "starting-research",
                 factionID.ToLowerInvariant() + "-starting-research",
-                "Starting Research Level",
-                "Research level available in every field when the game begins. Range: 0 or higher.",
-                faction.GetDisplayName(),
+                GameText.Label("Starting Research Level"),
+                GameText.Get(
+                    "Setup.StartingResearch",
+                    "Research level available in every field when the game begins. Range: 0 or higher."
+                ),
+                faction.LocalizedName(),
                 0,
                 int.MaxValue,
                 config => GetFactionSetup(config, factionID).StartingResearchLevel,
@@ -921,9 +977,12 @@ internal sealed class CustomGameSettingsSession
             AddGenerationTableCell(
                 "starting-officers",
                 factionID.ToLowerInvariant() + "-starting-officers",
-                "Starting Officers",
-                "Most officers this faction can start with. Range: 0 or higher.",
-                faction.GetDisplayName(),
+                GameText.Label("Starting Officers"),
+                GameText.Get(
+                    "Setup.StartingOfficers",
+                    "Most officers this faction can start with. Range: 0 or higher."
+                ),
+                faction.LocalizedName(),
                 0,
                 int.MaxValue,
                 config => ReadOfficerCount(GetFactionSetup(config, factionID), galaxySize),
@@ -1009,9 +1068,12 @@ internal sealed class CustomGameSettingsSession
             AddGenerationTableCell(
                 "starting-forces",
                 factionID.ToLowerInvariant() + "-starting-forces",
-                "Extra Starting Forces %",
-                "Share of spare maintenance capacity used for extra starting ships, fighters, troops, and special forces. Range: 0% to 100%.",
-                faction.GetDisplayName(),
+                GameText.Label("Extra Starting Forces %"),
+                GameText.Get(
+                    "Setup.StartingForces",
+                    "Share of spare maintenance capacity used for extra starting ships, fighters, troops, and special forces. Range: 0% to 100%."
+                ),
+                faction.LocalizedName(),
                 0,
                 100,
                 config =>
@@ -1042,16 +1104,22 @@ internal sealed class CustomGameSettingsSession
             summary,
             StartingUnitBudgetCategory.Starfighter,
             "starting-starfighter-bonus",
-            "AI Starfighter Bonus %",
-            "Additional share of spare maintenance capacity used only for AI starfighters. This stacks with Extra Starting Forces. Range: 0% to 100%."
+            GameText.Label("AI Starfighter Bonus %"),
+            GameText.Get(
+                "Setup.StartingStarfighters",
+                "Additional share of spare maintenance capacity used only for AI starfighters. This stacks with Extra Starting Forces. Range: 0% to 100%."
+            )
         );
         AddStartingUnitBonusRow(
             factions,
             summary,
             StartingUnitBudgetCategory.Regiment,
             "starting-regiment-bonus",
-            "AI Regiment Bonus %",
-            "Additional share of spare maintenance capacity used only for AI regiments. This stacks with Extra Starting Forces. Range: 0% to 100%."
+            GameText.Label("AI Regiment Bonus %"),
+            GameText.Get(
+                "Setup.StartingRegiments",
+                "Additional share of spare maintenance capacity used only for AI regiments. This stacks with Extra Starting Forces. Range: 0% to 100%."
+            )
         );
     }
 
@@ -1092,7 +1160,7 @@ internal sealed class CustomGameSettingsSession
                 factionID.ToLowerInvariant() + "-" + rowKey,
                 label,
                 description,
-                faction.GetDisplayName(),
+                faction.LocalizedName(),
                 0,
                 100,
                 config =>
@@ -1137,7 +1205,7 @@ internal sealed class CustomGameSettingsSession
                 pack.GameData.Factions.FirstOrDefault(faction =>
                         faction.InstanceID == bucket.FactionID
                     )
-                    ?.GetDisplayName()
+                    ?.LocalizedName()
                 ?? bucket.FactionID;
             string factionKey = bucket.FactionID.ToLowerInvariant();
             PlayerControllerType controller =
@@ -1188,8 +1256,11 @@ internal sealed class CustomGameSettingsSession
             AddGenerationTableCell(
                 "strong-core-worlds",
                 factionKey + "-strong",
-                "Strong Core Worlds %",
-                "Core worlds this faction starts owning with strong popular support. Range: 0% to 100%.",
+                GameText.Label("Strong Core Worlds %"),
+                GameText.Get(
+                    "Setup.StrongWorlds",
+                    "Core worlds this faction starts owning with strong popular support. Range: 0% to 100%."
+                ),
                 factionLabel,
                 0,
                 100,
@@ -1199,8 +1270,11 @@ internal sealed class CustomGameSettingsSession
             AddGenerationTableCell(
                 "weak-core-worlds",
                 factionKey + "-weak",
-                "Weak Core Worlds %",
-                "Core worlds this faction starts owning with weak popular support. Range: 0% to 100%.",
+                GameText.Label("Weak Core Worlds %"),
+                GameText.Get(
+                    "Setup.WeakWorlds",
+                    "Core worlds this faction starts owning with weak popular support. Range: 0% to 100%."
+                ),
                 factionLabel,
                 0,
                 100,
@@ -1230,33 +1304,33 @@ internal sealed class CustomGameSettingsSession
 
         PlanetResourceProfile profile = generationDefaults.PlanetResources.Profiles[index];
         string key = profile.Availability.ToString().ToLowerInvariant();
-        currentGenerationSection = "PLANET ENERGY";
+        currentGenerationSection = GameText.Label("PLANET ENERGY");
         AddResourceDiceColumn(
             index,
             key,
-            "energy",
+            GameText.Label("energy"),
             "core-energy",
-            "energy",
-            "Core",
+            GameText.Label("energy"),
+            GameText.Label("Core"),
             candidate => candidate.CoreEnergy
         );
         AddResourceDiceColumn(
             index,
             key,
-            "energy",
+            GameText.Label("energy"),
             "rim-energy",
-            "energy",
-            "Rim",
+            GameText.Label("energy"),
+            GameText.Label("Rim"),
             candidate => candidate.RimEnergy
         );
-        currentGenerationSection = "RAW MATERIALS";
+        currentGenerationSection = GameText.Label("RAW MATERIALS");
         AddResourceDiceColumn(
             index,
             key,
             "materials",
             "core-materials",
-            "raw materials",
-            "Core",
+            GameText.Label("raw materials"),
+            GameText.Label("Core"),
             candidate => candidate.CoreRawMaterials
         );
         AddResourceDiceColumn(
@@ -1264,17 +1338,20 @@ internal sealed class CustomGameSettingsSession
             key,
             "materials",
             "rim-materials",
-            "raw materials",
-            "Rim",
+            GameText.Label("raw materials"),
+            GameText.Label("Rim"),
             candidate => candidate.RimRawMaterials
         );
-        currentGenerationSection = "PLANET RESOURCE LIMITS";
+        currentGenerationSection = GameText.Label("PLANET RESOURCE LIMITS");
         AddGenerationTableCell(
             key + "-resource-minimum",
             key + "-energy-min",
-            "Minimum",
-            "Fewest resource points a planet can start with. Range: 0 or higher.",
-            "Energy",
+            GameText.Label("Minimum"),
+            GameText.Get(
+                "Setup.MinimumResources",
+                "Fewest resource points a planet can start with. Range: 0 or higher."
+            ),
+            GameText.Label("Energy"),
             0,
             int.MaxValue,
             config => config.PlanetResources.Profiles[index].EnergyMin,
@@ -1284,9 +1361,12 @@ internal sealed class CustomGameSettingsSession
         AddGenerationTableCell(
             key + "-resource-minimum",
             key + "-materials-min",
-            "Minimum",
-            "Fewest resource points a planet can start with. Range: 0 or higher.",
-            "Raw Materials",
+            GameText.Label("Minimum"),
+            GameText.Get(
+                "Setup.MinimumResources",
+                "Fewest resource points a planet can start with. Range: 0 or higher."
+            ),
+            GameText.Label("Raw Materials"),
             0,
             int.MaxValue,
             config => config.PlanetResources.Profiles[index].RawMaterialsMin,
@@ -1296,9 +1376,12 @@ internal sealed class CustomGameSettingsSession
         AddGenerationTableCell(
             key + "-resource-maximum",
             key + "-energy-max",
-            "Maximum",
-            "Most resource points a planet can start with. Range: 0 or higher.",
-            "Energy",
+            GameText.Label("Maximum"),
+            GameText.Get(
+                "Setup.MaximumResources",
+                "Most resource points a planet can start with. Range: 0 or higher."
+            ),
+            GameText.Label("Energy"),
             0,
             int.MaxValue,
             config => config.PlanetResources.Profiles[index].EnergyMax,
@@ -1308,21 +1391,27 @@ internal sealed class CustomGameSettingsSession
         AddGenerationTableCell(
             key + "-resource-maximum",
             key + "-materials-max",
-            "Maximum",
-            "Most resource points a planet can start with. Range: 0 or higher.",
-            "Raw Materials",
+            GameText.Label("Maximum"),
+            GameText.Get(
+                "Setup.MaximumResources",
+                "Most resource points a planet can start with. Range: 0 or higher."
+            ),
+            GameText.Label("Raw Materials"),
             0,
             int.MaxValue,
             config => config.PlanetResources.Profiles[index].RawMaterialsMax,
             (config, value) => config.PlanetResources.Profiles[index].RawMaterialsMax = value,
             (config, value) => value >= config.PlanetResources.Profiles[index].RawMaterialsMin
         );
-        currentGenerationSection = "RIM COLONIZATION";
+        currentGenerationSection = GameText.Label("RIM COLONIZATION");
         AddGeneration(
             NewGameSettingsCategory.WorldGeneration,
             key + "-rim-colonization",
-            "Rim Colonization Chance %",
-            "Chance that an unclaimed rim world starts colonized. Range: 0% to 100%.",
+            GameText.Label("Rim Colonization Chance %"),
+            GameText.Get(
+                "Setup.ColonizedRim",
+                "Chance that an unclaimed rim world starts colonized. Range: 0% to 100%."
+            ),
             0,
             100,
             config => config.PlanetResources.Profiles[index].RimColonizationPct,
@@ -1354,8 +1443,11 @@ internal sealed class CustomGameSettingsSession
         AddGenerationTableCell(
             profileKey + "-" + resourceKey + "-base",
             prefix + "-base",
-            "Starting Amount",
-            $"Amount of {resourceLabel} each planet starts with before random bonuses. Range: 0 or higher.",
+            GameText.Label("Starting Amount"),
+            GameText.Format(
+                "Setup.StartingAmount",
+                $"Amount of {resourceLabel} each planet starts with before random bonuses. Range: 0 or higher."
+            ),
             column,
             0,
             int.MaxValue,
@@ -1365,8 +1457,11 @@ internal sealed class CustomGameSettingsSession
         AddGenerationTableCell(
             profileKey + "-" + resourceKey + "-random-1",
             prefix + "-random-1",
-            "Random Bonus",
-            $"Largest first random {resourceLabel} bonus a planet can receive. Range: 0 or higher.",
+            GameText.Label("Random Bonus"),
+            GameText.Format(
+                "Setup.FirstBonus",
+                $"Largest first random {resourceLabel} bonus a planet can receive. Range: 0 or higher."
+            ),
             column,
             0,
             int.MaxValue,
@@ -1376,8 +1471,11 @@ internal sealed class CustomGameSettingsSession
         AddGenerationTableCell(
             profileKey + "-" + resourceKey + "-random-2",
             prefix + "-random-2",
-            "Secondary Bonus",
-            $"Largest second random {resourceLabel} bonus a planet can receive. Range: 0 or higher.",
+            GameText.Label("Secondary Bonus"),
+            GameText.Format(
+                "Setup.SecondBonus",
+                $"Largest second random {resourceLabel} bonus a planet can receive. Range: 0 or higher."
+            ),
             column,
             0,
             int.MaxValue,
@@ -1391,9 +1489,21 @@ internal sealed class CustomGameSettingsSession
     /// </summary>
     private void AddPlanetSupportEntries()
     {
-        AddSupportFormulaEntries("strong", "Strong", config => config.PlanetSupport.Strong);
-        AddSupportFormulaEntries("weak", "Weak", config => config.PlanetSupport.Weak);
-        AddSupportFormulaEntries("neutral", "Neutral", config => config.PlanetSupport.Neutral);
+        AddSupportFormulaEntries(
+            "strong",
+            GameText.Label("Strong"),
+            config => config.PlanetSupport.Strong
+        );
+        AddSupportFormulaEntries(
+            "weak",
+            GameText.Label("Weak"),
+            config => config.PlanetSupport.Weak
+        );
+        AddSupportFormulaEntries(
+            "neutral",
+            GameText.Label("Neutral"),
+            config => config.PlanetSupport.Neutral
+        );
     }
 
     /// <summary>
@@ -1411,8 +1521,11 @@ internal sealed class CustomGameSettingsSession
         AddGenerationTableCell(
             "support-base",
             key + "-support-base",
-            "Base Support",
-            "Popular support before the random bonus. Range: 0% to 100%.",
+            GameText.Label("Base Support"),
+            GameText.Get(
+                "Setup.BaseSupport",
+                "Popular support before the random bonus. Range: 0% to 100%."
+            ),
             label,
             0,
             100,
@@ -1422,8 +1535,11 @@ internal sealed class CustomGameSettingsSession
         AddGenerationTableCell(
             "support-random",
             key + "-support-random",
-            "Random Bonus",
-            "Largest random popular-support bonus at game start. Range: 0% to 100%.",
+            GameText.Label("Random Bonus"),
+            GameText.Get(
+                "Setup.SupportBonus",
+                "Largest random popular-support bonus at game start. Range: 0% to 100%."
+            ),
             label,
             0,
             100,
@@ -1440,9 +1556,12 @@ internal sealed class CustomGameSettingsSession
         AddGenerationTableCell(
             "mine-chance-per-resource",
             "core-mine-multiplier",
-            "Mine Chance per Resource %",
-            "Extra chance to place a mine for each raw material without one. Range: 0% or higher.",
-            "Core",
+            GameText.Label("Mine Chance per Resource %"),
+            GameText.Get(
+                "Setup.MineChance",
+                "Extra chance to place a mine for each raw material without one. Range: 0% or higher."
+            ),
+            GameText.Label("Core"),
             0,
             int.MaxValue,
             config => config.FacilityGeneration.CoreMineMultiplier,
@@ -1451,9 +1570,12 @@ internal sealed class CustomGameSettingsSession
         AddGenerationTableCell(
             "mine-chance-per-resource",
             "rim-mine-multiplier",
-            "Mine Chance per Resource %",
-            "Extra chance to place a mine for each raw material without one. Range: 0% or higher.",
-            "Rim",
+            GameText.Label("Mine Chance per Resource %"),
+            GameText.Get(
+                "Setup.MineChance",
+                "Extra chance to place a mine for each raw material without one. Range: 0% or higher."
+            ),
+            GameText.Label("Rim"),
             0,
             int.MaxValue,
             config => config.FacilityGeneration.RimMineMultiplier,
@@ -1463,26 +1585,38 @@ internal sealed class CustomGameSettingsSession
         AddFacilityChanceEntries(
             BuildingType.Refinery,
             "starting-refinery-chance",
-            "Refinery Chance %",
-            "Chance that a non-mine starting facility roll places a refinery. Increasing it uses otherwise empty outcomes."
+            GameText.Label("Refinery Chance %"),
+            GameText.Get(
+                "Setup.RefineryChance",
+                "Chance that a non-mine starting facility roll places a refinery. Increasing it uses otherwise empty outcomes."
+            )
         );
         AddFacilityChanceEntries(
             BuildingType.Shipyard,
             "starting-shipyard-chance",
-            "Shipyard Chance %",
-            "Chance that a non-mine starting facility roll places a shipyard. Increasing it uses otherwise empty outcomes."
+            GameText.Label("Shipyard Chance %"),
+            GameText.Get(
+                "Setup.ShipyardChance",
+                "Chance that a non-mine starting facility roll places a shipyard. Increasing it uses otherwise empty outcomes."
+            )
         );
         AddFacilityChanceEntries(
             BuildingType.TrainingFacility,
             "starting-training-facility-chance",
-            "Training Facility Chance %",
-            "Chance that a non-mine starting facility roll places a training facility. Increasing it uses otherwise empty outcomes."
+            GameText.Label("Training Facility Chance %"),
+            GameText.Get(
+                "Setup.TrainingChance",
+                "Chance that a non-mine starting facility roll places a training facility. Increasing it uses otherwise empty outcomes."
+            )
         );
         AddFacilityChanceEntries(
             BuildingType.ConstructionFacility,
             "starting-construction-yard-chance",
-            "Construction Yard Chance %",
-            "Chance that a non-mine starting facility roll places a construction yard. Increasing it uses otherwise empty outcomes."
+            GameText.Label("Construction Yard Chance %"),
+            GameText.Get(
+                "Setup.YardChance",
+                "Chance that a non-mine starting facility roll places a construction yard. Increasing it uses otherwise empty outcomes."
+            )
         );
     }
 
@@ -1500,8 +1634,24 @@ internal sealed class CustomGameSettingsSession
         string description
     )
     {
-        AddFacilityChanceEntry(true, "core", "Core", buildingType, rowKey, label, description);
-        AddFacilityChanceEntry(false, "rim", "Rim", buildingType, rowKey, label, description);
+        AddFacilityChanceEntry(
+            true,
+            "core",
+            GameText.Label("Core"),
+            buildingType,
+            rowKey,
+            label,
+            description
+        );
+        AddFacilityChanceEntry(
+            false,
+            "rim",
+            GameText.Label("Rim"),
+            buildingType,
+            rowKey,
+            label,
+            description
+        );
     }
 
     /// <summary>
@@ -1549,8 +1699,11 @@ internal sealed class CustomGameSettingsSession
         AddGeneration(
             NewGameSettingsCategory.WorldGeneration,
             "uprising-prevention-threshold",
-            "Starting Garrison Support Threshold %",
-            "Planets below this owner support start with garrison troops. Range: 0% to 100%.",
+            GameText.Label("Starting Garrison Support Threshold %"),
+            GameText.Get(
+                "Setup.StartingGarrison",
+                "Planets below this owner support start with garrison troops. Range: 0% to 100%."
+            ),
             0,
             100,
             config => config.UnitDeployment.UprisingPreventionThreshold,
@@ -1559,8 +1712,11 @@ internal sealed class CustomGameSettingsSession
         AddGeneration(
             NewGameSettingsCategory.WorldGeneration,
             "support-deficit-per-garrison",
-            "Starting Support Deficit per Garrison Unit",
-            "One starting garrison troop is added for each amount of missing owner support. Range: 1 or higher.",
+            GameText.Label("Starting Support Deficit per Garrison Unit"),
+            GameText.Get(
+                "Setup.AdditionalGarrison",
+                "One starting garrison troop is added for each amount of missing owner support. Range: 1 or higher."
+            ),
             1,
             int.MaxValue,
             config => config.UnitDeployment.SupportDeficitPerGarrisonTroop,
@@ -1575,8 +1731,11 @@ internal sealed class CustomGameSettingsSession
     {
         AddGarrisonRule(
             "garrison-support-threshold",
-            "Garrison Support Threshold %",
-            "Owned planets at or above this support require no garrison. Range: 0% to 100%.",
+            GameText.Label("Garrison Support Threshold %"),
+            GameText.Get(
+                "Setup.GarrisonSupport",
+                "Owned planets at or above this support require no garrison. Range: 0% to 100%."
+            ),
             0,
             100,
             rules => rules.SupportThreshold,
@@ -1584,8 +1743,11 @@ internal sealed class CustomGameSettingsSession
         );
         AddGarrisonRule(
             "garrison-support-deficit-per-regiment",
-            "Support Deficit per Required Regiment",
-            "One regiment is required for each amount of support below the threshold. Higher values require fewer regiments. Range: 1 or higher.",
+            GameText.Label("Support Deficit per Required Regiment"),
+            GameText.Get(
+                "Setup.GarrisonRatio",
+                "One regiment is required for each amount of support below the threshold. Higher values require fewer regiments. Range: 1 or higher."
+            ),
             1,
             int.MaxValue,
             rules => rules.SupportDeficitPerRegiment,
@@ -1593,8 +1755,11 @@ internal sealed class CustomGameSettingsSession
         );
         AddGarrisonRule(
             "garrison-uprising-multiplier",
-            "Uprising Garrison Multiplier",
-            "Multiplies the required garrison while a planet is in uprising. Range: 1 or higher.",
+            GameText.Label("Uprising Garrison Multiplier"),
+            GameText.Get(
+                "Setup.GarrisonUprising",
+                "Multiplies the required garrison while a planet is in uprising. Range: 1 or higher."
+            ),
             1,
             int.MaxValue,
             rules => rules.UprisingMultiplier,
@@ -1614,9 +1779,11 @@ internal sealed class CustomGameSettingsSession
                 Section = currentGenerationSection,
                 RowKey = "travel-speed",
                 Key = "travel-speed",
-                Label = "Travel Speed %",
-                Description =
-                    "Speed of travel between planets. Higher values shorten travel time. Range: 1% or higher.",
+                Label = GameText.Label("Travel Speed %"),
+                Description = GameText.Get(
+                    "Setup.TravelSpeed",
+                    "Speed of travel between planets. Higher values shorten travel time. Range: 1% or higher."
+                ),
                 Minimum = 1,
                 Maximum = int.MaxValue,
                 Read = () => movementDraft.TravelSpeedPercent,
@@ -1638,9 +1805,11 @@ internal sealed class CustomGameSettingsSession
                 Section = currentGenerationSection,
                 RowKey = "ai-decision-interval",
                 Key = "ai-decision-interval",
-                Label = "AI decision interval (ticks)",
-                Description =
-                    "Ticks between new AI assignments. Higher values slow decisions. Existing fleet orders continue every tick. Minimum: 1.",
+                Label = GameText.Label("AI decision interval (ticks)"),
+                Description = GameText.Get(
+                    "Setup.AssignmentInterval",
+                    "Ticks between new AI assignments. Higher values slow decisions. Existing fleet orders continue every tick. Minimum: 1."
+                ),
                 Minimum = 1,
                 Maximum = int.MaxValue,
                 Read = () =>

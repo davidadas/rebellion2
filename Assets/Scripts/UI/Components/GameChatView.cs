@@ -87,7 +87,7 @@ public sealed class GameChatView : MonoBehaviour, ICancelable
         panel.SetTranscript(history);
         panel.MessageInput.text = string.Empty;
         panel.MessageInput.readOnly = false;
-        panel.SendButton.GetComponentInChildren<TMP_Text>().text = "Send";
+        panel.SendButton.GetComponentInChildren<TMP_Text>().text = GameText.Label("Send");
         RefreshSendButton();
         if (minimized)
             ToggleMinimized();
@@ -287,10 +287,12 @@ public sealed class GameChatView : MonoBehaviour, ICancelable
         if (!this || version != generation)
             return;
         sending = panel.MessageInput.readOnly = false;
-        panel.SendButton.GetComponentInChildren<TMP_Text>().text = accepted ? "Send" : "Retry";
+        panel.SendButton.GetComponentInChildren<TMP_Text>().text = accepted
+            ? GameText.Label("Send")
+            : GameText.Label("Retry");
         if (accepted)
         {
-            AddMessage("You", text, notify: false);
+            AddMessage(GameText.Label("You"), text, notify: false);
             panel.MessageInput.text = string.Empty;
             panel.ScrollToBottom();
         }

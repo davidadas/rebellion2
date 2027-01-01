@@ -145,6 +145,7 @@ public static class NewGameSettingsPrefabBuilder
             ContentPackEditor.Assets.GetSprite(_artRoot + "row_selected_background", _panelBorder);
         serialized.ApplyModifiedPropertiesWithoutUndo();
         root.SetActive(true);
+        CommonUIPrefabBuilder.BindLocalizedLabels(root);
         PrefabUtility.SaveAsPrefabAsset(root, PrefabPath);
         Object.DestroyImmediate(root);
     }

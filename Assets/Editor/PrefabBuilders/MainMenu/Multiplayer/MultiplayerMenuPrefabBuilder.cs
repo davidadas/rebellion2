@@ -73,6 +73,7 @@ public static class MultiplayerMenuPrefabBuilder
         BuildCreateDialog(console, view);
         BuildSaveDialog(console, view);
         BuildPasswordDialog(console, view);
+        CommonUIPrefabBuilder.BindLocalizedLabels(root);
         PrefabUtility.SaveAsPrefabAsset(root, PrefabPath);
         Object.DestroyImmediate(root);
     }

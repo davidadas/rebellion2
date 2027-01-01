@@ -404,25 +404,21 @@ namespace Rebellion.Gameplay.Scripting
             );
             string imagePath = MessageMediaResolver.Resolve(action.BackgroundImage, context);
 
+            string[] sections = action
+                .BodySections.Where(section =>
+                    section.Conditionals.All(condition =>
+                        GameConditionEvaluator.IsMet(condition, game, context.Evaluation)
+                    )
+                )
+                .Select(section => section.Text)
+                .Prepend(action.Body ?? string.Empty)
+                .ToArray();
             MessageDefinition definition = new MessageDefinition
             {
                 MessageType = action.MessageType,
                 Subject = action.Subject,
-                Body =
-                    (action.Body ?? string.Empty)
-                    + string.Concat(
-                        action
-                            .BodySections.Where(section =>
-                                section.Conditionals.All(condition =>
-                                    GameConditionEvaluator.IsMet(
-                                        condition,
-                                        game,
-                                        context.Evaluation
-                                    )
-                                )
-                            )
-                            .Select(section => section.Text)
-                    ),
+                Body = string.Concat(sections),
+                SelectedBodySections = sections,
                 BackgroundImage =
                     string.IsNullOrWhiteSpace(action.BackgroundImage?.Key)
                     && string.IsNullOrWhiteSpace(imagePath)

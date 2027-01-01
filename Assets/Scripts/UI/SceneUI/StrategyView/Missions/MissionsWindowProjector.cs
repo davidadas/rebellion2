@@ -57,11 +57,11 @@ internal sealed class MissionsWindowProjector
             window.X,
             window.Y,
             GetTitleTexture(uiContext, session.Planet.OwnerFactionId, active),
-            session.Planet.Planet.GetDisplayName(),
+            session.Planet.Planet.LocalizedName(),
             session.ActiveRole,
             session.SelectedMissionIndex,
             selectedMission != null,
-            selectedMission == null ? string.Empty : target?.GetDisplayName(),
+            selectedMission == null ? string.Empty : target?.LocalizedName(),
             selectedMission == null ? null : GetTargetTexture(uiContext, target),
             BuildMissionRows(uiContext, session.Missions, session.SelectedMissionIndex),
             BuildTabs(uiContext, session.ActiveRole),
@@ -96,7 +96,7 @@ internal sealed class MissionsWindowProjector
             string iconKey = GetMissionIconKey(mission);
             rows.Add(
                 new MissionListRowRenderData(
-                    mission.GetDisplayName(),
+                    mission.LocalizedName(),
                     uiContext.GetMissionIconTexture(mission.OwnerInstanceID, iconKey, small: true),
                     index == selectedMissionIndex ? selectionTexture : null
                 )
@@ -179,7 +179,7 @@ internal sealed class MissionsWindowProjector
             Texture backgroundTexture = isInTransit ? enrouteBackground : normalBackground;
             rows.Add(
                 new MissionParticipantRowRenderData(
-                    node.GetDisplayName(),
+                    node.LocalizedName(),
                     _white,
                     backgroundTexture,
                     uiContext.GetEntityTexture(node, true),

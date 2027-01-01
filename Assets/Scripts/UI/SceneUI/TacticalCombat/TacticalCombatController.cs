@@ -113,7 +113,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             session.DestructionEffectRequested += HandleDestructionEffect;
             session.SuperlaserFired += HandleSuperlaser;
             session.UnitDestroyed += HandleDestroyed;
-            view.SetStatus("Preparing battle…");
+            view.SetStatus(GameText.Label("Preparing battle…"));
             view.SetSelection(string.Empty);
             RefreshControls();
         }
@@ -247,7 +247,12 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             {
                 _waitingForMovie = waiting;
                 _view.SetStatus(
-                    waiting ? "Waiting for the other player to finish the cutscene?" : string.Empty
+                    waiting
+                        ? GameText.Get(
+                            "Tactical.WaitingForOpponent",
+                            "Waiting for the other player to finish the cutscene?"
+                        )
+                        : string.Empty
                 );
                 RefreshControls();
             }

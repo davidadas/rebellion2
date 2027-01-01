@@ -61,26 +61,29 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                 }
             string assignment =
                 tracked == 0
-                    ? "Task Force Unassigned"
-                    : "Task Force # " + tracked.ToString(CultureInfo.InvariantCulture);
+                    ? GameText.Label("Task Force Unassigned")
+                    : GameText.Label("Task Force # ")
+                        + tracked.ToString(CultureInfo.InvariantCulture);
             bool friendly = unit.Side == _session.PlayerSide;
-            string orders = "Orders Unavailable";
+            string orders = GameText.Label("Orders Unavailable");
             string tactics = null;
             if (friendly)
             {
                 orders = DescribeOrder(requested?.Order ?? TacticalCombatOrder.None, false);
                 if (requested?.Order == TacticalCombatOrder.Withdraw && IsDisabled(unit))
-                    orders = "Disabled";
+                    orders = GameText.Label("Disabled");
                 TacticalCombatGroup applied = _session.GetGroup(unit);
                 if (applied?.Kind == TacticalCombatGroupKind.Command)
                 {
                     if (applied.RequestedWaypoints.Count != 0)
-                        orders = IsDisabled(unit) ? "Disabled" : "Navigating";
+                        orders = IsDisabled(unit)
+                            ? GameText.Label("Disabled")
+                            : GameText.Label("Navigating");
                     else if (applied.RequestedTargets.Count != 0)
                     {
                         if (applied.Order != TacticalCombatOrder.HoldFire)
-                            orders = "Attacking";
-                        orders += " " + applied.RequestedTargets[0].DisplayName;
+                            orders = GameText.Label("Attacking");
+                        orders += " " + applied.RequestedTargets[0].Unit?.LocalizedName();
                     }
                 }
                 tactics = DescribeTactics(requested?.RequestedFormation);
@@ -91,7 +94,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             int weapons = Level(_session.GetWeaponRechargeRatio(unit));
             int shields = Level(_session.GetShieldRechargeRatio(unit));
             return new TacticalCombatInspectionData(
-                unit.DisplayName,
+                unit.Unit?.LocalizedName(),
                 assignment,
                 orders,
                 tactics,
@@ -143,20 +146,20 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         {
             string title = category switch
             {
-                0 => "Red Group",
-                1 => "Blue Group",
-                2 => "Green Group",
-                3 => "Gold Group",
+                0 => GameText.Label("Red Group"),
+                1 => GameText.Label("Blue Group"),
+                2 => GameText.Label("Green Group"),
+                3 => GameText.Label("Gold Group"),
                 _ => string.Empty,
             };
             string orders = DescribeOrder(group.Order, true);
             if (group.RequestedWaypoints.Count != 0)
-                orders = "Navigating";
+                orders = GameText.Label("Navigating");
             else if (group.RequestedTargets.Count != 0)
             {
                 if (group.Order != TacticalCombatOrder.HoldFire)
-                    orders = "Attacking";
-                orders += " " + group.RequestedTargets[0].DisplayName;
+                    orders = GameText.Label("Attacking");
+                orders += " " + group.RequestedTargets[0].Unit?.LocalizedName();
             }
             CombatUnit selected = null;
             int selectedSlot = int.MaxValue;
@@ -192,7 +195,8 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                     );
                 }
                 counts = string.Concat(
-                    _getFighterLabel?.Invoke(selected.TypeID) ?? (selected.DisplayName + ":"),
+                    _getFighterLabel?.Invoke(selected.TypeID)
+                        ?? (selected.Unit?.LocalizedName() + ":"),
                     " ",
                     matching.ToString(CultureInfo.InvariantCulture),
                     " ",
@@ -251,17 +255,17 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         private static string DescribeOrder(TacticalCombatOrder order, bool fighter) =>
             order switch
             {
-                TacticalCombatOrder.HoldFire => "Escort",
-                TacticalCombatOrder.Recover => fighter ? "Recover" : string.Empty,
-                TacticalCombatOrder.Withdraw => "Withdraw",
-                TacticalCombatOrder.AttackFighters => "Attack Fighters",
-                TacticalCombatOrder.AttackCapitalShips => "Attack Capital Ships",
-                TacticalCombatOrder.AttackBattleStation => "Attack Death Star",
-                TacticalCombatOrder.LeftHook => "Left Hook",
-                TacticalCombatOrder.RightHook => "Right Hook",
-                TacticalCombatOrder.Hammer => "Hammer",
-                TacticalCombatOrder.Anvil => "Anvil",
-                _ => "No Orders",
+                TacticalCombatOrder.HoldFire => GameText.Label("Escort"),
+                TacticalCombatOrder.Recover => fighter ? GameText.Label("Recover") : string.Empty,
+                TacticalCombatOrder.Withdraw => GameText.Label("Withdraw"),
+                TacticalCombatOrder.AttackFighters => GameText.Label("Attack Fighters"),
+                TacticalCombatOrder.AttackCapitalShips => GameText.Label("Attack Capital Ships"),
+                TacticalCombatOrder.AttackBattleStation => GameText.Label("Attack Death Star"),
+                TacticalCombatOrder.LeftHook => GameText.Label("Left Hook"),
+                TacticalCombatOrder.RightHook => GameText.Label("Right Hook"),
+                TacticalCombatOrder.Hammer => GameText.Label("Hammer"),
+                TacticalCombatOrder.Anvil => GameText.Label("Anvil"),
+                _ => GameText.Label("No Orders"),
             };
 
         /// <summary>
@@ -270,8 +274,12 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         /// <param name="formation">The requested formation, when an owner exists.</param>
         /// <returns>The authored tactics line.</returns>
         private static string DescribeTactics(TacticalCombatFormationKind? formation) =>
-            "Tactics: "
-            + (formation == TacticalCombatFormationKind.Surround ? "Surround" : "Stand Off");
+            GameText.Label("Tactics: ")
+            + (
+                formation == TacticalCombatFormationKind.Surround
+                    ? GameText.Label("Surround")
+                    : GameText.Label("Stand Off")
+            );
 
         /// <summary>
         /// Converts a truncated signed 64-bit result to its low unsigned word, including the invalid result.

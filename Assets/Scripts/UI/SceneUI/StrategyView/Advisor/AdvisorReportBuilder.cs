@@ -137,7 +137,7 @@ public static class AdvisorReportBuilder
                 new AdvisorReportRow(
                     null,
                     objective.ImagePath,
-                    condition ? objective.TrueText : objective.FalseText,
+                    GameText.Label(condition ? objective.TrueText : objective.FalseText),
                     string.Empty
                 )
             );

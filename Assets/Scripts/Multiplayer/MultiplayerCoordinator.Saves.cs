@@ -562,7 +562,7 @@ namespace Rebellion.Multiplayer
             _pendingInitialSnapshot = null;
             DetachGameForSceneTransfer(_sessionManager);
             _launchGame(checkpoint.LoadedContent, _launchConfiguration);
-            SetStatus("Loading the shared checkpoint");
+            SetStatus(GameText.Label("Loading the shared checkpoint"));
         }
 
         /// <summary>

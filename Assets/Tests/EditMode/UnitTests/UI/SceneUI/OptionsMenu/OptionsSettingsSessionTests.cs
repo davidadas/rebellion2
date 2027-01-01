@@ -80,6 +80,24 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         }
 
         [Test]
+        public void SetLanguage_RevertedChoice_PreservesAppliedLanguage()
+        {
+            _session.SetLanguage("pl");
+            Assert.IsTrue(_session.IsDirty);
+            _session.Revert();
+            Assert.AreEqual("en", _session.UserInterface.Language);
+        }
+
+        [Test]
+        public void Commit_ChangedLanguage_RetainsSelectionWhenReopened()
+        {
+            _session.SetLanguage("pl");
+            _session.Commit();
+            _session.Begin();
+            Assert.AreEqual("pl", _session.UserInterface.Language);
+        }
+
+        [Test]
         public void ApplyPreset_RevertAndCommit_PreservesCustomKeysAndSelectedDefaults()
         {
             InputAction pause = _inputManager.Asset.FindAction("Strategy/PauseGame", true);
