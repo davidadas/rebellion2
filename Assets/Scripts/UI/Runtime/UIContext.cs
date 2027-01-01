@@ -293,8 +293,9 @@ public sealed class UIContext
     /// </summary>
     /// <param name="node">The scene node to represent.</param>
     /// <param name="small">Whether compact artwork is preferred.</param>
+    /// <param name="smooth">Whether to filter artwork for substantial size reduction.</param>
     /// <returns>The resolved display texture, or <see langword="null"/>.</returns>
-    public Texture2D GetEntityTexture(ISceneNode node, bool small)
+    public Texture2D GetEntityTexture(ISceneNode node, bool small, bool smooth = false)
     {
         if (node == null)
             return null;
@@ -303,18 +304,21 @@ public sealed class UIContext
         if (string.IsNullOrEmpty(path))
             return null;
 
+        Func<string, Texture2D> resolve = smooth ? loadSmoothTexture : loadTexture;
         if (small)
         {
-            Texture2D configuredSmallTexture = GetTexture(node.SmallDisplayImagePath);
+            Texture2D configuredSmallTexture = string.IsNullOrEmpty(node.SmallDisplayImagePath)
+                ? null
+                : resolve(node.SmallDisplayImagePath);
             if (configuredSmallTexture != null)
                 return configuredSmallTexture;
 
-            Texture2D smallTexture = GetTexture(GetSmallTexturePath(path));
+            Texture2D smallTexture = resolve(GetSmallTexturePath(path));
             if (smallTexture != null)
                 return smallTexture;
         }
 
-        return GetTexture(path);
+        return resolve(path);
     }
 
     /// <summary>

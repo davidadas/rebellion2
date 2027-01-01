@@ -35,6 +35,8 @@ namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
             Bind<RawImage>(bindings, frame, "_panelImage");
             Bind<RawImage>(bindings, frame, "_objectPreview");
             Bind<RawImage>(bindings, frame, "_fighterPreview");
+            Bind<ScrollRect>(bindings, frame, "_personnel");
+            Bind<RawImage>(bindings, frame, "_portraitTemplate");
             Bind<RawImage>(bindings, frame, "_stationCharge");
             Bind<TextMeshProUGUI>(bindings, frame, "_status");
             Bind<TextMeshProUGUI>(bindings, frame, "_selection");

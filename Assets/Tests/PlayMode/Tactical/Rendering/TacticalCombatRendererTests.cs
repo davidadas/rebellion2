@@ -8,7 +8,9 @@ using System.Threading;
 using System.Threading.Tasks;
 using NUnit.Framework;
 using Rebellion.Content;
+using Rebellion.Game;
 using Rebellion.Game.Combat;
+using Rebellion.Game.Encyclopedia;
 using Rebellion.Game.Results;
 using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
@@ -2553,6 +2555,125 @@ namespace Rebellion.Tests.Tactical.Rendering
         }
 
         [UnityTest]
+        public IEnumerator Advance_InspectingTransport_ScrollsToLastPassengerUntilShipChanges()
+        {
+            var encounter = CreateEncounter(_pack.GameData, allCapitalsPlayer: true);
+            yield return InspectTransport(encounter);
+            var transport = encounter.Selection.PrimaryUnit;
+            var row = view.GetComponentInChildren<ScrollRect>();
+            var portraits = row.content.GetComponentsInChildren<RawImage>();
+            Assert.AreEqual(5, portraits.Length);
+            AssertPortrait(
+                portraits[0],
+                _pack.GameData.Regiments[0].DisplayImagePath,
+                new RectInt(0, 0, 32, 32)
+            );
+            Assert.IsTrue(row.horizontalScrollbar.gameObject.activeInHierarchy);
+
+            GameObject viewport = row.viewport.gameObject;
+            PointerEventData wheel = new(null) { scrollDelta = Vector2.down };
+            ExecuteEvents.ExecuteHierarchy(viewport, wheel, ExecuteEvents.scrollHandler);
+            Assert.AreEqual(-32, row.content.anchoredPosition.x, 0.01f);
+            wheel.scrollDelta = Vector2.up;
+            ExecuteEvents.ExecuteHierarchy(viewport, wheel, ExecuteEvents.scrollHandler);
+            Assert.AreEqual(0, row.content.anchoredPosition.x, 0.01f);
+
+            row.horizontalScrollbar.value = 1;
+            controller.Advance(0.2f);
+            yield return null;
+            Assert.AreEqual(-38, row.content.anchoredPosition.x, 0.01f);
+            encounter.Selection.QueueDisplayMode(true);
+            controller.Advance(0.2f);
+            Assert.AreNotEqual(transport.InstanceID, encounter.Selection.PrimaryUnit.InstanceID);
+            yield return null;
+            Assert.AreEqual(Vector2.zero, row.content.anchoredPosition);
+            Assert.IsEmpty(row.content.GetComponentsInChildren<RawImage>());
+            Assert.IsFalse(row.horizontalScrollbar.gameObject.activeInHierarchy);
+        }
+
+        [UnityTest]
+        public IEnumerator PrepareArtwork_ThemeWithoutPassengerButtons_KeepsFullWidthScrollbar()
+        {
+            var encounter = CreateEncounter(_pack.GameData, allCapitalsPlayer: true);
+            yield return InspectTransport(encounter);
+            var neutral = new FactionTheme
+            {
+                SpaceCombat = new()
+                {
+                    Hud = _themes
+                        .GetTheme(null)
+                        .SpaceCombat.Hud.Where(image =>
+                            !image.Key.StartsWith("personnel-", StringComparison.Ordinal)
+                        )
+                        .ToList(),
+                },
+            };
+            view.PrepareArtwork(neutral, new FactionTheme(), assets);
+            controller.Advance(0.2f);
+            yield return null;
+            var row = view.GetComponentInChildren<ScrollRect>();
+            Assert.IsNotNull(row);
+            var bar = row.horizontalScrollbar;
+            Assert.IsFalse(bar.transform.Find("Left").GetComponent<Image>().enabled);
+            Assert.IsFalse(bar.transform.Find("Right").GetComponent<Image>().enabled);
+            Assert.AreEqual(
+                ((RectTransform)bar.transform).rect.width,
+                ((RectTransform)bar.handleRect.parent).rect.width
+            );
+            bar.value = 1;
+            Assert.AreEqual(-38, row.content.anchoredPosition.x, 0.01f);
+        }
+
+        [UnityTest]
+        public IEnumerator PointerClick_PassengerScrollbar_ScrollsByArrowTrackAndGrip()
+        {
+            var encounter = CreateEncounter(_pack.GameData, allCapitalsPlayer: true);
+            yield return InspectTransport(encounter);
+            var row = view.GetComponentInChildren<ScrollRect>();
+            var bar = row.horizontalScrollbar;
+            var left = bar.transform.Find("Left").GetComponent<Image>();
+            var right = bar.transform.Find("Right").GetComponent<Image>();
+            Assert.AreEqual(new Vector4(5, 0, 5, 0), bar.image.sprite.border);
+            Assert.AreEqual(8, bar.handleRect.rect.height);
+            InputTestFixture input = new();
+            input.Setup();
+            QueuedMouseTestEventSystem events = null;
+            try
+            {
+                Mouse mouse = InputSystem.AddDevice<Mouse>();
+                events = CreateQueuedMouseEventSystem(1);
+                Vector2 next = ScreenPoint(right.rectTransform);
+                SampleMouse(events, mouse, next, 0);
+                SampleMouse(events, mouse, next, 1);
+                Assert.AreNotSame(right.sprite, right.overrideSprite);
+                SampleMouse(events, mouse, next, 0);
+                Assert.AreSame(right.sprite, right.overrideSprite);
+                Assert.AreEqual(-32, row.content.anchoredPosition.x, 0.01f);
+
+                Vector2 previous = ScreenPoint(left.rectTransform);
+                SampleMouse(events, mouse, previous, 1);
+                SampleMouse(events, mouse, previous, 0);
+                Assert.AreEqual(0, row.content.anchoredPosition.x, 0.01f);
+
+                Vector2 track = ScreenPoint((RectTransform)bar.handleRect.parent, 0.95f);
+                SampleMouse(events, mouse, track, 1);
+                SampleMouse(events, mouse, track, 0);
+                Assert.AreEqual(-38, row.content.anchoredPosition.x, 0.01f);
+
+                Vector2 grip = ScreenPoint(bar.handleRect);
+                SampleMouse(events, mouse, grip, 1);
+                SampleMouse(events, mouse, previous, 1);
+                SampleMouse(events, mouse, previous, 0);
+                Assert.AreEqual(0, row.content.anchoredPosition.x, 0.01f);
+            }
+            finally
+            {
+                DestroyQueuedMouseEventSystem(events);
+                input.TearDown();
+            }
+        }
+
+        [UnityTest]
         public IEnumerator PointerClick_InspectionArrows_CyclesShipsFromLowerEnd()
         {
             TacticalCombatSession encounter = CreateEncounter(
@@ -3908,6 +4029,54 @@ namespace Rebellion.Tests.Tactical.Rendering
         }
 
         /// <summary>
+        /// Opens the passenger row for a transport carrying five regiments.
+        /// </summary>
+        /// <param name="encounter">The battle containing the transport.</param>
+        /// <returns>The frames required to prepare and lay out the inspection panel.</returns>
+        private IEnumerator InspectTransport(TacticalCombatSession encounter)
+        {
+            var (game, planet, _, _, _) = MissionSceneBuilder.Build();
+            var fleet = EntityFactory.CreateFleet("fleet", planet.OwnerInstanceID);
+            game.AttachNode(fleet, planet);
+            encounter.IsPaused = true;
+            var transport = new CapitalShip
+            {
+                InstanceID = "ALCS008",
+                OwnerInstanceID = fleet.OwnerInstanceID,
+                ManufacturingStatus = ManufacturingStatus.Complete,
+                RegimentCapacity = 5,
+            };
+            game.AttachNode(transport, fleet);
+            foreach (Regiment definition in _pack.GameData.Regiments.Take(5))
+            {
+                var troop = (Regiment)definition.CreateCopy();
+                troop.InstanceID = definition.TypeID;
+                troop.OwnerInstanceID = fleet.OwnerInstanceID;
+                troop.ManufacturingStatus = ManufacturingStatus.Complete;
+                game.AttachNode(troop, transport);
+            }
+            yield return PrepareController(encounter, game: game);
+            SelectInspectionButton(encounter);
+            yield return null;
+            Canvas.ForceUpdateCanvases();
+        }
+
+        /// <summary>
+        /// Locates a point along the horizontal centerline of a HUD control.
+        /// </summary>
+        /// <param name="rect">The control to target.</param>
+        /// <param name="fraction">The horizontal fraction from the left edge.</param>
+        /// <returns>The pointer position in screen pixels.</returns>
+        private static Vector2 ScreenPoint(RectTransform rect, float fraction = 0.5f)
+        {
+            Vector2 point = new(
+                Mathf.Lerp(rect.rect.xMin, rect.rect.xMax, fraction),
+                rect.rect.center.y
+            );
+            return RectTransformUtility.WorldToScreenPoint(null, rect.TransformPoint(point));
+        }
+
+        /// <summary>
         /// Selects a controllable capital and returns its active forward inspection control.
         /// </summary>
         /// <param name="encounter">The prepared encounter to inspect.</param>
@@ -4205,6 +4374,7 @@ namespace Rebellion.Tests.Tactical.Rendering
         /// <param name="planetImagePath">The encounter's optional planet image.</param>
         /// <param name="resolver">An optional resolver with test artwork overrides.</param>
         /// <param name="nativeInput">Whether to exercise the fallback for hosts without an action map.</param>
+        /// <param name="game">The campaign supplying personnel portraits.</param>
         /// <returns>The asynchronous preparation sequence.</returns>
         private IEnumerator PrepareController(
             TacticalCombatSession encounter,
@@ -4213,7 +4383,8 @@ namespace Rebellion.Tests.Tactical.Rendering
             UserInputSettings inputSettings = null,
             string planetImagePath = _planetImagePath,
             ContentFileResolver resolver = null,
-            bool nativeInput = false
+            bool nativeInput = false,
+            GameRoot game = null
         )
         {
             assets = new ContentAssets(resolver ?? _pack.FileResolver);
@@ -4229,7 +4400,17 @@ namespace Rebellion.Tests.Tactical.Rendering
                 CancellationToken.None,
                 driver: driver,
                 inputManager: nativeInput ? null : view.gameObject.AddComponent<InputManager>(),
-                inputSettings: inputSettings
+                inputSettings: inputSettings,
+                uiContext: game == null
+                    ? null
+                    : new UIContext(
+                        game,
+                        _themes,
+                        new EncyclopediaCatalog(Array.Empty<EncyclopediaEntry>()),
+                        assets.GetTexture,
+                        assets.GetTextureContentBounds,
+                        assets.GetSmoothTexture
+                    )
             );
             Task preparation = controller.PrepareAsync(
                 models,

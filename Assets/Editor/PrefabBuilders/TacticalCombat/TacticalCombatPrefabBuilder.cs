@@ -111,6 +111,7 @@ public static class TacticalCombatPrefabBuilder
             icon.gameObject.AddComponent<HoverTooltipRegion>();
             systemIcons[index] = icon;
         }
+        CreatePersonnelList(view, panel.transform);
         Image hull = CreateGauge("Hull", panel.transform, new RectInt(34, 81, 37, 10));
         Image shields = CreateGauge("Shields", panel.transform, new RectInt(103, 81, 37, 10));
         TextMeshProUGUI status = CreateLabel("Loading", viewport.transform, "Preparing battle…", 8);
@@ -156,6 +157,74 @@ public static class TacticalCombatPrefabBuilder
         Directory.CreateDirectory(Path.GetDirectoryName(PrefabPath));
         PrefabUtility.SaveAsPrefabAsset(root, PrefabPath);
         Object.DestroyImmediate(root);
+    }
+
+    /// <summary>
+    /// Authors the single row of embarked personnel and the slider below it.
+    /// </summary>
+    /// <param name="view">The owner of the shared ship inspection panel.</param>
+    /// <param name="parent">The right panel containing the portrait recess.</param>
+    private static void CreatePersonnelList(TacticalCombatView view, Transform parent)
+    {
+        RectTransform root = CreateRect("Personnel", parent);
+        UILayout.SetSourceRect(root, 13, 126, 124, 45);
+        RectTransform viewport = CreateRect("Viewport", root);
+        // The blue grid starts two pixels inside the scrollbar's left edge.
+        UILayout.SetSourceRect(viewport, 2, 0, 122, 32);
+        viewport.gameObject.AddComponent<Image>().color = Color.clear;
+        viewport.gameObject.AddComponent<RectMask2D>();
+        RectTransform content = CreateRect("Portraits", viewport);
+        UILayout.SetSourceRect(content, 0, 0, 0, 32);
+        RawImage portrait = CreateImage("Portrait", content, new RectInt(0, 0, 32, 32));
+        portrait.gameObject.SetActive(false);
+
+        RectTransform bar = CreateRect("Scrollbar", root);
+        UILayout.SetSourceRect(bar, 0, 33, 124, 12);
+        RectTransform track = CreateRect("Track", bar);
+        UILayout.SetSourceRect(track, 20, 2, 84, 9);
+        track.gameObject.AddComponent<Image>().color = Color.black;
+        RectTransform handle = CreateRect("Handle", track);
+        handle.offsetMin = Vector2.up;
+        Image grip = handle.gameObject.AddComponent<Image>();
+        grip.type = Image.Type.Sliced;
+        TacticalPersonnelScrollbar scrollbar =
+            bar.gameObject.AddComponent<TacticalPersonnelScrollbar>();
+        scrollbar.targetGraphic = grip;
+        scrollbar.handleRect = handle;
+        scrollbar.direction = Scrollbar.Direction.LeftToRight;
+        scrollbar.transition = Selectable.Transition.None;
+        scrollbar.navigation = new Navigation { mode = Navigation.Mode.None };
+        Assign(scrollbar, "_left", CreateScrollArrow("Left", bar, 0));
+        Assign(scrollbar, "_right", CreateScrollArrow("Right", bar, 104));
+
+        ScrollRect list = root.gameObject.AddComponent<ScrollRect>();
+        Assign(scrollbar, "_row", list);
+        list.viewport = viewport;
+        list.content = content;
+        list.vertical = false;
+        list.inertia = false;
+        list.movementType = ScrollRect.MovementType.Clamped;
+        // Wheel-down must move the portraits left to reveal the next passenger.
+        list.scrollSensitivity = -portrait.rectTransform.rect.width;
+        list.horizontalScrollbar = scrollbar;
+        list.horizontalScrollbarVisibility = ScrollRect.ScrollbarVisibility.AutoHide;
+        Assign(view, "_personnel", list);
+        Assign(view, "_portraitTemplate", portrait);
+        root.gameObject.SetActive(false);
+    }
+
+    /// <summary>
+    /// Places one end button beside the passenger scrollbar track.
+    /// </summary>
+    /// <param name="name">The arrow's direction.</param>
+    /// <param name="parent">The scrollbar containing the button.</param>
+    /// <param name="x">The left edge in panel coordinates.</param>
+    /// <returns>The button's pointer target.</returns>
+    private static Image CreateScrollArrow(string name, Transform parent, int x)
+    {
+        RectTransform arrow = CreateRect(name, parent);
+        UILayout.SetSourceRect(arrow, x, 2, 20, 8);
+        return arrow.gameObject.AddComponent<Image>();
     }
 
     /// <summary>

@@ -164,6 +164,14 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
 
         [SerializeField]
         private RawImage[] _systemIcons;
+
+        [SerializeField]
+        private ScrollRect _personnel;
+
+        [SerializeField]
+        private RawImage _portraitTemplate;
+        private readonly List<RawImage> _portraits = new();
+        private IReadOnlyList<Texture2D> _displayedPersonnel;
         private string _singleTactics = string.Empty;
         private string _groupTactics = string.Empty;
 
@@ -231,6 +239,8 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                 _viewport == null
                 || _status == null
                 || _selection == null
+                || _personnel == null
+                || _portraitTemplate == null
                 || _battleRenderer == null
                 || _controls == null
             )
@@ -471,6 +481,17 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             _objectHeader.texture = Texture("object-header");
             _fighterHeader.texture = Texture("fighter-header");
             _stationCharge.texture = Texture("station-charge");
+            var scrollbar = (TacticalPersonnelScrollbar)_personnel.horizontalScrollbar;
+            if (_images.ContainsKey("personnel-grip"))
+                scrollbar.SetArtwork(
+                    Sprite("personnel-left-up"),
+                    Sprite("personnel-left-down"),
+                    Sprite("personnel-right-up"),
+                    Sprite("personnel-right-down"),
+                    Sprite("personnel-grip", new Vector4(5, 0, 5, 0))
+                );
+            else
+                scrollbar.UsePlainTrack();
             foreach (ControlBinding binding in _controls)
             {
                 binding.Up = Sprite(binding.ArtworkKey + "-up");
@@ -527,6 +548,9 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             bool capital =
                 panel is TacticalCombatHudPanel.SingleObject or TacticalCombatHudPanel.ObjectGroup;
             _assignment.gameObject.SetActive(capital);
+            _personnel.gameObject.SetActive(capital);
+            if (!capital)
+                _displayedPersonnel = null;
             _orders.gameObject.SetActive(inspection);
             _tactics.gameObject.SetActive(inspection);
             _fighterCounts.gameObject.SetActive(panel == TacticalCombatHudPanel.FighterGroup);
@@ -589,6 +613,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         {
             _selection.text = data.Name;
             _assignment.text = data.Assignment;
+            SetPersonnel(data.Personnel);
             _orders.text = data.Orders;
             if (_panel == TacticalCombatHudPanel.ObjectGroup)
             {
@@ -618,6 +643,38 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             }
             SetInspectionGauge(_hullBar, unit.HullFraction);
             SetInspectionGauge(_shieldBar, unit.GetShieldFraction());
+        }
+
+        /// <summary>
+        /// Reuses portrait slots and preserves the scroll position while the same ship is inspected.
+        /// </summary>
+        /// <param name="personnel">The selected ship's personnel in display order.</param>
+        private void SetPersonnel(IReadOnlyList<Texture2D> personnel)
+        {
+            if (ReferenceEquals(_displayedPersonnel, personnel))
+                return;
+
+            ((TacticalPersonnelScrollbar)_personnel.horizontalScrollbar).CancelPress();
+            RectInt slot = UILayout.GetSourceRect(_portraitTemplate.rectTransform);
+            while (_portraits.Count < personnel.Count)
+                _portraits.Add(Instantiate(_portraitTemplate, _personnel.content));
+            for (int index = 0; index < _portraits.Count; index++)
+            {
+                Texture2D texture = index < personnel.Count ? personnel[index] : null;
+                slot.x = index * slot.width;
+                UILayout.SetCroppedImage(
+                    _portraits[index],
+                    texture,
+                    _assets?.GetTextureContentBounds(texture) ?? default,
+                    slot
+                );
+            }
+            _personnel.content.SetSizeWithCurrentAnchors(
+                RectTransform.Axis.Horizontal,
+                personnel.Count * slot.width
+            );
+            _personnel.content.anchoredPosition = Vector2.zero;
+            _displayedPersonnel = personnel;
         }
 
         /// <summary>
@@ -801,9 +858,10 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         /// Resolves a required sprite through the active content owner.
         /// </summary>
         /// <param name="key">The semantic image key.</param>
+        /// <param name="border">The edges to keep fixed when resizing a sliced sprite.</param>
         /// <returns>The retained image sprite.</returns>
-        private Sprite Sprite(string key) =>
-            _assets.GetSprite(ImagePath(key))
+        private Sprite Sprite(string key, Vector4 border = default) =>
+            _assets.GetSprite(ImagePath(key), border)
             ?? throw new InvalidDataException(
                 $"Tactical combat HUD image '{key}' could not be loaded."
             );

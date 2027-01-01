@@ -4837,7 +4837,8 @@ public sealed class StrategyController
                 AppBootstrap.Instance.GetUserSettingsManager().Settings.Video,
                 driver,
                 AppBootstrap.Instance.GetInputManager(),
-                AppBootstrap.Instance.GetUserSettingsManager().Settings.Input
+                AppBootstrap.Instance.GetUserSettingsManager().Settings.Input,
+                uiContext
             );
             tacticalCombatController = controller;
             StopMusic();
