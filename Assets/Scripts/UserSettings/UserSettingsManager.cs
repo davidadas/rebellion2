@@ -816,13 +816,7 @@ public sealed class UserSettingsManager
                     settings.Content,
                     packVersion
                 );
-                if (
-                    !current
-                        .Select(mod => (mod.ID, mod.Version, mod.ProjectFolder))
-                        .SequenceEqual(
-                            original.Select(mod => (mod.ID, mod.Version, mod.ProjectFolder))
-                        )
-                )
+                if (!ContentModDefinition.SameSelection(current, original))
                     throw new InvalidOperationException(
                         "The enabled mods changed. Reopen Load order to see the current list."
                     );
@@ -1426,9 +1420,42 @@ public sealed class UserSettingsManager
         var original = GetReleaseOrder(before, packID, version);
         var selected = GetReleaseOrder(current, packID, version);
         var saved = GetReleaseOrder(latest, packID, version);
-        return (restarting || !SameEnabledMods(original, selected))
-            && !SameEnabledMods(original, saved)
-            && !SameEnabledMods(selected, saved);
+        if (SameEnabledMods(original, saved) || SameEnabledMods(selected, saved))
+            return false;
+        if (restarting || !SameEnabledMods(original, selected))
+            return true;
+
+        // A disabled-row move can follow independent editor toggles. A reorder or
+        // replacement of any retained release changes what the player reviewed.
+        var retained = (original?.ModIDs ?? Array.Empty<string>()).ToHashSet(
+            StringComparer.Ordinal
+        );
+        retained.IntersectWith(saved?.ModIDs ?? Array.Empty<string>());
+        return !RetainedReleases(original, retained)
+            .SequenceEqual(RetainedReleases(saved, retained));
+    }
+
+    /// <summary>
+    /// Reads the common releases in their saved order, including any selected working copies.
+    /// </summary>
+    /// <param name="order">The preferences for one pack release.</param>
+    /// <param name="retained">The IDs enabled in both selections.</param>
+    /// <returns>Each retained ID with its version and project folder.</returns>
+    private static IEnumerable<(string ID, string Version, string Folder)> RetainedReleases(
+        ContentModOrderPreference order,
+        HashSet<string> retained
+    )
+    {
+        for (int i = 0; i < (order?.ModIDs?.Length ?? 0); i++)
+        {
+            string id = order.ModIDs[i];
+            if (retained.Contains(id))
+                yield return (
+                    id,
+                    order.ModVersions?.ElementAtOrDefault(i),
+                    order.ModProjectFolders?.ElementAtOrDefault(i) ?? string.Empty
+                );
+        }
     }
 
     /// <summary>

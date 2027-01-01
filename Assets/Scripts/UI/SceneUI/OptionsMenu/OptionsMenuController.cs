@@ -29,6 +29,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
     private readonly ContentPack _contentPack;
     private readonly IReadOnlyList<InstalledContentPack> _availablePacks;
     private readonly bool _showModsTab;
+    private bool _hasCodeApprovals;
     private readonly bool _allowSaveLoad;
     private readonly bool _inTacticalCombat;
 
@@ -196,6 +197,8 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         ResetContentSelection();
         _bindingSession.Rebuild(_settingsSession.Input);
         _activeTab = IsTabAvailable(initialTab) ? initialTab : OptionsMenuTab.Gameplay;
+        _hasCodeApprovals =
+            _activeTab == OptionsMenuTab.Mods && CodeModApprovals.Player.HasApprovals;
         _selectedSlot = -1;
         _saveSlotsLoaded = false;
         if (_activeTab == OptionsMenuTab.SaveLoad)
@@ -310,6 +313,11 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
             && (
                 IsContentSelectionDirty()
                 || mods.Any(mod => !mod.HasError && mod.Enabled != mod.Loaded)
+                || _selectedModResolver != null
+                    && !ContentModDefinition.SameSelection(
+                        _selectedModResolver.Mods,
+                        _bootstrap.GetContentPack().FileResolver.Mods
+                    )
             )
         )
             statusMessage = "Pending Apply";
@@ -345,7 +353,8 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
                 canLoad: _allowSaveLoad,
                 inputSettings: _settingsSession.Input,
                 inTacticalCombat: _inTacticalCombat,
-                chatSoundsEnabled: _settingsSession.Audio.ChatSoundsEnabled
+                chatSoundsEnabled: _settingsSession.Audio.ChatSoundsEnabled,
+                hasCodeApprovals: _hasCodeApprovals
             )
         );
     }
@@ -368,8 +377,10 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         var loadedReleases =
             activePack.Definition.ID == GetSelectedPack()?.ID
             && activePack.Definition.Version == GetSelectedPack()?.Definition?.Version
-                ? activePack.FileResolver.Mods.Select(mod => (mod.ID, mod.Version)).ToHashSet()
-                : new HashSet<(string, string)>();
+                ? activePack
+                    .FileResolver.Mods.Select(mod => (mod.ID, mod.Version, mod.ProjectFolder))
+                    .ToHashSet()
+                : new HashSet<(string, string, string)>();
         var selectedOrder = _orderedModChoices
             .Select((mod, index) => (mod.ID, Index: index + 1))
             .ToDictionary(entry => entry.ID, entry => entry.Index, StringComparer.Ordinal);
@@ -384,7 +395,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
                 mod.Version,
                 mod.DisplayName,
                 !disabledIDs.Contains(mod.ID),
-                loadedReleases.Contains((mod.ID, mod.Version)),
+                loadedReleases.Contains((mod.ID, mod.Version, mod.ProjectFolder)),
                 string.Join("\n", issues[mod.ID].Select(issue => issue.Message)),
                 selectedOrder.TryGetValue(mod.ID, out int order) ? order : 0,
                 overrides.TryGetValue(mod.ID, out var warnings)
@@ -404,6 +415,29 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
                         canToggleWithoutVersion: issue.IsDuplicate || issue.IsMissing
                     ))
             );
+    }
+
+    /// <summary>
+    /// Forgets the player's choices without changing the enabled mods or unloading live patches.
+    /// </summary>
+    private void HandleForgetCodeApprovals()
+    {
+        RequestConfirm(
+            "Forget all code approvals? Loaded mods will run until you quit. Enable them again to approve their code.",
+            () =>
+            {
+                try
+                {
+                    CodeModApprovals.Player.ForgetAll();
+                    _hasCodeApprovals = false;
+                    SetStatus("Approvals cleared. Code mods will be disabled next launch.", false);
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                {
+                    SetStatus("Could not clear code approvals. Try again.", true);
+                }
+            }
+        );
     }
 
     /// <summary>
@@ -468,6 +502,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
                     try
                     {
                         pending.Approve();
+                        _hasCodeApprovals = true;
                         retry();
                     }
                     catch (Exception exception)
@@ -845,11 +880,15 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         if (!CheckCodeApproval(ApplyContentSelection, out string codeIdentity))
             return;
         var reviewedMods = _selectedModResolver.Mods;
+        var priority = ContentModLoadOrder.MergePriority(
+            _orderedModChoices.Select(mod => mod.ID).ToArray(),
+            GetPendingModOrder(selectedPack.ID)
+        );
         if (codeIdentity != CodeModRuntime.Identity)
         {
             RequestConfirm(
                 "Changing code mods requires a restart.\nSave changes and quit?",
-                () => SaveModsAndQuit(selectedPack, codeIdentity, reviewedMods)
+                () => SaveModsAndQuit(selectedPack, codeIdentity, reviewedMods, priority)
             );
             return;
         }
@@ -857,7 +896,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
             _bootstrap.ReloadContent(
                 selectedPack.ID,
                 _selectedDisabledModIDs.ToArray(),
-                GetPendingModOrder(selectedPack.ID),
+                priority,
                 selectedPack.Definition?.Version,
                 reviewedMods
             )
@@ -873,10 +912,12 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
     /// <param name="pack">The pack selected when the player requested Apply.</param>
     /// <param name="codeIdentity">The code that the player agreed to use after restart.</param>
     /// <param name="reviewedMods">The enabled releases shown when the player requested Apply.</param>
+    /// <param name="priority">The reviewed order, including disabled entries.</param>
     private async void SaveModsAndQuit(
         InstalledContentPack pack,
         string codeIdentity,
-        IReadOnlyList<ContentModDefinition> reviewedMods
+        IReadOnlyList<ContentModDefinition> reviewedMods,
+        IReadOnlyList<string> priority
     )
     {
         ContentLoadOperation operation = _bootstrap.CreateContentLoadOperation();
@@ -888,7 +929,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
             await operation.PrepareContentReloadAsync(
                 pack.ID,
                 _selectedDisabledModIDs,
-                GetPendingModOrder(pack.ID),
+                priority,
                 pack.Definition?.Version,
                 codeIdentity,
                 reviewedMods,
@@ -1010,6 +1051,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         target.IdleBarLocationRequested += HandleIdleBarLocationRequested;
         target.GameLaunchSpeedRequested += HandleGameLaunchSpeedRequested;
         target.ModToggleRequested += HandleModToggle;
+        target.ForgetCodeApprovalsRequested += HandleForgetCodeApprovals;
         target.ModMoveRequested += HandleModMove;
         target.CheckModMove = GetModMoveRestriction;
         target.ContentPackStepRequested += HandleContentPackStep;
@@ -1074,6 +1116,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
     private void SwitchTab(OptionsMenuTab tab)
     {
         _activeTab = tab;
+        _hasCodeApprovals = tab == OptionsMenuTab.Mods && CodeModApprovals.Player.HasApprovals;
         if (tab == OptionsMenuTab.SaveLoad && !_saveSlotsLoaded)
         {
             RefreshSaveSlots();
@@ -1900,6 +1943,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         destroyed.IdleBarLocationRequested -= HandleIdleBarLocationRequested;
         destroyed.GameLaunchSpeedRequested -= HandleGameLaunchSpeedRequested;
         destroyed.ModToggleRequested -= HandleModToggle;
+        destroyed.ForgetCodeApprovalsRequested -= HandleForgetCodeApprovals;
         destroyed.ModMoveRequested -= HandleModMove;
         destroyed.CheckModMove = null;
         destroyed.ContentPackStepRequested -= HandleContentPackStep;

@@ -1156,6 +1156,86 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         }
 
         [Test]
+        public void HandleApply_EnablingLastMod_KeepsDisabledRowsInPlace()
+        {
+            var game = UseTemporarySettings();
+            PrepareReleaseMembership(false, additionalRelease: false);
+            var pack = _bootstrap.GetContentPack().Definition;
+            _testPackDirectoryPath = _testModDirectoryPath + "-earlier";
+            Directory.CreateDirectory(_testPackDirectoryPath);
+            File.WriteAllText(
+                Path.Combine(_testPackDirectoryPath, "pack.xml"),
+                File.ReadAllText(Path.Combine(_testModDirectoryPath, "pack.xml"))
+                    .Replace("versioned-selection", "earlier-selection")
+            );
+            game.SaveActiveSettings();
+            var view = OpenAndRender(OptionsMenuTab.Mods);
+            var rows = view.GetComponentsInChildren<SortableRowView>();
+            var expected = rows.Select(row => row.ItemID).ToArray();
+            rows.Single(row => row.ItemID == "versioned-selection")
+                .Trailing.GetComponentInChildren<Button>()
+                .onClick.Invoke();
+            _controller.RenderWindows();
+            GetField<Button>(view, "_applyButton").onClick.Invoke();
+
+            var loading = UnityEngine.Object.FindAnyObjectByType<LoadingScreenController>(
+                FindObjectsInactive.Include
+            );
+            var operation = GetField<ContentLoadOperation>(loading, "_operation");
+            operation.Complete(operation.Pack, game);
+            var saved = LoadEditorSettings(game).Settings.Content;
+            CollectionAssert.AreEqual(expected, saved.GetPreferredModOrder(pack.ID, pack.Version));
+            CollectionAssert.AreEqual(
+                new[] { "versioned-selection" },
+                saved.GetModLoadOrder(pack.ID, pack.Version)
+            );
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void HandleForgetCodeApprovals_Confirmation_ControlsWhetherApprovalIsRemembered(
+            bool confirm
+        )
+        {
+            var view = OpenCodeMod(out var toggle, out var dialog);
+            toggle.onClick.Invoke();
+            GetField<Button>(dialog, "confirmButton").onClick.Invoke();
+            _controller.RenderWindows();
+            var forget = GetField<Button>(view, "_forgetCodeApprovalsButton");
+            Assert.IsTrue(forget.gameObject.activeInHierarchy);
+            forget.onClick.Invoke();
+            GetField<Button>(dialog, confirm ? "confirmButton" : "cancelButton").onClick.Invoke();
+            _controller.RenderWindows();
+            Assert.AreEqual(!confirm, forget.gameObject.activeSelf);
+            toggle.onClick.Invoke();
+            toggle.onClick.Invoke();
+            Assert.AreEqual(confirm, dialog.gameObject.activeSelf);
+        }
+
+        [Test]
+        public void RenderWindows_RememberedCodeApproval_FitsResetButtonAboveModList()
+        {
+            _windowRoot.AddComponent<Canvas>();
+            var view = OpenCodeMod(out var toggle, out var dialog);
+            toggle.onClick.Invoke();
+            GetField<Button>(dialog, "confirmButton").onClick.Invoke();
+            _controller.RenderWindows();
+            Canvas.ForceUpdateCanvases();
+            var button = GetField<Button>(view, "_forgetCodeApprovalsButton");
+            var label = button.GetComponentInChildren<TextMeshProUGUI>();
+            label.ForceMeshUpdate();
+            Assert.AreEqual(1, label.textInfo.lineCount);
+            Assert.IsFalse(label.isTextOverflowing);
+            Assert.IsFalse(label.isTextTruncated);
+            var buttonBounds = UILayout.GetSourceRect((RectTransform)button.transform);
+            var listBounds = UILayout.GetSourceRect(
+                (RectTransform)button.transform.parent.Find("ModsListPanel")
+            );
+            Assert.LessOrEqual(buttonBounds.yMax, listBounds.yMin);
+            Assert.AreEqual(listBounds.xMax, buttonBounds.xMax);
+        }
+
+        [Test]
         public void HandleApply_ChangedCode_CancelKeepsStagedSelectionWithoutStartingLoad()
         {
             OptionsMenuView view = OpenCodeMod(out Button toggle, out var dialog);

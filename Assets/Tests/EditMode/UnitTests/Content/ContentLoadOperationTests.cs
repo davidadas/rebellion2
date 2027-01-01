@@ -640,6 +640,68 @@ namespace Rebellion.Tests.Content
 
         [TestCase(false)]
         [TestCase(true)]
+        public async Task Complete_EditorReordersEnabledMods_RejectsStaleReloadAsync(
+            bool moveDisabled
+        )
+        {
+            string first = CreateMod("first");
+            string second = CreateMod("second");
+            string disabled = CreateMod("disabled");
+            SetSavedMods(_settings, first, second);
+            var operation = CreateOperation();
+            await operation.PrepareContentReloadAsync(
+                _fixturePack.Definition.ID,
+                new[] { disabled },
+                moveDisabled ? new[] { disabled, first, second } : new[] { first, second, disabled }
+            );
+
+            SetSavedMods(CreateSettings(_settingsPath), second, first);
+            byte[] edited = File.ReadAllBytes(_settingsPath);
+            var rebuilt = CreateSettings(_settingsPath);
+
+            Assert.Throws<InvalidOperationException>(() =>
+                operation.Complete(operation.Pack, rebuilt)
+            );
+            Assert.IsTrue(operation.HasModConflict);
+            Assert.IsFalse(operation.HasCommittedContent);
+            CollectionAssert.AreEqual(edited, File.ReadAllBytes(_settingsPath));
+        }
+
+        [TestCase("1.0.0", "draft")]
+        [TestCase("2.0.0", "")]
+        public async Task Complete_EditorReplacesEnabledCopy_RejectsStaleReloadAsync(
+            string version,
+            string folder
+        )
+        {
+            string id = CreateMod("patrol");
+            var pack = _fixturePack.Definition;
+            SetSavedMods(_settings, id);
+            var operation = CreateOperation();
+            await operation.PrepareContentReloadAsync(pack.ID, Array.Empty<string>());
+
+            var editor = CreateSettings(_settingsPath);
+            editor.Settings.Content.SetModLoadOrder(
+                pack.ID,
+                new[] { id },
+                new[] { version },
+                pack.Version,
+                modProjectFolders: folder == "" ? Array.Empty<string>() : new[] { folder }
+            );
+            editor.Save();
+            byte[] edited = File.ReadAllBytes(_settingsPath);
+            var rebuilt = CreateSettings(_settingsPath);
+
+            Assert.Throws<InvalidOperationException>(() =>
+                operation.Complete(operation.Pack, rebuilt)
+            );
+            Assert.IsTrue(operation.HasModConflict);
+            Assert.IsFalse(operation.HasCommittedContent);
+            CollectionAssert.AreEqual(edited, File.ReadAllBytes(_settingsPath));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
         public async Task Complete_EditorDisablesModDuringApply_RejectsStaleSelectionAsync(
             bool reorder
         )

@@ -464,12 +464,7 @@ internal sealed class ContentLoadOperation
         ContentModIssue blocked = current.ModIssues.FirstOrDefault(issue => issue.BlocksSelection);
         if (blocked != null)
             throw new InvalidOperationException(blocked.DisplayName + ": " + blocked.Message);
-        if (
-            reviewed != null
-            && !current
-                .Mods.Select(mod => (mod.ID, mod.Version, mod.ProjectFolder))
-                .SequenceEqual(reviewed.Select(mod => (mod.ID, mod.Version, mod.ProjectFolder)))
-        )
+        if (reviewed != null && !ContentModDefinition.SameSelection(current.Mods, reviewed))
             throw new InvalidOperationException(
                 "The selected mods changed. Review the list and apply again."
             );
