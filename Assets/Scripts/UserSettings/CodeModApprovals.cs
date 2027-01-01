@@ -17,8 +17,12 @@ internal sealed class CodeModApprovals
     /// Captures the first outstanding choice without publishing any part of the selection.
     /// </summary>
     /// <param name="mods">The exact resolved assemblies, including dependencies.</param>
+    /// <param name="selection">All enabled manifests when displaying a decision, including data-only mods.</param>
     /// <returns>The next decision, or null when the entire selection is approved.</returns>
-    internal CodeModApproval Pending(IReadOnlyList<CodeMod> mods)
+    internal CodeModApproval Pending(
+        IReadOnlyList<CodeMod> mods,
+        IReadOnlyList<ContentModDefinition> selection = null
+    )
     {
         if (mods.Count == 0)
             return null;
@@ -26,7 +30,11 @@ internal sealed class CodeModApprovals
         CodeMod mod = mods.FirstOrDefault(item => !isApproved(item));
         return mod == null
             ? null
-            : new CodeModApproval(this, mod, mods.Select(item => item.Manifest).ToArray());
+            : new CodeModApproval(
+                this,
+                mod,
+                selection ?? mods.Select(item => item.Manifest).ToArray()
+            );
     }
 
     /// <summary>

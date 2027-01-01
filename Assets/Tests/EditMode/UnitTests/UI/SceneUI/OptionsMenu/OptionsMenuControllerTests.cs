@@ -931,6 +931,37 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         }
 
         [Test]
+        public void RenderWindows_EditorSelectsDifferentReleaseWithoutMods_ShowsPendingApply()
+        {
+            var game = UseTemporarySettings();
+            var pack = _bootstrap.GetContentPack();
+            game.Settings.Content.SetActivePack(
+                pack.Definition.ID,
+                pack.Definition.Version,
+                pack.Scenario.ID
+            );
+            game.SaveActiveSettings();
+            var view = OpenAndRender(OptionsMenuTab.Gameplay);
+            CreateNewerRelease(pack);
+            var editor = LoadEditorSettings(game);
+            editor.Settings.Content.SetPackVersion(pack.Definition.ID, "9.0.0");
+            editor.SaveActiveSettings();
+
+            GetField<Button>(view, "_applyButton").onClick.Invoke();
+            GetField<Button[]>(view, "_tabButtons")[(int)OptionsMenuTab.Mods].onClick.Invoke();
+            _controller.RenderWindows();
+
+            StringAssert.StartsWith(
+                "Newer release",
+                GetField<TextMeshProUGUI>(view, "_contentPackValueField").text
+            );
+            Assert.AreEqual(
+                "Pending Apply",
+                GetField<TextMeshProUGUI>(view, "_settingsStatusTextField").text
+            );
+        }
+
+        [Test]
         public void RenderWindows_EnabledModIsNotLoaded_ShowsPendingApply()
         {
             PrepareReleaseMembership(true, additionalRelease: false);

@@ -176,8 +176,7 @@ public sealed class AppBootstrap : MonoBehaviour
         if (_contentPack == null)
         {
             // Content is required before the settings system can apply runtime preferences.
-            startupSettings = UserSettingsManager.ReadStartupSettings();
-            startupContent = startupSettings.Content;
+            startupSettings = UserSettingsManager.ReadStartupSettings(out startupContent);
             _contentPack = ContentPackLoader.OpenActive(
                 ContentPackLoader.ResolveContentRootPath(),
                 startupContent.ActivePackID,
@@ -246,7 +245,7 @@ public sealed class AppBootstrap : MonoBehaviour
             _analyticsManager
         );
         _userSettingsManager.Load(startupSettings);
-        if (startupContent != null && ContentRecoveryMessage == null)
+        if (startupSettings != null && ContentRecoveryMessage == null)
             RememberStartupModOrder(startupContent);
         else if (
             startupContent?.GetPackVersion(_contentPack.Definition.ID) is { Length: > 0 } requested

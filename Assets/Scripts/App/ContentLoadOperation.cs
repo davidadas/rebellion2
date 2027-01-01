@@ -40,6 +40,7 @@ internal sealed class ContentLoadOperation
     private bool _rememberModOrder;
     private string[] _preferredModOrder;
     private string _restartCodeIdentity;
+    private (string Path, string Digest)[] _validatedModDocuments;
     private LoadState _state;
 
     /// <summary>
@@ -429,26 +430,53 @@ internal sealed class ContentLoadOperation
     }
 
     /// <summary>
-    /// Rechecks the enabled releases, dependencies and code before saving a validated selection.
+    /// Rechecks the enabled releases, dependencies, XML and code before saving a validated selection.
     /// </summary>
     private void VerifyReloadSelection()
     {
-        var mods = _candidate.FileResolver.Mods;
-        ContentFileResolver current = ContentPackLoader.DiscoverModResolver(
-            _candidate.ContentRootPath,
+        ContentFileResolver current = ResolveReviewedMods(
             _candidate.Definition.ID,
+            _candidate.Definition.Version,
             _disabledModIDs,
-            appliedModIDs: mods.Select(mod => mod.ID).ToArray(),
-            appliedModVersions: mods.Select(mod => mod.Version).ToArray(),
-            packVersion: _candidate.Definition.Version,
-            modProjectFolders: ContentModDefinition.GetProjectFolders(mods)
+            _candidate.FileResolver.Mods
         );
-        VerifyModSelection(current, mods);
+        if (!current.ReadModDocuments().SequenceEqual(_validatedModDocuments))
+            throw new InvalidOperationException(
+                "Mod files changed during validation. Review the list and apply again."
+            );
         if (
             CodeMod.Identity(CodeMod.Read(current))
             != (_restartCodeIdentity ?? CodeModRuntime.Identity)
         )
             throw new InvalidOperationException(_codeChangedMessage);
+    }
+
+    /// <summary>
+    /// Resolves only the reviewed releases and working folders against the current installation.
+    /// </summary>
+    /// <param name="packID">The selected pack.</param>
+    /// <param name="packVersion">The selected release.</param>
+    /// <param name="disabledModIDs">The excluded mods.</param>
+    /// <param name="mods">The enabled mods in reviewed order.</param>
+    /// <returns>The current resolver after checking dependencies and release identities.</returns>
+    private ContentFileResolver ResolveReviewedMods(
+        string packID,
+        string packVersion,
+        string[] disabledModIDs,
+        IReadOnlyList<ContentModDefinition> mods
+    )
+    {
+        ContentFileResolver resolver = ContentPackLoader.DiscoverModResolver(
+            _previousPack.ContentRootPath,
+            packID,
+            disabledModIDs,
+            appliedModIDs: mods.Select(mod => mod.ID).ToArray(),
+            appliedModVersions: mods.Select(mod => mod.Version).ToArray(),
+            packVersion: packVersion,
+            modProjectFolders: ContentModDefinition.GetProjectFolders(mods)
+        );
+        VerifyModSelection(resolver, mods);
+        return resolver;
     }
 
     /// <summary>
@@ -489,9 +517,10 @@ internal sealed class ContentLoadOperation
         CancellationToken cancellationToken
     )
     {
+        ContentFileResolver selection;
         if (reviewedMods == null)
         {
-            ContentFileResolver selection = ContentPackLoader.DiscoverModResolver(
+            selection = ContentPackLoader.DiscoverModResolver(
                 _previousPack.ContentRootPath,
                 packID,
                 disabledModIDs,
@@ -507,7 +536,10 @@ internal sealed class ContentLoadOperation
             VerifyModSelection(selection, null);
             reviewedMods = selection.Mods;
         }
+        else
+            selection = ResolveReviewedMods(packID, packVersion, disabledModIDs, reviewedMods);
         cancellationToken.ThrowIfCancellationRequested();
+        _validatedModDocuments = selection.ReadModDocuments(cancellationToken).ToArray();
         ContentPack pack = ContentPackLoader.OpenDefaultScenario(
             _previousPack.ContentRootPath,
             packID,

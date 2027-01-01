@@ -324,6 +324,42 @@ namespace Rebellion.Tests.Content
         [TestCase(false, true)]
         [TestCase(true, false)]
         [TestCase(true, true)]
+        public async Task Complete_ModXmlChangesAfterValidation_PreservesPreviousSelectionAsync(
+            bool restart,
+            bool newFile
+        )
+        {
+            CreateMod("patrol");
+            string relative = _fixturePack.Scenario.GenerationConfigPath;
+            string address = Path.Combine(_modDirectory, "Content", "Pack", relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(address));
+            var generation = XDocument.Load(Path.Combine(_fixturePack.PackRootPath, relative));
+            if (!newFile)
+                generation.Save(address);
+            var operation = CreateOperation();
+            byte[] before = File.ReadAllBytes(_settingsPath);
+            await operation.PrepareContentReloadAsync(
+                _fixturePack.Definition.ID,
+                Array.Empty<string>(),
+                restartCodeIdentity: restart ? string.Empty : null,
+                reviewedMods: OpenModSelection().FileResolver.Mods
+            );
+
+            generation.Descendants("OfficerInstanceID").First().Value = "missing-officer";
+            generation.Save(address);
+
+            Assert.Throws<InvalidOperationException>(() =>
+                operation.Complete(operation.Pack, _settings)
+            );
+            Assert.IsFalse(operation.HasCommittedContent);
+            Assert.AreEqual("previous", _settings.Settings.Content.ActivePackID);
+            CollectionAssert.AreEqual(before, File.ReadAllBytes(_settingsPath));
+        }
+
+        [TestCase(false, false)]
+        [TestCase(false, true)]
+        [TestCase(true, false)]
+        [TestCase(true, true)]
         public async Task PrepareContentReloadAsync_NewInstallAfterReview_UsesOnlyReviewedModsAsync(
             bool restarting,
             bool empty
@@ -577,15 +613,21 @@ namespace Rebellion.Tests.Content
             );
         }
 
-        [Test]
-        public async Task Complete_EditorEnablesModDuringReorder_KeepsItsEnabledStateAsync()
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task Complete_EditorEnablesModDuringReorder_KeepsItsEnabledStateAsync(
+            bool implicitOrder
+        )
         {
             string first = CreateMod("first");
             string second = CreateMod("second");
             var pack = _fixturePack.Definition;
             var content = _settings.Settings.Content;
             content.SetActivePack(pack.ID, pack.Version, _fixturePack.Scenario.ID);
-            content.SetModLoadOrder(pack.ID, Array.Empty<string>(), packVersion: pack.Version);
+            if (implicitOrder)
+                content.HasModLoadOrderPreferences = true;
+            else
+                content.SetModLoadOrder(pack.ID, Array.Empty<string>(), packVersion: pack.Version);
             _settings.Save();
             string[] moved = { second, first };
             var operation = CreateOperation();
@@ -599,6 +641,54 @@ namespace Rebellion.Tests.Content
             Assert.That(saved.GetModLoadOrder(pack.ID, pack.Version), Is.EqualTo(new[] { second }));
             Assert.That(saved.DisabledModIDs, Does.Not.Contain(second));
             Assert.That(saved.GetPreferredModOrder(pack.ID, pack.Version), Is.EqualTo(moved));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task Complete_EditorMovesDisabledModDuringToggle_KeepsTheNewPriorityAsync(
+            bool restart
+        )
+        {
+            string[] before = PrepareModPriority();
+            var operation = CreateOperation();
+            var pack = _fixturePack.Definition;
+            await operation.PrepareContentReloadAsync(
+                pack.ID,
+                new[] { "d" },
+                before,
+                restartCodeIdentity: restart ? string.Empty : null
+            );
+            string[] moved = { "d", "a", "b", "c" };
+            SavePriority(CreateSettings(_settingsPath), moved);
+
+            operation.Complete(operation.Pack, restart ? _settings : CreateSettings(_settingsPath));
+
+            var saved = CreateSettings(_settingsPath).Settings.Content;
+            CollectionAssert.AreEqual(new[] { "a", "b", "c" }, saved.GetModLoadOrder(pack.ID));
+            CollectionAssert.AreEqual(moved, saved.GetPreferredModOrder(pack.ID, pack.Version));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task Complete_ConflictingPriorityChanges_RequiresAnotherReviewAsync(
+            bool enableMovedMod
+        )
+        {
+            string[] before = PrepareModPriority();
+            var operation = CreateOperation();
+            await operation.PrepareContentReloadAsync(
+                _fixturePack.Definition.ID,
+                enableMovedMod ? new[] { "c" } : new[] { "c", "d" },
+                enableMovedMod ? before : new[] { "c", "a", "d", "b" }
+            );
+            SavePriority(CreateSettings(_settingsPath), new[] { "d", "a", "b", "c" });
+            byte[] edited = File.ReadAllBytes(_settingsPath);
+
+            Assert.Throws<InvalidOperationException>(() =>
+                operation.Complete(operation.Pack, CreateSettings(_settingsPath))
+            );
+            Assert.IsTrue(operation.HasModConflict);
+            CollectionAssert.AreEqual(edited, File.ReadAllBytes(_settingsPath));
         }
 
         [Test]
@@ -1530,6 +1620,38 @@ namespace Rebellion.Tests.Content
                 new[] { "other-pack-mod", "previous-mod", modID },
                 content.DisabledModIDs
             );
+        }
+
+        /// <summary>
+        /// Creates four mods and saves their initial priority with only a and b enabled.
+        /// </summary>
+        /// <returns>The initial order, including disabled mods.</returns>
+        private string[] PrepareModPriority()
+        {
+            string[] order = { "a", "d", "b", "c" };
+            foreach (string id in order)
+                CreateMod(id);
+            SetSavedMods(_settings, "a", "b");
+            SavePriority(_settings, order);
+            return order;
+        }
+
+        /// <summary>
+        /// Saves a priority change while keeping a and b enabled in the same order.
+        /// </summary>
+        /// <param name="settings">The window saving the change.</param>
+        /// <param name="order">The priority of all four mods.</param>
+        private void SavePriority(UserSettingsManager settings, string[] order)
+        {
+            var pack = _fixturePack.Definition;
+            settings.Settings.Content.SetModLoadOrder(
+                pack.ID,
+                new[] { "a", "b" },
+                new[] { "1.0.0", "1.0.0" },
+                pack.Version,
+                order
+            );
+            settings.Save();
         }
 
         /// <summary>

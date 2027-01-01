@@ -280,9 +280,12 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
                 IsContentSelectionDirty()
                 || mods.Any(mod => !mod.HasError && mod.Enabled != mod.Loaded)
                 || _selectedModResolver != null
-                    && !ContentModDefinition.SameSelection(
-                        _selectedModResolver.Mods,
-                        _bootstrap.GetContentPack().FileResolver.Mods
+                    && (
+                        !IsSelectedPackLoaded()
+                        || !ContentModDefinition.SameSelection(
+                            _selectedModResolver.Mods,
+                            _bootstrap.GetContentPack().FileResolver.Mods
+                        )
                     )
             )
         )
@@ -325,6 +328,17 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
     }
 
     /// <summary>
+    /// Checks whether the selected pack release is running, even if it has no mods.
+    /// </summary>
+    /// <returns>True when both the pack ID and version match.</returns>
+    private bool IsSelectedPackLoaded()
+    {
+        ContentPackDefinition active = _bootstrap.GetContentPack().Definition;
+        InstalledContentPack selected = GetSelectedPack();
+        return active.ID == selected?.ID && active.Version == selected?.Definition?.Version;
+    }
+
+    /// <summary>
     /// Projects compatible mods into their current and pending enablement states.
     /// </summary>
     /// <returns>The ordered mod rows for the selected content pack.</returns>
@@ -338,14 +352,12 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
             _selectedDisabledModIDs,
             StringComparer.Ordinal
         );
-        ContentPack activePack = _bootstrap.GetContentPack();
-        var loadedReleases =
-            activePack.Definition.ID == GetSelectedPack()?.ID
-            && activePack.Definition.Version == GetSelectedPack()?.Definition?.Version
-                ? activePack
-                    .FileResolver.Mods.Select(mod => (mod.ID, mod.Version, mod.ProjectFolder))
-                    .ToHashSet()
-                : new HashSet<(string, string, string)>();
+        HashSet<(string, string, string)> loadedReleases = IsSelectedPackLoaded()
+            ? _bootstrap
+                .GetContentPack()
+                .FileResolver.Mods.Select(mod => (mod.ID, mod.Version, mod.ProjectFolder))
+                .ToHashSet()
+            : new HashSet<(string, string, string)>();
         var selectedOrder = _orderedModChoices
             .Select((mod, index) => (mod.ID, Index: index + 1))
             .ToDictionary(entry => entry.ID, entry => entry.Index, StringComparer.Ordinal);
@@ -431,7 +443,10 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         {
             var mods = CodeMod.Read(_selectedModResolver);
             CodeModRuntime.RequireCodeSupport(mods);
-            CodeModApproval pending = CodeModApprovals.Player.Pending(mods);
+            CodeModApproval pending = CodeModApprovals.Player.Pending(
+                mods,
+                _selectedModResolver.Mods
+            );
             if (pending == null)
             {
                 codeIdentity = CodeMod.Identity(mods);

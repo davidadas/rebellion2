@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Threading;
 using System.Xml;
 using Rebellion.Game;
 using Rebellion.Util.Logging;
@@ -61,6 +63,47 @@ public sealed class ContentFileResolver
         index < modContentRoots.Count
             ? Path.Combine(Path.GetDirectoryName(modContentRoots[index]), "Assemblies")
             : null;
+
+    /// <summary>
+    /// Identifies the selected manifests and XML overrides so an in-place edit cannot
+    /// replace validated content while keeping the same release and project folder.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the check between documents.</param>
+    /// <returns>Document paths and content hashes in stable load order.</returns>
+    internal IEnumerable<(string Path, string Digest)> ReadModDocuments(
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (modContentRoots.Count == 0)
+            yield break;
+
+        EnumerationOptions options = new()
+        {
+            RecurseSubdirectories = true,
+            AttributesToSkip = FileAttributes.ReparsePoint,
+            MatchCasing = MatchCasing.CaseInsensitive,
+            IgnoreInaccessible = false,
+        };
+        using SHA256 sha = SHA256.Create();
+        foreach (string root in modContentRoots)
+        {
+            string manifest = ContentPackageManifest.Find(
+                Path.GetDirectoryName(root),
+                ContentPackageType.Mod
+            );
+            IEnumerable<string> documents = Directory.Exists(root)
+                ? Directory
+                    .EnumerateFiles(root, "*.xml", options)
+                    .OrderBy(path => path, StringComparer.Ordinal)
+                : Enumerable.Empty<string>();
+            foreach (string path in documents.Prepend(manifest))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                using FileStream stream = File.OpenRead(path);
+                yield return (path, Convert.ToBase64String(sha.ComputeHash(stream)));
+            }
+        }
+    }
 
     /// <summary>
     /// Reports overlapping writes for the active mod list without scanning files during startup.
