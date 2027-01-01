@@ -8,6 +8,7 @@ using Rebellion.Game.Factions;
 using Rebellion.Game.FogOfWar;
 using Rebellion.Game.Galaxy;
 using Rebellion.Game.GameEvents;
+using Rebellion.Game.Messages;
 using Rebellion.Game.Missions;
 using Rebellion.Game.Research;
 using Rebellion.Game.Results;
@@ -201,10 +202,103 @@ namespace Rebellion.Tests.Gameplay
 
             commands.ProcessMissionTick(game);
 
+            Assert.AreSame(mission, officer.GetParent());
             Assert.That(
                 faction.Fog.Snapshots.Values.SelectMany(sector => sector.Planets.Keys),
                 Does.Not.Contain(target.InstanceID)
             );
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ProcessTick_UnobservedHostileTakeover_AbortsDiplomacyOnlyOnArrival(
+            bool hiddenUprising
+        )
+        {
+            var (game, faction, target, officer, movement, commands) = StartRemoteDiplomacy();
+            if (hiddenUprising)
+                target.BeginUprising();
+            Mission mission = officer.GetParentOfType<Mission>();
+            string origin = officer.MissionReturnLocationInstanceID;
+            int travelTicks = officer.Movement.TransitTicks;
+            Assert.Greater(travelTicks, 1);
+
+            for (int tick = 1; tick < travelTicks; tick++)
+            {
+                game.CurrentTick++;
+                movement.ProcessTick(game);
+                Assert.IsEmpty(commands.ProcessMissionTick(game).OfType<MissionCompletedResult>());
+                Assert.AreSame(mission, officer.GetParent());
+                Assert.IsNull(faction.Fog.GetPlanetSnapshot(target.InstanceID).OwnerInstanceID);
+            }
+
+            game.CurrentTick++;
+            movement.ProcessTick(game);
+            Assert.IsNull(officer.Movement);
+            MissionCompletedResult result = commands
+                .ProcessMissionTick(game)
+                .OfType<MissionCompletedResult>()
+                .Single();
+            Assert.AreEqual(MissionCompletionReason.TargetChangedSides, result.CompletionReason);
+            Assert.AreEqual("rebels", result.ReportedTargetOwnerInstanceID);
+            Assert.AreEqual(origin, result.ReturnDestination.InstanceID);
+        }
+
+        [Test]
+        public void ProcessTick_FleetRevealsHostileOwnerInTransit_AbortsDiplomacyBeforeArrival()
+        {
+            var (game, faction, target, officer, movement, commands) = StartRemoteDiplomacy();
+            movement.ProcessTick(game);
+            Assert.IsNotNull(officer.Movement);
+            Assert.IsEmpty(commands.ProcessMissionTick(game).OfType<MissionCompletedResult>());
+            AddMissionReturnFleet(game, target, "scout", faction.InstanceID);
+            using var observer = new FogOfWarObserver(
+                game,
+                new FogOfWarCommands(game),
+                new FogOfWarQueries(game),
+                new FogOfWarRecorder()
+            );
+            observer.RefreshVisibleKnowledge();
+
+            MissionCompletedResult result = commands
+                .ProcessMissionTick(game)
+                .OfType<MissionCompletedResult>()
+                .Single();
+
+            Assert.AreEqual(MissionCompletionReason.TargetChangedSides, result.CompletionReason);
+            Assert.AreEqual("rebels", result.ReportedTargetOwnerInstanceID);
+            Assert.AreSame(result.ReturnDestination, officer.GetParent());
+        }
+
+        [Test]
+        public void ProcessTick_OnlyNeutralityReportedInTransit_ReportsNeutralityForDiplomacy()
+        {
+            var (game, faction, target, _, movement, commands) = StartRemoteDiplomacy(
+                knownOwner: "empire",
+                actualOwner: "empire"
+            );
+            movement.ProcessTick(game);
+            target.OwnerInstanceID = null;
+            new FogOfWarCommands(game).ObservePlanetOwnership(target, new[] { faction });
+            target.OwnerInstanceID = "rebels";
+
+            var results = commands.ProcessMissionTick(game);
+            MessageDefinition definition = new()
+            {
+                ResultType = MessageResultType.MissionReport,
+                Outcome = MessageResultOutcome.Failed,
+                MissionCompletionReason = MissionCompletionReason.TargetChangedSides,
+                MessageType = MessageType.Mission,
+                Body = "{target_change}",
+                UnattributedBody = "{target_change}",
+                TargetNeutralTemplate = "Neutral",
+                TargetJoinedTemplate = "Joined {target_owner}",
+            };
+            var report = new MessageFactory(new[] { definition })
+                .CreateMessages(results, game)
+                .Single(delivery => delivery.Recipient == faction);
+
+            Assert.AreEqual("Neutral", report.Message.Body);
         }
 
         [Test]
@@ -6327,6 +6421,54 @@ namespace Rebellion.Tests.Gameplay
 
             Assert.IsFalse(created);
             Assert.AreEqual(0, game.GetSceneNodesByType<Mission>().Count);
+        }
+
+        /// <summary>
+        /// Sends a diplomat using the faction's last observation of a remote planet.
+        /// </summary>
+        /// <param name="knownOwner">The owner recorded before the order was issued.</param>
+        /// <param name="actualOwner">The owner when the diplomat departs.</param>
+        /// <returns>The game, observer, destination, diplomat, and systems advancing the trip.</returns>
+        private (
+            GameRoot game,
+            Faction faction,
+            Planet target,
+            Officer officer,
+            MovementTickProcessor movement,
+            MissionCommands commands
+        ) StartRemoteDiplomacy(string knownOwner = null, string actualOwner = "rebels")
+        {
+            var (game, home, officer, movement) = BuildScene(factionOwnsPlanet: true);
+            Faction faction = game.GetFactionByOwnerInstanceID(officer.OwnerInstanceID);
+            game.GetFactions().Add(new Faction { InstanceID = "rebels" });
+            PlanetSector sector = home.GetParentOfType<PlanetSector>();
+            sector.SectorType = PlanetSectorType.OuterRim;
+            Planet target = new Planet
+            {
+                InstanceID = "diplomacy-target",
+                OwnerInstanceID = knownOwner,
+                IsColonized = true,
+                PositionX = 100,
+                PopularSupport = new Dictionary<string, int> { { "empire", 50 } },
+            };
+            game.AttachNode(target, sector);
+            new FogOfWarCommands(game).ObservePlanet(faction, target);
+            target.OwnerInstanceID = actualOwner;
+            Planet observed = new FogOfWarQueries(game)
+                .BuildFactionView(faction)
+                .GetChildren<Planet>(recursive: true)
+                .Single(planet => planet.InstanceID == target.InstanceID);
+            MissionCommands commands = TestSystems.CreateMissionCommands(
+                game,
+                new FixedRNG(0.01),
+                movement
+            );
+            Assert.IsTrue(
+                commands.InitiateMission(
+                    CreateContext(DiplomacyMission.MissionTypeID, officer, observed)
+                )
+            );
+            return (game, faction, target, officer, new MovementTickProcessor(movement), commands);
         }
 
         /// <summary>

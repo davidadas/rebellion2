@@ -129,6 +129,13 @@ namespace Rebellion.Gameplay
                     game,
                     mission.GetAllParticipants()
                 );
+                if (
+                    abortReason == MissionCompletionReason.TargetChangedSides
+                    && mission is DiplomacyMission diplomacy
+                    && diplomacy.GetTargetControl(game) is { } control
+                )
+                    completed.ReportedTargetOwnerInstanceID =
+                        control.OwnerInstanceID ?? string.Empty;
                 results.Add(completed);
                 _resolver.FinishMission(mission, completed, results);
                 return CompleteStep(mission, results);

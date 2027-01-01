@@ -650,8 +650,7 @@ namespace Rebellion.Game.Missions
         }
 
         /// <summary>
-        /// Extends base cancellation to also cancel when the target planet enters uprising or
-        /// is taken by a third faction.
+        /// Checks for a change of allegiance or an uprising using the mission's available intelligence.
         /// </summary>
         /// <param name="game">The current game state.</param>
         /// <returns>The abort reason, or null when the mission may advance.</returns>
@@ -661,18 +660,38 @@ namespace Rebellion.Game.Missions
             if (reason.HasValue)
                 return reason;
 
-            if (GetParent() is Planet planet)
-            {
-                string owner = planet.GetOwnerInstanceID();
-                _startingTargetOwnerInstanceId ??= owner ?? string.Empty;
-                if (owner != null && owner != OwnerInstanceID)
-                    return MissionCompletionReason.TargetChangedSides;
-                if (owner == null && _startingTargetOwnerInstanceId == OwnerInstanceID)
-                    return MissionCompletionReason.TargetChangedSides;
-                if (planet.IsInUprising)
-                    return MissionCompletionReason.Failure;
-            }
-            return null;
+            if (GetTargetControl(game) is not { } control)
+                return null;
+
+            string owner = control.OwnerInstanceID;
+            _startingTargetOwnerInstanceId ??= owner ?? string.Empty;
+            if (owner != null && owner != OwnerInstanceID)
+                return MissionCompletionReason.TargetChangedSides;
+            if (owner == null && _startingTargetOwnerInstanceId == OwnerInstanceID)
+                return MissionCompletionReason.TargetChangedSides;
+            return control.IsInUprising ? MissionCompletionReason.Failure : null;
+        }
+
+        /// <summary>
+        /// Resolves the faction's intelligence during travel and the local conditions on arrival.
+        /// </summary>
+        /// <param name="game">The current game state.</param>
+        /// <returns>The known control state, or null when the faction has no observation.</returns>
+        internal (string OwnerInstanceID, bool IsInUprising)? GetTargetControl(GameRoot game)
+        {
+            if (GetParent() is not Planet planet)
+                return null;
+            if (!IsWaitingForParticipants() || planet.OwnerInstanceID == OwnerInstanceID)
+                return (planet.OwnerInstanceID, planet.IsInUprising);
+
+            Faction faction = game.GetFactionByOwnerInstanceID(OwnerInstanceID);
+            PlanetSnapshot snapshot = faction.Fog.GetPlanetSnapshot(planet.InstanceID);
+            if (snapshot == null)
+                return null;
+
+            bool isCore =
+                planet.GetParentOfType<PlanetSector>()?.SectorType == PlanetSectorType.Core;
+            return (snapshot.OwnerInstanceID, isCore ? planet.IsInUprising : snapshot.IsInUprising);
         }
 
         /// <summary>
