@@ -101,16 +101,20 @@ public static class ContentXmlOverrides
         overlay.LoadXml(authored);
         XmlDocument rules = new GameSerializer(typeof(GameConfig)).Compose(baseline, overlay);
 
-        // Legacy packs replaced their sabotage curve before a second curve existed.
-        // Explicit setting overlays above inherit each curve independently.
+        // Legacy packs replace whole curves, including an explicitly empty one.
+        // Packs predating Death Star Sabotage share the resolved sabotage curve.
         XmlElement mission = overlay.DocumentElement["ProbabilityTables"]?["Mission"];
         if (
-            mission?[MissionTypeIDs.Sabotage] != null
-            && mission[MissionTypeIDs.DeathStarSabotage] == null
+            mission != null
             && rules.DocumentElement["ProbabilityTables"]?["Mission"] is { } resolved
             && resolved[MissionTypeIDs.DeathStarSabotage] is { } station
         )
-            station.InnerXml = resolved[MissionTypeIDs.Sabotage].InnerXml;
+        {
+            if (mission[MissionTypeIDs.DeathStarSabotage] is { } curve)
+                station.InnerXml = curve.InnerXml;
+            else if (mission[MissionTypeIDs.Sabotage] != null)
+                station.InnerXml = resolved[MissionTypeIDs.Sabotage].InnerXml;
+        }
 
         return rules.OuterXml;
     }

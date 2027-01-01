@@ -157,6 +157,16 @@ namespace Rebellion.AI
                 int coverage = Math.Clamp(config.SpecialForcesMissionCoveragePercent, 0, 100);
                 target = (missions * coverage + 99) / 100;
             }
+            if (template.CanPerformMission(MissionTypeIDs.DeathStarSabotage))
+            {
+                int destroyerReserve =
+                    _assessment.GetDeathStarSabotageTargetCount() * config.SaboteursPerEnemyDefense;
+                // Officer-led sabotage missions can already contribute to mission coverage.
+                target =
+                    sabotage || espionage
+                        ? target + destroyerReserve
+                        : Math.Max(target, destroyerReserve);
+            }
             _specialForcesReserveTargets.Add(role, target);
             return target;
         }

@@ -43,6 +43,30 @@ namespace Rebellion.Tests.Game
             Assert.AreSame(ranges.Sabotage, ranges.GetTickConfig(MissionTypeIDs.DeathStarSabotage));
         }
 
+        [TestCase(1)]
+        [TestCase(2)]
+        public void MergeRules_EmptyDeathStarCurve_ClearsInheritedOdds(int entries)
+        {
+            GameConfig defaults = TestConfig.Create();
+            var mission = defaults.ProbabilityTables.Mission;
+            mission.DefaultSuccessProbability = 12;
+            mission.Sabotage = new() { [0] = 37 };
+            mission.DeathStarSabotage = new();
+            for (int i = 0; i < entries; i++)
+                mission.DeathStarSabotage[i] = 99;
+
+            const string rules =
+                "<GameConfig><ProbabilityTables><Mission><DeathStarSabotage/>"
+                + "</Mission></ProbabilityTables></GameConfig>";
+            GameConfig config = SerializationHelper.Deserialize<GameConfig>(
+                ContentXmlOverrides.MergeRules(SerializationHelper.Serialize(defaults), rules)
+            );
+
+            var tables = config.ProbabilityTables.Mission;
+            Assert.AreEqual(12, tables.GetSuccessProbability(MissionTypeIDs.DeathStarSabotage, 0));
+            Assert.AreEqual(37, tables.GetSuccessProbability(MissionTypeIDs.Sabotage, 0));
+        }
+
         [TestCase(false, false, 73)]
         [TestCase(false, true, 29)]
         [TestCase(true, false, 1)]

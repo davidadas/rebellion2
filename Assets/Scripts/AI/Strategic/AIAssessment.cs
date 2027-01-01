@@ -776,6 +776,30 @@ namespace Rebellion.AI
         }
 
         /// <summary>
+        /// Counts distinct planet destroyers the faction can sabotage from its fleet reports.
+        /// </summary>
+        /// <returns>The number of observed, eligible targets for reserve planning.</returns>
+        internal int GetDeathStarSabotageTargetCount()
+        {
+            if (_faction.DisallowedMissionTypeIDs.Contains(MissionTypeIDs.DeathStarSabotage))
+                return 0;
+
+            return _observedFleetUnits
+                .Values.SelectMany(units => units)
+                .OfType<CapitalShip>()
+                .Where(ship =>
+                    SabotageMission.IsValidTarget(
+                        ship,
+                        _faction.InstanceID,
+                        MissionTypeIDs.DeathStarSabotage
+                    )
+                )
+                .Select(ship => ship.InstanceID)
+                .Distinct()
+                .Count();
+        }
+
+        /// <summary>
         /// Counts owned, non-retired units supplying the template's mission role.
         /// </summary>
         /// <param name="template">The role to count.</param>

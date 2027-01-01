@@ -2946,7 +2946,7 @@ namespace Rebellion.Game.Missions
         /// <param name="ownerInstanceId">The faction attempting the mission.</param>
         /// <param name="missionTypeID">The mission identifier authorized for this team.</param>
         /// <returns>True for an operational enemy target of the requested kind.</returns>
-        private static bool IsValidTarget(
+        internal static bool IsValidTarget(
             ISceneNode target,
             string ownerInstanceId,
             string missionTypeID

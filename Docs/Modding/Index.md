@@ -345,6 +345,9 @@ For ships with `CanDestroyPlanets` enabled, edit the success chances under
 special forces permissions and mission triggers. Both sabotage missions use the timing and
 icon configured under **Sabotage**.
 
+For special forces with this permission, the AI uses `SaboteursPerEnemyDefense` to plan
+reserves for each known enemy planet destroyer eligible for sabotage.
+
 Legacy rules files that define only `ProbabilityTables/Mission/Sabotage` use those odds
 for both missions. Define `DeathStarSabotage` alongside `Sabotage` to give it separate odds.
 With `Inherit="true"`, each curve inherits independently. Clearing all entries in the
