@@ -244,7 +244,7 @@ public sealed class AppBootstrap : MonoBehaviour
             inputManager,
             _analyticsManager
         );
-        _userSettingsManager.Load(startupSettings);
+        _userSettingsManager.Load(startupSettings, startupContent);
         if (startupSettings != null && ContentRecoveryMessage == null)
             RememberStartupModOrder(startupContent);
         else if (

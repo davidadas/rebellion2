@@ -320,6 +320,21 @@ namespace Rebellion.Tests.Content
             CollectionAssert.AreEqual(before, File.ReadAllBytes(_settingsPath));
         }
 
+        [Test]
+        public void Complete_ReturnToRetainedMenu_UsesMenuPackWithoutSavingModChanges()
+        {
+            var operation = CreateOperation();
+            byte[] before = File.ReadAllBytes(_settingsPath);
+            operation.PrepareMenuReturn(_fixturePack);
+
+            operation.Complete(_fixturePack, _settings);
+
+            Assert.IsTrue(operation.HasCommittedContent);
+            Assert.AreSame(_fixturePack, operation.Pack);
+            Assert.AreEqual("MainMenu", operation.DestinationScene);
+            CollectionAssert.AreEqual(before, File.ReadAllBytes(_settingsPath));
+        }
+
         [TestCase(false, false)]
         [TestCase(false, true)]
         [TestCase(true, false)]

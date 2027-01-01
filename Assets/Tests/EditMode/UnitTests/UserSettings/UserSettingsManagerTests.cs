@@ -1889,20 +1889,41 @@ namespace Rebellion.Tests.Managers
                     var saved = new UserSettingsModel();
                     saved.Audio.MasterVolume = 0.27f;
                     saved.Gameplay.AutosaveIntervalTicks = 57;
+                    saved.Content.SetActivePack(
+                        pack.Definition.ID,
+                        pack.Definition.Version,
+                        pack.Scenario.ID
+                    );
                     saved.Content.SetModLoadOrder(pack.Definition.ID, new[] { "patrol" });
                     File.WriteAllText(path, JsonUtility.ToJson(saved));
                     var game = new UserSettingsManager(null, CreateDisplayManager(), null, path);
 
                     UserSettingsModel startup;
+                    UserContentSettings selection;
                     using (File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
                     {
-                        startup = UserSettingsManager.ReadStartupSettings(out var selection);
+                        startup = UserSettingsManager.ReadStartupSettings(out selection);
                         Assert.That(selection.GetModLoadOrder(pack.Definition.ID), Is.Empty);
                         if (lockedThroughLoad)
-                            game.Load(startup);
+                            game.Load(startup, selection);
                     }
                     if (!lockedThroughLoad)
-                        Assert.That(game.Load(startup).Audio.MasterVolume, Is.EqualTo(0.27f));
+                        Assert.That(
+                            game.Load(startup, selection).Audio.MasterVolume,
+                            Is.EqualTo(0.27f)
+                        );
+                    Assert.That(
+                        game.Settings.Content.GetModLoadOrder(pack.Definition.ID),
+                        Is.Empty
+                    );
+                    Assert.That(
+                        game.CaptureSavedContent().GetModLoadOrder(pack.Definition.ID),
+                        Is.Empty
+                    );
+                    Assert.That(
+                        game.Settings.Content.ActivePackID,
+                        Is.EqualTo(selection.ActivePackID)
+                    );
                     game.SaveActiveSettings();
 
                     var reopened = game.Load();
@@ -1914,6 +1935,41 @@ namespace Rebellion.Tests.Managers
                     );
                 }
             );
+        }
+
+        [TestCase("{broken")]
+        [TestCase("")]
+        [TestCase("null")]
+        public void SaveActiveSettings_InvalidProfile_KeepsInstalledModsOffAfterRestart(
+            string invalid
+        )
+        {
+            WithSettingsFile(path =>
+            {
+                ContentPack pack = TestPackFixture.Install(
+                    Path.Combine(Path.GetDirectoryName(path), "Content")
+                );
+                WriteCampaignCopy(pack, "patrol", false, false);
+                Assert.AreEqual(
+                    1,
+                    ContentPackLoader.OpenActive(pack.ContentRootPath).FileResolver.Mods.Count
+                );
+                File.WriteAllText(path, invalid);
+                var manager = new UserSettingsManager(null, CreateDisplayManager(), null, path);
+                manager.Load();
+                manager.SaveActiveSettings();
+
+                var saved = manager.Load().Content;
+                var reopened = ContentPackLoader.OpenActive(
+                    pack.ContentRootPath,
+                    saved.ActivePackID,
+                    saved.ActiveScenarioID,
+                    saved.DisabledModIDs,
+                    saved.GetModLoadOrder
+                );
+                Assert.That(reopened.FileResolver.Mods, Is.Empty);
+                Assert.IsTrue(saved.HasModLoadOrderPreferences);
+            });
         }
 
         [Test]
@@ -2073,13 +2129,13 @@ namespace Rebellion.Tests.Managers
                         path,
                         JsonUtility.ToJson(new UserSettingsModel { Content = content })
                     );
-                    var startup = UserSettingsManager.ReadStartupSettings(out _);
+                    var startup = UserSettingsManager.ReadStartupSettings(out var selection);
                     editor
                         .Load()
                         .Content.SetModLoadOrder(id, Array.Empty<string>(), packVersion: version);
                     editor.Save();
 
-                    game.Load(startup);
+                    game.Load(startup, selection);
                     Assert.That(
                         game.Settings.Content.GetModLoadOrder(id),
                         Is.EqualTo(new[] { "patrol" })

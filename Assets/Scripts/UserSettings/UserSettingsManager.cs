@@ -210,10 +210,7 @@ public sealed class UserSettingsManager
         {
             error = exception;
         }
-        return new UserSettings
-        {
-            Content = new UserContentSettings { HasModLoadOrderPreferences = true },
-        };
+        return CreateSafeDefaults();
     }
 
     /// <summary>
@@ -1179,17 +1176,21 @@ public sealed class UserSettingsManager
     /// Loads user settings from disk and applies them to runtime systems.
     /// </summary>
     /// <returns>The loaded user settings.</returns>
-    public UserSettings Load() => Load(null);
+    public UserSettings Load() => Load(null, null);
 
     /// <summary>
     /// Applies the snapshot used to open the pack, or reads the file for a runtime reload.
     /// </summary>
     /// <param name="startupSettings">The settings used during initial pack discovery, if available.</param>
+    /// <param name="startupContent">The selection used to open the pack, including a safe fallback.</param>
     /// <returns>The applied settings.</returns>
-    internal UserSettings Load(UserSettings startupSettings)
+    internal UserSettings Load(UserSettings startupSettings, UserContentSettings startupContent)
     {
         bool unavailable = false;
         Settings = startupSettings ?? LoadFromDisk(out unavailable);
+        // A retry can restore preferences but cannot change the pack that was opened.
+        if (startupContent != null)
+            Settings.Content = startupContent;
         RememberContentSelection(Settings.Content);
         Apply();
         _fallbackPreferences = null;
@@ -1325,7 +1326,7 @@ public sealed class UserSettingsManager
         {
             UserSettings settings = DeserializeSettings(AtomicTextFile.ReadAllText(path));
             if (settings == null)
-                return CreateDefaults();
+                return CreateSafeDefaults();
 
             settings.Normalize();
             return settings;
@@ -1334,7 +1335,7 @@ public sealed class UserSettingsManager
         {
             unavailable = ex is IOException or UnauthorizedAccessException;
             GameLogger.Warning($"Failed to load user settings: {ex.Message}");
-            return CreateDefaults();
+            return CreateSafeDefaults();
         }
     }
 
@@ -1836,6 +1837,13 @@ public sealed class UserSettingsManager
 
         settings.Normalize();
     }
+
+    /// <summary>
+    /// Keeps installed mods off when no usable startup profile is available.
+    /// </summary>
+    /// <returns>Default preferences with an explicitly empty mod selection.</returns>
+    private static UserSettings CreateSafeDefaults() =>
+        new() { Content = new UserContentSettings { HasModLoadOrderPreferences = true } };
 
     /// <summary>
     /// Creates normalized default user settings.
