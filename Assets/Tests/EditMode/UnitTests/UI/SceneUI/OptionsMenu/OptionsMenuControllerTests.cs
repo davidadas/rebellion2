@@ -1191,50 +1191,6 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
             );
         }
 
-        [TestCase(false)]
-        [TestCase(true)]
-        public void HandleForgetCodeApprovals_Confirmation_ControlsWhetherApprovalIsRemembered(
-            bool confirm
-        )
-        {
-            var view = OpenCodeMod(out var toggle, out var dialog);
-            toggle.onClick.Invoke();
-            GetField<Button>(dialog, "confirmButton").onClick.Invoke();
-            _controller.RenderWindows();
-            var forget = GetField<Button>(view, "_forgetCodeApprovalsButton");
-            Assert.IsTrue(forget.gameObject.activeInHierarchy);
-            forget.onClick.Invoke();
-            GetField<Button>(dialog, confirm ? "confirmButton" : "cancelButton").onClick.Invoke();
-            _controller.RenderWindows();
-            Assert.AreEqual(!confirm, forget.gameObject.activeSelf);
-            toggle.onClick.Invoke();
-            toggle.onClick.Invoke();
-            Assert.AreEqual(confirm, dialog.gameObject.activeSelf);
-        }
-
-        [Test]
-        public void RenderWindows_RememberedCodeApproval_FitsResetButtonAboveModList()
-        {
-            _windowRoot.AddComponent<Canvas>();
-            var view = OpenCodeMod(out var toggle, out var dialog);
-            toggle.onClick.Invoke();
-            GetField<Button>(dialog, "confirmButton").onClick.Invoke();
-            _controller.RenderWindows();
-            Canvas.ForceUpdateCanvases();
-            var button = GetField<Button>(view, "_forgetCodeApprovalsButton");
-            var label = button.GetComponentInChildren<TextMeshProUGUI>();
-            label.ForceMeshUpdate();
-            Assert.AreEqual(1, label.textInfo.lineCount);
-            Assert.IsFalse(label.isTextOverflowing);
-            Assert.IsFalse(label.isTextTruncated);
-            var buttonBounds = UILayout.GetSourceRect((RectTransform)button.transform);
-            var listBounds = UILayout.GetSourceRect(
-                (RectTransform)button.transform.parent.Find("ModsListPanel")
-            );
-            Assert.LessOrEqual(buttonBounds.yMax, listBounds.yMin);
-            Assert.AreEqual(listBounds.xMax, buttonBounds.xMax);
-        }
-
         [Test]
         public void HandleApply_ChangedCode_CancelKeepsStagedSelectionWithoutStartingLoad()
         {

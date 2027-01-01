@@ -49,36 +49,6 @@ namespace Rebellion.Tests.UserSettings
         }
 
         [Test]
-        public void HasApprovals_ProfileInUse_ShowsResetWithoutOpeningFile()
-        {
-            _approvals.Remember(ReadMod());
-            using var locked = File.Open(
-                Path.Combine(_profile, "approved-gameplay-code.txt"),
-                FileMode.Open,
-                FileAccess.ReadWrite,
-                FileShare.None
-            );
-            Assert.IsTrue(_approvals.HasApprovals);
-        }
-
-        [Test]
-        public void ForgetAll_MultipleRememberedMods_ClearsOnlyExecutableChoices()
-        {
-            var first = ReadMod();
-            var second = ReadMod(id: "another");
-            _approvals.Remember(first);
-            _approvals.Remember(second);
-            string other = Path.Combine(_profile, "user-settings.json");
-            File.WriteAllText(other, "preserved");
-            Assert.IsTrue(_approvals.HasApprovals);
-            _approvals.ForgetAll();
-            Assert.IsFalse(_approvals.HasApprovals);
-            Assert.IsNotNull(_approvals.Pending(new[] { first }));
-            Assert.IsNotNull(_approvals.Pending(new[] { second }));
-            Assert.AreEqual("preserved", File.ReadAllText(other));
-        }
-
-        [Test]
         public void Pending_DisabledAndReenabledMod_RemembersOnlyApprovedCode()
         {
             var first = ReadMod();
@@ -97,7 +67,7 @@ namespace Rebellion.Tests.UserSettings
             var before = _approvals.ReadSnapshot();
             _approvals.Remember(mod);
             var after = _approvals.ReadSnapshot();
-            _approvals.ForgetAll();
+            File.Delete(Path.Combine(_profile, "approved-gameplay-code.txt"));
 
             Assert.IsFalse(before(mod));
             Assert.IsTrue(after(mod));

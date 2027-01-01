@@ -237,7 +237,6 @@ public sealed class OptionsMenuRenderData
     public IReadOnlyList<OptionsModRow> Mods { get; }
     public string ContentPackLabel { get; }
     public bool ShowModsTab { get; }
-    public bool HasCodeApprovals { get; }
     public string StatusMessage { get; }
     public bool StatusIsError { get; }
 
@@ -279,7 +278,6 @@ public sealed class OptionsMenuRenderData
     /// <param name="inputSettings">The current user input settings.</param>
     /// <param name="inTacticalCombat">Whether this menu belongs to a space battle.</param>
     /// <param name="chatSoundsEnabled">Whether incoming chat messages play a sound.</param>
-    /// <param name="hasCodeApprovals">Whether the player has remembered executable choices.</param>
     public OptionsMenuRenderData(
         int x,
         int y,
@@ -311,8 +309,7 @@ public sealed class OptionsMenuRenderData
         bool canLoad = true,
         UserInputSettings inputSettings = null,
         bool inTacticalCombat = false,
-        bool chatSoundsEnabled = true,
-        bool hasCodeApprovals = false
+        bool chatSoundsEnabled = true
     )
     {
         X = x;
@@ -339,7 +336,6 @@ public sealed class OptionsMenuRenderData
         Mods = mods ?? Array.Empty<OptionsModRow>();
         ContentPackLabel = contentPackLabel ?? string.Empty;
         ShowModsTab = showModsTab;
-        HasCodeApprovals = hasCodeApprovals;
         StatusMessage = statusMessage ?? string.Empty;
         StatusIsError = statusIsError;
         SelectedSlot = selectedSlot;

@@ -29,7 +29,6 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
     private readonly ContentPack _contentPack;
     private readonly IReadOnlyList<InstalledContentPack> _availablePacks;
     private readonly bool _showModsTab;
-    private bool _hasCodeApprovals;
     private readonly bool _allowSaveLoad;
     private readonly bool _inTacticalCombat;
 
@@ -197,8 +196,6 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         ResetContentSelection();
         _bindingSession.Rebuild(_settingsSession.Input);
         _activeTab = IsTabAvailable(initialTab) ? initialTab : OptionsMenuTab.Gameplay;
-        _hasCodeApprovals =
-            _activeTab == OptionsMenuTab.Mods && CodeModApprovals.Player.HasApprovals;
         _selectedSlot = -1;
         _saveSlotsLoaded = false;
         if (_activeTab == OptionsMenuTab.SaveLoad)
@@ -353,8 +350,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
                 canLoad: _allowSaveLoad,
                 inputSettings: _settingsSession.Input,
                 inTacticalCombat: _inTacticalCombat,
-                chatSoundsEnabled: _settingsSession.Audio.ChatSoundsEnabled,
-                hasCodeApprovals: _hasCodeApprovals
+                chatSoundsEnabled: _settingsSession.Audio.ChatSoundsEnabled
             )
         );
     }
@@ -415,29 +411,6 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
                         canToggleWithoutVersion: issue.IsDuplicate || issue.IsMissing
                     ))
             );
-    }
-
-    /// <summary>
-    /// Forgets the player's choices without changing the enabled mods or unloading live patches.
-    /// </summary>
-    private void HandleForgetCodeApprovals()
-    {
-        RequestConfirm(
-            "Forget all code approvals? Loaded mods will run until you quit. Enable them again to approve their code.",
-            () =>
-            {
-                try
-                {
-                    CodeModApprovals.Player.ForgetAll();
-                    _hasCodeApprovals = false;
-                    SetStatus("Approvals cleared. Code mods will be disabled next launch.", false);
-                }
-                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-                {
-                    SetStatus("Could not clear code approvals. Try again.", true);
-                }
-            }
-        );
     }
 
     /// <summary>
@@ -502,7 +475,6 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
                     try
                     {
                         pending.Approve();
-                        _hasCodeApprovals = true;
                         retry();
                     }
                     catch (Exception exception)
@@ -1051,7 +1023,6 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         target.IdleBarLocationRequested += HandleIdleBarLocationRequested;
         target.GameLaunchSpeedRequested += HandleGameLaunchSpeedRequested;
         target.ModToggleRequested += HandleModToggle;
-        target.ForgetCodeApprovalsRequested += HandleForgetCodeApprovals;
         target.ModMoveRequested += HandleModMove;
         target.CheckModMove = GetModMoveRestriction;
         target.ContentPackStepRequested += HandleContentPackStep;
@@ -1116,7 +1087,6 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
     private void SwitchTab(OptionsMenuTab tab)
     {
         _activeTab = tab;
-        _hasCodeApprovals = tab == OptionsMenuTab.Mods && CodeModApprovals.Player.HasApprovals;
         if (tab == OptionsMenuTab.SaveLoad && !_saveSlotsLoaded)
         {
             RefreshSaveSlots();
@@ -1943,7 +1913,6 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         destroyed.IdleBarLocationRequested -= HandleIdleBarLocationRequested;
         destroyed.GameLaunchSpeedRequested -= HandleGameLaunchSpeedRequested;
         destroyed.ModToggleRequested -= HandleModToggle;
-        destroyed.ForgetCodeApprovalsRequested -= HandleForgetCodeApprovals;
         destroyed.ModMoveRequested -= HandleModMove;
         destroyed.CheckModMove = null;
         destroyed.ContentPackStepRequested -= HandleContentPackStep;

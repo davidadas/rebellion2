@@ -92,8 +92,6 @@ The game and editor share approvals for each exact mod ID, version and DLL. Star
 unapproved releases and add-ons that require them. Enable the mod again to review changed code.
 To disable a code mod, turn it off under **Options > Mods** and select **Apply**. Confirm to
 save and quit. Restart the game to use the new selection.
-Use **Options > Mods > Forget code approvals** to clear remembered choices. Loaded code
-stays active until you quit.
 
 Multiplayer checks the ordered gameplay DLL
 hashes, mod IDs and mod versions alongside the gameplay content. Keep simulation changes deterministic.
