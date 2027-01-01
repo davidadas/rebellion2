@@ -59,6 +59,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         /// <param name="driver">The shared battle's presentation driver, or null for a local encounter.</param>
         /// <param name="inputManager">The shared action maps for camera commands.</param>
         /// <param name="inputSettings">The current camera sensitivity settings.</param>
+        /// <param name="uiContext">Resolves campaign ships and their personnel artwork, when available.</param>
         public TacticalCombatController(
             TacticalCombatSession session,
             TacticalCombatView view,
@@ -67,7 +68,8 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             UserVideoSettings videoSettings = null,
             ITacticalCombatPresentationDriver driver = null,
             InputManager inputManager = null,
-            UserInputSettings inputSettings = null
+            UserInputSettings inputSettings = null,
+            UIContext uiContext = null
         )
         {
             this._session = session ?? throw new ArgumentNullException(nameof(session));
@@ -80,7 +82,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             _inputManager = inputManager;
             _tacticalInput = inputManager?.Asset.FindActionMap("Tactical", true);
             _inputSettings = inputSettings ?? new UserInputSettings();
-            _inspection = new TacticalCombatInspection(session, view.GetFighterLabel);
+            _inspection = new TacticalCombatInspection(session, view.GetFighterLabel, uiContext);
             _videoSettings = new TacticalCombatRenderSettings(
                 videoSettings ?? new UserVideoSettings()
             );

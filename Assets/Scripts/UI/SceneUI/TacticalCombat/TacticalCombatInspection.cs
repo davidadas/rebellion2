@@ -1,8 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using Rebellion.Game.Combat;
 using Rebellion.Game.Units;
+using Rebellion.SceneGraph;
 using Rebellion.Tactical;
+using UnityEngine;
 
 namespace Rebellion.UI.SceneUI.TacticalCombat
 {
@@ -13,19 +17,25 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
     {
         private readonly TacticalCombatSession _session;
         private readonly Func<string, string> _getFighterLabel;
+        private readonly UIContext _uiContext;
+        private CombatUnit _inspectedUnit;
+        private Texture2D[] _portraits;
 
         /// <summary>
         /// Retains the encounter that owns group membership and live movement support.
         /// </summary>
         /// <param name="session">The encounter whose right panel is being displayed.</param>
         /// <param name="getFighterLabel">The HUD label keyed by unit type.</param>
+        /// <param name="uiContext">The campaign and artwork for the selected ship's personnel.</param>
         public TacticalCombatInspection(
             TacticalCombatSession session,
-            Func<string, string> getFighterLabel = null
+            Func<string, string> getFighterLabel = null,
+            UIContext uiContext = null
         )
         {
             _session = session ?? throw new ArgumentNullException(nameof(session));
             _getFighterLabel = getFighterLabel;
+            _uiContext = uiContext;
         }
 
         /// <summary>
@@ -91,8 +101,36 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                 weapons,
                 tractor,
                 movement,
-                hyperdrive
+                hyperdrive,
+                ReadPersonnel(unit)
             );
+        }
+
+        /// <summary>
+        /// Resolves personnel on selection changes. The detached combat copy has no passengers.
+        /// </summary>
+        /// <param name="unit">The ship currently shown in the inspection panel.</param>
+        /// <returns>Compact portraits in tactical registration order.</returns>
+        private IReadOnlyList<Texture2D> ReadPersonnel(CombatUnit unit)
+        {
+            if (_inspectedUnit == unit)
+                return _portraits;
+
+            CapitalShip ship = _uiContext?.Game.GetSceneNodeByInstanceID<CapitalShip>(
+                unit.InstanceID
+            );
+            _portraits =
+                ship == null
+                    ? Array.Empty<Texture2D>()
+                    : ship.GetEmbarkedUnits<Officer>()
+                        .Concat<ISceneNode>(ship.GetEmbarkedUnits<SpecialForces>())
+                        .Concat(ship.GetEmbarkedUnits<Regiment>())
+                        .Select(person =>
+                            _uiContext.GetEntityTexture(person, small: true, smooth: true)
+                        )
+                        .ToArray();
+            _inspectedUnit = unit;
+            return _portraits;
         }
 
         /// <summary>
@@ -262,6 +300,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         public int Tractor { get; }
         public int Movement { get; }
         public int Hyperdrive { get; }
+        public IReadOnlyList<Texture2D> Personnel { get; }
 
         /// <summary>
         /// Captures formatted detail rows, optional preview changes, and five system image levels.
@@ -277,6 +316,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         /// <param name="tractor">The tractor-power image level.</param>
         /// <param name="movement">The engine image level.</param>
         /// <param name="hyperdrive">The hyperdrive image level.</param>
+        /// <param name="personnel">Compact portraits of the ship's embarked personnel.</param>
         public TacticalCombatInspectionData(
             string name,
             string assignment,
@@ -288,7 +328,8 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             int weapons,
             int tractor,
             int movement,
-            int hyperdrive
+            int hyperdrive,
+            IReadOnlyList<Texture2D> personnel = null
         )
         {
             Name = name;
@@ -302,6 +343,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             Tractor = tractor;
             Movement = movement;
             Hyperdrive = hyperdrive;
+            Personnel = personnel ?? Array.Empty<Texture2D>();
         }
     }
 }

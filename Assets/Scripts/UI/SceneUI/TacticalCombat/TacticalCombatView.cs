@@ -164,6 +164,14 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
 
         [SerializeField]
         private RawImage[] _systemIcons;
+
+        [SerializeField]
+        private ScrollRect _personnel;
+
+        [SerializeField]
+        private RawImage _portraitTemplate;
+        private readonly List<RawImage> _portraits = new();
+        private IReadOnlyList<Texture2D> _displayedPersonnel;
         private string _singleTactics = string.Empty;
         private string _groupTactics = string.Empty;
 
@@ -231,6 +239,8 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
                 _viewport == null
                 || _status == null
                 || _selection == null
+                || _personnel == null
+                || _portraitTemplate == null
                 || _battleRenderer == null
                 || _controls == null
             )
@@ -527,6 +537,9 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             bool capital =
                 panel is TacticalCombatHudPanel.SingleObject or TacticalCombatHudPanel.ObjectGroup;
             _assignment.gameObject.SetActive(capital);
+            _personnel.gameObject.SetActive(capital);
+            if (!capital)
+                _displayedPersonnel = null;
             _orders.gameObject.SetActive(inspection);
             _tactics.gameObject.SetActive(inspection);
             _fighterCounts.gameObject.SetActive(panel == TacticalCombatHudPanel.FighterGroup);
@@ -589,6 +602,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         {
             _selection.text = data.Name;
             _assignment.text = data.Assignment;
+            SetPersonnel(data.Personnel);
             _orders.text = data.Orders;
             if (_panel == TacticalCombatHudPanel.ObjectGroup)
             {
@@ -618,6 +632,37 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             }
             SetInspectionGauge(_hullBar, unit.HullFraction);
             SetInspectionGauge(_shieldBar, unit.GetShieldFraction());
+        }
+
+        /// <summary>
+        /// Reuses portrait slots and preserves the scroll position while the same ship is inspected.
+        /// </summary>
+        /// <param name="personnel">The selected ship's personnel in display order.</param>
+        private void SetPersonnel(IReadOnlyList<Texture2D> personnel)
+        {
+            if (ReferenceEquals(_displayedPersonnel, personnel))
+                return;
+
+            RectInt slot = UILayout.GetSourceRect(_portraitTemplate.rectTransform);
+            while (_portraits.Count < personnel.Count)
+                _portraits.Add(Instantiate(_portraitTemplate, _personnel.content));
+            for (int index = 0; index < _portraits.Count; index++)
+            {
+                Texture2D texture = index < personnel.Count ? personnel[index] : null;
+                slot.x = index * slot.width;
+                UILayout.SetCroppedImage(
+                    _portraits[index],
+                    texture,
+                    _assets?.GetTextureContentBounds(texture) ?? default,
+                    slot
+                );
+            }
+            _personnel.content.SetSizeWithCurrentAnchors(
+                RectTransform.Axis.Horizontal,
+                personnel.Count * slot.width
+            );
+            _personnel.content.anchoredPosition = Vector2.zero;
+            _displayedPersonnel = personnel;
         }
 
         /// <summary>

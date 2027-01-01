@@ -8,7 +8,9 @@ using System.Threading;
 using System.Threading.Tasks;
 using NUnit.Framework;
 using Rebellion.Content;
+using Rebellion.Game;
 using Rebellion.Game.Combat;
+using Rebellion.Game.Encyclopedia;
 using Rebellion.Game.Results;
 using Rebellion.Game.ShipComponents;
 using Rebellion.Game.Units;
@@ -2553,6 +2555,56 @@ namespace Rebellion.Tests.Tactical.Rendering
         }
 
         [UnityTest]
+        public IEnumerator Advance_InspectingTransport_ScrollsToLastPassengerUntilShipChanges()
+        {
+            var (game, planet, _, _, _) = MissionSceneBuilder.Build();
+            var fleet = EntityFactory.CreateFleet("fleet", planet.OwnerInstanceID);
+            game.AttachNode(fleet, planet);
+            var encounter = CreateEncounter(_pack.GameData, allCapitalsPlayer: true);
+            encounter.IsPaused = true;
+            var transport = new CapitalShip
+            {
+                InstanceID = "ALCS008",
+                OwnerInstanceID = fleet.OwnerInstanceID,
+                ManufacturingStatus = ManufacturingStatus.Complete,
+                RegimentCapacity = 5,
+            };
+            game.AttachNode(transport, fleet);
+            foreach (Regiment definition in _pack.GameData.Regiments.Take(5))
+            {
+                var troop = (Regiment)definition.CreateCopy();
+                troop.InstanceID = definition.TypeID;
+                troop.OwnerInstanceID = fleet.OwnerInstanceID;
+                troop.ManufacturingStatus = ManufacturingStatus.Complete;
+                game.AttachNode(troop, transport);
+            }
+            yield return PrepareController(encounter, game: game);
+            SelectInspectionButton(encounter);
+            yield return null;
+            Canvas.ForceUpdateCanvases();
+            var row = view.GetComponentInChildren<ScrollRect>();
+            var portraits = row.content.GetComponentsInChildren<RawImage>();
+            Assert.AreEqual(5, portraits.Length);
+            AssertPortrait(
+                portraits[0],
+                _pack.GameData.Regiments[0].DisplayImagePath,
+                new RectInt(0, 0, 32, 32)
+            );
+            Assert.IsTrue(row.horizontalScrollbar.gameObject.activeInHierarchy);
+            row.horizontalScrollbar.value = 1;
+            controller.Advance(0.2f);
+            yield return null;
+            Assert.AreEqual(-36, row.content.anchoredPosition.x, 0.01f);
+            encounter.Selection.QueueDisplayMode(true);
+            controller.Advance(0.2f);
+            Assert.AreNotEqual(transport.InstanceID, encounter.Selection.PrimaryUnit.InstanceID);
+            yield return null;
+            Assert.AreEqual(Vector2.zero, row.content.anchoredPosition);
+            Assert.IsEmpty(row.content.GetComponentsInChildren<RawImage>());
+            Assert.IsFalse(row.horizontalScrollbar.gameObject.activeInHierarchy);
+        }
+
+        [UnityTest]
         public IEnumerator PointerClick_InspectionArrows_CyclesShipsFromLowerEnd()
         {
             TacticalCombatSession encounter = CreateEncounter(
@@ -4205,6 +4257,7 @@ namespace Rebellion.Tests.Tactical.Rendering
         /// <param name="planetImagePath">The encounter's optional planet image.</param>
         /// <param name="resolver">An optional resolver with test artwork overrides.</param>
         /// <param name="nativeInput">Whether to exercise the fallback for hosts without an action map.</param>
+        /// <param name="game">The campaign supplying personnel portraits.</param>
         /// <returns>The asynchronous preparation sequence.</returns>
         private IEnumerator PrepareController(
             TacticalCombatSession encounter,
@@ -4213,7 +4266,8 @@ namespace Rebellion.Tests.Tactical.Rendering
             UserInputSettings inputSettings = null,
             string planetImagePath = _planetImagePath,
             ContentFileResolver resolver = null,
-            bool nativeInput = false
+            bool nativeInput = false,
+            GameRoot game = null
         )
         {
             assets = new ContentAssets(resolver ?? _pack.FileResolver);
@@ -4229,7 +4283,17 @@ namespace Rebellion.Tests.Tactical.Rendering
                 CancellationToken.None,
                 driver: driver,
                 inputManager: nativeInput ? null : view.gameObject.AddComponent<InputManager>(),
-                inputSettings: inputSettings
+                inputSettings: inputSettings,
+                uiContext: game == null
+                    ? null
+                    : new UIContext(
+                        game,
+                        _themes,
+                        new EncyclopediaCatalog(Array.Empty<EncyclopediaEntry>()),
+                        assets.GetTexture,
+                        assets.GetTextureContentBounds,
+                        assets.GetSmoothTexture
+                    )
             );
             Task preparation = controller.PrepareAsync(
                 models,

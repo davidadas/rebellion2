@@ -3,6 +3,7 @@ using System.Numerics;
 using NUnit.Framework;
 using Rebellion.Content;
 using Rebellion.Game.Combat;
+using Rebellion.Game.Encyclopedia;
 using Rebellion.Game.Results;
 using Rebellion.Game.Units;
 using Rebellion.Gameplay;
@@ -11,6 +12,7 @@ using Rebellion.Tactical.Rendering;
 using Rebellion.UI.SceneUI.TacticalCombat;
 using Rebellion.Util.Random;
 using TacticalCombatPlanner = global::Rebellion.AI.Tactical.TacticalCombatPlanner;
+using Texture2D = global::UnityEngine.Texture2D;
 
 namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
 {
@@ -35,6 +37,71 @@ namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
         )
         {
             Assert.AreEqual(expected, TacticalCombatInspection.Level(ratio));
+        }
+
+        [Test]
+        public void ReadUnit_EmbarkedPersonnel_ShowsCompactPortraitsInRegistrationOrder()
+        {
+            var (inspection, ship, unit) = CreateTransportInspection();
+            ship.AddRegiment(
+                new Regiment
+                {
+                    DisplayImagePath = "troop",
+                    ManufacturingStatus = ManufacturingStatus.Complete,
+                }
+            );
+            ship.AddSpecialForces(
+                new SpecialForces
+                {
+                    OwnerInstanceID = ship.OwnerInstanceID,
+                    DisplayImagePath = "team",
+                    ManufacturingStatus = ManufacturingStatus.Complete,
+                }
+            );
+            ship.AddOfficer(
+                new Officer
+                {
+                    OwnerInstanceID = ship.OwnerInstanceID,
+                    DisplayImagePath = "officer",
+                    SmallDisplayImagePath = "portrait",
+                }
+            );
+
+            var data = inspection.ReadUnit(unit);
+
+            CollectionAssert.AreEqual(
+                new[] { Texture2D.whiteTexture, Texture2D.grayTexture, Texture2D.blackTexture },
+                data.Personnel
+            );
+            Assert.AreSame(data.Personnel, inspection.ReadUnit(unit).Personnel);
+        }
+
+        [Test]
+        public void ReadUnit_ReservedBerthsInactivePassengersAndFighters_ShowsNoPersonnel()
+        {
+            var (inspection, ship, unit) = CreateTransportInspection();
+            ship.AddRegiment(
+                new Regiment
+                {
+                    ManufacturingStatus = ManufacturingStatus.Complete,
+                    Movement = TestMovement.Create(transitTicks: 5),
+                }
+            );
+            ship.AddSpecialForces(
+                new SpecialForces
+                {
+                    OwnerInstanceID = ship.OwnerInstanceID,
+                    ManufacturingStatus = ManufacturingStatus.Building,
+                }
+            );
+            ship.AddOfficer(
+                new Officer { OwnerInstanceID = ship.OwnerInstanceID, IsEnabled = false }
+            );
+            ship.AddStarfighter(
+                new Starfighter { ManufacturingStatus = ManufacturingStatus.Complete }
+            );
+
+            Assert.IsEmpty(inspection.ReadUnit(unit).Personnel);
         }
 
         [Test]
@@ -243,6 +310,54 @@ namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
             };
             ship.AssignName(name);
             return TacticalCombatDeployment.CreateUnit(ship, side, index);
+        }
+
+        /// <summary>
+        /// Creates an opposing transport with a separate campaign ship and compact artwork.
+        /// </summary>
+        /// <returns>The inspection owner, campaign ship, and detached combat participant.</returns>
+        private static (
+            TacticalCombatInspection Inspection,
+            CapitalShip Ship,
+            CombatUnit Unit
+        ) CreateTransportInspection()
+        {
+            var (game, planet, _, _, _) = MissionSceneBuilder.Build();
+            var fleet = EntityFactory.CreateFleet("fleet", planet.OwnerInstanceID);
+            game.AttachNode(fleet, planet);
+            CapitalShip ship = new()
+            {
+                InstanceID = "transport",
+                OwnerInstanceID = fleet.OwnerInstanceID,
+                Model = new(),
+                MaxHullStrength = 100,
+                CurrentHullStrength = 100,
+                RegimentCapacity = 1,
+                StarfighterCapacity = 1,
+                ManufacturingStatus = ManufacturingStatus.Complete,
+            };
+            game.AttachNode(ship, fleet);
+            UIContext context = new(
+                game,
+                new FactionThemeLibrary(
+                    new FactionThemes { new FactionTheme { FactionInstanceID = "DEFAULT" } }
+                ),
+                new EncyclopediaCatalog(System.Array.Empty<EncyclopediaEntry>()),
+                path =>
+                    path switch
+                    {
+                        "portrait" => Texture2D.whiteTexture,
+                        "team_small" => Texture2D.grayTexture,
+                        "troop" => Texture2D.blackTexture,
+                        _ => null,
+                    }
+            );
+            CombatUnit unit = TacticalCombatDeployment.CreateUnit(
+                ship,
+                CombatSide.Defender,
+                1000001
+            );
+            return (new TacticalCombatInspection(Encounter(unit), uiContext: context), ship, unit);
         }
 
         /// <summary>

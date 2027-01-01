@@ -1,4 +1,6 @@
 using NUnit.Framework;
+using Rebellion.Game.Combat;
+using Rebellion.Game.Units;
 using Rebellion.Tactical.Rendering;
 using Rebellion.UI.SceneUI.TacticalCombat;
 using UnityEditor;
@@ -232,6 +234,53 @@ namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
             Assert.AreEqual(EventType.KeyDown, key.type);
         }
 
+        [TestCase(TacticalCombatHudPanel.SingleObject)]
+        [TestCase(TacticalCombatHudPanel.ObjectGroup)]
+        public void SetInspection_LoadedShip_ShowsScrollablePortraitsBelowSystems(
+            TacticalCombatHudPanel panel
+        )
+        {
+            var view = _prefab.GetComponent<TacticalCombatView>();
+            var ship = CombatUnit.Create(new CapitalShip());
+            var data = WithPersonnel(
+                Texture2D.whiteTexture,
+                Texture2D.blackTexture,
+                Texture2D.grayTexture,
+                Texture2D.whiteTexture,
+                Texture2D.blackTexture
+            );
+            view.SetPanel(panel);
+            view.SetInspection(ship, data);
+
+            ScrollRect row = _prefab
+                .transform.Find("Canvas/Frame/Right panel/Personnel")
+                .GetComponent<ScrollRect>();
+            Assert.IsTrue(row.gameObject.activeSelf);
+            Assert.AreEqual(
+                new RectInt(13, 126, 124, 45),
+                UILayout.GetSourceRect((RectTransform)row.transform)
+            );
+            Assert.IsNotNull(row.viewport.GetComponent<RectMask2D>());
+            Assert.AreSame(
+                row.gameObject,
+                ExecuteEvents.GetEventHandler<IScrollHandler>(row.viewport.gameObject)
+            );
+            Assert.AreEqual(160, row.content.rect.width);
+            RawImage[] icons = row.content.GetComponentsInChildren<RawImage>();
+            Assert.AreEqual(data.Personnel.Count, icons.Length);
+            for (int index = 0; index < icons.Length; index++)
+            {
+                Assert.AreSame(data.Personnel[index], icons[index].texture);
+                Assert.AreEqual(
+                    new RectInt(32 * index, 0, 32, 32),
+                    UILayout.GetSourceRect(icons[index].rectTransform)
+                );
+            }
+
+            view.SetPanel(TacticalCombatHudPanel.FighterGroup);
+            Assert.IsFalse(row.gameObject.activeSelf);
+        }
+
         [Test]
         public void TacticalCombatView_ViewportScroll_RoutesToCombatView()
         {
@@ -241,5 +290,13 @@ namespace Rebellion.Tests.UI.SceneUI.TacticalCombat
                 ExecuteEvents.GetEventHandler<IScrollHandler>(view.Viewport.gameObject)
             );
         }
+
+        /// <summary>
+        /// Builds a ship inspection with controlled portrait textures.
+        /// </summary>
+        /// <param name="personnel">The portraits in display order.</param>
+        /// <returns>The ship inspection update.</returns>
+        private static TacticalCombatInspectionData WithPersonnel(params Texture2D[] personnel) =>
+            new("Ship", "", "", "", null, null, 0, 0, 0, 0, 0, personnel);
     }
 }

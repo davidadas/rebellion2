@@ -111,6 +111,7 @@ public static class TacticalCombatPrefabBuilder
             icon.gameObject.AddComponent<HoverTooltipRegion>();
             systemIcons[index] = icon;
         }
+        CreatePersonnelList(view, panel.transform);
         Image hull = CreateGauge("Hull", panel.transform, new RectInt(34, 81, 37, 10));
         Image shields = CreateGauge("Shields", panel.transform, new RectInt(103, 81, 37, 10));
         TextMeshProUGUI status = CreateLabel("Loading", viewport.transform, "Preparing battle…", 8);
@@ -156,6 +157,50 @@ public static class TacticalCombatPrefabBuilder
         Directory.CreateDirectory(Path.GetDirectoryName(PrefabPath));
         PrefabUtility.SaveAsPrefabAsset(root, PrefabPath);
         Object.DestroyImmediate(root);
+    }
+
+    /// <summary>
+    /// Authors the single row of embarked personnel and the slider below it.
+    /// </summary>
+    /// <param name="view">The owner of the shared ship inspection panel.</param>
+    /// <param name="parent">The right panel containing the portrait recess.</param>
+    private static void CreatePersonnelList(TacticalCombatView view, Transform parent)
+    {
+        RectTransform root = CreateRect("Personnel", parent);
+        UILayout.SetSourceRect(root, 13, 126, 124, 45);
+        RectTransform viewport = CreateRect("Viewport", root);
+        UILayout.SetSourceRect(viewport, 0, 0, 124, 32);
+        viewport.gameObject.AddComponent<Image>().color = Color.clear;
+        viewport.gameObject.AddComponent<RectMask2D>();
+        RectTransform content = CreateRect("Portraits", viewport);
+        UILayout.SetSourceRect(content, 0, 0, 0, 32);
+        RawImage portrait = CreateImage("Portrait", content, new RectInt(0, 0, 32, 32));
+        portrait.gameObject.SetActive(false);
+
+        RectTransform track = CreateRect("Scrollbar", root);
+        UILayout.SetSourceRect(track, 0, 37, 124, 7);
+        track.gameObject.AddComponent<Image>().color = Color.black;
+        RectTransform handle = CreateRect("Handle", track);
+        Image grip = handle.gameObject.AddComponent<Image>();
+        grip.color = new Color(0.72f, 0.72f, 0.72f);
+        Scrollbar scrollbar = track.gameObject.AddComponent<Scrollbar>();
+        scrollbar.targetGraphic = grip;
+        scrollbar.handleRect = handle;
+        scrollbar.direction = Scrollbar.Direction.LeftToRight;
+        scrollbar.navigation = new Navigation { mode = Navigation.Mode.None };
+
+        ScrollRect list = root.gameObject.AddComponent<ScrollRect>();
+        list.viewport = viewport;
+        list.content = content;
+        list.vertical = false;
+        list.inertia = false;
+        list.movementType = ScrollRect.MovementType.Clamped;
+        list.scrollSensitivity = portrait.rectTransform.rect.width;
+        list.horizontalScrollbar = scrollbar;
+        list.horizontalScrollbarVisibility = ScrollRect.ScrollbarVisibility.AutoHide;
+        Assign(view, "_personnel", list);
+        Assign(view, "_portraitTemplate", portrait);
+        root.gameObject.SetActive(false);
     }
 
     /// <summary>
