@@ -168,7 +168,7 @@ namespace Rebellion.AI.Planners
         }
 
         /// <summary>
-        /// Offers a safe departure planet when several sabotage objectives justify relocating a team.
+        /// Assembles split Death Star teams or stages repeated sabotage missions closer to the target.
         /// </summary>
         /// <param name="context">The current faction turn.</param>
         /// <param name="proposals">The retained mission alternatives and resulting relocation choices.</param>
@@ -190,7 +190,7 @@ namespace Rebellion.AI.Planners
                     continue;
 
                 int missionCount = GetSabotageMissionCount(mission);
-                if (missionCount <= 1)
+                if (missionCount <= 1 && !mission.IsSplitDeathStarTeam)
                     continue;
 
                 var key = (
@@ -224,12 +224,12 @@ namespace Rebellion.AI.Planners
         }
 
         /// <summary>
-        /// Finds the fastest valid assembly planet for an unchanged team's repeated mission cycle.
+        /// Finds the fastest safe departure for the proposed team.
         /// </summary>
         /// <param name="context">The current faction turn.</param>
         /// <param name="mission">The complete team and observed target planet.</param>
         /// <param name="missionCount">The worthwhile objectives sharing the target planet.</param>
-        /// <returns>The scored relocation, or null when no valid departure improves travel.</returns>
+        /// <returns>The scored relocation, or null when no useful departure is available.</returns>
         private AIMissionStagingProposal FindBestRelocation(
             AITurnContext context,
             AIMissionProposal mission,
@@ -249,6 +249,7 @@ namespace Rebellion.AI.Planners
             }
 
             List<(Planet Planet, double Ticks)> candidates = new();
+            bool requiresAssembly = mission.IsSplitDeathStarTeam;
             long directTicks = mission.EstimateTravelTicks(context);
             foreach (Planet planet in context.Assessment.OwnedPlanets)
             {
@@ -261,7 +262,7 @@ namespace Rebellion.AI.Planners
                     groups,
                     missionCount
                 );
-                if (perMission < directTicks)
+                if (requiresAssembly || perMission < directTicks)
                     candidates.Add((planet, perMission));
             }
 
@@ -1117,10 +1118,11 @@ namespace Rebellion.AI.Planners
                     .ThenBy(participant => participant.InstanceID, StringComparer.Ordinal)
                     .Take(Math.Max(1, config.SabotageTeamAlternativesPerTarget))
                     .ToList();
-                Planet projectedStagingFallback =
-                    targets.Count > 1
-                        ? FindMissionStagingProjectionDeparture(context, planet)
-                        : null;
+                bool canRelocate =
+                    targets.Count > 1 || missionTypeID == MissionTypeIDs.DeathStarSabotage;
+                Planet projectedStagingFallback = canRelocate
+                    ? FindMissionStagingProjectionDeparture(context, planet)
+                    : null;
                 Dictionary<bool, List<IMissionParticipant>> orderedCandidatesByLeaderKind = new();
                 Dictionary<bool, List<IMissionParticipant>> stagingCandidatesByLeaderKind = new();
                 Dictionary<
@@ -1201,7 +1203,7 @@ namespace Rebellion.AI.Planners
                         proposals
                     );
                     if (
-                        targets.Count > 1
+                        canRelocate
                         && projectedStagingDeparture != null
                         && stagingCandidatesByLeaderKind[allowsOfficers]
                             .Any(candidate => candidate.GetParentOfType<Planet>() != origin)

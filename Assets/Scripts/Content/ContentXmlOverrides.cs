@@ -260,19 +260,23 @@ public static class ContentXmlOverrides
         legacy.Attribute(_inherit)?.Remove();
         XElement edited = XElement.Parse(effective);
 
-        // A legacy table replaces all scores. Try retaining the single authored curve
-        // before falling back to an explicit overlay if the editor separated the odds.
+        // Legacy curves replace the entire table. Per-score deletions would force an
+        // inheritance overlay and silently admit future scores from the parent.
         XElement mission = legacy.Element("ProbabilityTables")?.Element("Mission");
-        if (
-            mission?.Element(MissionTypeIDs.DeathStarSabotage) is { } station
-            && mission.Element(MissionTypeIDs.Sabotage) is { } sabotage
-            && previous != null
-            && !IsOverridden(previous, station)
-            && FindEquivalent(sabotage, edited) is { } curve
-        )
+        if (previous != null && mission?.Element(MissionTypeIDs.DeathStarSabotage) is { } station)
         {
-            sabotage.ReplaceWith(curve);
-            station.Remove();
+            bool hasDedicatedCurve = IsOverridden(previous, station);
+            if (
+                mission.Element(MissionTypeIDs.Sabotage) is { } sabotage
+                && FindEquivalent(sabotage, edited) is { } curve
+            )
+            {
+                sabotage.ReplaceWith(curve);
+                if (!hasDedicatedCurve)
+                    station.Remove();
+            }
+            if (hasDedicatedCurve && FindEquivalent(station, edited) is { } dedicated)
+                station.ReplaceWith(dedicated);
         }
 
         string authored = legacy.ToString();
@@ -637,6 +641,20 @@ public static class ContentXmlOverrides
         if (baseline == null)
             return new XElement(edited);
 
+        if (!edited.HasElements && IsDeathStarCurve(edited))
+        {
+            // Keep an existing set of individual deletions sparse. Clearing the last
+            // visible score instead selects the default chance for the entire curve.
+            if (
+                previous is { HasElements: true }
+                && previous.Elements().All(entry => (bool?)entry.Attribute(_remove) == true)
+                && baseline.Elements().All(entry => FindChild(previous, entry) != null)
+            )
+                return new XElement(previous);
+            if (baseline.HasElements || previous != null)
+                return new XElement(edited);
+        }
+
         bool inheritedHardpoint = edited.Name == nameof(Hardpoint) && Identity(edited) != null;
         Type type = ElementType(edited);
         bool isEquipmentCollection = KeepsEquipmentInsertionOrder(type);
@@ -649,7 +667,6 @@ public static class ContentXmlOverrides
         if (
             IsAtomicCollection(baseline)
             || replaceEquipmentCollection
-            || !edited.HasElements && previous is { HasElements: false } && IsDeathStarCurve(edited)
             || !inheritedHardpoint && !baseline.HasElements && !edited.HasElements
         )
         {

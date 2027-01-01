@@ -15,6 +15,7 @@ using Rebellion.Game.Galaxy;
 using Rebellion.Game.Missions;
 using Rebellion.Game.Research;
 using Rebellion.Game.Units;
+using Rebellion.Gameplay;
 using Rebellion.Tests.AI.Helpers;
 using OfficerRating = Rebellion.Game.Units.SkillRating;
 
@@ -164,7 +165,7 @@ namespace Rebellion.Tests.AI.Planners
                 target,
                 rebels.InstanceID
             );
-            // Relocation must save travel across multiple missions. Waiting needs only one target.
+            // Exercise repeated objectives for relocation and a single objective for waiting.
             if (!waiting)
             {
                 CapitalShip second = AITestSceneBuilder.CreateCapitalShip(
@@ -205,6 +206,66 @@ namespace Rebellion.Tests.AI.Planners
                         && proposal.CanExecute(context)
                     )
             );
+        }
+
+        [Test]
+        public void Plan_SplitTeamForOnePlanetDestroyer_AssemblesBeforeDispatch()
+        {
+            GameRoot game = AITestSceneBuilder.CreateGame(out Faction faction, out Faction enemy);
+            const string mission = MissionTypeIDs.DeathStarSabotage;
+            game.Config.ProbabilityTables.Mission.DeathStarSabotage = new() { [0] = 100 };
+            PlanetSector sector = AITestSceneBuilder.AddSector(game, "sector");
+            Planet target = AITestSceneBuilder.AddPlanet(
+                game,
+                sector,
+                "target",
+                enemy.InstanceID,
+                positionX: 10
+            );
+            MissionSceneBuilder.AddPlanetDestroyer(game, target, enemy.InstanceID);
+            AITestSceneBuilder.RevealPlanet(game, faction, target);
+            // Both origins are equally far away. Relocation cannot save travel time.
+            foreach (int x in new[] { 0, 20 })
+            {
+                Planet origin = AITestSceneBuilder.AddPlanet(
+                    game,
+                    sector,
+                    $"home-{x}",
+                    faction.InstanceID,
+                    positionX: x
+                );
+                SpecialForces agent = CreateSpecialForces(
+                    $"agent-{x}",
+                    faction.InstanceID,
+                    mission
+                );
+                agent.Ratings[SkillRating.Espionage] = 100;
+                game.AttachNode(agent, origin);
+            }
+
+            AITurnContext context = AITestSceneBuilder.CreateContext(game, faction);
+            context.AddProposals(new AIMissionPlanner().Plan(context));
+            new AISelectionPhase().Execute(context);
+            AIMissionStagingProposal move = context
+                .SelectedProposals.OfType<AIMissionStagingProposal>()
+                .Single();
+            Assert.AreEqual(1, move.ExpectedMissionCount);
+            Assert.IsTrue(move.CanExecute(context));
+            move.Execute(context);
+            int ticks = move.Participants.Single().Movement.TicksRemaining();
+            var movement = new MovementTickProcessor(context.Movement);
+            for (int i = 0; i < ticks; i++)
+            {
+                game.CurrentTick++;
+                movement.ProcessTick(game);
+            }
+
+            context = AITestSceneBuilder.CreateContext(game, faction);
+            context.AddProposals(new AIMissionPlanner().Plan(context));
+            new AISelectionPhase().Execute(context);
+            var launch = context.SelectedProposals.OfType<AIMissionProposal>().Single();
+            Assert.AreEqual(mission, launch.MissionTypeID);
+            Assert.IsTrue(launch.CanExecute(context));
         }
 
         [Test]

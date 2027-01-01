@@ -860,9 +860,12 @@ namespace Rebellion.Tests.ContentEditor.Integration
             );
         }
 
-        [Test]
+        [TestCase(false)]
+        [TestCase(true)]
         [Category("RequiresMedia")]
-        public void Save_EmptyInheritedDeathStarCurve_PreservesDefaultChanceAcrossOtherEdits()
+        public void Save_EmptyInheritedDeathStarCurve_PreservesDefaultChanceAcrossOtherEdits(
+            bool clearInEditor
+        )
         {
             using ContentPackEditorProject original = CreateLegacyRulesProject();
             string path = Path.Combine(original.PackRootPath, original.Definition.GameConfigPath);
@@ -870,12 +873,19 @@ namespace Rebellion.Tests.ContentEditor.Integration
                 path,
                 "<GameConfig Inherit='true'><ProbabilityTables><Mission>"
                     + "<DefaultSuccessProbability>17</DefaultSuccessProbability>"
-                    + "<DeathStarSabotage/></Mission></ProbabilityTables></GameConfig>"
+                    + (clearInEditor ? "" : "<DeathStarSabotage/>")
+                    + "</Mission></ProbabilityTables></GameConfig>"
             );
             using ContentPackEditorProject project = ContentPackEditorStorage.OpenFolder(
                 contentRoot,
                 original.PackRootPath
             );
+            if (clearInEditor)
+            {
+                string id = MissionTypeIDs.DeathStarSabotage;
+                foreach (int score in SabotageCurve(project, id).Scores)
+                    project.ClearFields(new[] { SabotageCurve(project, id).GetCell(score, 0) });
+            }
             project.SetField(RulesField(project), "11");
             ContentPackEditorStorage.Save(project);
 
@@ -903,6 +913,57 @@ namespace Rebellion.Tests.ContentEditor.Integration
             );
         }
 
+        [TestCase(false, false, 37)]
+        [TestCase(true, false, 91)]
+        [TestCase(true, true, 91)]
+        [Category("RequiresMedia")]
+        public void Save_UnrelatedEdit_PreservesDeathStarCurveInheritance(
+            bool inherit,
+            bool removeIndividualScores,
+            int expected
+        )
+        {
+            using ContentPackEditorProject original = CreateLegacyRulesProject();
+            string path = Path.Combine(original.PackRootPath, original.Definition.GameConfigPath);
+            string entries = removeIndividualScores
+                ? "<Entry Remove='true'><Key>0</Key></Entry><Entry Remove='true'><Key>20</Key></Entry>"
+                : "<Entry><Key>0</Key><Value>37</Value></Entry>";
+            File.WriteAllText(
+                path,
+                (inherit ? "<GameConfig Inherit='true'>" : "<GameConfig>")
+                    + "<ProbabilityTables><Mission><DeathStarSabotage>"
+                    + entries
+                    + "</DeathStarSabotage></Mission></ProbabilityTables></GameConfig>"
+            );
+            using ContentPackEditorProject project = ContentPackEditorStorage.OpenFolder(
+                contentRoot,
+                original.PackRootPath
+            );
+            project.SetField(RulesField(project), "11");
+            ContentPackEditorStorage.Save(project);
+
+            string defaults = Path.Combine(contentRoot, "Application/Rules/game.xml");
+            XElement updated = XElement.Parse(File.ReadAllText(defaults));
+            updated
+                .Descendants(MissionTypeIDs.DeathStarSabotage)
+                .Single()
+                .Add(XElement.Parse("<Entry><Key>77</Key><Value>91</Value></Entry>"));
+            File.WriteAllText(defaults, updated.ToString());
+
+            GameConfig config = ContentPackLoader.LoadGameConfig(
+                contentRoot,
+                project.PackRootPath,
+                project.Definition.GameConfigPath
+            );
+            Assert.AreEqual(
+                expected,
+                config.ProbabilityTables.Mission.GetSuccessProbability(
+                    MissionTypeIDs.DeathStarSabotage,
+                    77
+                )
+            );
+        }
+
         [TestCase(MissionTypeIDs.Sabotage, MissionTypeIDs.DeathStarSabotage)]
         [TestCase(MissionTypeIDs.DeathStarSabotage, MissionTypeIDs.Sabotage)]
         [Category("RequiresMedia")]
@@ -917,6 +978,11 @@ namespace Rebellion.Tests.ContentEditor.Integration
 
             ContentPackEditorStorage.Save(project);
 
+            string path = Path.Combine(project.PackRootPath, project.Definition.GameConfigPath);
+            Assert.AreEqual(
+                1,
+                XElement.Load(path).Descendants(missionID).Single().Elements("Entry").Count()
+            );
             GameConfig config = ContentPackLoader.LoadGameConfig(
                 contentRoot,
                 project.PackRootPath,

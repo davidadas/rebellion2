@@ -39,6 +39,14 @@ namespace Rebellion.AI.Proposals
         // Mission Definition.
         public string MissionTypeID { get; }
         internal bool IsSabotage => SabotageMission.IsSabotage(MissionTypeID);
+
+        // A split team cannot launch directly, even when there is just one planet destroyer.
+        internal bool IsSplitDeathStarTeam =>
+            MissionTypeID == MissionTypeIDs.DeathStarSabotage
+            && Participants.Any(member =>
+                member.GetParentOfType<Planet>() != Participant.GetParentOfType<Planet>()
+            );
+
         public Planet TargetPlanet { get; }
         public Officer TargetOfficer { get; }
 
