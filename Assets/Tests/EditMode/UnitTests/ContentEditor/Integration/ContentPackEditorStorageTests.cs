@@ -899,17 +899,36 @@ namespace Rebellion.Tests.ContentEditor.Integration
             Assert.AreEqual(17, tables.GetSuccessProbability(MissionTypeIDs.DeathStarSabotage, 0));
             Assert.AreEqual(1, tables.Sabotage[0]);
 
-            string updatedParent =
-                "<GameConfig><ProbabilityTables><Mission><DeathStarSabotage>"
-                + "<Entry><Key>77</Key><Value>91</Value></Entry>"
-                + "</DeathStarSabotage></Mission></ProbabilityTables></GameConfig>";
-            string merged = ContentXmlOverrides.Merge(updatedParent, File.ReadAllText(path));
-            Assert.IsEmpty(
-                XElement
-                    .Parse(merged)
-                    .Descendants(MissionTypeIDs.DeathStarSabotage)
-                    .Single()
-                    .Elements()
+            string basePath = Path.Combine(
+                contentRoot,
+                "Packs/BasePack/Shared/Data/game-config.xml"
+            );
+            XElement rules = XElement.Load(basePath);
+            XElement parent = rules.Element("ProbabilityTables").Element("Mission");
+            foreach (
+                string id in new[] { MissionTypeIDs.Sabotage, MissionTypeIDs.DeathStarSabotage }
+            )
+                parent
+                    .Element(id)
+                    .Add(XElement.Parse("<Entry><Key>40</Key><Value>73</Value></Entry>"));
+            rules.Save(basePath);
+
+            ContentFileResolver resolver = ContentPackLoader.CreateFolderResolver(
+                contentRoot,
+                project.PackRootPath,
+                project.Definition
+            );
+            ContentPack reloaded = ContentPackLoader.LoadPack(
+                resolver,
+                project.Definition,
+                project.Definition.DefaultScenarioID
+            );
+            var updated = reloaded.GameData.GameConfig.ProbabilityTables.Mission;
+            Assert.AreEqual(73, updated.GetSuccessProbability(MissionTypeIDs.Sabotage, 40));
+            Assert.IsEmpty(updated.DeathStarSabotage);
+            Assert.AreEqual(
+                17,
+                updated.GetSuccessProbability(MissionTypeIDs.DeathStarSabotage, 40)
             );
         }
 

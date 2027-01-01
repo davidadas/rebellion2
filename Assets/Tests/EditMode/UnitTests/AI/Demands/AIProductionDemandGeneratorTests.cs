@@ -3,6 +3,7 @@ using System.Linq;
 using NUnit.Framework;
 using Rebellion.AI;
 using Rebellion.AI.Demands;
+using Rebellion.AI.Phases;
 using Rebellion.AI.Planners;
 using Rebellion.AI.Proposals;
 using Rebellion.AI.Scorers;
@@ -134,8 +135,11 @@ namespace Rebellion.Tests.AI.Demands
             Assert.AreEqual(expected, requested);
         }
 
+        [TestCase(false, 0, 2)]
         [TestCase(false, 1, 1)]
         [TestCase(false, 2, 0)]
+        [TestCase(true, 0, 2)]
+        [TestCase(true, 1, 2)]
         [TestCase(true, 2, 2)]
         [TestCase(true, 3, 1)]
         [TestCase(true, 4, 0)]
@@ -176,14 +180,31 @@ namespace Rebellion.Tests.AI.Demands
                 .Sum(demand => demand.QuantityNeeded);
 
             Assert.AreEqual(expectedOrders, requested);
-            bool canLaunch = new AIMissionPlanner()
-                .Plan(context)
-                .OfType<AIMissionProposal>()
-                .Any(proposal =>
+            context.AddProposals(new AIMissionPlanner().Plan(context));
+            new AISelectionPhase().Execute(context);
+            AIMissionProposal launch = context
+                .SelectedProposals.OfType<AIMissionProposal>()
+                .SingleOrDefault(proposal =>
                     proposal.MissionTypeID == MissionTypeIDs.DeathStarSabotage
-                    && proposal.CanExecute(context)
                 );
-            Assert.AreEqual(expectedOrders == 0, canLaunch);
+            if (expectedOrders > 0)
+            {
+                Assert.IsNull(launch);
+                return;
+            }
+
+            Assert.IsNotNull(launch);
+            launch.Execute(context);
+            SabotageMission mission = game.GetSceneNodesByType<SabotageMission>().Single();
+            Assert.AreEqual(MissionTypeIDs.DeathStarSabotage, mission.ConfigKey);
+            Assert.AreEqual(1, mission.GetMainParticipants().Count);
+            Assert.AreEqual(1, mission.GetDecoyParticipants().Count);
+            Assert.IsFalse(
+                mission
+                    .GetAllParticipants()
+                    .OfType<SpecialForces>()
+                    .Any(context.IsManufacturingInterceptionAgent)
+            );
         }
 
         [TestCase(0, 0)]
