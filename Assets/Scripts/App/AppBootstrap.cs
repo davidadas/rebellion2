@@ -77,6 +77,14 @@ public sealed class AppBootstrap : MonoBehaviour
     internal bool IsSceneTransitionInProgress => _sceneLoader?.IsLoading == true;
 
     /// <summary>
+    /// Gets whether an idle main menu can commit a new content selection.
+    /// </summary>
+    internal bool CanReloadContent =>
+        !_sessionManager.HasActiveGame
+        && !LoadingScreenController.IsLoadInProgress
+        && !IsSceneTransitionInProgress;
+
+    /// <summary>
     /// Ensures AppBootstrap exists. Creates a minimal bootstrap when a runtime scene has none.
     /// Only creates the root GameObject - normal Awake() handles initialization.
     /// IMPORTANT: Only call this at runtime scene entry points, not from random systems.
@@ -162,12 +170,13 @@ public sealed class AppBootstrap : MonoBehaviour
         _sceneLoader = GetComponent<SceneLoader>();
         if (_sceneLoader == null)
             _sceneLoader = gameObject.AddComponent<SceneLoader>();
+        UserSettings startupSettings = null;
         UserContentSettings startupContent = null;
         ContentPack unfiltered = null;
         if (_contentPack == null)
         {
             // Content is required before the settings system can apply runtime preferences.
-            startupContent = UserSettingsManager.ReadContentSelection();
+            startupSettings = UserSettingsManager.ReadStartupSettings(out startupContent);
             _contentPack = ContentPackLoader.OpenActive(
                 ContentPackLoader.ResolveContentRootPath(),
                 startupContent.ActivePackID,
@@ -235,8 +244,8 @@ public sealed class AppBootstrap : MonoBehaviour
             inputManager,
             _analyticsManager
         );
-        _userSettingsManager.Load();
-        if (startupContent != null && ContentRecoveryMessage == null)
+        _userSettingsManager.Load(startupSettings, startupContent);
+        if (startupSettings != null && ContentRecoveryMessage == null)
             RememberStartupModOrder(startupContent);
         else if (
             startupContent?.GetPackVersion(_contentPack.Definition.ID) is { Length: > 0 } requested
@@ -471,20 +480,17 @@ public sealed class AppBootstrap : MonoBehaviour
     /// <param name="disabledModIDs">The mods excluded from the new selection.</param>
     /// <param name="preferredModOrder">The staged per-pack mod order.</param>
     /// <param name="packVersion">The selected pack release, when specified.</param>
+    /// <param name="reviewedMods">The enabled releases shown in Options, when applying a menu selection.</param>
     /// <returns>True when a main-menu content transition was started.</returns>
     internal bool ReloadContent(
         string packID,
         string[] disabledModIDs,
         IReadOnlyList<string> preferredModOrder = null,
-        string packVersion = null
+        string packVersion = null,
+        IReadOnlyList<ContentModDefinition> reviewedMods = null
     )
     {
-        if (
-            string.IsNullOrWhiteSpace(packID)
-            || _sessionManager.HasActiveGame
-            || LoadingScreenController.IsLoadInProgress
-            || IsSceneTransitionInProgress
-        )
+        if (string.IsNullOrWhiteSpace(packID) || !CanReloadContent)
             return false;
 
         LoadingScreenController.ReloadContent(
@@ -492,7 +498,8 @@ public sealed class AppBootstrap : MonoBehaviour
             packID,
             disabledModIDs,
             preferredModOrder,
-            packVersion
+            packVersion,
+            reviewedMods
         );
         return true;
     }
@@ -505,7 +512,7 @@ public sealed class AppBootstrap : MonoBehaviour
     {
         return new ContentLoadOperation(
             _contentPack,
-            _userSettingsManager.Settings.Content,
+            _userSettingsManager,
             new[] { _mainMenuPreloadID, _strategyPreloadID },
             _menuPack
         );
@@ -636,6 +643,18 @@ public sealed class AppBootstrap : MonoBehaviour
             _mainMenuContentTask = null;
             _strategyContentTask = null;
         }
+    }
+
+    /// <summary>
+    /// Exits the player, or stops the current Play Mode session in Unity.
+    /// </summary>
+    internal static void Quit()
+    {
+#if UNITY_EDITOR
+        UnityEditor.EditorApplication.isPlaying = false;
+#else
+        Application.Quit();
+#endif
     }
 
     /// <summary>

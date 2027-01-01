@@ -13,20 +13,28 @@ internal sealed class CodeModApprovals
     internal static CodeModApprovals Player => new(UserDataPaths.GameRoot);
     private readonly string _path;
 
-    internal bool HasApprovals => Read().Length != 0;
-
     /// <summary>
     /// Captures the first outstanding choice without publishing any part of the selection.
     /// </summary>
     /// <param name="mods">The exact resolved assemblies, including dependencies.</param>
+    /// <param name="selection">All enabled manifests when displaying a decision, including data-only mods.</param>
     /// <returns>The next decision, or null when the entire selection is approved.</returns>
-    internal CodeModApproval Pending(IReadOnlyList<CodeMod> mods)
+    internal CodeModApproval Pending(
+        IReadOnlyList<CodeMod> mods,
+        IReadOnlyList<ContentModDefinition> selection = null
+    )
     {
         if (mods.Count == 0)
             return null;
         var isApproved = ReadSnapshot();
         CodeMod mod = mods.FirstOrDefault(item => !isApproved(item));
-        return mod == null ? null : new CodeModApproval(this, mod);
+        return mod == null
+            ? null
+            : new CodeModApproval(
+                this,
+                mod,
+                selection ?? mods.Select(item => item.Manifest).ToArray()
+            );
     }
 
     /// <summary>
@@ -79,9 +87,4 @@ internal sealed class CodeModApprovals
             }
         );
     }
-
-    /// <summary>
-    /// Clears only executable approvals in the shared profile.
-    /// </summary>
-    internal void ForgetAll() => AtomicTextFile.WriteAllText(_path, string.Empty);
 }

@@ -1846,6 +1846,411 @@ namespace Rebellion.Tests.Managers
         }
 
         [Test]
+        public void Save_OnlyDisabledModMoves_PersistsItsNewPosition()
+        {
+            WithSettingsFile(path =>
+            {
+                var settings = new UserSettingsManager(null, CreateDisplayManager(), null, path);
+                var content = settings.Load().Content;
+                string[] enabled = { "first", "second" };
+                string[] versions = { "1.0.0", "2.0.0" };
+                content.SetModLoadOrder(
+                    "pack",
+                    enabled,
+                    versions,
+                    "1.0.0",
+                    new[] { "first", "disabled", "second" }
+                );
+                settings.Save();
+
+                string[] moved = { "disabled", "first", "second" };
+                settings.Settings.Content.SetModLoadOrder(
+                    "pack",
+                    enabled,
+                    versions,
+                    "1.0.0",
+                    moved
+                );
+                settings.Save();
+
+                var reopened = settings.Load().Content;
+                Assert.That(reopened.GetPreferredModOrder("pack", "1.0.0"), Is.EqualTo(moved));
+                Assert.That(reopened.GetModLoadOrder("pack", "1.0.0"), Is.EqualTo(enabled));
+            });
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Load_SettingsLockedAtStartup_PreservesPreferencesOnQuit(bool lockedThroughLoad)
+        {
+            WithInstalledSelection(
+                (path, pack) =>
+                {
+                    var saved = new UserSettingsModel();
+                    saved.Audio.MasterVolume = 0.27f;
+                    saved.Gameplay.AutosaveIntervalTicks = 57;
+                    saved.Content.SetActivePack(
+                        pack.Definition.ID,
+                        pack.Definition.Version,
+                        pack.Scenario.ID
+                    );
+                    saved.Content.SetModLoadOrder(pack.Definition.ID, new[] { "patrol" });
+                    File.WriteAllText(path, JsonUtility.ToJson(saved));
+                    var game = new UserSettingsManager(null, CreateDisplayManager(), null, path);
+
+                    UserSettingsModel startup;
+                    UserContentSettings selection;
+                    using (File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                    {
+                        startup = UserSettingsManager.ReadStartupSettings(out selection);
+                        Assert.That(selection.GetModLoadOrder(pack.Definition.ID), Is.Empty);
+                        if (lockedThroughLoad)
+                            game.Load(startup, selection);
+                    }
+                    if (!lockedThroughLoad)
+                        Assert.That(
+                            game.Load(startup, selection).Audio.MasterVolume,
+                            Is.EqualTo(0.27f)
+                        );
+                    Assert.That(
+                        game.Settings.Content.GetModLoadOrder(pack.Definition.ID),
+                        Is.Empty
+                    );
+                    Assert.That(
+                        game.CaptureSavedContent().GetModLoadOrder(pack.Definition.ID),
+                        Is.Empty
+                    );
+                    Assert.That(
+                        game.Settings.Content.ActivePackID,
+                        Is.EqualTo(selection.ActivePackID)
+                    );
+                    game.SaveActiveSettings();
+
+                    var reopened = game.Load();
+                    Assert.AreEqual(0.27f, reopened.Audio.MasterVolume);
+                    Assert.AreEqual(57, reopened.Gameplay.AutosaveIntervalTicks);
+                    CollectionAssert.AreEqual(
+                        new[] { "patrol" },
+                        reopened.Content.GetModLoadOrder(pack.Definition.ID)
+                    );
+                }
+            );
+        }
+
+        [TestCase("{broken")]
+        [TestCase("")]
+        [TestCase("null")]
+        public void SaveActiveSettings_InvalidProfile_KeepsInstalledModsOffAfterRestart(
+            string invalid
+        )
+        {
+            WithSettingsFile(path =>
+            {
+                ContentPack pack = TestPackFixture.Install(
+                    Path.Combine(Path.GetDirectoryName(path), "Content")
+                );
+                WriteCampaignCopy(pack, "patrol", false, false);
+                Assert.AreEqual(
+                    1,
+                    ContentPackLoader.OpenActive(pack.ContentRootPath).FileResolver.Mods.Count
+                );
+                File.WriteAllText(path, invalid);
+                var manager = new UserSettingsManager(null, CreateDisplayManager(), null, path);
+                manager.Load();
+                manager.SaveActiveSettings();
+
+                var saved = manager.Load().Content;
+                var reopened = ContentPackLoader.OpenActive(
+                    pack.ContentRootPath,
+                    saved.ActivePackID,
+                    saved.ActiveScenarioID,
+                    saved.DisabledModIDs,
+                    saved.GetModLoadOrder
+                );
+                Assert.That(reopened.FileResolver.Mods, Is.Empty);
+                Assert.IsTrue(saved.HasModLoadOrderPreferences);
+            });
+        }
+
+        [Test]
+        public void AcceptAgreement_StartupReadWasLocked_PreservesRecoveredPreferences()
+        {
+            WithSettingsFile(path =>
+            {
+                var saved = new UserSettingsModel();
+                saved.Audio.MasterVolume = 0.27f;
+                saved.Gameplay.AutosaveIntervalTicks = 57;
+                saved.Video.ResolutionWidth = 1280;
+                saved.Video.ResolutionHeight = 720;
+                File.WriteAllText(path, JsonUtility.ToJson(saved));
+                var game = new UserSettingsManager(null, CreateDisplayManager(), null, path);
+                using (File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                    game.Load();
+
+                var agreement = new PlayerAgreement("Agreement", "Privacy");
+                game.AcceptAgreement(agreement);
+                game.SaveActiveSettings();
+
+                var reopened = JsonUtility.FromJson<UserSettingsModel>(File.ReadAllText(path));
+                Assert.IsTrue(agreement.IsAccepted(reopened));
+                Assert.AreEqual(0.27f, reopened.Audio.MasterVolume);
+                Assert.AreEqual(57, reopened.Gameplay.AutosaveIntervalTicks);
+                Assert.AreEqual(1280, reopened.Video.ResolutionWidth);
+            });
+        }
+
+        [Test]
+        public void Save_StartupReadWasLocked_OnlyPersistsChangedPreferences()
+        {
+            WithSettingsFile(path =>
+            {
+                var saved = new UserSettingsModel();
+                saved.Gameplay.AutosaveIntervalTicks = 57;
+                saved.Input.BindingOverridesJson = "existing bindings";
+                File.WriteAllText(path, JsonUtility.ToJson(saved));
+                var game = new UserSettingsManager(null, CreateDisplayManager(), null, path);
+                using (File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                    game.Load();
+
+                game.Settings.Analytics.Consent = UserAnalyticsConsent.Denied;
+                game.Settings.Gameplay.ShowMissionOdds = false;
+                game.Save();
+                Assert.IsFalse(
+                    JsonUtility
+                        .FromJson<UserSettingsModel>(File.ReadAllText(path))
+                        .Gameplay.ShowMissionOdds
+                );
+                game.Settings.Gameplay.ShowMissionOdds = true;
+                game.Save();
+
+                var reopened = game.Load();
+                Assert.IsTrue(reopened.Gameplay.ShowMissionOdds);
+                Assert.AreEqual(57, reopened.Gameplay.AutosaveIntervalTicks);
+                Assert.AreEqual("existing bindings", reopened.Input.BindingOverridesJson);
+                Assert.AreEqual(UserAnalyticsConsent.Denied, reopened.Analytics.Consent);
+            });
+        }
+
+        [Test]
+        public void TrySaveModSelection_UnappliedVolumePreview_PreservesCommittedVolume()
+        {
+            var root = new GameObject("ModSelectionAudio");
+            try
+            {
+                var audio = root.AddComponent<AudioManager>();
+                WithSettingsFile(path =>
+                {
+                    var game = new UserSettingsManager(audio, CreateDisplayManager(), null, path);
+                    game.Load();
+                    var before = game.CaptureSavedContent();
+                    var volume = game.Settings.Audio.MasterVolume;
+                    audio.SetMasterVolume(0.27f);
+                    game.Settings.Content.SetModLoadOrder("pack", new[] { "patrol" });
+
+                    Assert.IsTrue(game.TrySaveModSelection(before, true));
+                    Assert.AreEqual(volume, game.Settings.Audio.MasterVolume);
+                    var reopened = game.Load();
+                    Assert.AreEqual(volume, reopened.Audio.MasterVolume);
+                    CollectionAssert.AreEqual(
+                        new[] { "patrol" },
+                        reopened.Content.GetModLoadOrder("pack")
+                    );
+                });
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(root);
+            }
+        }
+
+        [TestCase("pack", "2.0.0")]
+        [TestCase("other", "1.0.0")]
+        public void SaveActiveSettings_StartupInfersPackVersion_KeepsNewerEditorChoice(
+            string selectedPack,
+            string selectedVersion
+        )
+        {
+            WithSettingsFile(path =>
+            {
+                var game = new UserSettingsManager(null, CreateDisplayManager(), null, path);
+                var editor = new UserSettingsManager(null, CreateDisplayManager(), null, path);
+                var content = game.Load().Content;
+                content.ActivePackID = "pack";
+                content.ActiveScenarioID = "first";
+                content.HasModLoadOrderPreferences = true;
+                game.Save();
+                game.Load()
+                    .Content.SetModLoadOrder("pack", Array.Empty<string>(), packVersion: "1.0.0");
+
+                editor.Load().Content.SetActivePack(selectedPack, selectedVersion, "second");
+                editor.Save();
+                game.SaveActiveSettings();
+
+                var saved = editor.Load().Content;
+                Assert.AreEqual(selectedPack, saved.ActivePackID);
+                Assert.AreEqual(selectedVersion, saved.GetPackVersion(selectedPack));
+                Assert.AreEqual("second", saved.ActiveScenarioID);
+            });
+        }
+
+        [Test]
+        public void Save_StartupInfersInactivePackVersion_PreservesReleaseChosenInEditor()
+        {
+            WithSettingsFile(path =>
+            {
+                var game = new UserSettingsManager(null, CreateDisplayManager(), null, path);
+                var editor = new UserSettingsManager(null, CreateDisplayManager(), null, path);
+                game.Load().Content.SetActivePack("active", "1.0.0", "first");
+                game.Save();
+                game.Load()
+                    .Content.SetModLoadOrder("other", Array.Empty<string>(), packVersion: "1.0.0");
+                editor.Load().Content.SetPackVersion("other", "2.0.0");
+                editor.Save();
+                game.Save();
+
+                Assert.AreEqual("2.0.0", editor.Load().Content.GetPackVersion("other"));
+            });
+        }
+
+        [Test]
+        public void Load_EditorChangesModsDuringStartup_KeepsThePackSnapshotAndLaterEdit()
+        {
+            WithInstalledSelection(
+                (path, pack) =>
+                {
+                    var game = new UserSettingsManager(null, CreateDisplayManager(), null, path);
+                    var editor = new UserSettingsManager(null, CreateDisplayManager(), null, path);
+                    var id = pack.Definition.ID;
+                    var version = pack.Definition.Version;
+                    var content = new UserContentSettings();
+                    content.SetActivePack(id, version, pack.Scenario.ID);
+                    content.SetModLoadOrder(id, new[] { "patrol" }, new[] { "1.0.0" }, version);
+                    File.WriteAllText(
+                        path,
+                        JsonUtility.ToJson(new UserSettingsModel { Content = content })
+                    );
+                    var startup = UserSettingsManager.ReadStartupSettings(out var selection);
+                    editor
+                        .Load()
+                        .Content.SetModLoadOrder(id, Array.Empty<string>(), packVersion: version);
+                    editor.Save();
+
+                    game.Load(startup, selection);
+                    Assert.That(
+                        game.Settings.Content.GetModLoadOrder(id),
+                        Is.EqualTo(new[] { "patrol" })
+                    );
+                    game.Save();
+
+                    Assert.That(editor.Load().Content.GetModLoadOrder(id), Is.Empty);
+                }
+            );
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Save_ImplicitEmptyOrderOnDisk_PreservesDisabledModPriority(bool hadOrder)
+        {
+            WithSettingsFile(path =>
+            {
+                var game = new UserSettingsManager(null, CreateDisplayManager(), null, path);
+                var content = game.Load().Content;
+                content.SetActivePack("pack", "1.0.0", "scenario");
+                content.HasModLoadOrderPreferences = true;
+                if (hadOrder)
+                    content.SetModLoadOrder("pack", Array.Empty<string>());
+                game.Save();
+
+                if (hadOrder)
+                {
+                    var editor = new UserSettingsManager(null, CreateDisplayManager(), null, path);
+                    editor.Load().Content.ModLoadOrders = Array.Empty<ContentModOrderPreference>();
+                    editor.Save();
+                }
+                string[] priority = { "second", "first" };
+                game.Settings.Content.SetModLoadOrder(
+                    "pack",
+                    Array.Empty<string>(),
+                    preferredModIDs: priority
+                );
+                game.Save();
+
+                CollectionAssert.AreEqual(
+                    priority,
+                    game.Load().Content.GetPreferredModOrder("pack", "1.0.0")
+                );
+            });
+        }
+
+        [Test]
+        public void SaveActiveSettings_FirstStartupOrder_PreservesEditorSelection()
+        {
+            WithSettingsFile(path =>
+            {
+                var game = new UserSettingsManager(null, CreateDisplayManager(), null, path);
+                var editor = new UserSettingsManager(null, CreateDisplayManager(), null, path);
+                var content = game.Load().Content;
+                content.SetActivePack("pack", "1.0.0", "scenario");
+                content.HasModLoadOrderPreferences = true;
+                game.Save();
+                game.Load().Content.SetModLoadOrder("pack", Array.Empty<string>());
+
+                editor
+                    .Load()
+                    .Content.SetModLoadOrder(
+                        "pack",
+                        new[] { "patrol" },
+                        new[] { "2.0.0" },
+                        modProjectFolders: new[] { "draft" }
+                    );
+                editor.Save();
+                game.SaveActiveSettings();
+
+                var saved = editor.Load().Content;
+                Assert.That(saved.GetModLoadOrder("pack"), Is.EqualTo(new[] { "patrol" }));
+                Assert.That(saved.GetModVersions("pack"), Is.EqualTo(new[] { "2.0.0" }));
+                Assert.That(saved.GetModProjectFolders("pack"), Is.EqualTo(new[] { "draft" }));
+            });
+        }
+
+        [Test]
+        public void Save_OnlyPriorityChanges_PreservesConcurrentModSelection()
+        {
+            WithSettingsFile(path =>
+            {
+                var game = new UserSettingsManager(null, CreateDisplayManager(), null, path);
+                var editor = new UserSettingsManager(null, CreateDisplayManager(), null, path);
+                string[] enabled = { "first", "second" };
+                game.Load()
+                    .Content.SetModLoadOrder(
+                        "pack",
+                        enabled,
+                        preferredModIDs: new[] { "first", "disabled", "second" }
+                    );
+                game.Save();
+                editor
+                    .Load()
+                    .Content.SetModLoadOrder(
+                        "pack",
+                        new[] { "first" },
+                        new[] { "2.0.0" },
+                        modProjectFolders: new[] { "draft" }
+                    );
+                editor.Save();
+
+                string[] moved = { "disabled", "first", "second" };
+                game.Settings.Content.SetModLoadOrder("pack", enabled, preferredModIDs: moved);
+                game.Save();
+
+                var saved = game.Load().Content;
+                Assert.That(saved.GetModLoadOrder("pack"), Is.EqualTo(new[] { "first" }));
+                Assert.That(saved.GetModVersions("pack"), Is.EqualTo(new[] { "2.0.0" }));
+                Assert.That(saved.GetModProjectFolders("pack"), Is.EqualTo(new[] { "draft" }));
+                Assert.That(saved.GetPreferredModOrder("pack", ""), Is.EqualTo(moved));
+            });
+        }
+
+        [Test]
         public void Save_ConcurrentPackReleaseSelections_PreservesBothOrders()
         {
             WithSettingsFile(path =>

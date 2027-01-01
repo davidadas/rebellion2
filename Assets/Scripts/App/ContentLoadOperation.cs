@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Rebellion.Game;
 using Rebellion.Modding;
@@ -11,6 +12,9 @@ using Rebellion.Modding;
 /// </summary>
 internal sealed class ContentLoadOperation
 {
+    private const string _codeChangedMessage =
+        "The selected code changed. Review your mods and apply again.";
+
     private enum LoadState
     {
         Created,
@@ -25,6 +29,7 @@ internal sealed class ContentLoadOperation
     private readonly ContentPack _previousPack;
     private readonly ContentPack _previousMenuPack;
     private readonly UserContentSettings _previousSettings;
+    private readonly UserContentSettings _savedSelection;
     private readonly string[] _applicationPreloadIDs;
     private readonly object _stateLock = new object();
     private ContentPack _candidate;
@@ -34,6 +39,8 @@ internal sealed class ContentLoadOperation
     private bool _isContentReload;
     private bool _rememberModOrder;
     private string[] _preferredModOrder;
+    private string _restartCodeIdentity;
+    private (string Path, string Digest)[] _validatedModDocuments;
     private LoadState _state;
 
     /// <summary>
@@ -49,11 +56,6 @@ internal sealed class ContentLoadOperation
         SaveFileName == null ? null : _previousMenuPack ?? _previousPack;
 
     /// <summary>
-    /// Gets whether this operation replaces application content and therefore requires reconstruction.
-    /// </summary>
-    internal bool RequiresProcessRestart { get; private set; }
-
-    /// <summary>
     /// Whether the selection replaces application services.
     /// </summary>
     internal bool RequiresContentRestart =>
@@ -63,6 +65,11 @@ internal sealed class ContentLoadOperation
     /// Gets whether replacement content and its preferences have already committed successfully.
     /// </summary>
     internal bool HasCommittedContent => _state == LoadState.Ready && _candidate != null;
+
+    /// <summary>
+    /// Indicates that a newer selection on disk superseded the pending edit.
+    /// </summary>
+    internal bool HasModConflict { get; private set; }
 
     /// <summary>
     /// Gets whether this operation is recovering, has recovered, or cannot recover further.
@@ -91,18 +98,21 @@ internal sealed class ContentLoadOperation
     /// Captures the active content and committed preferences before any preparation starts.
     /// </summary>
     /// <param name="previousPack">The content to retain if loading fails.</param>
-    /// <param name="previousSettings">The preferences to retain if loading fails.</param>
+    /// <param name="settings">The current preferences and the last selection read from disk.</param>
     /// <param name="applicationPreloadIDs">The application manifests required by replacement content.</param>
     /// <param name="previousMenuPack">The new-game content retained while playing a saved campaign.</param>
     internal ContentLoadOperation(
         ContentPack previousPack,
-        UserContentSettings previousSettings,
+        UserSettingsManager settings,
         IEnumerable<string> applicationPreloadIDs,
         ContentPack previousMenuPack = null
     )
     {
         _previousPack = previousPack ?? throw new ArgumentNullException(nameof(previousPack));
-        _previousSettings = CopySettings(previousSettings);
+        if (settings == null)
+            throw new ArgumentNullException(nameof(settings));
+        _previousSettings = CopySettings(settings.Settings.Content);
+        _savedSelection = settings.CaptureSavedContent();
         _previousMenuPack = previousMenuPack;
         _applicationPreloadIDs = (
             applicationPreloadIDs ?? throw new ArgumentNullException(nameof(applicationPreloadIDs))
@@ -116,12 +126,18 @@ internal sealed class ContentLoadOperation
     /// <param name="disabledModIDs">The complete pending disabled-mod preference list.</param>
     /// <param name="preferredModOrder">The staged load order for the selected pack.</param>
     /// <param name="packVersion">The selected pack release, or null for the remembered release.</param>
-    /// <returns>A task that completes when replacement content is ready for reconstruction.</returns>
+    /// <param name="restartCodeIdentity">The exact code approved for the next launch, or null for a live reload.</param>
+    /// <param name="reviewedMods">The enabled releases shown in Options, or null to discover a selection.</param>
+    /// <param name="cancellationToken">Stops preparation when the player dismisses the check.</param>
+    /// <returns>A task that completes when the selection has been validated.</returns>
     internal async Task PrepareContentReloadAsync(
         string packID,
         IEnumerable<string> disabledModIDs,
         IReadOnlyList<string> preferredModOrder = null,
-        string packVersion = null
+        string packVersion = null,
+        string restartCodeIdentity = null,
+        IReadOnlyList<ContentModDefinition> reviewedMods = null,
+        CancellationToken cancellationToken = default
     )
     {
         if (string.IsNullOrWhiteSpace(packID))
@@ -136,20 +152,33 @@ internal sealed class ContentLoadOperation
             preferredModOrder ?? _previousSettings.GetPreferredModOrder(packID, packVersion)
         )?.ToArray();
         _preferredModOrder = order;
-        ContentPack candidate = await Task.Run(() =>
-            {
-                if (
-                    string.IsNullOrEmpty(packVersion)
-                    && !ContentPackLoader
-                        .DiscoverPackReleases(_previousPack.ContentRootPath)
-                        .Any(pack => string.Equals(pack.ID, packID, StringComparison.Ordinal))
-                )
-                    throw new InvalidOperationException($"Game pack '{packID}' is not installed.");
+        ContentPack candidate = await Task.Run(
+                () =>
+                {
+                    if (
+                        string.IsNullOrEmpty(packVersion)
+                        && !ContentPackLoader
+                            .DiscoverPackReleases(_previousPack.ContentRootPath)
+                            .Any(pack => string.Equals(pack.ID, packID, StringComparison.Ordinal))
+                    )
+                        throw new InvalidOperationException(
+                            $"Game pack '{packID}' is not installed."
+                        );
 
-                return OpenValidatedPack(packID, disabled, order, packVersion);
-            })
+                    return OpenValidatedPack(
+                        packID,
+                        disabled,
+                        order,
+                        packVersion,
+                        reviewedMods,
+                        cancellationToken
+                    );
+                },
+                cancellationToken
+            )
             .ConfigureAwait(false);
-        AcceptPreparation(candidate, disabled);
+        cancellationToken.ThrowIfCancellationRequested();
+        AcceptPreparation(candidate, disabled, restartCodeIdentity);
     }
 
     /// <summary>
@@ -282,13 +311,17 @@ internal sealed class ContentLoadOperation
 
             if (IsRecovering)
             {
-                RestoreSettings(settings.Settings.Content);
+                // A failed load can rebuild the manager before we reach the save check.
+                if (settings.MatchesSavedContent(_savedSelection))
+                    RestoreSettings(settings.Settings.Content);
                 _state = LoadState.Restored;
                 return;
             }
 
             if (_candidate != null && _disabledModIDs != null)
             {
+                if (_isContentReload)
+                    VerifyReloadSelection();
                 UserContentSettings content = settings.Settings.Content;
                 content.SetActivePack(
                     _candidate.Definition.ID,
@@ -317,13 +350,23 @@ internal sealed class ContentLoadOperation
                     );
                 try
                 {
-                    settings.Save();
+                    if (_isContentReload)
+                        HasModConflict = !settings.TrySaveModSelection(
+                            _savedSelection,
+                            _restartCodeIdentity != null
+                        );
+                    else
+                        settings.Save();
                 }
                 catch
                 {
                     RestoreSettings(content);
                     throw;
                 }
+                if (HasModConflict)
+                    throw new InvalidOperationException(
+                        "Mods changed in another window. Review the list and apply again."
+                    );
             }
             _state = LoadState.Ready;
         }
@@ -358,25 +401,101 @@ internal sealed class ContentLoadOperation
     /// </summary>
     /// <param name="candidate">The verified replacement, or null when existing content is sufficient.</param>
     /// <param name="disabledModIDs">The complete preference selection for a replacement.</param>
-    private void AcceptPreparation(ContentPack candidate, string[] disabledModIDs)
+    /// <param name="restartCodeIdentity">The reviewed code identity when saving for a restart.</param>
+    private void AcceptPreparation(
+        ContentPack candidate,
+        string[] disabledModIDs,
+        string restartCodeIdentity = null
+    )
     {
         lock (_stateLock)
         {
             if (_state != LoadState.Preparing)
                 return;
             ContentPack selected = candidate ?? _previousPack;
-            if (CodeMod.Identity(selected.CodeMods) != CodeModRuntime.Identity)
-            {
-                if (!_isContentReload || disabledModIDs == null)
-                    throw new InvalidOperationException(
-                        "Select the required code mods in Options and restart before loading this campaign."
-                    );
-                RequiresProcessRestart = true;
-            }
+            if (
+                CodeMod.Identity(selected.CodeMods)
+                != (restartCodeIdentity ?? CodeModRuntime.Identity)
+            )
+                throw new InvalidOperationException(
+                    _isContentReload && disabledModIDs != null
+                        ? _codeChangedMessage
+                        : "Select the required code mods in Options and restart before loading this campaign."
+                );
             _candidate = candidate;
             _disabledModIDs = disabledModIDs;
+            _restartCodeIdentity = restartCodeIdentity;
             _state = LoadState.Loading;
         }
+    }
+
+    /// <summary>
+    /// Rechecks the enabled releases, dependencies, XML and code before saving a validated selection.
+    /// </summary>
+    private void VerifyReloadSelection()
+    {
+        ContentFileResolver current = ResolveReviewedMods(
+            _candidate.Definition.ID,
+            _candidate.Definition.Version,
+            _disabledModIDs,
+            _candidate.FileResolver.Mods
+        );
+        if (!current.ReadModDocuments().SequenceEqual(_validatedModDocuments))
+            throw new InvalidOperationException(
+                "Mod files changed during validation. Review the list and apply again."
+            );
+        if (
+            CodeMod.Identity(CodeMod.Read(current))
+            != (_restartCodeIdentity ?? CodeModRuntime.Identity)
+        )
+            throw new InvalidOperationException(_codeChangedMessage);
+    }
+
+    /// <summary>
+    /// Resolves only the reviewed releases and working folders against the current installation.
+    /// </summary>
+    /// <param name="packID">The selected pack.</param>
+    /// <param name="packVersion">The selected release.</param>
+    /// <param name="disabledModIDs">The excluded mods.</param>
+    /// <param name="mods">The enabled mods in reviewed order.</param>
+    /// <returns>The current resolver after checking dependencies and release identities.</returns>
+    private ContentFileResolver ResolveReviewedMods(
+        string packID,
+        string packVersion,
+        string[] disabledModIDs,
+        IReadOnlyList<ContentModDefinition> mods
+    )
+    {
+        ContentFileResolver resolver = ContentPackLoader.DiscoverModResolver(
+            _previousPack.ContentRootPath,
+            packID,
+            disabledModIDs,
+            appliedModIDs: mods.Select(mod => mod.ID).ToArray(),
+            appliedModVersions: mods.Select(mod => mod.Version).ToArray(),
+            packVersion: packVersion,
+            modProjectFolders: ContentModDefinition.GetProjectFolders(mods)
+        );
+        VerifyModSelection(resolver, mods);
+        return resolver;
+    }
+
+    /// <summary>
+    /// Rejects unresolved dependencies and changes to the releases or order reviewed by the player.
+    /// </summary>
+    /// <param name="current">The freshly resolved mods and any discovery errors.</param>
+    /// <param name="reviewed">The expected selection, if one has already been reviewed.</param>
+    private static void VerifyModSelection(
+        ContentFileResolver current,
+        IReadOnlyList<ContentModDefinition> reviewed
+    )
+    {
+        ContentModIssue blocked = current.ModIssues.FirstOrDefault(issue => issue.BlocksSelection);
+        if (blocked != null)
+            throw new InvalidOperationException(blocked.DisplayName + ": " + blocked.Message);
+        if (reviewed != null && !ContentModDefinition.SameSelection(current.Mods, reviewed))
+            throw new InvalidOperationException(
+                "The selected mods changed. Review the list and apply again."
+            );
     }
 
     /// <summary>
@@ -386,40 +505,55 @@ internal sealed class ContentLoadOperation
     /// <param name="disabledModIDs">The mods excluded from this selection.</param>
     /// <param name="order">The requested priority of mod IDs.</param>
     /// <param name="packVersion">The exact pack release, if specified.</param>
+    /// <param name="reviewedMods">The enabled releases from the menu, including a deliberately empty list.</param>
+    /// <param name="cancellationToken">Stops further checks when the selection is dismissed.</param>
     /// <returns>The verified pack.</returns>
     private ContentPack OpenValidatedPack(
         string packID,
         string[] disabledModIDs,
         string[] order,
-        string packVersion
+        string packVersion,
+        IReadOnlyList<ContentModDefinition> reviewedMods,
+        CancellationToken cancellationToken
     )
     {
-        ContentFileResolver selection = ContentPackLoader.DiscoverModResolver(
-            _previousPack.ContentRootPath,
-            packID,
-            disabledModIDs,
-            order,
-            packVersion: packVersion,
-            preferredModVersions: _previousSettings.GetModVersions(packID, packVersion, order),
-            modProjectFolders: _previousSettings.GetModProjectFolders(packID, packVersion, order)
-        );
-        ContentModIssue blocked = selection.ModIssues.FirstOrDefault(issue =>
-            issue.BlocksSelection
-        );
-        if (blocked != null)
-            throw new InvalidOperationException(blocked.DisplayName + ": " + blocked.Message);
+        ContentFileResolver selection;
+        if (reviewedMods == null)
+        {
+            selection = ContentPackLoader.DiscoverModResolver(
+                _previousPack.ContentRootPath,
+                packID,
+                disabledModIDs,
+                order,
+                packVersion: packVersion,
+                preferredModVersions: _previousSettings.GetModVersions(packID, packVersion, order),
+                modProjectFolders: _previousSettings.GetModProjectFolders(
+                    packID,
+                    packVersion,
+                    order
+                )
+            );
+            VerifyModSelection(selection, null);
+            reviewedMods = selection.Mods;
+        }
+        else
+            selection = ResolveReviewedMods(packID, packVersion, disabledModIDs, reviewedMods);
+        cancellationToken.ThrowIfCancellationRequested();
+        _validatedModDocuments = selection.ReadModDocuments(cancellationToken).ToArray();
         ContentPack pack = ContentPackLoader.OpenDefaultScenario(
             _previousPack.ContentRootPath,
             packID,
             disabledModIDs,
-            selection.Mods.Select(mod => mod.ID).ToArray(),
+            reviewedMods.Select(mod => mod.ID).ToArray(),
             requireValidSelection: true,
-            appliedModVersions: selection.Mods.Select(mod => mod.Version).ToArray(),
-            modProjectFolders: ContentModDefinition.GetProjectFolders(selection.Mods),
+            appliedModVersions: reviewedMods.Select(mod => mod.Version).ToArray(),
+            modProjectFolders: ContentModDefinition.GetProjectFolders(reviewedMods),
             packVersion: packVersion
         );
+        VerifyModSelection(pack.FileResolver, reviewedMods);
+        cancellationToken.ThrowIfCancellationRequested();
         ValidateApplicationPreloads(pack);
-        CampaignContentValidator.ValidateCampaigns(pack);
+        CampaignContentValidator.ValidateCampaigns(pack, cancellationToken);
         return pack;
     }
 

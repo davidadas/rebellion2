@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using NUnit.Framework;
+using Rebellion.Modding;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -1450,20 +1451,44 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
             Assert.AreEqual(classicBaseline, value.textInfo.characterInfo[0].baseLine, 0.001f);
         }
 
-        [Test]
-        public void Render_RememberedCodeChoices_OffersResetOnlyWhileApprovalsExist()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ShowCodeApproval_LongModName_FitsTheAuthoredDialog(bool duplicate)
         {
-            int requested = 0;
-            _view.ForgetCodeApprovalsRequested += () => requested++;
-            _view.Render(CreateRenderDataForTab(OptionsMenuTab.Mods, hasCodeApprovals: true));
-            var button = _root
-                .GetComponentsInChildren<Button>(true)
-                .Single(candidate => candidate.name == "ForgetCodeApprovalsButton");
-            Assert.IsTrue(button.gameObject.activeSelf);
-            button.onClick.Invoke();
-            Assert.AreEqual(1, requested);
+            _root.AddComponent<Canvas>();
+            _view.InitializeContent(TestContent.Assets);
             _view.Render(CreateRenderDataForTab(OptionsMenuTab.Mods));
-            Assert.IsFalse(button.gameObject.activeSelf);
+            var dialog = GetField<ConfirmationDialogView>("_confirmDialog");
+            var text = dialog.MessageAreaTransform.GetComponent<TextMeshProUGUI>();
+            float originalSize = text.fontSize;
+            string name = new string('W', 40);
+            var selection = Enumerable
+                .Range(1, duplicate ? 2 : 1)
+                .Select(index =>
+                    ContentModDefinition.Create(
+                        name + index,
+                        "1.0.0",
+                        name,
+                        TestContent.Pack.Definition
+                    )
+                )
+                .ToArray();
+            var mod = new CodeMod(selection.Last(), typeof(ContentPack).Assembly.Location);
+            var approval = new CodeModApproval(CodeModApprovals.Player, mod, selection);
+            _view.ShowCodeApproval(
+                CodeModApprovalPrompt.Format(approval),
+                TestContent.Pack.ContentRootPath
+            );
+            Canvas.ForceUpdateCanvases();
+            text.ForceMeshUpdate();
+            Assert.Greater(text.textInfo.characterCount, 0);
+            Assert.IsFalse(text.isTextOverflowing);
+            Assert.IsFalse(text.isTextTruncated);
+            Assert.LessOrEqual(text.textBounds.size.y, text.rectTransform.rect.height);
+            Assert.LessOrEqual(text.textBounds.size.x, text.rectTransform.rect.width);
+            Assert.IsFalse(text.richText);
+            _view.HideConfirm();
+            Assert.AreEqual(originalSize, text.fontSize);
         }
 
         [Test]
@@ -2097,7 +2122,6 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
         /// <param name="statusMessage">The settings action result.</param>
         /// <param name="statusIsError">Whether the result represents an error.</param>
         /// <param name="inTacticalCombat">Whether a battle owns the Options window.</param>
-        /// <param name="hasCodeApprovals">Whether the player has approvals to clear.</param>
         /// <param name="gameplayStates">Gameplay option values to render.</param>
         /// <returns>The created render data for tab.</returns>
         private static OptionsMenuRenderData CreateRenderDataForTab(
@@ -2112,7 +2136,6 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
             string statusMessage = "",
             bool statusIsError = false,
             bool inTacticalCombat = false,
-            bool hasCodeApprovals = false,
             Dictionary<UserGameplayOption, bool> gameplayStates = null
         )
         {
@@ -2139,8 +2162,7 @@ namespace Rebellion.Tests.UI.SceneUI.OptionsMenu
                 showModsTab: showModsTab,
                 statusMessage: statusMessage,
                 statusIsError: statusIsError,
-                inTacticalCombat: inTacticalCombat,
-                hasCodeApprovals: hasCodeApprovals
+                inTacticalCombat: inTacticalCombat
             );
         }
     }

@@ -1468,7 +1468,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
     private void RequestCodeApproval(CodeModApproval approval, Action retry)
     {
         confirm(
-            CodeModApprovalPrompt.Format(approval, showChoices: false),
+            CodeModApprovalPrompt.Format(approval),
             "Enable",
             () =>
             {
@@ -1484,7 +1484,7 @@ internal sealed class ContentEditorModManagerController : IDisposable
                     recovery.ShowError(exception);
                 }
             },
-            CodeModApprovalPrompt.Reminder
+            null
         );
     }
 

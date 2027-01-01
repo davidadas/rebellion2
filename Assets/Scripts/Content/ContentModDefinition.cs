@@ -119,6 +119,31 @@ public sealed class ContentModDefinition
     }
 
     /// <summary>
+    /// Checks whether both selections load the same releases from the same folders in order.
+    /// </summary>
+    /// <param name="left">The first ordered selection.</param>
+    /// <param name="right">The second ordered selection.</param>
+    /// <returns>True when every entry matches at the same position.</returns>
+    internal static bool SameSelection(
+        IReadOnlyList<ContentModDefinition> left,
+        IReadOnlyList<ContentModDefinition> right
+    )
+    {
+        if (left.Count != right.Count)
+            return false;
+        for (int i = 0; i < left.Count; i++)
+        {
+            if (
+                left[i].ID != right[i].ID
+                || left[i].Version != right[i].Version
+                || left[i].ProjectFolder != right[i].ProjectFolder
+            )
+                return false;
+        }
+        return true;
+    }
+
+    /// <summary>
     /// Captures working folders in load order. An empty array denotes an entirely installed stack.
     /// </summary>
     /// <param name="mods">The selected definitions in load order.</param>

@@ -85,7 +85,7 @@ public sealed class CodeModStartup
     /// <returns>The outstanding decision, or null when the snapshot may launch.</returns>
     public CodeModApproval PrepareProfile(ContentPack pack, string profile)
     {
-        CodeModApproval pending = _approvals.Pending(pack.CodeMods);
+        CodeModApproval pending = _approvals.Pending(pack.CodeMods, pack.FileResolver.Mods);
         if (pending != null)
             return pending;
         var isolated = new CodeModApprovals(profile);

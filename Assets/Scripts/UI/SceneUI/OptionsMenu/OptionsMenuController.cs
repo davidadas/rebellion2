@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Rebellion.Game;
 using Rebellion.Modding;
@@ -26,9 +27,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
     private readonly Func<IReadOnlyList<SaveGameEntry>> _getSavedGames;
     private readonly IContentAssetSource _contentAssets;
     private readonly ContentPack _contentPack;
-    private readonly IReadOnlyList<InstalledContentPack> _availablePacks;
     private readonly bool _showModsTab;
-    private bool _hasCodeApprovals;
     private readonly bool _allowSaveLoad;
     private readonly bool _inTacticalCombat;
 
@@ -42,6 +41,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
     private Action _pendingConfirmAction;
     private Action _pendingDeclineAction;
     private bool _pendingConfirmKeepsVisible;
+    private CancellationTokenSource _pendingRestart;
     private OptionsMenuView _view;
     private UIWindow _window;
     private OptionsMenuTab _activeTab = OptionsMenuTab.Gameplay;
@@ -49,6 +49,8 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
     private GameRoot _pausedGame;
     private bool _disposed;
     private bool _persistencePending;
+    private IReadOnlyList<InstalledContentPack> _availablePacks =
+        Array.Empty<InstalledContentPack>();
     private int _selectedPackIndex = -1;
     private ContentFileResolver _selectedModResolver;
     private IReadOnlyList<ContentModDefinition> _orderedModChoices =
@@ -119,39 +121,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         _inTacticalCombat = inTacticalCombat;
         _getSavedGames = getSavedGames ?? (() => _saveGameManager.GetSavedGames());
         _contentAssets = _bootstrap.GetContentAssets();
-        ContentPack contentPack = _bootstrap.GetContentPack();
-        _contentPack = contentPack;
-        UserContentSettings contentSelection = _bootstrap.GetUserSettingsManager().Settings.Content;
-        _availablePacks = _showModsTab
-            ? ContentPackLoader.DiscoverInstalledPacks(
-                contentPack.ContentRootPath,
-                new[]
-                {
-                    new ContentPackDependency
-                    {
-                        ID = contentSelection.ActivePackID,
-                        Version = contentSelection.GetPackVersion(contentSelection.ActivePackID),
-                    },
-                    new ContentPackDependency
-                    {
-                        ID = contentPack.Definition.ID,
-                        Version = contentPack.Definition.Version,
-                    },
-                },
-                includeInstalledReleases: true
-            )
-            : new[]
-            {
-                new InstalledContentPack(
-                    contentPack.Definition.ID,
-                    string.IsNullOrWhiteSpace(contentPack.Definition.DisplayName)
-                        ? contentPack.Definition.ID
-                        : contentPack.Definition.DisplayName,
-                    contentPack.Definition,
-                    string.Empty
-                ),
-            };
-        ResetContentSelection();
+        _contentPack = _bootstrap.GetContentPack();
         InputManager bindings = _bootstrap.GetInputManager();
         _settingsSession = new OptionsSettingsSession(
             _bootstrap.GetUserSettingsManager(),
@@ -195,8 +165,6 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         ResetContentSelection();
         _bindingSession.Rebuild(_settingsSession.Input);
         _activeTab = IsTabAvailable(initialTab) ? initialTab : OptionsMenuTab.Gameplay;
-        _hasCodeApprovals =
-            _activeTab == OptionsMenuTab.Mods && CodeModApprovals.Player.HasApprovals;
         _selectedSlot = -1;
         _saveSlotsLoaded = false;
         if (_activeTab == OptionsMenuTab.SaveLoad)
@@ -263,6 +231,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         _pendingConfirmAction = null;
         _pendingDeclineAction = null;
         _pendingConfirmKeepsVisible = false;
+        CancelPendingRestart();
         _bindingSession.CancelRebind();
         if (_bindingSession.HasPendingConflict)
             _bindingSession.ResolveConflict(false);
@@ -310,6 +279,14 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
             && (
                 IsContentSelectionDirty()
                 || mods.Any(mod => !mod.HasError && mod.Enabled != mod.Loaded)
+                || _selectedModResolver != null
+                    && (
+                        !IsSelectedPackLoaded()
+                        || !ContentModDefinition.SameSelection(
+                            _selectedModResolver.Mods,
+                            _bootstrap.GetContentPack().FileResolver.Mods
+                        )
+                    )
             )
         )
             statusMessage = "Pending Apply";
@@ -345,10 +322,20 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
                 canLoad: _allowSaveLoad,
                 inputSettings: _settingsSession.Input,
                 inTacticalCombat: _inTacticalCombat,
-                chatSoundsEnabled: _settingsSession.Audio.ChatSoundsEnabled,
-                hasCodeApprovals: _hasCodeApprovals
+                chatSoundsEnabled: _settingsSession.Audio.ChatSoundsEnabled
             )
         );
+    }
+
+    /// <summary>
+    /// Checks whether the selected pack release is running, even if it has no mods.
+    /// </summary>
+    /// <returns>True when both the pack ID and version match.</returns>
+    private bool IsSelectedPackLoaded()
+    {
+        ContentPackDefinition active = _bootstrap.GetContentPack().Definition;
+        InstalledContentPack selected = GetSelectedPack();
+        return active.ID == selected?.ID && active.Version == selected?.Definition?.Version;
     }
 
     /// <summary>
@@ -365,12 +352,12 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
             _selectedDisabledModIDs,
             StringComparer.Ordinal
         );
-        ContentPack activePack = _bootstrap.GetContentPack();
-        var loadedReleases =
-            activePack.Definition.ID == GetSelectedPack()?.ID
-            && activePack.Definition.Version == GetSelectedPack()?.Definition?.Version
-                ? activePack.FileResolver.Mods.Select(mod => (mod.ID, mod.Version)).ToHashSet()
-                : new HashSet<(string, string)>();
+        HashSet<(string, string, string)> loadedReleases = IsSelectedPackLoaded()
+            ? _bootstrap
+                .GetContentPack()
+                .FileResolver.Mods.Select(mod => (mod.ID, mod.Version, mod.ProjectFolder))
+                .ToHashSet()
+            : new HashSet<(string, string, string)>();
         var selectedOrder = _orderedModChoices
             .Select((mod, index) => (mod.ID, Index: index + 1))
             .ToDictionary(entry => entry.ID, entry => entry.Index, StringComparer.Ordinal);
@@ -385,7 +372,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
                 mod.Version,
                 mod.DisplayName,
                 !disabledIDs.Contains(mod.ID),
-                loadedReleases.Contains((mod.ID, mod.Version)),
+                loadedReleases.Contains((mod.ID, mod.Version, mod.ProjectFolder)),
                 string.Join("\n", issues[mod.ID].Select(issue => issue.Message)),
                 selectedOrder.TryGetValue(mod.ID, out int order) ? order : 0,
                 overrides.TryGetValue(mod.ID, out var warnings)
@@ -405,22 +392,6 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
                         canToggleWithoutVersion: issue.IsDuplicate || issue.IsMissing
                     ))
             );
-    }
-
-    /// <summary>
-    /// Forgets the player's choices without changing the enabled mods or unloading live patches.
-    /// </summary>
-    private void HandleForgetCodeApprovals()
-    {
-        RequestConfirm(
-            "Forget all code approvals? Loaded mods will run until you quit. Enable them again to approve their code.",
-            () =>
-            {
-                CodeModApprovals.Player.ForgetAll();
-                _hasCodeApprovals = false;
-                SetStatus("Approvals cleared. Code mods will be disabled next launch.", false);
-            }
-        );
     }
 
     /// <summary>
@@ -445,15 +416,15 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         bool enabling = _selectedDisabledModIDs.Remove(id);
         if (!enabling)
             _selectedDisabledModIDs.Add(id);
-        RefreshSelectedModResolver();
+        RefreshSelectedModResolver(keepNewModsDisabled: true);
         if (
             enabling
             && _selectedModResolver != null
-            && !CheckCodeApproval(() => StageModToggle(id))
+            && !CheckCodeApproval(() => StageModToggle(id), out _)
         )
         {
             _selectedDisabledModIDs.Add(id);
-            RefreshSelectedModResolver();
+            RefreshSelectedModResolver(keepNewModsDisabled: true);
             return;
         }
         MarkDirty();
@@ -463,24 +434,31 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
     /// Requests one exact approval before staging or applying a change. Rechecks on acceptance.
     /// </summary>
     /// <param name="retry">The pending selection to validate again on approval.</param>
+    /// <param name="codeIdentity">The exact ordered DLLs reviewed for this selection.</param>
     /// <returns>Whether the selection can proceed without a prompt.</returns>
-    private bool CheckCodeApproval(Action retry)
+    private bool CheckCodeApproval(Action retry, out string codeIdentity)
     {
+        codeIdentity = null;
         try
         {
+            var mods = CodeMod.Read(_selectedModResolver);
+            CodeModRuntime.RequireCodeSupport(mods);
             CodeModApproval pending = CodeModApprovals.Player.Pending(
-                CodeMod.Read(_selectedModResolver)
+                mods,
+                _selectedModResolver.Mods
             );
             if (pending == null)
+            {
+                codeIdentity = CodeMod.Identity(mods);
                 return true;
+            }
             RequestConfirm(
-                CodeModApprovalPrompt.Format(pending, showChoices: true),
+                CodeModApprovalPrompt.Format(pending),
                 () =>
                 {
                     try
                     {
                         pending.Approve();
-                        _hasCodeApprovals = true;
                         retry();
                     }
                     catch (Exception exception)
@@ -530,7 +508,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
             Array.Copy(ids, to, ids, to + 1, from - to);
         ids[to] = moved;
         _pendingModOrder = ContentModLoadOrder.MergePriority(ids, preferredOrder);
-        RefreshSelectedModResolver();
+        RefreshSelectedModResolver(keepNewModsDisabled: true);
         MarkDirty();
     }
 
@@ -643,15 +621,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         InstalledContentPack selected = GetSelectedPack();
         if (selected?.Definition == null || _selectedModResolver == null)
             return;
-        string[] available = _selectedModResolver
-            .AvailableMods.Select(mod => mod.ID)
-            .Concat(
-                _selectedModResolver
-                    .ModIssues.Where(issue => issue.IsDuplicate || issue.IsMissing)
-                    .Select(issue => issue.ID)
-            )
-            .Distinct(StringComparer.Ordinal)
-            .ToArray();
+        string[] available = GetModChoiceIDs(_selectedModResolver);
         string[] disabled = _bootstrap
             .GetUserSettingsManager()
             .Settings.Content.GetDisabledModsForPack(
@@ -661,13 +631,30 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
             );
         _selectedDisabledModIDs.ExceptWith(available);
         _selectedDisabledModIDs.UnionWith(disabled);
-        RefreshSelectedModResolver();
+        RefreshSelectedModResolver(keepNewModsDisabled: true);
     }
+
+    /// <summary>
+    /// Includes missing and duplicate entries whose enabled state is shown in the list.
+    /// </summary>
+    /// <param name="resolver">The inventory shown for the selected pack.</param>
+    /// <returns>The distinct IDs represented in the menu.</returns>
+    private static string[] GetModChoiceIDs(ContentFileResolver resolver) =>
+        resolver
+            .AvailableMods.Select(mod => mod.ID)
+            .Union(
+                resolver
+                    .ModIssues.Where(issue => issue.IsDuplicate || issue.IsMissing)
+                    .Select(issue => issue.ID),
+                StringComparer.Ordinal
+            )
+            .ToArray();
 
     /// <summary>
     /// Discovers installed choices or retains the already resolved content for a loaded folder.
     /// </summary>
-    private void RefreshSelectedModResolver()
+    /// <param name="keepNewModsDisabled">Keep newly discovered mods off while editing this pack.</param>
+    private void RefreshSelectedModResolver(bool keepNewModsDisabled = false)
     {
         ContentPack contentPack = _bootstrap.GetContentPack();
         _selectedModOverrides = null;
@@ -681,6 +668,10 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
 
         InstalledContentPack selectedPack = GetSelectedPack();
         _selectedPackError = selectedPack?.ErrorMessage ?? string.Empty;
+        string[] known =
+            keepNewModsDisabled && _selectedModResolver != null
+                ? GetModChoiceIDs(_selectedModResolver)
+                : null;
         _selectedModResolver = null;
         if (selectedPack == null || !string.IsNullOrWhiteSpace(_selectedPackError))
             return;
@@ -703,17 +694,74 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
                 preferredOrder
             ),
             reportedMissingModIDs: content.GetModLoadOrder(selectedPack.ID, version)
-                ?? Array.Empty<string>()
+                ?? Array.Empty<string>(),
+            appliedModIDs: known
         );
+        if (known != null && _selectedModResolver != null)
+            foreach (
+                string id in GetModChoiceIDs(_selectedModResolver)
+                    .Except(known, StringComparer.Ordinal)
+            )
+            {
+                _selectedDisabledModIDs.Add(id);
+                _initialDisabledModIDs.Add(id);
+            }
         _orderedModChoices = GetModPriority(preferredOrder);
     }
 
     /// <summary>
-    /// Restores the pending content selection from persisted settings.
+    /// Reads the current pack catalog, including retained copies of the saved and running releases.
+    /// </summary>
+    /// <param name="content">The latest saved pack selection.</param>
+    /// <returns>The pack choices available to this menu.</returns>
+    private IReadOnlyList<InstalledContentPack> DiscoverAvailablePacks(UserContentSettings content)
+    {
+        return _showModsTab
+            ? ContentPackLoader.DiscoverInstalledPacks(
+                _contentPack.ContentRootPath,
+                new[]
+                {
+                    new ContentPackDependency
+                    {
+                        ID = content.ActivePackID,
+                        Version = content.GetPackVersion(content.ActivePackID),
+                    },
+                    new ContentPackDependency
+                    {
+                        ID = _contentPack.Definition.ID,
+                        Version = _contentPack.Definition.Version,
+                    },
+                },
+                includeInstalledReleases: true
+            )
+            : new[]
+            {
+                new InstalledContentPack(
+                    _contentPack.Definition.ID,
+                    string.IsNullOrWhiteSpace(_contentPack.Definition.DisplayName)
+                        ? _contentPack.Definition.ID
+                        : _contentPack.Definition.DisplayName,
+                    _contentPack.Definition,
+                    string.Empty
+                ),
+            };
+    }
+
+    /// <summary>
+    /// Restores the pending content selection from persisted settings and the installed packs.
     /// </summary>
     private void ResetContentSelection()
     {
         UserContentSettings content = _bootstrap.GetUserSettingsManager().Settings.Content;
+        try
+        {
+            _availablePacks = DiscoverAvailablePacks(content);
+        }
+        catch (Exception exception) when (ContentPackLoader.IsContentDiscoveryException(exception))
+        {
+            _availablePacks = Array.Empty<InstalledContentPack>();
+            GameLogger.Warning($"Could not refresh game packs: {exception.Message}");
+        }
         _selectedPackIndex = ResolveSavedPackIndex(content);
         _pendingModOrder = null;
         _selectedDisabledModIDs.Clear();
@@ -804,10 +852,13 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
     }
 
     /// <summary>
-    /// Reloads the pending content selection through the persistent loading presentation.
+    /// Reloads data in place or asks to save a different set of code mods for the next launch.
     /// </summary>
     private void ApplyContentSelection()
     {
+        if (_pendingRestart != null || _pendingConfirmAction != null)
+            return;
+
         if (_selectedModResolver == null || !string.IsNullOrWhiteSpace(_selectedPackError))
         {
             SetStatus(BuildContentErrorStatus("Game pack"), true);
@@ -823,21 +874,109 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
             return;
         }
 
-        if (!CheckCodeApproval(ApplyContentSelection))
-            return;
         InstalledContentPack selectedPack = GetSelectedPack();
+        if (selectedPack == null || !_bootstrap.CanReloadContent)
+        {
+            SetStatus("Content settings could not be applied.", true);
+            return;
+        }
+        if (!CheckCodeApproval(ApplyContentSelection, out string codeIdentity))
+            return;
+        var reviewedMods = _selectedModResolver.Mods;
+        var priority = ContentModLoadOrder.MergePriority(
+            _orderedModChoices.Select(mod => mod.ID).ToArray(),
+            GetPendingModOrder(selectedPack.ID)
+        );
+        if (codeIdentity != CodeModRuntime.Identity)
+        {
+            RequestConfirm(
+                "Changing code mods requires a restart.\nSave changes and quit?",
+                () => SaveModsAndQuit(selectedPack, codeIdentity, reviewedMods, priority)
+            );
+            return;
+        }
         if (
-            selectedPack != null
-            && _bootstrap.ReloadContent(
+            _bootstrap.ReloadContent(
                 selectedPack.ID,
                 _selectedDisabledModIDs.ToArray(),
-                GetPendingModOrder(selectedPack.ID),
-                selectedPack.Definition?.Version
+                priority,
+                selectedPack.Definition?.Version,
+                reviewedMods
             )
         )
             Close();
         else
             SetStatus("Content settings could not be applied.", true);
+    }
+
+    /// <summary>
+    /// Validates the approved selection without replacing the running menu or loading its assets.
+    /// </summary>
+    /// <param name="pack">The pack selected when the player requested Apply.</param>
+    /// <param name="codeIdentity">The code that the player agreed to use after restart.</param>
+    /// <param name="reviewedMods">The enabled releases shown when the player requested Apply.</param>
+    /// <param name="priority">The reviewed order, including disabled entries.</param>
+    private async void SaveModsAndQuit(
+        InstalledContentPack pack,
+        string codeIdentity,
+        IReadOnlyList<ContentModDefinition> reviewedMods,
+        IReadOnlyList<string> priority
+    )
+    {
+        ContentLoadOperation operation = _bootstrap.CreateContentLoadOperation();
+        using var pending = new CancellationTokenSource();
+        _pendingRestart = pending;
+        try
+        {
+            _view.ShowProgress("Checking mods...");
+            await operation.PrepareContentReloadAsync(
+                pack.ID,
+                _selectedDisabledModIDs,
+                priority,
+                pack.Definition?.Version,
+                codeIdentity,
+                reviewedMods,
+                pending.Token
+            );
+            if (pending.IsCancellationRequested)
+                return;
+            if (!_bootstrap.CanReloadContent)
+            {
+                SetStatus("Content settings could not be applied.", true);
+                return;
+            }
+            operation.Complete(operation.Pack, _bootstrap.GetUserSettingsManager());
+            AppBootstrap.Quit();
+        }
+        catch (Exception exception)
+        {
+            if (!pending.IsCancellationRequested)
+            {
+                if (operation.HasModConflict)
+                    ResetContentSelection();
+                else
+                    RefreshSelectedModResolver(keepNewModsDisabled: true);
+                SetStatus(exception.Message, true);
+            }
+        }
+        finally
+        {
+            if (_pendingRestart == pending)
+            {
+                _pendingRestart = null;
+                _view.HideConfirm();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Stops checking a dismissed selection and allows an immediate retry.
+    /// </summary>
+    private void CancelPendingRestart()
+    {
+        CancellationTokenSource pending = _pendingRestart;
+        _pendingRestart = null;
+        pending?.Cancel();
     }
 
     /// <summary>
@@ -871,7 +1010,11 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
             return true;
         }
 
-        if (_pendingConfirmAction != null || _bindingSession.HasPendingConflict)
+        if (
+            _pendingConfirmAction != null
+            || _pendingRestart != null
+            || _bindingSession.HasPendingConflict
+        )
         {
             HandleConfirmDeclined();
             return true;
@@ -913,7 +1056,6 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         target.IdleBarLocationRequested += HandleIdleBarLocationRequested;
         target.GameLaunchSpeedRequested += HandleGameLaunchSpeedRequested;
         target.ModToggleRequested += HandleModToggle;
-        target.ForgetCodeApprovalsRequested += HandleForgetCodeApprovals;
         target.ModMoveRequested += HandleModMove;
         target.CheckModMove = GetModMoveRestriction;
         target.ContentPackStepRequested += HandleContentPackStep;
@@ -978,7 +1120,6 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
     private void SwitchTab(OptionsMenuTab tab)
     {
         _activeTab = tab;
-        _hasCodeApprovals = tab == OptionsMenuTab.Mods && CodeModApprovals.Player.HasApprovals;
         if (tab == OptionsMenuTab.SaveLoad && !_saveSlotsLoaded)
         {
             RefreshSaveSlots();
@@ -1312,6 +1453,8 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         }
 
         _bindingSession.CancelRebind();
+        UserSettingsManager settings = _bootstrap.GetUserSettingsManager();
+        UserContentSettings previousContent = settings.Settings.Content;
         try
         {
             _settingsSession.Commit();
@@ -1322,6 +1465,8 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
             GameLogger.Warning($"Could not save settings: {exception.Message}");
             return;
         }
+        if (_showModsTab && !settings.MatchesSavedContent(previousContent))
+            ResetContentSelection();
         SetStatus("Settings applied.", false);
     }
 
@@ -1467,7 +1612,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
 
         RequestConfirm(
             message,
-            () => ExitWithoutSaving(QuitApplication),
+            () => ExitWithoutSaving(AppBootstrap.Quit),
             keepVisibleWhileExecuting: true,
             onDeclined: fromGame ? Close : null
         );
@@ -1540,6 +1685,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
     /// </summary>
     private void HandleConfirmDeclined()
     {
+        CancelPendingRestart();
         _view?.HideConfirm();
         if (_bindingSession.HasPendingConflict)
         {
@@ -1800,7 +1946,6 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         destroyed.IdleBarLocationRequested -= HandleIdleBarLocationRequested;
         destroyed.GameLaunchSpeedRequested -= HandleGameLaunchSpeedRequested;
         destroyed.ModToggleRequested -= HandleModToggle;
-        destroyed.ForgetCodeApprovalsRequested -= HandleForgetCodeApprovals;
         destroyed.ModMoveRequested -= HandleModMove;
         destroyed.CheckModMove = null;
         destroyed.ContentPackStepRequested -= HandleContentPackStep;
@@ -1885,18 +2030,6 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
     {
         _bootstrap.GetGameSessionManager()?.EndGame();
         _bootstrap.LoadScene("MainMenu");
-    }
-
-    /// <summary>
-    /// Exits the player, or stops Play Mode in the Unity Editor.
-    /// </summary>
-    private static void QuitApplication()
-    {
-#if UNITY_EDITOR
-        UnityEditor.EditorApplication.isPlaying = false;
-#else
-        Application.Quit();
-#endif
     }
 
     /// <summary>

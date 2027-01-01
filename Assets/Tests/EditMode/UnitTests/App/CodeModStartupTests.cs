@@ -219,6 +219,23 @@ namespace Rebellion.Tests.App
         }
 
         [Test]
+        public void PrepareProfile_DataModSharesDependencyName_IdentifiesTheCodeMod()
+        {
+            var pack = TestPackFixture.Install(Path.Combine(_profile, "Content"));
+            TestPackFixture.WriteAssembly(AddMod(pack, "raid", name: "Recon"), "code");
+            AddMod(pack, "ships", requires: "raid", name: "Recon");
+            var selected = ContentPackLoader.OpenActive(pack.ContentRootPath);
+
+            var pending = _startup.PrepareProfile(selected, Path.Combine(_profile, "Test"));
+
+            Assert.AreEqual("raid", pending.Mod.Manifest.ID);
+            StringAssert.EndsWith(
+                "Enable \u201craid\u201d?",
+                CodeModApprovalPrompt.Format(pending)
+            );
+        }
+
+        [Test]
         public void PrepareProfile_ApprovedSnapshot_TransfersOnlyMatchingCode()
         {
             var pack = TestPackFixture.WithCodeMod(
@@ -273,8 +290,14 @@ namespace Rebellion.Tests.App
         /// <param name="pack">The base pack.</param>
         /// <param name="id">The mod identity.</param>
         /// <param name="requires">An optional required gameplay mod.</param>
+        /// <param name="name">The display name, defaulting to the ID.</param>
         /// <returns>The mod's assembly path.</returns>
-        private static string AddMod(ContentPack pack, string id, string requires = null)
+        private static string AddMod(
+            ContentPack pack,
+            string id,
+            string requires = null,
+            string name = null
+        )
         {
             string folder = Path.Combine(
                 ContentFileResolver.ResolveModsRootPath(pack.ContentRootPath),
@@ -285,7 +308,7 @@ namespace Rebellion.Tests.App
                 requires == null ? "" : $"<Requires><Mod><ID>{requires}</ID></Mod></Requires>";
             File.WriteAllText(
                 Path.Combine(folder, "mod.xml"),
-                $"<ContentModDefinition><ID>{id}</ID><DisplayName>{id}</DisplayName><Version>1.0.0</Version><BasePackID>{pack.Definition.ID}</BasePackID><BasePackVersion>{pack.Definition.Version}</BasePackVersion>{requirement}</ContentModDefinition>"
+                $"<ContentModDefinition><ID>{id}</ID><DisplayName>{name ?? id}</DisplayName><Version>1.0.0</Version><BasePackID>{pack.Definition.ID}</BasePackID><BasePackVersion>{pack.Definition.Version}</BasePackVersion>{requirement}</ContentModDefinition>"
             );
             return Path.Combine(folder, "Assemblies", "Mod.dll");
         }

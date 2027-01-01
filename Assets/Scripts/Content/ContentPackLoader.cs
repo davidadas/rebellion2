@@ -187,6 +187,7 @@ public static class ContentPackLoader
     /// <param name="preferredModVersions">Remembered releases aligned with the preferred order.</param>
     /// <param name="reportedMissingModIDs">Selections to report as inventory issues when missing.</param>
     /// <param name="modProjectFolders">Working folders aligned with the selected mods.</param>
+    /// <param name="appliedModIDs">The IDs eligible for activation when refreshing an existing list.</param>
     /// <returns>True when the selected pack and its mods were discovered.</returns>
     internal static bool TryDiscoverModResolver(
         string contentRootPath,
@@ -198,7 +199,8 @@ public static class ContentPackLoader
         string packVersion = null,
         IReadOnlyList<string> preferredModVersions = null,
         IReadOnlyCollection<string> reportedMissingModIDs = null,
-        IReadOnlyList<string> modProjectFolders = null
+        IReadOnlyList<string> modProjectFolders = null,
+        IReadOnlyList<string> appliedModIDs = null
     )
     {
         try
@@ -208,6 +210,7 @@ public static class ContentPackLoader
                 packID,
                 disabledModIDs,
                 preferredModOrder,
+                appliedModIDs: appliedModIDs,
                 packVersion: packVersion,
                 preferredModVersions: preferredModVersions,
                 reportedMissingModIDs: reportedMissingModIDs,

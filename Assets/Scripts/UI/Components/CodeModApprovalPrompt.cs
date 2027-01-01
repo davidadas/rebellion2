@@ -1,43 +1,61 @@
+using System;
 using System.Globalization;
+using System.Linq;
 using System.Text.RegularExpressions;
 
 /// <summary>
-/// Presents the same release identity and trust warning in the game and the content editor.
+/// Identifies the mod requesting permission to run code in the game and content editor.
 /// </summary>
 public static class CodeModApprovalPrompt
 {
-    public const string Reminder = "This choice is remembered for this version and DLL.";
-
     /// <summary>
-    /// Formats the inspected release and the warning as bounded, plain text.
+    /// Formats a plain-text warning for the mod awaiting approval.
     /// </summary>
     /// <param name="approval">The decision for the inspected release.</param>
-    /// <param name="showChoices">Whether the dialog uses the game's Yes and No buttons.</param>
     /// <returns>The confirmation dialog text.</returns>
-    public static string Format(CodeModApproval approval, bool showChoices)
+    public static string Format(CodeModApproval approval)
     {
-        var mod = approval.Mod;
-        string name = Label(mod.Manifest.DisplayName, 32);
-        if (name.Length == 0)
-            name = Label(mod.Manifest.ID, 32);
-        return $"Enable \u201c{name}\u201d?\n"
-            + $"Version {Label(mod.Manifest.Version, 16)} \u00b7 SHA-256 {mod.Digest[..12]}\n"
-            + "This mod includes executable code. Only run it if you trust the source."
-            + (
-                showChoices
-                    ? "\nYes \u2014 Enable and remember this choice.\nNo \u2014 Leave disabled."
-                    : string.Empty
-            );
+        var manifest = approval.Mod.Manifest;
+        string name = DisplayName(manifest);
+        string warning = $"\u201c{name}\u201d contains executable code.\n";
+        var matches = approval
+            .Selection.Where(item =>
+                string.Equals(DisplayName(item), name, StringComparison.OrdinalIgnoreCase)
+            )
+            .ToArray();
+        if (matches.Length == 1)
+            return warning + "Do you want to enable it?";
+
+        string id = Label(manifest.ID);
+        if (
+            matches.Any(item =>
+                item != manifest
+                && string.Equals(Label(item.ID), id, StringComparison.OrdinalIgnoreCase)
+            )
+        )
+            id = $"{id} (#{Array.IndexOf(matches, manifest) + 1})";
+        return warning + $"Enable \u201c{id}\u201d?";
+    }
+
+    /// <summary>
+    /// Resolves the visible label before comparing names for ambiguity.
+    /// </summary>
+    /// <param name="manifest">The selected code mod.</param>
+    /// <returns>The displayed name or its identifier when the name is blank.</returns>
+    private static string DisplayName(ContentModDefinition manifest)
+    {
+        string name = Label(manifest.DisplayName);
+        return name.Length == 0 ? Label(manifest.ID) : name;
     }
 
     /// <summary>
     /// Keeps manifest text on one line, excluding direction overrides and control characters.
     /// </summary>
     /// <param name="value">Text supplied by the mod author.</param>
-    /// <param name="limit">Maximum text elements to display.</param>
     /// <returns>A short label suitable for a plain-text dialog.</returns>
-    private static string Label(string value, int limit)
+    private static string Label(string value)
     {
+        const int limit = 32;
         var text = new StringInfo(
             Regex.Replace(value ?? string.Empty, @"[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\\<>]+", " ").Trim()
         );

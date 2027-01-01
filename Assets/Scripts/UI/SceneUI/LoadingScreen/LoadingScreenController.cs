@@ -114,12 +114,14 @@ internal sealed class LoadingScreenController : MonoBehaviour
     /// <param name="disabledModIDs">The complete pending disabled-mod preferences.</param>
     /// <param name="preferredModOrder">The pending order for the selected pack.</param>
     /// <param name="packVersion">The selected native pack release, if specified.</param>
+    /// <param name="reviewedMods">The enabled releases shown in Options, if provided.</param>
     internal static void ReloadContent(
         AppBootstrap bootstrap,
         string packID,
         string[] disabledModIDs,
         IReadOnlyList<string> preferredModOrder,
-        string packVersion = null
+        string packVersion,
+        IReadOnlyList<ContentModDefinition> reviewedMods
     )
     {
         if (bootstrap == null)
@@ -134,7 +136,8 @@ internal sealed class LoadingScreenController : MonoBehaviour
                 packID,
                 disabledModIDs,
                 preferredModOrder,
-                packVersion
+                packVersion,
+                reviewedMods: reviewedMods
             )
         );
     }
@@ -637,13 +640,6 @@ internal sealed class LoadingScreenController : MonoBehaviour
 
         try
         {
-            if (_operation.RequiresProcessRestart)
-            {
-                _operation.Complete(_operation.Pack, _bootstrap.GetUserSettingsManager());
-                _quitOnContinue = true;
-                _view.ShowRestartRequired();
-                yield break;
-            }
             _bootstrap.SuspendForLoad();
         }
         catch (Exception exception)
@@ -784,7 +780,7 @@ internal sealed class LoadingScreenController : MonoBehaviour
 
         if (_quitOnContinue)
         {
-            Application.Quit();
+            AppBootstrap.Quit();
             return;
         }
 
