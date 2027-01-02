@@ -338,7 +338,6 @@ RESTORING MAIN MENU...</String>
   <String Key="Follow camera">Follow camera</String>
   <String Key="Force Ranking:">Force Ranking:</String>
   <String Key="Forces">Forces</String>
-  <String Key="Found 1 game">Found 1 game</String>
   <String Key="Frame rate limit">Frame rate limit</String>
   <String Key="GALAXY SIZE">GALAXY SIZE</String>
   <String Key="GALAXY VIEW">GALAXY VIEW</String>
@@ -545,7 +544,7 @@ RESTORING MAIN MENU...</String>
   <String Key="On Mission">On Mission</String>
   <String Key="Online.Connected">Connected to {0}; preparing the lobby</String>
   <String Key="Online.ConnectionFailed">Connection failed: {0}</String>
-  <String Key="Online.FoundGames">Found {0} games</String>
+  <String Key="Online.FoundGames">Found {0} {0:plural:game|games}</String>
   <String Key="Online.GameSearchFailed">Game search failed: {0}</String>
   <String Key="Online.HostFailed">Host failed: {0}</String>
   <String Key="Online.Joining">Joining '{0}'</String>

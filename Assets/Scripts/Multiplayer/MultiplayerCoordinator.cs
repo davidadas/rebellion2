@@ -438,9 +438,11 @@ namespace Rebellion.Multiplayer
                 _games.Clear();
                 _games.AddRange(games);
                 SetStatus(
-                    _games.Count == 1
-                        ? GameText.Label("Found 1 game")
-                        : GameText.Format("Online.FoundGames", $"Found {_games.Count} games")
+                    GameText.Plural(
+                        "Online.FoundGames",
+                        _games.Count,
+                        "Found {0} {0:plural:game|games}"
+                    )
                 );
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }

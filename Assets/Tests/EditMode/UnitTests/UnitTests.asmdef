@@ -10,6 +10,7 @@
         "ContentPackEditorAssembly",
         "Unity.InputSystem",
         "Unity.InputSystem.TestFramework",
+        "Unity.Localization",
         "Unity.TextMeshPro",
         "Unity.RenderPipelines.Core.Runtime",
         "Unity.RenderPipelines.Universal.Runtime",

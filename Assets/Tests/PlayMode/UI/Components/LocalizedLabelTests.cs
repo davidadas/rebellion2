@@ -66,6 +66,19 @@ namespace Rebellion.Tests.UI.Components
         }
 
         [Test]
+        public void Bind_PackReloadedWithSameLanguage_RefreshesVisibleText()
+        {
+            _root.SetActive(true);
+            GameText.Select("pl");
+            File.WriteAllText(
+                Path.Combine(_path, "Localization", "pl.xml"),
+                "<Localization Language=\"pl\"><String Key=\"OPTIONS\">USTAWIENIA</String></Localization>"
+            );
+            GameText.Load(_path, "other", "pl");
+            Assert.That(_label.text, Is.EqualTo("USTAWIENIA"));
+        }
+
+        [Test]
         public void Bind_DynamicControl_PreservesRuntimeValue()
         {
             _root.SetActive(true);

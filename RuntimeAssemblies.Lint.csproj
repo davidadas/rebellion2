@@ -8,6 +8,8 @@
     <EnableDefaultItems>false</EnableDefaultItems>
     <UnityVersion>6000.4.12f1</UnityVersion>
     <UnityGltfAssemblyPath Condition="'$(UnityGltfAssemblyPath)' == ''">Library/ScriptAssemblies</UnityGltfAssemblyPath>
+    <UnityLocalizationAssemblyPath Condition="Exists('$(UnityManagedAssembliesPath)/Unity.Localization.dll')">$(UnityManagedAssembliesPath)</UnityLocalizationAssemblyPath>
+    <UnityLocalizationAssemblyPath Condition="'$(UnityLocalizationAssemblyPath)' == ''">Library/ScriptAssemblies</UnityLocalizationAssemblyPath>
     <NoWarn>0169;0649;1701;1702;1591</NoWarn>
     <WarningsAsErrors>CS1573;CS1587;CS8019</WarningsAsErrors>
   </PropertyGroup>
@@ -284,6 +286,12 @@
       <HintPath>$(UnityGltfAssemblyPath)/UnityGLTFScripts.dll</HintPath>
       <Private>false</Private>
     </Reference>
+    <Reference
+      Include="$(UnityLocalizationAssemblyPath)/Unity.Localization.dll;$(UnityLocalizationAssemblyPath)/Unity.Addressables.dll;$(UnityLocalizationAssemblyPath)/Unity.ResourceManager.dll"
+      Condition="Exists('$(UnityLocalizationAssemblyPath)/Unity.Localization.dll')"
+    >
+      <Private>false</Private>
+    </Reference>
   </ItemGroup>
   <ItemGroup>
     <Compile Include="Assets/Scripts/**/*.cs" />
@@ -298,6 +306,10 @@
     <Compile
       Remove="Assets/Scripts/Content/ContentModelInstance.cs;Assets/Scripts/Content/ContentModelLoader.cs;Assets/Scripts/Content/ContentSceneImporter.cs;Assets/Scripts/Content/GltfMaterialVariants.cs"
       Condition="!Exists('$(UnityGltfAssemblyPath)/UnityGLTFScripts.dll') Or !Exists('$(UnityGltfAssemblyPath)/GLTFSerialization.dll')"
+    />
+    <Compile
+      Remove="Assets/Scripts/Content/GameLocalizationSettings.cs;Assets/Scripts/Content/XmlLanguageTables.cs"
+      Condition="!Exists('$(UnityLocalizationAssemblyPath)/Unity.Localization.dll')"
     />
     <Compile Remove="Assets/Scripts/Core/AppBootstrap.cs" />
     <Compile Remove="Assets/Scripts/Core/GameRuntime.cs" />

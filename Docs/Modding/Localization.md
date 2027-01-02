@@ -5,7 +5,8 @@ Restart the game, open **Options → UI → Language**, choose the language and 
 In the Unity project the corresponding path is `Assets/Content/Localization`.
 
 The [Polish sample](../../Tools/Modding/Localization/pl.xml) changes a few labels, a tutorial prompt,
-a fleet report and an encyclopedia entry. Use it to check that the game finds your file.
+the multiplayer game count, a fleet report and an encyclopedia entry. You can test the file in
+the game without installing Unity.
 
 ```xml
 <Localization Language="pl">
@@ -39,11 +40,30 @@ a different output name after a game update to compare the English text.
   Short labels and report sentences use their English wording as the key.
 - Keep all placeholders, including `{0}`, `{system}` and `{fleet}`. You can change their order.
   Preserve line breaks and spaces that separate parts of a sentence.
-- Omit untranslated entries to keep the current wording from the game or installed pack.
+- Omit untranslated entries. Unity checks the parent language first, then English. For example,
+  a missing entry in `fr-CA` can come from `fr` if both are installed. If no file supplies the
+  entry, the game uses the wording from the interface or active content pack.
 - Put entries shared across packs directly under `Localization`. Use `Pack` for wording that only
   applies to one pack. A matching pack entry takes precedence. Use each key once per section.
 - For a single unit, use its type ID followed by `.EncyclopediaDescription` or `.DisplayName`.
   Editing a description leaves all of the unit's stats and artwork in the installed pack.
+
+## Translating counts
+
+For numbered placeholders that hold a quantity, use Unity's
+[plural formatter](https://docs.unity3d.com/Packages/com.unity.localization@1.5/manual/Smart/Plural-Formatter.html)
+to supply the forms your language needs. In the Polish example below, `{0}` prints the count
+and the second placeholder chooses the word for 1, 2 or 5 games.
+
+```xml
+<String Key="Online.FoundGames">Znaleziono {0} {0:plural:grę|gry|gier}</String>
+```
+
+Adjust the forms when translating the English template. For example, English uses two forms
+for this message and Polish uses three. Named report placeholders such as `{fleet}` still take
+the name supplied by the game.
+
+## Saved games and multiplayer
 
 Language files are local to each player. They do not change the selected mods or campaign settings.
 The game saves finished report text. After loading a save, a report with values already filled in

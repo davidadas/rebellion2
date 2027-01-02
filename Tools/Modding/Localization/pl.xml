@@ -8,6 +8,7 @@
   <String Key="Tutorial.Skip">Czy chcesz pominąć samouczek?</String>
   <String Key="Briefing.Title">Odprawa</String>
   <String Key="Status.Day">Dzień {0}</String>
+  <String Key="Online.FoundGames">Znaleziono {0} {0:plural:grę|gry|gier}</String>
   <String Key="Fleet arrives at {system}">Przybycie floty do układu {system}</String>
   <String Key="{fleet} has arrived at {system}.">Do układu {system} przybywa {fleet}.</String>
   <Pack ID="classic-galactic-civil-war">
