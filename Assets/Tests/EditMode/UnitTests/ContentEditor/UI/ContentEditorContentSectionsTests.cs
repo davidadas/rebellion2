@@ -298,6 +298,31 @@ namespace Rebellion.Tests.ContentEditor.UI
         }
 
         [Test]
+        public void FactionArtworkFields_VictoryBackground_IsEditableWhenNotYetConfigured()
+        {
+            ContentPackEditorCatalog themes = Catalog(
+                "themes",
+                "<FactionThemes><FactionTheme><FactionInstanceID>FNTEST</FactionInstanceID></FactionTheme></FactionThemes>"
+            );
+            ContentPackEditorRecord theme = themes.Records.Single();
+            ContentPackEditorField field = ContentEditorContentSections
+                .FactionArtworkFields(theme)
+                .Single(item =>
+                    item.MemberName == nameof(FactionTheme.VictoryScreenBackgroundImagePath)
+                );
+
+            Assert.IsFalse(themes.Document.IsDirty);
+            Assert.IsTrue(ContentEditorContentSections.IsFactionBackgroundField(field));
+            Assert.AreEqual(ContentPackEditorMediaType.Image, field.MediaType);
+            field.SetValue("Pack/Art/victory.png");
+            Assert.AreEqual(
+                "Pack/Art/victory.png",
+                theme.Element.Element(nameof(FactionTheme.VictoryScreenBackgroundImagePath)).Value
+            );
+            Assert.IsTrue(themes.Document.IsDirty);
+        }
+
+        [Test]
         public void FactionArtworkFields_ConfiguredMedallion_LeavesModelToMainMenuPage()
         {
             ContentPackEditorCatalog themes = Catalog(
