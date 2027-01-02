@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using Newtonsoft.Json;
 using NUnit.Framework;
 
 namespace Rebellion.Tests.Editor.Build.CodeGen
@@ -111,6 +112,120 @@ namespace Rebellion.Tests.Editor.Build.CodeGen
             WriteInput(_projectDirectory, "Assets/Scripts/Example.cs", "class Example {}\r\n");
 
             Assert.AreEqual(
+                before,
+                SimulationBuildIdentityInputs.ComputeIdentity(_projectDirectory)
+            );
+        }
+
+        [Test]
+        public void ComputeIdentity_LinuxBuildInstallsCompilerPackages_PreservesDigest()
+        {
+            WriteInput(
+                _projectDirectory,
+                "Packages/manifest.json",
+                @"{""dependencies"":{
+                    ""com.unity.sdk.linux-x86_64"":""1.1.0"",
+                    ""com.unity.toolchain.macos-arm64-linux"":""1.1.0"",
+                    ""com.unity.inputsystem"":""1.20.1""
+                }}"
+            );
+            WriteInput(
+                _projectDirectory,
+                "Packages/packages-lock.json",
+                @"{""dependencies"":{
+                    ""com.unity.inputsystem"":{""version"":""1.20.1"",""depth"":0},
+                    ""com.unity.mathematics"":{""version"":""1.3.2""},
+                    ""com.unity.sdk.linux-x86_64"":{""version"":""1.1.0""},
+                    ""com.unity.toolchain.macos-arm64-linux"":{""version"":""1.1.0""},
+                    ""com.unity.sysroot.base"":{""version"":""1.1.0""}
+                }}"
+            );
+            string before = SimulationBuildIdentityInputs.ComputeIdentity(_projectDirectory);
+
+            WriteInput(
+                _projectDirectory,
+                "Packages/manifest.json",
+                @"{""dependencies"":{
+                    ""com.unity.inputsystem"":""1.20.1"",
+                    ""com.unity.sdk.linux-arm64"":""1.1.1"",
+                    ""com.unity.sdk.linux-x86_64"":""1.1.1"",
+                    ""com.unity.toolchain.linux-x86_64-linux"":""1.1.1""
+                }}"
+            );
+            WriteInput(
+                _projectDirectory,
+                "Packages/packages-lock.json",
+                @"{""dependencies"":{
+                    ""com.unity.sdk.linux-arm64"":{""version"":""1.1.1""},
+                    ""com.unity.sdk.linux-x86_64"":{""version"":""1.1.1""},
+                    ""com.unity.sysroot.base"":{""version"":""1.1.1""},
+                    ""com.unity.toolchain.linux-x86_64-linux"":{""version"":""1.1.1""},
+                    ""com.unity.mathematics"":{""version"":""1.3.2""},
+                    ""com.unity.inputsystem"":{""depth"":0,""version"":""1.20.1""}
+                }}"
+            );
+
+            Assert.AreEqual(
+                before,
+                SimulationBuildIdentityInputs.ComputeIdentity(_projectDirectory)
+            );
+        }
+
+        [TestCase(
+            "Packages/manifest.json",
+            @"{""dependencies"":{""com.unity.inputsystem"":""1.0.0""}}"
+        )]
+        [TestCase(
+            "Packages/packages-lock.json",
+            @"{""dependencies"":{""com.unity.mathematics"":{""version"":""1.0.0""}}}"
+        )]
+        [TestCase(
+            "Packages/manifest.json",
+            @"{""dependencies"":{""com.unity.sdk.linux-x86_64.extra"":""1.0.0""}}"
+        )]
+        public void ComputeIdentity_RuntimeDependencyChanges_ChangesDigest(
+            string path,
+            string original
+        )
+        {
+            WriteInput(_projectDirectory, path, original);
+            string before = SimulationBuildIdentityInputs.ComputeIdentity(_projectDirectory);
+            WriteInput(_projectDirectory, path, original.Replace("1.0.0", "1.1.0"));
+
+            Assert.AreNotEqual(
+                before,
+                SimulationBuildIdentityInputs.ComputeIdentity(_projectDirectory)
+            );
+        }
+
+        [TestCase(@"{""dependencies"":{},""dependencies"":{}}")]
+        [TestCase("{}{}")]
+        public void ComputeIdentity_AmbiguousPackageDocument_RejectsInput(string contents)
+        {
+            WriteInput(_projectDirectory, "Packages/manifest.json", contents);
+
+            Assert.Throws<JsonReaderException>(() =>
+                SimulationBuildIdentityInputs.ComputeIdentity(_projectDirectory)
+            );
+        }
+
+        [Test]
+        public void ComputeIdentity_RegistryOrderChanges_ChangesDigest()
+        {
+            const string path = "Packages/manifest.json";
+            WriteInput(
+                _projectDirectory,
+                path,
+                @"{""scopedRegistries"":[{""name"":""a""},{""name"":""b""}]}"
+            );
+            string before = SimulationBuildIdentityInputs.ComputeIdentity(_projectDirectory);
+            WriteInput(
+                _projectDirectory,
+                path,
+                @"{""scopedRegistries"":[{""name"":""b""},{""name"":""a""}]}"
+            );
+
+            Assert.AreNotEqual(
                 before,
                 SimulationBuildIdentityInputs.ComputeIdentity(_projectDirectory)
             );
