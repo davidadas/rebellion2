@@ -111,7 +111,7 @@ internal sealed class IdleBarProjector
     }
 
     /// <summary>
-    /// Enumerates stationary, operational fleets owned by the represented faction.
+    /// Enumerates stationary fleets with a ready ship equipped with a rated hyperdrive.
     /// </summary>
     /// <param name="factionView">The faction-filtered galaxy view.</param>
     /// <param name="playerFactionId">The represented faction identifier.</param>
@@ -121,7 +121,14 @@ internal sealed class IdleBarProjector
         return factionView
                 ?.GetChildren<Fleet>(recursive: true)
                 .Where(fleet => fleet.OwnerInstanceID == playerFactionId)
-                .Where(fleet => fleet.Movement == null && fleet.HasOperationalCapitalShips())
+                .Where(fleet =>
+                    fleet.Movement == null
+                    && fleet
+                        .GetOperationalCapitalShips()
+                        .Any(ship =>
+                            ship.Components.GetHyperdriveRating(operationalOnly: false) > 0
+                        )
+                )
                 .OrderBy(candidate => candidate.GetDisplayName(), StringComparer.OrdinalIgnoreCase)
                 .ThenBy(candidate => candidate.InstanceID, StringComparer.Ordinal)
             ?? Enumerable.Empty<Fleet>();
