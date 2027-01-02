@@ -1473,9 +1473,8 @@ namespace Rebellion.Gameplay
 
             foreach (IMissionParticipant participant in participants)
             {
-                ISceneNode node = participant;
                 IMissionParticipant resolvedParticipant =
-                    ResolveSceneNode(node) as IMissionParticipant;
+                    _game.GetSceneNodeByInstanceID<IMissionParticipant>(participant?.InstanceID);
                 if (resolvedParticipant == null)
                     return null;
 
@@ -1483,19 +1482,6 @@ namespace Rebellion.Gameplay
             }
 
             return resolvedParticipants;
-        }
-
-        /// <summary>
-        /// Resolves a scene node reference to its live scene graph instance.
-        /// </summary>
-        /// <param name="node">The scene node reference to resolve.</param>
-        /// <returns>The live scene node, or null if it cannot be resolved.</returns>
-        internal ISceneNode ResolveSceneNode(ISceneNode node)
-        {
-            if (node == null)
-                return null;
-
-            return _game.GetSceneNodeByInstanceID<ISceneNode>(node.InstanceID);
         }
 
         /// <summary>

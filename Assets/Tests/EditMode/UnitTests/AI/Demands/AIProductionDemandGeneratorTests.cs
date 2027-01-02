@@ -3,6 +3,7 @@ using System.Linq;
 using NUnit.Framework;
 using Rebellion.AI;
 using Rebellion.AI.Demands;
+using Rebellion.AI.Phases;
 using Rebellion.AI.Planners;
 using Rebellion.AI.Proposals;
 using Rebellion.AI.Scorers;
@@ -100,6 +101,156 @@ namespace Rebellion.Tests.AI.Demands
 
             Assert.IsFalse(demands.Any(demand => demand.DestinationFleet?.InstanceID == "fleet-0"));
             CollectionAssert.AreEqual(new[] { next }, context.FleetProductionPriorities);
+        }
+
+        [TestCase(MissionTypeIDs.DeathStarSabotage, true, true, 2)]
+        [TestCase(MissionTypeIDs.DeathStarSabotage, false, true, 0)]
+        [TestCase(MissionTypeIDs.DeathStarSabotage, true, false, 0)]
+        [TestCase(MissionTypeIDs.Sabotage, true, true, 0)]
+        public void BuildDemands_PlanetDestroyer_RequiresIntelAndMissionPermission(
+            string missionTypeID,
+            bool revealed,
+            bool allowed,
+            int expected
+        )
+        {
+            GameRoot game = CreateAgentProductionGame(
+                missionTypeID,
+                out Faction faction,
+                out _,
+                out Planet target
+            );
+            target.IsColonized = false;
+            MissionSceneBuilder.AddPlanetDestroyer(game, target, target.OwnerInstanceID);
+            if (revealed)
+                AITestSceneBuilder.RevealPlanet(game, faction, target);
+            if (!allowed)
+                faction.DisallowedMissionTypeIDs.Add(MissionTypeIDs.DeathStarSabotage);
+
+            int requested = new AIProductionDemandGenerator()
+                .BuildDemands(AITestSceneBuilder.CreateContext(game, faction))
+                .Where(demand => demand.Kind == AIProductionDemandKind.SpecialForces)
+                .Sum(demand => demand.QuantityNeeded);
+
+            Assert.AreEqual(expected, requested);
+        }
+
+        [TestCase(false, 0, 2)]
+        [TestCase(false, 1, 1)]
+        [TestCase(false, 2, 0)]
+        [TestCase(true, 0, 2)]
+        [TestCase(true, 1, 2)]
+        [TestCase(true, 2, 2)]
+        [TestCase(true, 3, 1)]
+        [TestCase(true, 4, 0)]
+        public void BuildDemands_OneDestroyer_LeavesALeaderAndDecoyFreeAfterGuardDuty(
+            bool canGuard,
+            int agentCount,
+            int expectedOrders
+        )
+        {
+            GameRoot game = CreateAgentProductionGame(
+                MissionTypeIDs.DeathStarSabotage,
+                out Faction faction,
+                out Planet origin,
+                out Planet target
+            );
+            game.Config.AI.Infrastructure.SaboteursPerEnemyDefense = 1;
+            game.Config.AI.Infrastructure.ManufacturingInterceptionAgentCount = 2;
+            MissionSceneBuilder.AddPlanetDestroyer(game, target, target.OwnerInstanceID);
+            AITestSceneBuilder.RevealPlanet(game, faction, target);
+            Technology technology = faction.ResearchQueue[ManufacturingType.Troop].Single();
+            SpecialForces template = (SpecialForces)technology.GetReference();
+            if (canGuard)
+                template.AllowedMissionTypeIDs.Add(MissionTypeIDs.Abduction);
+            for (int index = 0; index < agentCount; index++)
+            {
+                SpecialForces agent = (SpecialForces)technology.GetReferenceCopy();
+                agent.InstanceID = $"agent-{index}";
+                agent.ManufacturingStatus = ManufacturingStatus.Complete;
+                agent.Ratings[SkillRating.Espionage] = 60;
+                agent.Ratings[SkillRating.Combat] = 55;
+                game.AttachNode(agent, origin);
+            }
+            AITurnContext context = AITestSceneBuilder.CreateContext(game, faction);
+
+            int requested = new AIProductionDemandGenerator()
+                .BuildDemands(context)
+                .Where(demand => demand.Kind == AIProductionDemandKind.SpecialForces)
+                .Sum(demand => demand.QuantityNeeded);
+
+            Assert.AreEqual(expectedOrders, requested);
+            context.AddProposals(new AIMissionPlanner().Plan(context));
+            new AISelectionPhase().Execute(context);
+            AIMissionProposal launch = context
+                .SelectedProposals.OfType<AIMissionProposal>()
+                .SingleOrDefault(proposal =>
+                    proposal.MissionTypeID == MissionTypeIDs.DeathStarSabotage
+                );
+            if (expectedOrders > 0)
+            {
+                Assert.IsNull(launch);
+                return;
+            }
+
+            Assert.IsNotNull(launch);
+            launch.Execute(context);
+            SabotageMission mission = game.GetSceneNodesByType<SabotageMission>().Single();
+            Assert.AreEqual(MissionTypeIDs.DeathStarSabotage, mission.ConfigKey);
+            Assert.AreEqual(1, mission.GetMainParticipants().Count);
+            Assert.AreEqual(1, mission.GetDecoyParticipants().Count);
+            Assert.IsFalse(
+                mission
+                    .GetAllParticipants()
+                    .OfType<SpecialForces>()
+                    .Any(context.IsManufacturingInterceptionAgent)
+            );
+        }
+
+        [TestCase(0, 0)]
+        [TestCase(1, 2)]
+        [TestCase(3, 6)]
+        [TestCase(1, 1, true)]
+        public void BuildDemands_DualSaboteurs_CountDefenseAndStationaryDestroyer(
+            int multiplier,
+            int expected,
+            bool fleetInTransit = false
+        )
+        {
+            GameRoot game = CreateAgentProductionGame(
+                MissionTypeIDs.Sabotage,
+                out Faction faction,
+                out _,
+                out Planet target
+            );
+            game.Config.AI.Infrastructure.SaboteursPerEnemyDefense = multiplier;
+            SpecialForces template = (SpecialForces)
+                faction.ResearchQueue[ManufacturingType.Troop].Single().GetReference();
+            template.AllowedMissionTypeIDs.Add(MissionTypeIDs.DeathStarSabotage);
+            AddShield(game, target, "shield", target.OwnerInstanceID, 10);
+            CapitalShip station = MissionSceneBuilder.AddPlanetDestroyer(
+                game,
+                target,
+                target.OwnerInstanceID
+            );
+            CapitalShip pending = AITestSceneBuilder.CreateCapitalShip(
+                "pending",
+                target.OwnerInstanceID
+            );
+            pending.CanDestroyPlanets = true;
+            pending.ManufacturingStatus = ManufacturingStatus.Delivering;
+            Fleet fleet = station.GetParentOfType<Fleet>();
+            game.AttachNode(pending, fleet);
+            if (fleetInTransit)
+                fleet.Movement = TestMovement.Create(transitTicks: 4);
+            AITestSceneBuilder.RevealPlanet(game, faction, target);
+
+            int requested = new AIProductionDemandGenerator()
+                .BuildDemands(AITestSceneBuilder.CreateContext(game, faction))
+                .Where(demand => demand.Kind == AIProductionDemandKind.SpecialForces)
+                .Sum(demand => demand.QuantityNeeded);
+
+            Assert.AreEqual(expected, requested);
         }
 
         [TestCase(0, 2, 0)]

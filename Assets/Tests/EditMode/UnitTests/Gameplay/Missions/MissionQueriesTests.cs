@@ -1973,6 +1973,39 @@ namespace Rebellion.Tests.Gameplay
         }
 
         [Test]
+        public void GetMissionOdds_ObservedPlanetDestroyer_UsesItsOwnSuccessTable()
+        {
+            var (game, _, planet, officer, _) = MissionSceneBuilder.Build();
+            game.Config.ProbabilityTables.Mission.Sabotage = new() { [0] = 0 };
+            game.Config.ProbabilityTables.Mission.DeathStarSabotage = new() { [0] = 75 };
+            Planet observed = new()
+            {
+                InstanceID = planet.InstanceID,
+                OwnerInstanceID = planet.OwnerInstanceID,
+            };
+            Fleet fleet = EntityFactory.CreateFleet("observed-fleet", planet.OwnerInstanceID);
+            fleet.SetParent(observed);
+            CapitalShip ship = new()
+            {
+                InstanceID = "observed-ship",
+                OwnerInstanceID = planet.OwnerInstanceID,
+                ManufacturingStatus = ManufacturingStatus.Complete,
+                CanDestroyPlanets = true,
+            };
+            ship.SetParent(fleet);
+            MissionContext request = CreateContext(
+                MissionTypeIDs.DeathStarSabotage,
+                officer,
+                observed,
+                selectedTarget: ship
+            );
+
+            MissionOdds odds = new MissionQueries(game).GetMissionOdds(request);
+
+            Assert.AreEqual(75, odds.ObjectiveSuccessProbability);
+        }
+
+        [Test]
         public void GetAvailableMissionOptions_ManufacturableSabotageTarget_ReturnsSabotageOption()
         {
             (

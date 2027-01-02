@@ -340,6 +340,23 @@ Open a faction's **Messages** tab to find and edit its starting messages.
 In **Galaxy > Map markers**, choose a theme to edit the galaxy stars, unexplored marker, and
 faction headquarters badge. Find mission and research artwork under **Missions**.
 
+For ships with `CanDestroyPlanets` enabled, edit the success chances under
+**Missions > Death Star Sabotage > Rules**. Use `DeathStarSabotage` in faction restrictions,
+special forces permissions and mission triggers. Both sabotage missions use the timing and
+icon configured under **Sabotage**.
+
+For special forces with this permission, the AI uses `SaboteursPerEnemyDefense` to plan
+reserves for each known enemy planet destroyer eligible for sabotage. A positive value
+reserves at least one leader and one decoy in addition to agents guarding manufacturing
+sites. Set it to zero to disable this reserve.
+
+Legacy rules files that define only `ProbabilityTables/Mission/Sabotage` use those odds
+for both missions. Define `DeathStarSabotage` alongside `Sabotage` to give it separate odds.
+With `Inherit="true"` on the file, each mission inherits scores independently. Set
+`Inherit="false"` on a mission table to replace all its scores, including any added later
+by the parent pack. The editor keeps existing legacy tables this way when you override
+one score in another table. Clearing the Death Star curve uses `DefaultSuccessProbability`.
+
 ### Fixed capital support
 
 In each faction's `faction.xml`, `Settings/FixedCapitalSupportShift` sets how many points that

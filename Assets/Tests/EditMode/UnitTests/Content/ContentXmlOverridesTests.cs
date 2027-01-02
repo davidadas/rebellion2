@@ -1207,6 +1207,21 @@ namespace Rebellion.Tests.Content
             );
         }
 
+        [TestCase("<GameConfig/>")]
+        [TestCase("<GameConfig><ProbabilityTables><Mission/></ProbabilityTables></GameConfig>")]
+        public void Merge_NewMissionTable_RemovesInheritanceDirective(string defaults)
+        {
+            const string overlay =
+                "<GameConfig Inherit='true'><ProbabilityTables><Mission>"
+                + "<DeathStarSabotage Inherit='false'><Entry><Key>0</Key><Value>37</Value></Entry>"
+                + "</DeathStarSabotage></Mission></ProbabilityTables></GameConfig>";
+
+            XElement resolved = XElement.Parse(ContentXmlOverrides.Merge(defaults, overlay));
+
+            Assert.IsEmpty(resolved.DescendantsAndSelf().Attributes("Inherit"));
+            Assert.AreEqual("37", resolved.Descendants("Value").Single().Value);
+        }
+
         [Test]
         public void Load_RulesOverlayAboveLegacySparseRules_InheritsDefaultsBeforeApplyingRemovals()
         {

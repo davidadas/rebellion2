@@ -10,6 +10,7 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Missions
         [TestCase(DiplomacyMission.MissionTypeID, MissionIconKeys.Diplomacy)]
         [TestCase(RescueMission.MissionTypeID, MissionIconKeys.Rescue)]
         [TestCase(SabotageMission.MissionTypeID, MissionIconKeys.Sabotage)]
+        [TestCase(MissionTypeIDs.DeathStarSabotage, MissionIconKeys.Sabotage)]
         [TestCase(EspionageMission.MissionTypeID, MissionIconKeys.Espionage)]
         [TestCase(ReconnaissanceMission.MissionTypeID, MissionIconKeys.Reconnaissance)]
         [TestCase(RecruitmentMission.MissionTypeID, MissionIconKeys.Recruitment)]

@@ -6,7 +6,6 @@ using Rebellion.Game.Galaxy;
 using Rebellion.Game.Missions;
 using Rebellion.Game.Results;
 using Rebellion.Game.Units;
-using Rebellion.SceneGraph;
 
 namespace Rebellion.Gameplay
 {
@@ -56,8 +55,8 @@ namespace Rebellion.Gameplay
             if (!_queries.TryCreateMission(context, out Mission mission))
                 return false;
 
-            ISceneNode liveLocation = _queries.ResolveSceneNode(context.Location);
-            Planet planet = liveLocation is Planet p ? p : liveLocation?.GetParentOfType<Planet>();
+            // Dispatch to the observed planet even if the target fleet has moved since the report.
+            Planet planet = _game.GetSceneNodeByInstanceID<Planet>(mission.LocationInstanceID);
             if (planet == null)
                 return false;
 

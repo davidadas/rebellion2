@@ -1279,6 +1279,15 @@ namespace Rebellion.Gameplay
             if (definition != null || string.IsNullOrEmpty(missionTypeID))
                 return definition;
 
+            if (missionTypeID == MissionTypeIDs.DeathStarSabotage)
+                return GetMissionDefinition(
+                    resultType,
+                    outcome,
+                    MissionTypeIDs.Sabotage,
+                    completionReason,
+                    factionInstanceID
+                );
+
             definition = FindMissionDefinition(
                 resultType,
                 outcome,
@@ -1662,12 +1671,10 @@ namespace Rebellion.Gameplay
             IEnumerable<GameObjectSabotagedResult> sabotageResults
         )
         {
-            if (result?.Mission?.ConfigKey != SabotageMission.MissionTypeID)
+            if (result?.Mission is not SabotageMission sabotage)
                 return string.Empty;
 
-            string targetInstanceID = result.Mission is SabotageMission sabotage
-                ? sabotage.SabotageTargetInstanceID
-                : null;
+            string targetInstanceID = sabotage.SabotageTargetInstanceID;
             IGameEntity target = game?.GetSceneNodeByInstanceID<IGameEntity>(targetInstanceID);
             string targetName = GetDisplayName(target);
             if (!string.IsNullOrEmpty(targetName))

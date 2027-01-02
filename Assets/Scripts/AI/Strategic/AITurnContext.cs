@@ -265,6 +265,7 @@ namespace Rebellion.AI
                     : new HashSet<SpecialForces>();
             _localEspionageAgents = BuildLocalEspionageAgents();
             _manufacturingInterceptionAgents = BuildManufacturingInterceptionAgents();
+            StrategicPlan?.SetManufacturingInterceptionAgents(_manufacturingInterceptionAgents);
         }
 
         /// <summary>

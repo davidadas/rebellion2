@@ -38,6 +38,15 @@ namespace Rebellion.AI.Proposals
 
         // Mission Definition.
         public string MissionTypeID { get; }
+        internal bool IsSabotage => SabotageMission.IsSabotage(MissionTypeID);
+
+        // A split team cannot launch directly, even when there is just one planet destroyer.
+        internal bool IsSplitDeathStarTeam =>
+            MissionTypeID == MissionTypeIDs.DeathStarSabotage
+            && Participants.Any(member =>
+                member.GetParentOfType<Planet>() != Participant.GetParentOfType<Planet>()
+            );
+
         public Planet TargetPlanet { get; }
         public Officer TargetOfficer { get; }
 
@@ -158,6 +167,21 @@ namespace Rebellion.AI.Proposals
                     ),
             };
         }
+
+        /// <summary>
+        /// Checks target eligibility for both relocation and waiting. A hostile planet destroyer
+        /// can be sabotaged regardless of who owns the planet it orbits.
+        /// </summary>
+        /// <param name="assessment">The acting faction's assessment.</param>
+        /// <returns>True when the finalized team can stage for this sabotage target.</returns>
+        internal bool CanStageSabotage(AIAssessment assessment) =>
+            IsTeamFinal
+            && IsSabotage
+            && TargetPlanet != null
+            && (
+                MissionTypeID == MissionTypeIDs.DeathStarSabotage
+                || assessment.IsEnemyPlanet(TargetPlanet)
+            );
 
         /// <summary>
         /// Returns whether this mission proposal may be selected.
@@ -473,7 +497,7 @@ namespace Rebellion.AI.Proposals
             if (RequiresTargetOfficer() && TargetOfficer == null)
                 return false;
 
-            if (MissionTypeID == MissionTypeIDs.Sabotage && SelectedTarget == null)
+            if (IsSabotage && SelectedTarget == null)
                 return false;
 
             return IsTargetOfficerAvailable();

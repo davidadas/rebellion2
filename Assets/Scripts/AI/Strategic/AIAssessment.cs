@@ -308,6 +308,11 @@ namespace Rebellion.AI
         private readonly IReadOnlyList<string> _opposingFactionIds;
 
         // Planet Intelligence.
+        /// <summary>
+        /// All explored, intact worlds, including claims awaiting colonization.
+        /// </summary>
+        internal IReadOnlyCollection<Planet> KnownPlanets => _knownPlanets.Values;
+
         public IReadOnlyList<Planet> KnownColonizedPlanets { get; }
 
         public IReadOnlyList<Planet> KnownUncolonizedPlanets { get; }
@@ -395,6 +400,11 @@ namespace Rebellion.AI
         public IReadOnlyList<Fleet> ColonizationOrderedFleets { get; }
 
         public int UnfinishedPlanetStarfighterCount { get; }
+
+        /// <summary>
+        /// Distinct observed planet destroyers this faction can currently sabotage.
+        /// </summary>
+        internal int DeathStarSabotageTargetCount { get; private set; }
 
         /// <summary>
         /// Returns a capital ship's fighter-target firepower under the current combat rules.
@@ -2202,7 +2212,7 @@ namespace Rebellion.AI
                     key.RequireArrival
                 );
                 bool sharesSabotageEncounters =
-                    context.MissionTypeID == MissionTypeIDs.Sabotage
+                    SabotageMission.IsSabotage(context.MissionTypeID)
                     && context.SelectedTarget is IManufacturable;
                 if (
                     sharesSabotageEncounters
@@ -2342,6 +2352,7 @@ namespace Rebellion.AI
                 return;
 
             IReadOnlyList<ISceneNode> visibleNodes = _factionView.GetChildren(recursive: true);
+            HashSet<string> planetDestroyers = null;
             List<CapitalShip> capitalShips = new List<CapitalShip>();
             Dictionary<string, List<Starfighter>> starfightersByCapitalShip = new Dictionary<
                 string,
@@ -2361,7 +2372,18 @@ namespace Rebellion.AI
                         parent is Fleet observed
                         && _observedFleetUnits.TryGetValue(observed, out List<IMovable> units)
                     )
+                    {
                         units.Add((IMovable)node);
+                        if (
+                            node is CapitalShip { CanDestroyPlanets: true } ship
+                            && SabotageMission.IsValidTarget(
+                                ship,
+                                _faction.InstanceID,
+                                MissionTypeIDs.DeathStarSabotage
+                            )
+                        )
+                            (planetDestroyers ??= new(StringComparer.Ordinal)).Add(ship.InstanceID);
+                    }
                 }
 
                 switch (node)
@@ -2405,6 +2427,12 @@ namespace Rebellion.AI
                         break;
                 }
             }
+
+            if (
+                planetDestroyers != null
+                && !_faction.DisallowedMissionTypeIDs.Contains(MissionTypeIDs.DeathStarSabotage)
+            )
+                DeathStarSabotageTargetCount = planetDestroyers.Count;
 
             foreach (List<Fleet> fleets in _hostileFleetsByPlanetId.Values)
                 fleets.Sort(
@@ -4740,7 +4768,8 @@ namespace Rebellion.AI
                         or MissionTypeIDs.Espionage
                         or MissionTypeIDs.InciteUprising
                         or MissionTypeIDs.Rescue
-                        or MissionTypeIDs.Sabotage;
+                        or MissionTypeIDs.Sabotage
+                        or MissionTypeIDs.DeathStarSabotage;
         }
 
         /// <summary>

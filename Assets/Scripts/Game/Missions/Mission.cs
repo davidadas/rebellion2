@@ -406,20 +406,12 @@ namespace Rebellion.Game.Missions
         }
 
         /// <summary>
-        /// Returns whether a mission target remains attached to the playable scene graph.
+        /// Checks that the target is complete and neither it nor its carrier is in transit.
         /// </summary>
         /// <param name="target">The target.</param>
-        /// <returns>True when the operational target condition is met; otherwise false.</returns>
-        internal static bool IsOperationalTarget(ISceneNode target)
-        {
-            if (target == null)
-                return false;
-
-            if (target is IManufacturable { ManufacturingStatus: ManufacturingStatus.Building })
-                return false;
-
-            return target is not IMovable movable || movable.GetTransitMovement() == null;
-        }
+        /// <returns>True when the target is available at its assigned location.</returns>
+        internal static bool IsOperationalTarget(ISceneNode target) =>
+            target != null && (target is not IMovable movable || movable.IsPresentAtDestination());
 
         /// <summary>
         /// Returns why this mission must stop before advancing.

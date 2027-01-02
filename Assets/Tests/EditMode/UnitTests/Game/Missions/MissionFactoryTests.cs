@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
@@ -708,20 +709,17 @@ namespace Rebellion.Tests.Game.Missions
             Assert.IsEmpty(options);
         }
 
-        [Test]
-        public void GetAvailableMissionOptions_PlanetDestroyingCapitalShipTarget_ExcludesSabotage()
+        [TestCase(ManufacturingStatus.Building, false)]
+        [TestCase(ManufacturingStatus.Delivering, false)]
+        [TestCase(ManufacturingStatus.Complete, true)]
+        public void GetAvailableMissionOptions_PlanetDestroyingShip_RequiresCompletedDelivery(
+            ManufacturingStatus status,
+            bool available
+        )
         {
             (GameRoot game, Planet planet, Officer officer, MissionFactory factory) = BuildScene();
-            Fleet fleet = EntityFactory.CreateFleet("fleet", "rebels");
-            CapitalShip target = new CapitalShip
-            {
-                InstanceID = "target",
-                OwnerInstanceID = "rebels",
-                ManufacturingStatus = ManufacturingStatus.Complete,
-                CanDestroyPlanets = true,
-            };
-            game.AttachNode(fleet, planet);
-            game.AttachNode(target, fleet);
+            CapitalShip target = MissionSceneBuilder.AddPlanetDestroyer(game, planet, "rebels");
+            target.ManufacturingStatus = status;
             MissionContext context = CreateContext(
                 game,
                 null,
@@ -733,9 +731,46 @@ namespace Rebellion.Tests.Game.Missions
 
             List<MissionOption> options = factory.GetAvailableMissionOptions(context);
 
-            Assert.IsFalse(
-                options.Any(option => option.MissionTypeID == SabotageMission.MissionTypeID)
+            CollectionAssert.AreEqual(
+                available ? new[] { MissionTypeIDs.DeathStarSabotage } : Array.Empty<string>(),
+                options.Select(option => option.MissionTypeID)
             );
+        }
+
+        [Test]
+        public void TryCreateMission_FactionDisallowsDeathStarSabotage_RejectsDispatch()
+        {
+            var (game, planet, officer, factory) = BuildScene();
+            CapitalShip ship = MissionSceneBuilder.AddPlanetDestroyer(game, planet, "rebels");
+            game.GetFactions()
+                .Single(faction => faction.InstanceID == officer.OwnerInstanceID)
+                .DisallowedMissionTypeIDs.Add(MissionTypeIDs.DeathStarSabotage);
+            MissionContext request = CreateContext(
+                game,
+                MissionTypeIDs.DeathStarSabotage,
+                officer.OwnerInstanceID,
+                officer,
+                planet,
+                selectedTarget: ship
+            );
+
+            Assert.IsFalse(factory.TryCreateMission(request, out _));
+        }
+
+        [Test]
+        public void TryCreateMission_DeathStarSabotageAgainstOrdinaryTarget_RejectsDispatch()
+        {
+            var (game, planet, officer, factory) = BuildScene();
+            MissionContext request = CreateContext(
+                game,
+                MissionTypeIDs.DeathStarSabotage,
+                officer.OwnerInstanceID,
+                officer,
+                planet,
+                selectedTarget: CreateSabotageTarget(game, planet)
+            );
+
+            Assert.IsFalse(factory.TryCreateMission(request, out _));
         }
 
         [Test]

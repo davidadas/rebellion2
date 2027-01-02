@@ -2713,14 +2713,18 @@ namespace Rebellion.Tests.Gameplay
             Assert.AreEqual("body", message.Body);
         }
 
-        [Test]
-        public void CreateMessages_MissionReport_UsesCompletionReasonSpecificDefinition()
+        [TestCase(MissionTypeIDs.Sabotage, "Sabotage")]
+        [TestCase(MissionTypeIDs.DeathStarSabotage, "Death Star Sabotage")]
+        public void CreateMessages_MissionReport_UsesCompletionReasonSpecificDefinition(
+            string missionTypeID,
+            string displayName
+        )
         {
             (GameRoot game, Faction alliance, _, _, Planet target) = BuildTwoFactionMessageScene();
             Mission mission = new SabotageMission
             {
-                ConfigKey = SabotageMission.MissionTypeID,
-                DisplayName = "Sabotage",
+                ConfigKey = missionTypeID,
+                DisplayName = displayName,
                 OwnerInstanceID = alliance.InstanceID,
             };
             game.AttachNode(mission, target);
@@ -2753,7 +2757,7 @@ namespace Rebellion.Tests.Gameplay
                     new MissionCompletedResult
                     {
                         Mission = mission,
-                        MissionName = "Sabotage",
+                        MissionName = displayName,
                         Outcome = MissionOutcome.Failed,
                         CompletionReason = MissionCompletionReason.TargetUnavailable,
                     }
@@ -2761,8 +2765,8 @@ namespace Rebellion.Tests.Gameplay
                 alliance
             );
 
-            Assert.AreEqual("missing:Sabotage:Yavin", message.Title);
-            Assert.AreEqual("missing-body:Sabotage:Yavin", message.Body);
+            Assert.AreEqual($"missing:{displayName}:Yavin", message.Title);
+            Assert.AreEqual($"missing-body:{displayName}:Yavin", message.Body);
         }
 
         [TestCase(true, true)]
@@ -4719,6 +4723,43 @@ namespace Rebellion.Tests.Gameplay
                 DeliveryFor(message).AdvisorSubjectNotification
             );
             Assert.IsNull(DeliveryFor(message).AdvisorSubjectTypeID);
+        }
+
+        [Test]
+        public void CreateMessages_DeathStarSabotageSuccess_NamesTheDestroyedShipInTheReport()
+        {
+            var (game, alliance, empire, _, planet) = BuildTwoFactionMessageScene();
+            CapitalShip ship = new()
+            {
+                InstanceID = "station",
+                DisplayName = "Battle station",
+                OwnerInstanceID = empire.InstanceID,
+                CanDestroyPlanets = true,
+            };
+            SabotageMission mission = new()
+            {
+                ConfigKey = MissionTypeIDs.DeathStarSabotage,
+                OwnerInstanceID = alliance.InstanceID,
+                SabotageTargetInstanceID = ship.InstanceID,
+            };
+            game.AttachNode(mission, planet);
+            MessageDefinition report = Definition(
+                MessageResultType.MissionReport,
+                MessageType.Mission,
+                "Report",
+                "Destroyed {target}",
+                outcome: MessageResultOutcome.Success,
+                missionTypeId: MissionTypeIDs.Sabotage
+            );
+
+            var messages = CreateMessages(
+                game,
+                new[] { report },
+                new MissionCompletedResult { Mission = mission, Outcome = MissionOutcome.Success },
+                new GameObjectSabotagedResult { DestroyedObject = ship, Context = planet }
+            );
+
+            Assert.AreEqual("Destroyed Battle station", FirstMessageFor(messages, alliance).Body);
         }
 
         [Test]

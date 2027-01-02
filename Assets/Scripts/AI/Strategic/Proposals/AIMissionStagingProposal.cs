@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Rebellion.Game.Galaxy;
-using Rebellion.Game.Missions;
 using Rebellion.Game.Units;
 using Rebellion.SceneGraph;
 
@@ -137,10 +136,10 @@ namespace Rebellion.AI.Proposals
         }
 
         /// <summary>
-        /// Checks that relocation saves travel and the whole team can reach a safe owned planet.
+        /// Checks that the team can assemble safely and that optional relocation saves travel.
         /// </summary>
         /// <param name="context">The current faction turn.</param>
-        /// <returns>True when relocation is valid and improves the mission round trip.</returns>
+        /// <returns>True when the team can use this departure.</returns>
         public override bool CanSelect(AITurnContext context)
         {
             return Participants.Count > 0 && TryGetTravelTicks(context, out _);
@@ -186,7 +185,7 @@ namespace Rebellion.AI.Proposals
         /// </summary>
         /// <param name="context">The current faction turn.</param>
         /// <param name="travel">Receives direct, prepared, local-mission, and return durations.</param>
-        /// <returns>True when staging is safe, valid, and saves travel for the complete team.</returns>
+        /// <returns>True when staging is safe and either necessary or faster than direct travel.</returns>
         internal bool TryGetTravelTicks(
             AITurnContext context,
             out (long DirectTicks, long StagedTicks, long MissionTicks, long ReturnTicks) travel
@@ -214,13 +213,11 @@ namespace Rebellion.AI.Proposals
             if (
                 context.MovementQueries == null
                 || context.MissionQueries == null
-                || Mission.MissionTypeID != MissionTypeIDs.Sabotage
-                || !Mission.IsTeamFinal
+                || !Mission.CanStageSabotage(context.Assessment)
                 || Participants.Count == 0 && !IsWaiting
                 || Participants.Any(participant =>
                     participant.IsOnMission() || participant.GetTransitMovement() != null
                 )
-                || !context.Assessment.IsEnemyPlanet(Mission.TargetPlanet)
                 || !IsOwnedBy(context, Destination)
                 || context.Assessment.HasKnownHostileFleet(Destination)
             )
@@ -300,7 +297,8 @@ namespace Rebellion.AI.Proposals
             long missionTicks = outboundTicks + returnTicks;
             long stagedTicks = relocationTicks + missionTicks;
             travel = (directTicks, stagedTicks, missionTicks, returnTicks);
-            return GetTravelTicksPerMission(stagedTicks, missionTicks) < directTicks;
+            return Mission.IsSplitDeathStarTeam
+                || GetTravelTicksPerMission(stagedTicks, missionTicks) < directTicks;
         }
 
         /// <summary>

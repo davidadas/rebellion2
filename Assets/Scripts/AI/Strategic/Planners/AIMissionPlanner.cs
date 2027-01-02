@@ -27,14 +27,12 @@ namespace Rebellion.AI.Planners
             new AIMissionCandidatePool();
         private readonly AIMissionCandidatePool _stagingCandidateSelector =
             new AIMissionCandidatePool();
-        private readonly Dictionary<string, List<IManufacturable>> _sabotageTargets =
-            new Dictionary<string, List<IManufacturable>>(StringComparer.Ordinal);
         private readonly Dictionary<
             (Planet Planet, IManufacturable Target),
             double
         > _sabotageTargetValues = new();
         private readonly Dictionary<
-            (Planet Planet, IManufacturable Target),
+            (Planet Planet, string MissionTypeID, double Priority),
             int
         > _sabotageMissionCounts = new();
         private readonly HashSet<string> _activeMissionTypes = new HashSet<string>(
@@ -55,13 +53,17 @@ namespace Rebellion.AI.Planners
         private List<(Planet Planet, Officer TargetOfficer)> _officerTargetCandidates;
         private List<Planet> _recruitmentCandidates;
         private List<(Planet Planet, Officer TargetOfficer)> _rescueCandidates;
-        private List<Planet> _sabotageCandidates;
+        private readonly Dictionary<
+            string,
+            List<(Planet Planet, List<IManufacturable> Targets)>
+        > _sabotageObjectives = new(StringComparer.Ordinal);
         private readonly List<IMissionParticipant> _sabotageParticipants = new();
         private readonly List<AIMissionProposal> _sabotageTeams = new();
         private readonly Dictionary<
             (
                 Planet Planet,
                 string TargetOwner,
+                string MissionTypeID,
                 bool PlanetaryObjective,
                 string Leader,
                 string Candidates,
@@ -71,7 +73,13 @@ namespace Rebellion.AI.Planners
             AIMissionProposal
         > _sabotageTeamCache = new();
         private readonly Dictionary<
-            (Planet Target, string MainParticipants, string DecoyParticipants, int MissionCount),
+            (
+                Planet Target,
+                string MissionTypeID,
+                string MainParticipants,
+                string DecoyParticipants,
+                int MissionCount
+            ),
             Planet
         > _stagingDestinationCache = new();
 
@@ -115,7 +123,7 @@ namespace Rebellion.AI.Planners
             _candidateSelector.Reset(context);
             _waitingCandidateSelector.Reset(context);
             _stagingCandidateSelector.Reset(context);
-            _sabotageTargets.Clear();
+            _sabotageObjectives.Clear();
             _sabotageTargetValues.Clear();
             _sabotageMissionCounts.Clear();
             _sabotageParticipants.Clear();
@@ -130,18 +138,37 @@ namespace Rebellion.AI.Planners
             _officerTargetCandidates = null;
             _recruitmentCandidates = null;
             _rescueCandidates = null;
-            _sabotageCandidates = null;
             foreach (object step in CreateMissionProposals(context, proposals))
                 yield return step;
 
-            foreach (object step in CreateMissionWaitingProposals(context, proposals))
-                yield return step;
+            IndexSabotageObjectives(context);
+            foreach (var (missionTypeID, objectives) in _sabotageObjectives)
+            {
+                foreach (
+                    object step in AddSabotageProposals(
+                        context,
+                        proposals,
+                        missionTypeID,
+                        objectives
+                    )
+                )
+                    yield return step;
+                foreach (
+                    object step in CreateMissionWaitingProposals(
+                        context,
+                        proposals,
+                        missionTypeID,
+                        objectives
+                    )
+                )
+                    yield return step;
+            }
             foreach (object step in CreateMissionStagingProposals(context, proposals))
                 yield return step;
         }
 
         /// <summary>
-        /// Offers a safe departure planet when several sabotage objectives justify relocating a team.
+        /// Assembles split Death Star teams or stages repeated sabotage missions closer to the target.
         /// </summary>
         /// <param name="context">The current faction turn.</param>
         /// <param name="proposals">The retained mission alternatives and resulting relocation choices.</param>
@@ -154,22 +181,21 @@ namespace Rebellion.AI.Planners
             foreach (AIMissionProposal mission in _sabotageTeams)
             {
                 if (
-                    !mission.IsTeamFinal
-                    || mission.MissionTypeID != MissionTypeIDs.Sabotage
+                    !mission.CanStageSabotage(context.Assessment)
                     || !mission.CanSelect(context)
-                    || !context.Assessment.IsEnemyPlanet(mission.TargetPlanet)
                     || mission.Participants.Any(participant =>
                         participant.GetParentOfType<Planet>() == null
                     )
                 )
                     continue;
 
-                int missionCount = GetSabotageMissionCount(context, mission);
-                if (missionCount <= 1)
+                int missionCount = GetSabotageMissionCount(mission);
+                if (missionCount <= 1 && !mission.IsSplitDeathStarTeam)
                     continue;
 
                 var key = (
                     mission.TargetPlanet,
+                    mission.MissionTypeID,
                     MainParticipants: string.Join(
                         ",",
                         mission.MainParticipants.Select(participant => participant.InstanceID)
@@ -198,12 +224,12 @@ namespace Rebellion.AI.Planners
         }
 
         /// <summary>
-        /// Finds the fastest valid assembly planet for an unchanged team's repeated mission cycle.
+        /// Finds the fastest safe departure for the proposed team.
         /// </summary>
         /// <param name="context">The current faction turn.</param>
         /// <param name="mission">The complete team and observed target planet.</param>
         /// <param name="missionCount">The worthwhile objectives sharing the target planet.</param>
-        /// <returns>The scored relocation, or null when no valid departure improves travel.</returns>
+        /// <returns>The scored relocation, or null when no useful departure is available.</returns>
         private AIMissionStagingProposal FindBestRelocation(
             AITurnContext context,
             AIMissionProposal mission,
@@ -223,6 +249,7 @@ namespace Rebellion.AI.Planners
             }
 
             List<(Planet Planet, double Ticks)> candidates = new();
+            bool requiresAssembly = mission.IsSplitDeathStarTeam;
             long directTicks = mission.EstimateTravelTicks(context);
             foreach (Planet planet in context.Assessment.OwnedPlanets)
             {
@@ -235,7 +262,7 @@ namespace Rebellion.AI.Planners
                     groups,
                     missionCount
                 );
-                if (perMission < directTicks)
+                if (requiresAssembly || perMission < directTicks)
                     candidates.Add((planet, perMission));
             }
 
@@ -332,24 +359,17 @@ namespace Rebellion.AI.Planners
         }
 
         /// <summary>
-        /// Counts currently eligible objectives with at least the proposed target's priority.
+        /// Counts objectives of the same mission type with at least this target's priority.
         /// </summary>
-        /// <param name="context">The current faction assessment.</param>
         /// <param name="mission">The team and objective motivating preparation.</param>
-        /// <returns>The number of worthwhile objectives sharing the mission's target planet.</returns>
-        private int GetSabotageMissionCount(AITurnContext context, AIMissionProposal mission)
+        /// <returns>The number of worthwhile objectives at this planet for this mission type.</returns>
+        private int GetSabotageMissionCount(AIMissionProposal mission)
         {
             Planet planet = mission.TargetPlanet;
-            IManufacturable selectedTarget = mission.SelectedTarget as IManufacturable;
-            var key = (planet, selectedTarget);
-            if (_sabotageMissionCounts.TryGetValue(key, out int missionCount))
-                return missionCount;
-
-            double targetValue = GetSabotageTargetValue(context, planet, selectedTarget);
-            missionCount = GetSabotageTargets(context, planet)
-                .Count(target => GetSabotageTargetValue(context, planet, target) >= targetValue);
-            _sabotageMissionCounts.Add(key, missionCount);
-            return missionCount;
+            double priority = _sabotageTargetValues[
+                (planet, (IManufacturable)mission.SelectedTarget)
+            ];
+            return _sabotageMissionCounts[(planet, mission.MissionTypeID, priority)];
         }
 
         /// <summary>
@@ -357,10 +377,14 @@ namespace Rebellion.AI.Planners
         /// </summary>
         /// <param name="context">The current faction turn.</param>
         /// <param name="proposals">Receives scored one-turn waiting alternatives.</param>
+        /// <param name="missionTypeID">The required participant capability and probability table.</param>
+        /// <param name="objectives">Observed targets grouped by planet in priority order.</param>
         /// <returns>A checkpoint after each objective and candidate leader.</returns>
         private IEnumerable<object> CreateMissionWaitingProposals(
             AITurnContext context,
-            List<AIProposal> proposals
+            List<AIProposal> proposals,
+            string missionTypeID,
+            List<(Planet Planet, List<IManufacturable> Targets)> objectives
         )
         {
             List<IMissionParticipant> inbound = context
@@ -383,7 +407,7 @@ namespace Rebellion.AI.Planners
                     && context.Assessment.IsOwnedPlanet(planet)
                     && participant.GetTransitMovement()?.TicksRemaining() > 0
                     && !participant.IsOnMission()
-                    && participant.CanPerformMission(MissionTypeIDs.Sabotage)
+                    && participant.CanPerformMission(missionTypeID)
                     && (
                         participant is not SpecialForces unit
                         || unit.ManufacturingStatus == ManufacturingStatus.Complete
@@ -410,7 +434,7 @@ namespace Rebellion.AI.Planners
                 List<IMissionParticipant> present = context
                     .Assessment.AvailableMissionParticipants.Where(participant =>
                         participant.GetParent() == departure
-                        && participant.CanPerformMission(MissionTypeIDs.Sabotage)
+                        && participant.CanPerformMission(missionTypeID)
                         && (
                             participant is SpecialForces
                             || _sabotageParticipants.Contains(participant)
@@ -444,7 +468,7 @@ namespace Rebellion.AI.Planners
                     assemblies.Add((leader, departure, candidates));
             }
 
-            foreach (Planet planet in GetSabotageCandidatePlanets(context))
+            foreach (var (planet, targets) in objectives)
             {
                 var leaders = assemblies
                     .OrderByDescending(assembly =>
@@ -461,7 +485,7 @@ namespace Rebellion.AI.Planners
                     .ThenBy(assembly => assembly.Leader.InstanceID, StringComparer.Ordinal)
                     .Take(Math.Max(1, config.SabotageTeamAlternativesPerTarget))
                     .ToList();
-                foreach (IManufacturable target in GetSabotageTargets(context, planet))
+                foreach (IManufacturable target in targets)
                 foreach (var assembly in leaders)
                 {
                     IReadOnlyList<IMissionParticipant> teammates =
@@ -473,7 +497,7 @@ namespace Rebellion.AI.Planners
                     AddSabotageTeamProposals(
                         context,
                         planet,
-                        (ISceneNode)target,
+                        target,
                         assembly.Leader,
                         teammates,
                         proposals,
@@ -638,16 +662,16 @@ namespace Rebellion.AI.Planners
                 AddEspionageProposals(context, participant, proposals);
                 AddInciteUprisingProposals(context, participant, proposals);
                 if (
-                    participant.CanPerformMission(MissionTypeIDs.Sabotage)
+                    (
+                        participant.CanPerformMission(MissionTypeIDs.Sabotage)
+                        || participant.CanPerformMission(MissionTypeIDs.DeathStarSabotage)
+                    )
                     && participant.GetParentOfType<Planet>() != null
                 )
                     _sabotageParticipants.Add(participant);
                 AddOfficerTargetMissionProposals(context, participant, proposals);
                 yield return participant;
             }
-
-            foreach (object step in AddSabotageProposals(context, proposals))
-                yield return step;
         }
 
         /// <summary>
@@ -1046,10 +1070,14 @@ namespace Rebellion.AI.Planners
         /// </summary>
         /// <param name="context">The current faction turn.</param>
         /// <param name="proposals">The proposal collection to extend.</param>
+        /// <param name="missionTypeID">The required participant capability and probability table.</param>
+        /// <param name="objectives">Observed targets grouped by planet in priority order.</param>
         /// <returns>Checkpoints after evaluating each target and leader pair.</returns>
         private IEnumerable<object> AddSabotageProposals(
             AITurnContext context,
-            List<AIProposal> proposals
+            List<AIProposal> proposals,
+            string missionTypeID,
+            List<(Planet Planet, List<IManufacturable> Targets)> objectives
         )
         {
             if (_sabotageParticipants.Count == 0)
@@ -1058,7 +1086,7 @@ namespace Rebellion.AI.Planners
             GameConfig.AIMissionPlanningConfig config = context.Game.Config.AI.MissionPlanning;
             List<IMissionParticipant> available = context
                 .Assessment.AvailableMissionParticipants.Where(participant =>
-                    participant.CanPerformMission(MissionTypeIDs.Sabotage)
+                    participant.CanPerformMission(missionTypeID)
                     && participant.GetParentOfType<Planet>() != null
                     && (participant is SpecialForces || _sabotageParticipants.Contains(participant))
                     && (
@@ -1067,9 +1095,10 @@ namespace Rebellion.AI.Planners
                     )
                 )
                 .ToList();
-            foreach (Planet planet in GetSabotageCandidatePlanets(context))
+            foreach (var (planet, targets) in objectives)
             {
                 List<IMissionParticipant> leaders = _sabotageParticipants
+                    .Where(participant => participant.CanPerformMission(missionTypeID))
                     .Where(participant =>
                         participant is not Officer officer
                         || context.Assessment.CanAssignOfficerToPlanet(officer, planet)
@@ -1089,11 +1118,11 @@ namespace Rebellion.AI.Planners
                     .ThenBy(participant => participant.InstanceID, StringComparer.Ordinal)
                     .Take(Math.Max(1, config.SabotageTeamAlternativesPerTarget))
                     .ToList();
-                List<IManufacturable> targets = GetSabotageTargets(context, planet).ToList();
-                Planet projectedStagingFallback =
-                    targets.Count > 1
-                        ? FindMissionStagingProjectionDeparture(context, planet)
-                        : null;
+                bool canRelocate =
+                    targets.Count > 1 || missionTypeID == MissionTypeIDs.DeathStarSabotage;
+                Planet projectedStagingFallback = canRelocate
+                    ? FindMissionStagingProjectionDeparture(context, planet)
+                    : null;
                 Dictionary<bool, List<IMissionParticipant>> orderedCandidatesByLeaderKind = new();
                 Dictionary<bool, List<IMissionParticipant>> stagingCandidatesByLeaderKind = new();
                 Dictionary<
@@ -1168,13 +1197,13 @@ namespace Rebellion.AI.Planners
                     AddSabotageTeamProposals(
                         context,
                         planet,
-                        (ISceneNode)target,
+                        target,
                         leader,
                         immediateCandidates,
                         proposals
                     );
                     if (
-                        targets.Count > 1
+                        canRelocate
                         && projectedStagingDeparture != null
                         && stagingCandidatesByLeaderKind[allowsOfficers]
                             .Any(candidate => candidate.GetParentOfType<Planet>() != origin)
@@ -1183,7 +1212,7 @@ namespace Rebellion.AI.Planners
                         AddSabotageTeamProposals(
                             context,
                             planet,
-                            (ISceneNode)target,
+                            target,
                             leader,
                             stagingCandidatesByLeaderKind[allowsOfficers],
                             proposals,
@@ -1210,7 +1239,7 @@ namespace Rebellion.AI.Planners
         private void AddSabotageTeamProposals(
             AITurnContext context,
             Planet planet,
-            ISceneNode target,
+            IManufacturable target,
             IMissionParticipant leader,
             IReadOnlyList<IMissionParticipant> candidates,
             List<AIProposal> proposals,
@@ -1220,7 +1249,7 @@ namespace Rebellion.AI.Planners
         {
             AIMissionProposal team = new(
                 new[] { leader },
-                MissionTypeIDs.Sabotage,
+                SabotageMission.GetMissionTypeID(target),
                 planet,
                 selectedTarget: target,
                 teamIsFinal: true
@@ -1246,6 +1275,7 @@ namespace Rebellion.AI.Planners
             var key = (
                 planet,
                 TargetOwner: target.GetOwnerInstanceID(),
+                mission.ConfigKey,
                 PlanetaryObjective: MissionQueries.UsesPlanetaryDetectors(
                     MissionEncounterPhase.PreObjective,
                     target
@@ -1304,7 +1334,7 @@ namespace Rebellion.AI.Planners
             bool projectedStaging
         )
         {
-            AIMissionProposal team = new(new[] { leader }, MissionTypeIDs.Sabotage, planet);
+            AIMissionProposal team = new(new[] { leader }, mission.ConfigKey, planet);
             GameConfig.AIMissionPlanningConfig config = context.Game.Config.AI.MissionPlanning;
             int maximumSize = Math.Max(1, config.MaximumSabotageTeamSize);
             int maximumMains =
@@ -1348,6 +1378,7 @@ namespace Rebellion.AI.Planners
                         context,
                         planet,
                         target,
+                        mission.ConfigKey,
                         mains,
                         candidates,
                         departure,
@@ -1385,7 +1416,7 @@ namespace Rebellion.AI.Planners
         {
             AIMissionProposal team = new(
                 template.MainParticipants,
-                MissionTypeIDs.Sabotage,
+                template.MissionTypeID,
                 planet,
                 selectedTarget: target,
                 decoyParticipants: template.DecoyParticipants,
@@ -1413,7 +1444,7 @@ namespace Rebellion.AI.Planners
             AIMissionStagingProposal waiting = AIMissionStagingProposal.WaitForArrivals(
                 team,
                 departure,
-                GetSabotageMissionCount(context, team)
+                GetSabotageMissionCount(team)
             );
             if (waiting.Participants.Count > 0)
                 _waitingCandidateSelector.TryAdd(context, proposals, team, waiting);
@@ -1425,6 +1456,7 @@ namespace Rebellion.AI.Planners
         /// <param name="context">The current faction turn.</param>
         /// <param name="planet">The observed mission destination.</param>
         /// <param name="target">The validated sabotage objective.</param>
+        /// <param name="missionTypeID">The validated sabotage mission type.</param>
         /// <param name="mains">The fixed objective-capable primary team.</param>
         /// <param name="candidates">The ordered pool of eligible helpers.</param>
         /// <param name="departure">Optional common departure after inbound travel.</param>
@@ -1434,6 +1466,7 @@ namespace Rebellion.AI.Planners
             AITurnContext context,
             Planet planet,
             ISceneNode target,
+            string missionTypeID,
             IReadOnlyList<IMissionParticipant> mains,
             IReadOnlyList<IMissionParticipant> candidates,
             Planet departure,
@@ -1447,7 +1480,7 @@ namespace Rebellion.AI.Planners
                     ? Math.Min(config.MaximumSabotageDecoyParticipants, remainingSlots)
                     : remainingSlots;
             List<IMissionParticipant> decoys = new();
-            AIMissionProposal mainGroup = new(mains, MissionTypeIDs.Sabotage, planet);
+            AIMissionProposal mainGroup = new(mains, missionTypeID, planet);
             long outboundTicks = mainGroup.EstimateOutboundTravelTicks(context, departure);
             List<IMissionParticipant> decoyCandidates = candidates
                 .Except(mains)
@@ -1471,7 +1504,7 @@ namespace Rebellion.AI.Planners
                 return null;
             MissionContext optimisticTeam = new()
             {
-                MissionTypeID = MissionTypeIDs.Sabotage,
+                MissionTypeID = missionTypeID,
                 OwnerInstanceId = context.Faction.InstanceID,
                 Location = planet,
                 SelectedTarget = target,
@@ -1492,7 +1525,7 @@ namespace Rebellion.AI.Planners
                 decoys.Add(candidate);
                 AIMissionProposal protectedTeam = new(
                     mains,
-                    MissionTypeIDs.Sabotage,
+                    missionTypeID,
                     planet,
                     selectedTarget: target,
                     decoyParticipants: decoys,
@@ -1504,7 +1537,7 @@ namespace Rebellion.AI.Planners
                         : AIMissionStagingProposal.WaitForArrivals(
                             protectedTeam,
                             departure,
-                            GetSabotageMissionCount(context, protectedTeam)
+                            GetSabotageMissionCount(protectedTeam)
                         );
                 if (waiting?.WaitingTicks <= 0)
                     continue;
@@ -1882,23 +1915,46 @@ namespace Rebellion.AI.Planners
         }
 
         /// <summary>
-        /// Returns enemy planets containing eligible sabotage targets.
+        /// Groups observed targets once per turn so both immediate and inbound teams apply
+        /// the required capability before ranking and limiting candidates.
         /// </summary>
         /// <param name="context">The current AI turn context.</param>
-        /// <returns>Candidate planets ordered by campaign relevance and target value.</returns>
-        private IEnumerable<Planet> GetSabotageCandidatePlanets(AITurnContext context)
+        private void IndexSabotageObjectives(AITurnContext context)
         {
-            return _sabotageCandidates ??= context
-                .Assessment.EnemyPlanets.Where(planet => GetSabotageTargets(context, planet).Any())
-                .Shuffle(context.Random)
-                .OrderByDescending(context.Assessment.IsAttackPreparationTarget)
-                .ThenByDescending(planet =>
-                    GetSabotageTargets(context, planet)
-                        .Max(target => GetSabotageTargetValue(context, planet, target))
+            var planets = context
+                .Assessment.KnownPlanets.Where(planet =>
+                    planet.IsColonized && context.Assessment.IsEnemyPlanet(planet)
+                    || context.Assessment.HasKnownHostileFleet(planet)
                 )
-                .ThenByDescending(context.Assessment.GetPlanetBuildingCount)
-                .ThenBy(planet => planet.InstanceID)
-                .ToList();
+                .Select(planet => (Planet: planet, Targets: GetSabotageTargets(context, planet)))
+                .Where(item => item.Targets.Count > 0)
+                .Shuffle(context.Random)
+                .OrderByDescending(item =>
+                    context.Assessment.IsAttackPreparationTarget(item.Planet)
+                )
+                .ThenByDescending(item => item.Targets[0].Priority)
+                .ThenByDescending(item => context.Assessment.GetPlanetBuildingCount(item.Planet))
+                .ThenBy(item => item.Planet.InstanceID);
+            foreach (var (planet, targets) in planets)
+            {
+                foreach (var (target, priority) in targets)
+                {
+                    string type = SabotageMission.GetMissionTypeID(target);
+                    if (!_sabotageObjectives.TryGetValue(type, out var objectives))
+                    {
+                        objectives = new();
+                        _sabotageObjectives.Add(type, objectives);
+                    }
+                    if (objectives.Count == 0 || objectives[^1].Planet != planet)
+                        objectives.Add((planet, new List<IManufacturable>()));
+                    List<IManufacturable> group = objectives[^1].Targets;
+                    group.Add(target);
+
+                    // Targets are in descending priority. The last tied target counts all peers.
+                    _sabotageTargetValues[(planet, target)] = priority;
+                    _sabotageMissionCounts[(planet, type, priority)] = group.Count;
+                }
+            }
         }
 
         /// <summary>
@@ -1907,75 +1963,65 @@ namespace Rebellion.AI.Planners
         /// <param name="context">The current AI turn context.</param>
         /// <param name="planet">The planet to evaluate.</param>
         /// <returns>Eligible targets in strategic-priority order.</returns>
-        private IEnumerable<IManufacturable> GetSabotageTargets(
+        private List<(IManufacturable Target, double Priority)> GetSabotageTargets(
             AITurnContext context,
             Planet planet
         )
         {
-            if (_sabotageTargets.TryGetValue(planet.InstanceID, out List<IManufacturable> targets))
-                return targets;
+            // A known planet destroyer is a target regardless of planet ownership or attack orders.
+            bool enemyColony = planet.IsColonized && context.Assessment.IsEnemyPlanet(planet);
+            bool preparingAttack =
+                enemyColony && context.Assessment.IsAttackPreparationTarget(planet);
+            IEnumerable<IManufacturable> targets = context
+                .Assessment.GetHostileFleets(planet)
+                .SelectMany(fleet => fleet.GetChildren<CapitalShip>())
+                .Where(ship =>
+                    (ship.CanDestroyPlanets || preparingAttack)
+                    && IsAvailableSabotageTarget(context, ship)
+                );
+            if (enemyColony)
+                targets = targets.Concat(
+                    GetPlanetarySabotageTargets(context, planet, preparingAttack)
+                );
 
-            targets = GetEligibleSabotageTargets(context, planet)
-                .OrderByDescending(target => GetSabotageTargetValue(context, planet, target))
-                .ThenByDescending(target =>
-                    target.GetConstructionCost() + target.GetMaintenanceCost()
+            return targets
+                .Select(target =>
+                    (
+                        Target: target,
+                        Priority: AIMissionProposalScorer.GetSabotageTargetValue(
+                            context,
+                            planet,
+                            target
+                        )
+                    )
                 )
-                .ThenBy(target => target.InstanceID)
+                .OrderByDescending(item => item.Priority)
+                .ThenByDescending(item =>
+                    item.Target.GetConstructionCost() + item.Target.GetMaintenanceCost()
+                )
+                .ThenBy(item => item.Target.InstanceID)
                 .ToList();
-            _sabotageTargets.Add(planet.InstanceID, targets);
-            return targets;
         }
 
         /// <summary>
-        /// Returns a sabotage target's unchanged utility during the current planning pass.
+        /// Prioritizes critical garrisons, production and economic facilities outside an attack.
         /// </summary>
         /// <param name="context">The current AI turn context.</param>
-        /// <param name="planet">The planet containing the target.</param>
-        /// <param name="target">The target to evaluate.</param>
-        /// <returns>The cached or calculated target utility.</returns>
-        private double GetSabotageTargetValue(
+        /// <param name="planet">The observed enemy planet.</param>
+        /// <param name="preparingAttack">Whether an attack on this planet is underway.</param>
+        /// <returns>Surface targets eligible for the current campaign.</returns>
+        private IEnumerable<IManufacturable> GetPlanetarySabotageTargets(
             AITurnContext context,
             Planet planet,
-            IManufacturable target
-        )
-        {
-            var key = (planet, target);
-            if (!_sabotageTargetValues.TryGetValue(key, out double value))
-            {
-                value = AIMissionProposalScorer.GetSabotageTargetValue(context, planet, target);
-                _sabotageTargetValues.Add(key, value);
-            }
-            return value;
-        }
-
-        /// <summary>
-        /// Returns completed, stationary targets allowed by the planet's current campaign.
-        /// Attack campaigns exclude economic facilities. Other planets offer production facilities
-        /// first and economic facilities only when no production target remains available.
-        /// </summary>
-        /// <param name="context">The current AI turn context.</param>
-        /// <param name="planet">The planet to evaluate.</param>
-        /// <returns>Eligible sabotage targets.</returns>
-        private IEnumerable<IManufacturable> GetEligibleSabotageTargets(
-            AITurnContext context,
-            Planet planet
+            bool preparingAttack
         )
         {
             List<IManufacturable> eligible = planet
                 .GetChildren<IManufacturable>()
-                .Concat(
-                    context
-                        .Assessment.GetHostileFleets(planet)
-                        .SelectMany(fleet => fleet.GetChildren<CapitalShip>())
-                )
-                .Where(target =>
-                    target.GetOwnerInstanceID() != context.Faction.InstanceID
-                    && target.IsAtAssignedContainer()
-                    && !HasActiveSabotageTarget(target.InstanceID)
-                )
+                .Where(target => IsAvailableSabotageTarget(context, target))
                 .ToList();
 
-            if (context.Assessment.IsAttackPreparationTarget(planet))
+            if (preparingAttack)
             {
                 return eligible.Where(target =>
                     target is not Building building
@@ -2236,14 +2282,15 @@ namespace Rebellion.AI.Planners
         }
 
         /// <summary>
-        /// Returns whether an active sabotage mission targets the supplied unit.
+        /// Checks that the observed target has arrived and has no sabotage team assigned.
         /// </summary>
-        /// <param name="targetId">The target instance identifier.</param>
-        /// <returns>True when a matching mission is active.</returns>
-        private bool HasActiveSabotageTarget(string targetId)
-        {
-            return _activeSabotageTargets.Contains(targetId);
-        }
+        /// <param name="context">The current AI turn context.</param>
+        /// <param name="target">The observed ship or surface unit.</param>
+        /// <returns>True when the unit is available for sabotage.</returns>
+        private bool IsAvailableSabotageTarget(AITurnContext context, IManufacturable target) =>
+            target.GetOwnerInstanceID() != context.Faction.InstanceID
+            && target.IsPresentAtDestination()
+            && !_activeSabotageTargets.Contains(target.InstanceID);
 
         /// <summary>
         /// Returns diplomacy candidate priority.

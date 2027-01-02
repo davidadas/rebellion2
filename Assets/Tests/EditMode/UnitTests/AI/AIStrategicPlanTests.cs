@@ -16,6 +16,65 @@ namespace Rebellion.Tests.AI
     public class AIStrategicPlanTests
     {
         [Test]
+        public void GetSpecialForcesReserveTarget_MixedPermissions_AddsDestroyersToSpyDemand()
+        {
+            GameRoot game = AITestSceneBuilder.CreateGame(out Faction faction, out Faction enemy);
+            game.Config.AI.Infrastructure.SaboteursPerEnemyDefense = 2;
+            game.Config.AI.Infrastructure.SpiesPerEnemyPlanet = 3;
+            PlanetSector sector = AITestSceneBuilder.AddSector(game, "sector");
+            Planet target = AITestSceneBuilder.AddPlanet(game, sector, "target", enemy.InstanceID);
+            MissionSceneBuilder.AddPlanetDestroyer(game, target, enemy.InstanceID);
+            AITestSceneBuilder.RevealPlanet(game, faction, target);
+            SpecialForces unit = AITestSceneBuilder.CreateSpecialForces(
+                "agent",
+                faction.InstanceID,
+                MissionTypeIDs.Espionage,
+                MissionTypeIDs.DeathStarSabotage
+            );
+
+            AIStrategicPlan plan = AITestSceneBuilder.CreateContext(game, faction).StrategicPlan;
+
+            Assert.AreEqual(5, plan.GetSpecialForcesReserveTarget(unit));
+        }
+
+        [TestCase(ManufacturingStatus.Complete, false, false, 2)]
+        [TestCase(ManufacturingStatus.Building, false, false, 0)]
+        [TestCase(ManufacturingStatus.Complete, true, false, 0)]
+        [TestCase(ManufacturingStatus.Complete, false, true, 0)]
+        public void GetSpecialForcesReserveTarget_HostileDestroyerOverFriendlyWorld_RequiresActionableTarget(
+            ManufacturingStatus status,
+            bool inTransit,
+            bool disallowed,
+            int expected
+        )
+        {
+            GameRoot game = AITestSceneBuilder.CreateGame(out Faction faction, out Faction enemy);
+            game.Config.AI.Infrastructure.SaboteursPerEnemyDefense = 2;
+            PlanetSector sector = AITestSceneBuilder.AddSector(game, "sector");
+            Planet planet = AITestSceneBuilder.AddPlanet(game, sector, "home", faction.InstanceID);
+            CapitalShip ship = MissionSceneBuilder.AddPlanetDestroyer(
+                game,
+                planet,
+                enemy.InstanceID
+            );
+            ship.ManufacturingStatus = status;
+            if (inTransit)
+                ship.GetParentOfType<Fleet>().Movement = TestMovement.Create(transitTicks: 4);
+            if (disallowed)
+                faction.DisallowedMissionTypeIDs.Add(MissionTypeIDs.DeathStarSabotage);
+            AITestSceneBuilder.RevealPlanet(game, faction, planet);
+            SpecialForces unit = AITestSceneBuilder.CreateSpecialForces(
+                "specialist",
+                faction.InstanceID,
+                MissionTypeIDs.DeathStarSabotage
+            );
+
+            AIStrategicPlan plan = AITestSceneBuilder.CreateContext(game, faction).StrategicPlan;
+
+            Assert.AreEqual(expected, plan.GetSpecialForcesReserveTarget(unit));
+        }
+
+        [Test]
         public void ExpectedDiplomacyMaintenanceGain_HiddenSupportChange_UsesLastObservedSupport()
         {
             GameRoot game = AITestSceneBuilder.CreateGame(out Faction faction, out _);

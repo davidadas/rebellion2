@@ -2782,6 +2782,8 @@ namespace Rebellion.Game.Missions
     public class SabotageMission : Mission, IEntityTargetingMission
     {
         public const string MissionTypeID = "Sabotage";
+        public const string DeathStarMissionTypeID = "DeathStarSabotage";
+        internal const string DeathStarDisplayName = "Death Star Sabotage";
 
         /// <summary>
         /// Instance ID of the selected sabotage target.
@@ -2820,12 +2822,14 @@ namespace Rebellion.Game.Missions
         /// <summary>
         /// Initializes a sabotage mission with its selected target object.
         /// </summary>
+        /// <param name="missionTypeID">The sabotage objective selected for this target.</param>
         /// <param name="ownerInstanceId">Faction that owns the mission.</param>
         /// <param name="missionPlanet">Planet where the mission occurs.</param>
         /// <param name="selectedTarget">Object selected as the sabotage target.</param>
         /// <param name="mainParticipants">Primary mission participants.</param>
         /// <param name="decoyParticipants">Decoy mission participants.</param>
         private SabotageMission(
+            string missionTypeID,
             string ownerInstanceId,
             Planet missionPlanet,
             ISceneNode selectedTarget,
@@ -2833,16 +2837,40 @@ namespace Rebellion.Game.Missions
             List<IMissionParticipant> decoyParticipants
         )
             : base(
-                MissionTypeID,
+                missionTypeID,
                 ownerInstanceId,
                 missionPlanet.GetInstanceID(),
                 mainParticipants,
                 decoyParticipants,
-                SkillRating.Combat
+                SkillRating.Combat,
+                displayName: missionTypeID == DeathStarMissionTypeID
+                    ? DeathStarDisplayName
+                    : MissionTypeID
             )
         {
             SabotageTargetInstanceID = selectedTarget.GetInstanceID();
         }
+
+        /// <summary>
+        /// Identifies missions that use sabotage targeting and team rules.
+        /// </summary>
+        /// <param name="missionTypeID">The requested mission identifier.</param>
+        /// <returns>True for either sabotage objective.</returns>
+        internal static bool IsSabotage(string missionTypeID) =>
+            missionTypeID is MissionTypeID or DeathStarMissionTypeID;
+
+        /// <summary>
+        /// Selects the sabotage objective from the ship capability visible on the supplied target.
+        /// </summary>
+        /// <param name="target">The observed or actual sabotage target.</param>
+        /// <returns>The mission identifier required to sabotage this target.</returns>
+        internal static string GetMissionTypeID(IManufacturable target) =>
+            target switch
+            {
+                null => throw new ArgumentNullException(nameof(target)),
+                CapitalShip { CanDestroyPlanets: true } => DeathStarMissionTypeID,
+                _ => MissionTypeID,
+            };
 
         /// <summary>
         /// Returns a new SabotageMission if the target can be sabotaged.
@@ -2854,12 +2882,13 @@ namespace Rebellion.Game.Missions
             if (ctx.Location == null)
                 return null;
 
+            // Direct callers historically requested ordinary sabotage without a type ID.
+            string missionTypeID = ctx.MissionTypeID ?? MissionTypeID;
             ISceneNode selectedTarget = ctx.SelectedTarget ?? ctx.Location;
-            if (!IsValidTarget(selectedTarget, ctx.OwnerInstanceId))
+            if (!IsValidTarget(selectedTarget, ctx.OwnerInstanceId, missionTypeID))
                 return null;
 
-            Planet missionPlanet =
-                ctx.Location as Planet ?? selectedTarget.GetParentOfType<Planet>();
+            Planet missionPlanet = ctx.Location as Planet ?? ctx.Location.GetParentOfType<Planet>();
             if (missionPlanet == null)
                 return null;
 
@@ -2870,6 +2899,7 @@ namespace Rebellion.Game.Missions
                 return null;
 
             return new SabotageMission(
+                missionTypeID,
                 ctx.OwnerInstanceId,
                 missionPlanet,
                 selectedTarget,
@@ -2903,23 +2933,28 @@ namespace Rebellion.Game.Missions
         bool IEntityTargetingMission.HasValidTarget(GameRoot game)
         {
             ISceneNode target = game.GetSceneNodeByInstanceID<ISceneNode>(SabotageTargetInstanceID);
-            if (!IsValidTarget(target, OwnerInstanceID))
+            if (!IsValidTarget(target, OwnerInstanceID, ConfigKey))
                 return false;
 
             return target.GetParentOfType<Planet>() == GetParent() as Planet;
         }
 
         /// <summary>
-        /// Returns whether a scene node is an eligible regular sabotage target.
+        /// Validates the requested objective at dispatch and again against the live target.
         /// </summary>
         /// <param name="target">The scene node selected for sabotage.</param>
         /// <param name="ownerInstanceId">The faction attempting the mission.</param>
-        /// <returns>True when the target is an operational enemy manufacturable other than a planet-destroying ship.</returns>
-        private static bool IsValidTarget(ISceneNode target, string ownerInstanceId)
+        /// <param name="missionTypeID">The mission identifier authorized for this team.</param>
+        /// <returns>True for an operational enemy target of the requested kind.</returns>
+        internal static bool IsValidTarget(
+            ISceneNode target,
+            string ownerInstanceId,
+            string missionTypeID
+        )
         {
             if (
-                target is not IManufacturable
-                || target is CapitalShip { CanDestroyPlanets: true }
+                target is not IManufacturable unit
+                || missionTypeID != GetMissionTypeID(unit)
                 || string.IsNullOrEmpty(target.GetOwnerInstanceID())
                 || target.GetOwnerInstanceID() == ownerInstanceId
             )

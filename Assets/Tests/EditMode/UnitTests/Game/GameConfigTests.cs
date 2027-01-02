@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using NUnit.Framework;
 using Rebellion.Game;
 using Rebellion.Game.FogOfWar;
+using Rebellion.Game.Missions;
 using Rebellion.Game.Units;
 
 namespace Rebellion.Tests.Game
@@ -9,6 +10,101 @@ namespace Rebellion.Tests.Game
     [TestFixture]
     public class GameConfigTests
     {
+        [TestCase(false, 37)]
+        [TestCase(true, 12)]
+        public void Serialize_DeathStarCurve_PreservesMissingAndEmptyTables(
+            bool empty,
+            int expected
+        )
+        {
+            GameConfig config = new();
+            var tables = config.ProbabilityTables.Mission;
+            tables.DefaultSuccessProbability = 12;
+            tables.Sabotage[25] = 37;
+            if (empty)
+                tables.DeathStarSabotage = new();
+
+            GameConfig restored = SerializationHelper.Deserialize<GameConfig>(
+                SerializationHelper.Serialize(config.CreateCopy())
+            );
+            var saved = restored.ProbabilityTables.Mission;
+            Assert.AreEqual(
+                expected,
+                saved.GetSuccessProbability(MissionTypeIDs.DeathStarSabotage, 25)
+            );
+            Assert.AreEqual(37, saved.GetSuccessProbability(MissionTypeIDs.Sabotage, 25));
+        }
+
+        [Test]
+        public void GetTickConfig_DeathStarSabotage_UsesSabotageTiming()
+        {
+            GameConfig.MissionTickRangesConfig ranges = new();
+
+            Assert.AreSame(ranges.Sabotage, ranges.GetTickConfig(MissionTypeIDs.DeathStarSabotage));
+        }
+
+        [TestCase(false, 0)]
+        [TestCase(false, 1)]
+        [TestCase(false, 2)]
+        [TestCase(true, 1)]
+        [TestCase(true, 2)]
+        public void MergeRules_EmptyDeathStarCurve_UsesDefaultSuccessProbability(
+            bool inherit,
+            int inheritedEntries
+        )
+        {
+            GameConfig defaults = TestConfig.Create();
+            var odds = defaults.ProbabilityTables.Mission;
+            odds.DefaultSuccessProbability = 17;
+            odds.Sabotage = new() { [0] = 41 };
+            odds.DeathStarSabotage = new();
+            for (int i = 0; i < inheritedEntries; i++)
+                odds.DeathStarSabotage[i] = 73;
+
+            string rules =
+                (inherit ? "<GameConfig Inherit='true'>" : "<GameConfig>")
+                + "<ProbabilityTables><Mission><DeathStarSabotage/>"
+                + "</Mission></ProbabilityTables></GameConfig>";
+            GameConfig config = SerializationHelper.Deserialize<GameConfig>(
+                ContentXmlOverrides.MergeRules(SerializationHelper.Serialize(defaults), rules)
+            );
+
+            var tables = config.ProbabilityTables.Mission;
+            Assert.IsEmpty(tables.DeathStarSabotage);
+            Assert.AreEqual(17, tables.GetSuccessProbability(MissionTypeIDs.DeathStarSabotage, 0));
+            Assert.AreEqual(41, tables.GetSuccessProbability(MissionTypeIDs.Sabotage, 0));
+        }
+
+        [TestCase(false, false, 73)]
+        [TestCase(false, true, 29)]
+        [TestCase(true, false, 1)]
+        public void MergeRules_SabotageOverride_RespectsDeathStarCurve(
+            bool inherit,
+            bool separateCurve,
+            int expected
+        )
+        {
+            string defaults = SerializationHelper.Serialize(TestConfig.Create());
+            string rules =
+                (inherit ? "<GameConfig Inherit='true'>" : "<GameConfig>")
+                + "<ProbabilityTables><Mission>"
+                + "<Sabotage><Entry><Key>0</Key><Value>73</Value></Entry></Sabotage>"
+                + (
+                    separateCurve
+                        ? "<DeathStarSabotage><Entry><Key>0</Key><Value>29</Value></Entry></DeathStarSabotage>"
+                        : string.Empty
+                )
+                + "</Mission></ProbabilityTables></GameConfig>";
+
+            GameConfig config = SerializationHelper.Deserialize<GameConfig>(
+                ContentXmlOverrides.MergeRules(defaults, rules)
+            );
+
+            var tables = config.ProbabilityTables.Mission;
+            Assert.AreEqual(73, tables.Sabotage[0]);
+            Assert.AreEqual(expected, tables.GetSuccessTable(MissionTypeIDs.DeathStarSabotage)[0]);
+        }
+
         [Test]
         [Category("RequiresMedia")]
         public void BattleSupport_AuthoredSettings_RetainSharedAndDifficultyWeights()
@@ -100,6 +196,7 @@ namespace Rebellion.Tests.Game
             copy.Movement.DistanceDivisor += 1;
             copy.Uprising.SuppressionRegiments.Clear();
             copy.Uprising.IncidentIntelligence.Clear();
+            copy.ProbabilityTables.Mission.DeathStarSabotage.Clear();
 
             Assert.AreEqual(before, SerializationHelper.Serialize(source));
         }
@@ -195,6 +292,7 @@ namespace Rebellion.Tests.Game
                 new DifficultyModifiers { ManufacturingSpeedPercent = 125 }
             );
             config.Movement.DistanceDivisor = 4;
+            config.ProbabilityTables.Mission.DeathStarSabotage = new() { [0] = 1 };
             config.Uprising.SuppressionRegiments.Add("test-guard", "test-faction");
             config.Uprising.IncidentIntelligence.Add(PlanetIntelligenceCategory.Officers);
             return config;
