@@ -330,11 +330,13 @@ namespace Rebellion.Gameplay
                 planetIntelligence?.AdditionalPlanets
             );
             string personnelStatus = GetMissionPersonnelStatus(definition, result);
+            string targetOwnerID =
+                result.ReportedTargetOwnerInstanceID ?? target?.GetOwnerInstanceID();
             string targetOwnerName =
-                GetFaction(game, target?.GetOwnerInstanceID())?.GetDisplayName() ?? string.Empty;
+                GetFaction(game, targetOwnerID)?.GetDisplayName() ?? string.Empty;
             string targetChange = GetMissionTargetChange(
                 definition,
-                target?.GetOwnerInstanceID(),
+                targetOwnerID,
                 targetOwnerName
             );
             // Keep the voice selection roll in the game's random sequence.

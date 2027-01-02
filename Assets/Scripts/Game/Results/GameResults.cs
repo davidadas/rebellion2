@@ -321,6 +321,11 @@ namespace Rebellion.Game.Results
 
         public string FoilingFactionInstanceID { get; set; }
         public bool CanContinue { get; set; }
+
+        /// <summary>
+        /// The owner known at cancellation. An empty ID reports neutrality and null uses the target.
+        /// </summary>
+        internal string ReportedTargetOwnerInstanceID { get; set; }
     }
 
     /// <summary>
