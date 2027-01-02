@@ -8,7 +8,8 @@ using UnityEngine;
 /// </summary>
 public static class MessagesWindowProjector
 {
-    private const string _missionContinuationPrompt = "Do you wish the mission to continue?";
+    private static string MissionContinuationPrompt =>
+        GameText.Label("Do you wish the mission to continue?");
 
     /// <summary>
     /// Builds the complete presentation for controller-owned Messages state.
@@ -252,7 +253,9 @@ public static class MessagesWindowProjector
         if (message == null)
             return string.Empty;
 
-        string header = !string.IsNullOrEmpty(message.Title) ? message.Title : message.Body;
+        string header = !string.IsNullOrEmpty(message.Title)
+            ? message.LocalizedTitle()
+            : message.LocalizedBody();
         if (string.IsNullOrEmpty(header))
             return string.Empty;
 
@@ -384,8 +387,8 @@ public static class MessagesWindowProjector
             message.InstanceID,
             GetHeader(message),
             missionContinuationChoiceVisible
-                ? AppendMissionContinuationPrompt(message.Body)
-                : message.Body,
+                ? AppendMissionContinuationPrompt(message.LocalizedBody())
+                : message.LocalizedBody(),
             GetTexture(uiContext, imagePath),
             GetTexture(uiContext, message.OverlayImagePath),
             GetTexture(uiContext, theme?.GetNormalIconImagePath(message.Type)),
@@ -404,10 +407,10 @@ public static class MessagesWindowProjector
     private static string AppendMissionContinuationPrompt(string body)
     {
         if (string.IsNullOrEmpty(body))
-            return _missionContinuationPrompt;
+            return MissionContinuationPrompt;
 
         string separator = char.IsWhiteSpace(body[body.Length - 1]) ? string.Empty : "  ";
-        return body + separator + _missionContinuationPrompt;
+        return body + separator + MissionContinuationPrompt;
     }
 
     /// <summary>

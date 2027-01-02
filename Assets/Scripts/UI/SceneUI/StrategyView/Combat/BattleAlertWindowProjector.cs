@@ -146,12 +146,14 @@ internal sealed class BattleAlertWindowProjector
             new BattleAlertResultRenderData(
                 panel,
                 category,
-                "Battle results",
+                GameText.Label("Battle results"),
                 panel == BattleResultPanel.Direct
-                    ? "Choose a destination."
-                    : "The battle has ended.",
+                    ? GameText.Label("Choose a destination.")
+                    : GameText.Label("The battle has ended."),
                 CreatePreviewButton(artwork?.ResultCloseButton, getTexture),
-                panel == BattleResultPanel.SecondForces ? "Defending forces" : "Attacking forces",
+                panel == BattleResultPanel.SecondForces
+                    ? GameText.Label("Defending forces")
+                    : GameText.Label("Attacking forces"),
                 titleColor,
                 GetCategoryTitle(category),
                 GetColumnHeaders(category),
@@ -239,7 +241,7 @@ internal sealed class BattleAlertWindowProjector
                 : GetPendingRows(uiContext, pending, pendingPlanet, panel);
         BattleAlertPendingRenderData pendingData = new BattleAlertPendingRenderData(
             panel,
-            $"Battle at {GetPlanetName(pendingPlanet)}",
+            GameText.Format("Battle.BattleAt", $"Battle at {GetPlanetName(pendingPlanet)}"),
             GetPendingHeader(uiContext, pending, panel),
             panel == BattleAlertPanel.Summary
                 ? GetPendingSummary(uiContext, pending, pendingPlanet)
@@ -472,7 +474,7 @@ internal sealed class BattleAlertWindowProjector
         bool attacker = pending.AttackerOwnerInstanceID == playerFactionId;
         bool own = attacker ? pending.AttackerHasResponded : pending.DefenderHasResponded;
         bool other = attacker ? pending.DefenderHasResponded : pending.AttackerHasResponded;
-        return own && !other ? "Waiting for player" : string.Empty;
+        return own && !other ? GameText.Label("Waiting for player") : string.Empty;
     }
 
     /// <summary>
@@ -591,8 +593,14 @@ internal sealed class BattleAlertWindowProjector
     )
     {
         return string.IsNullOrEmpty(result?.GetFleetPlanetInstanceID(playerFactionId))
-            ? "Select the following button to close this display and go directly to..."
-            : "Select one of the following buttons to close this display and go directly to...";
+            ? GameText.Get(
+                "Battle.CloseDisplay",
+                "Select the following button to close this display and go directly to..."
+            )
+            : GameText.Get(
+                "Battle.CloseOptions",
+                "Select one of the following buttons to close this display and go directly to..."
+            );
     }
 
     /// <summary>
@@ -675,7 +683,9 @@ internal sealed class BattleAlertWindowProjector
             return rows;
 
         string emptyText =
-            panel == BattleAlertPanel.SystemAssets ? "No system assets found." : "No units found.";
+            panel == BattleAlertPanel.SystemAssets
+                ? GameText.Label("No system assets found.")
+                : GameText.Label("No units found.");
         return new[] { new BattleAlertRowRenderData(emptyText, null) };
     }
 
@@ -727,7 +737,7 @@ internal sealed class BattleAlertWindowProjector
         {
             rows.Add(
                 new BattleAlertRowRenderData(
-                    fighter.GetDisplayName(),
+                    fighter.LocalizedName(),
                     uiContext?.GetEntityTexture(fighter, true)
                 )
             );
@@ -760,7 +770,7 @@ internal sealed class BattleAlertWindowProjector
             return;
 
         rows.Add(
-            new BattleAlertRowRenderData(fleet.GetDisplayName(), GetFleetTexture(uiContext, fleet))
+            new BattleAlertRowRenderData(fleet.LocalizedName(), GetFleetTexture(uiContext, fleet))
         );
         AddDescendantRows(rows, fleet, uiContext);
     }
@@ -787,7 +797,7 @@ internal sealed class BattleAlertWindowProjector
 
             rows.Add(
                 new BattleAlertRowRenderData(
-                    child.GetDisplayName(),
+                    child.LocalizedName(),
                     uiContext?.GetEntityTexture(child, true)
                 )
             );
@@ -838,7 +848,7 @@ internal sealed class BattleAlertWindowProjector
 
             rows.Add(
                 new BattleAlertRowRenderData(
-                    child.GetDisplayName(),
+                    child.LocalizedName(),
                     uiContext?.GetEntityTexture(child, true)
                 )
             );
@@ -883,8 +893,8 @@ internal sealed class BattleAlertWindowProjector
                 uiContext,
                 GetPendingOwnerInstanceID(uiContext, pending, panel)
             ),
-            BattleAlertPanel.SystemAssets => "System Assets",
-            _ => "Battle Summary",
+            BattleAlertPanel.SystemAssets => GameText.Label("System Assets"),
+            _ => GameText.Label("Battle Summary"),
         };
     }
 
@@ -956,14 +966,17 @@ internal sealed class BattleAlertWindowProjector
         string attackerSide = GetOwnerLabel(
             uiContext,
             pending.AttackerOwnerInstanceID,
-            "Attacking"
+            GameText.Label("Attacking")
         );
         string defenderSide = GetOwnerLabel(
             uiContext,
             pending.DefenderOwnerInstanceID,
-            "Defending"
+            GameText.Label("Defending")
         );
-        return $"The {attackerSide} fleet has entered the {GetPlanetName(pendingPlanet)} system. {defenderSide} forces have been detected on an intercept course.";
+        return GameText.Format(
+            "Battle.FleetArrival",
+            $"The {attackerSide} fleet has entered the {GetPlanetName(pendingPlanet)} system. {defenderSide} forces have been detected on an intercept course."
+        );
     }
 
     /// <summary>
@@ -980,30 +993,55 @@ internal sealed class BattleAlertWindowProjector
     )
     {
         if (result?.WinningSide is not CombatSide winner)
-            return $"The battle at {GetPlanetName(result?.Planet)} is indecisive.\n\nThere has been no victor.";
+            return GameText.Format(
+                "Battle.Indecisive",
+                $"The battle at {GetPlanetName(result?.Planet)} is indecisive.\n\nThere has been no victor."
+            );
 
         string planetName = GetPlanetName(result.Planet);
         CombatSide? playerSide = result.GetSideForOwner(playerFactionId);
         CombatSide? losingSide = SpaceCombatResult.OpposingSide(winner);
-        string winnerName = GetSideLabel(uiContext, result, winner, "Victorious");
+        string winnerName = GetSideLabel(uiContext, result, winner, GameText.Label("Victorious"));
         string winnerOwnerInstanceId = result.GetOwner(winner);
 
         if (playerSide.HasValue && winner != playerSide.Value)
         {
-            string playerName = GetSideLabel(uiContext, result, playerSide.Value, "Your");
+            string playerName = GetSideLabel(
+                uiContext,
+                result,
+                playerSide.Value,
+                GameText.Label("Your")
+            );
             return result.GetOutcome(playerSide.Value) == SpaceCombatResult.SideOutcome.Destroyed
-                ? $"The {playerName} fleet was defeated at {planetName}. Your fleet has been destroyed."
-                : $"The {playerName} fleet was defeated at {planetName}. Your fleet has withdrawn.";
+                ? GameText.Format(
+                    "Battle.FleetDestroyed",
+                    $"The {playerName} fleet was defeated at {planetName}. Your fleet has been destroyed."
+                )
+                : GameText.Format(
+                    "Battle.FleetDefeated",
+                    $"The {playerName} fleet was defeated at {planetName}. Your fleet has withdrawn."
+                );
         }
 
         string losingFleetText = string.Empty;
         if (losingSide.HasValue)
         {
-            string loserName = GetSideLabel(uiContext, result, losingSide.Value, "opposing");
+            string loserName = GetSideLabel(
+                uiContext,
+                result,
+                losingSide.Value,
+                GameText.Label("opposing")
+            );
             losingFleetText =
                 result.GetOutcome(losingSide.Value) == SpaceCombatResult.SideOutcome.Destroyed
-                    ? $"The {loserName} fleet has been completely destroyed."
-                    : $"The {loserName} fleet has withdrawn.";
+                    ? GameText.Format(
+                        "Battle.FleetEliminated",
+                        $"The {loserName} fleet has been completely destroyed."
+                    )
+                    : GameText.Format(
+                        "Battle.FleetWithdrew",
+                        $"The {loserName} fleet has withdrawn."
+                    );
         }
 
         bool winnerOwnsPlanet =
@@ -1015,8 +1053,14 @@ internal sealed class BattleAlertWindowProjector
             );
         string resultDetails = winnerOwnsPlanet
             ? losingFleetText
-            : $"{planetName} is now under blockade by {winnerName} forces. {losingFleetText}";
-        return $"The {winnerName} fleet is victorious.\n\n{resultDetails}";
+            : GameText.Format(
+                "Battle.Blockade",
+                $"{planetName} is now under blockade by {winnerName} forces. {losingFleetText}"
+            );
+        return GameText.Format(
+            "Battle.Victory",
+            $"The {winnerName} fleet is victorious.\n\n{resultDetails}"
+        );
     }
 
     /// <summary>
@@ -1033,7 +1077,7 @@ internal sealed class BattleAlertWindowProjector
             result?.DefenderOwnerInstanceID,
             GetPlanetName(result?.Planet),
             result?.AttackerShipDamage?.Select(damage =>
-                (damage?.Ship?.GetDisplayName(), damage?.HullBefore ?? 0, damage?.HullAfter ?? 0)
+                (damage?.Ship?.LocalizedName(), damage?.HullBefore ?? 0, damage?.HullAfter ?? 0)
             ),
             result?.DefenseFireAbsorbedByShields ?? 0
         );
@@ -1063,11 +1107,23 @@ internal sealed class BattleAlertWindowProjector
         string summary = baseSummary;
         if (string.IsNullOrEmpty(summary))
         {
-            string attacker = GetOwnerLabel(uiContext, attackerOwnerInstanceId, "Attacking");
-            string planet = string.IsNullOrEmpty(planetName) ? "the target planet" : planetName;
+            string attacker = GetOwnerLabel(
+                uiContext,
+                attackerOwnerInstanceId,
+                GameText.Label("Attacking")
+            );
+            string planet = string.IsNullOrEmpty(planetName)
+                ? GameText.Label("the target planet")
+                : planetName;
             summary = string.IsNullOrEmpty(defenderOwnerInstanceId)
-                ? $"{attacker} ships have conducted an orbital strike on the non-aligned system {planet}."
-                : $"{attacker} ships have conducted an orbital strike on the {GetOwnerLabel(uiContext, defenderOwnerInstanceId, "defending")} system of {planet}.";
+                ? GameText.Format(
+                    "Battle.NeutralStrike",
+                    $"{attacker} ships have conducted an orbital strike on the non-aligned system {planet}."
+                )
+                : GameText.Format(
+                    "Battle.Strike",
+                    $"{attacker} ships have conducted an orbital strike on the {GetOwnerLabel(uiContext, defenderOwnerInstanceId, GameText.Label("defending"))} system of {planet}."
+                );
         }
 
         return AppendBombardmentDefenseSummary(summary, shipDamage, defenseFireAbsorbedByShields);
@@ -1094,7 +1150,10 @@ internal sealed class BattleAlertWindowProjector
         if (damage.Count == 0)
         {
             return defenseFireAbsorbedByShields > 0
-                ? $"{summary}\n\nPlanetary defense fire was absorbed by ship shields."
+                ? GameText.Format(
+                    "Battle.ShieldAbsorbed",
+                    $"{summary}\n\nPlanetary defense fire was absorbed by ship shields."
+                )
                 : summary;
         }
 
@@ -1104,20 +1163,30 @@ internal sealed class BattleAlertWindowProjector
             .Select(entry => GetBombardmentShipName(entry.UnitName))
             .ToList();
         if (destroyed.Count > 0)
-            details.Add($"Destroyed: {string.Join(", ", destroyed)}.");
+            details.Add(
+                GameText.Format("Battle.Destroyed", $"Destroyed: {string.Join(", ", destroyed)}.")
+            );
 
         List<string> damaged = damage
             .Where(entry => entry.HullAfter > 0)
             .Select(entry =>
-                $"{GetBombardmentShipName(entry.UnitName)} ({entry.HullBefore} → {entry.HullAfter} hull)"
+                GameText.Format(
+                    "Battle.Hull",
+                    $"{GetBombardmentShipName(entry.UnitName)} ({entry.HullBefore} → {entry.HullAfter} hull)"
+                )
             )
             .ToList();
         if (damaged.Count > 0)
-            details.Add($"Damaged: {string.Join(", ", damaged)}.");
+            details.Add(
+                GameText.Format("Battle.Damaged", $"Damaged: {string.Join(", ", damaged)}.")
+            );
         if (defenseFireAbsorbedByShields > 0)
-            details.Add("Ship shields absorbed part of the defensive fire.");
+            details.Add(GameText.Label("Ship shields absorbed part of the defensive fire."));
 
-        return $"{summary}\n\nPlanetary defenses:\n{string.Join("\n", details)}";
+        return GameText.Format(
+            "Battle.PlanetaryDefenses",
+            $"{summary}\n\nPlanetary defenses:\n{string.Join("\n", details)}"
+        );
     }
 
     /// <summary>
@@ -1127,7 +1196,7 @@ internal sealed class BattleAlertWindowProjector
     /// <returns>The captured name, or a generic capital-ship label.</returns>
     private static string GetBombardmentShipName(string unitName)
     {
-        return string.IsNullOrWhiteSpace(unitName) ? "Capital ship" : unitName;
+        return string.IsNullOrWhiteSpace(unitName) ? GameText.Label("Capital ship") : unitName;
     }
 
     /// <summary>
@@ -1167,19 +1236,41 @@ internal sealed class BattleAlertWindowProjector
         bool success
     )
     {
-        string attacker = GetOwnerLabel(uiContext, attackerOwnerInstanceId, "Attacking");
-        string planet = string.IsNullOrEmpty(planetName) ? "the target planet" : planetName;
+        string attacker = GetOwnerLabel(
+            uiContext,
+            attackerOwnerInstanceId,
+            GameText.Label("Attacking")
+        );
+        string planet = string.IsNullOrEmpty(planetName)
+            ? GameText.Label("the target planet")
+            : planetName;
         if (string.IsNullOrEmpty(defenderOwnerInstanceId))
         {
             return success
-                ? $"{attacker} troops have seized control of the neutral system {planet}."
-                : $"The neutral system {planet} has repulsed an attack by {attacker} troops.";
+                ? GameText.Format(
+                    "Battle.Seized",
+                    $"{attacker} troops have seized control of the neutral system {planet}."
+                )
+                : GameText.Format(
+                    "Battle.NeutralDefense",
+                    $"The neutral system {planet} has repulsed an attack by {attacker} troops."
+                );
         }
 
-        string defender = GetOwnerLabel(uiContext, defenderOwnerInstanceId, "defending");
+        string defender = GetOwnerLabel(
+            uiContext,
+            defenderOwnerInstanceId,
+            GameText.Label("defending")
+        );
         return success
-            ? $"{attacker} troops have taken control of the {defender} system {planet}."
-            : $"{defender} Troops have defended {planet} from an {attacker} assault.";
+            ? GameText.Format(
+                "Battle.Captured",
+                $"{attacker} troops have taken control of the {defender} system {planet}."
+            )
+            : GameText.Format(
+                "Battle.Defended",
+                $"{defender} Troops have defended {planet} from an {attacker} assault."
+            );
     }
 
     /// <summary>
@@ -1264,7 +1355,10 @@ internal sealed class BattleAlertWindowProjector
     /// <returns>The displayed force header.</returns>
     private static string GetForcesHeader(UIContext uiContext, string ownerInstanceId)
     {
-        return $"{GetOwnerLabel(uiContext, ownerInstanceId, "Unknown")} Forces";
+        return GameText.Format(
+            "Battle.Forces",
+            $"{GetOwnerLabel(uiContext, ownerInstanceId, GameText.Label("Unknown"))} Forces"
+        );
     }
 
     /// <summary>
@@ -1276,12 +1370,12 @@ internal sealed class BattleAlertWindowProjector
     {
         return category switch
         {
-            BattleResultCategory.Starfighters => "Starfighters",
-            BattleResultCategory.Manufacturing => "Manufacturing Facilities",
-            BattleResultCategory.Defense => "Defensive Facilities",
-            BattleResultCategory.Troops => "Troops",
-            BattleResultCategory.Personnel => "Personnel",
-            _ => "Capital Ships",
+            BattleResultCategory.Starfighters => GameText.Label("Starfighters"),
+            BattleResultCategory.Manufacturing => GameText.Label("Manufacturing Facilities"),
+            BattleResultCategory.Defense => GameText.Label("Defensive Facilities"),
+            BattleResultCategory.Troops => GameText.Label("Troops"),
+            BattleResultCategory.Personnel => GameText.Label("Personnel"),
+            _ => GameText.Label("Capital Ships"),
         };
     }
 
@@ -1293,8 +1387,13 @@ internal sealed class BattleAlertWindowProjector
     private static IReadOnlyList<string> GetColumnHeaders(BattleResultCategory category)
     {
         return category == BattleResultCategory.Personnel
-            ? new[] { "Survivors", "Captured", "Killed" }
-            : new[] { "Operational", "Destroyed" };
+            ? new[]
+            {
+                GameText.Label("Survivors"),
+                GameText.Label("Captured"),
+                GameText.Label("Killed"),
+            }
+            : new[] { GameText.Label("Operational"), GameText.Label("Destroyed") };
     }
 
     /// <summary>
@@ -1414,7 +1513,7 @@ internal sealed class BattleAlertWindowProjector
         Faction faction = uiContext
             ?.GetFactionPresentations()
             ?.FirstOrDefault(item => item?.InstanceID == ownerInstanceId);
-        string factionName = faction?.GetDisplayName();
+        string factionName = faction?.LocalizedName();
         return string.IsNullOrEmpty(factionName) ? fallback : factionName;
     }
 
@@ -1454,6 +1553,6 @@ internal sealed class BattleAlertWindowProjector
     /// <returns>The displayed planet name.</returns>
     internal static string GetPlanetName(Planet planet)
     {
-        return planet?.GetDisplayName() ?? "Unknown System";
+        return planet?.LocalizedName() ?? GameText.Label("Unknown System");
     }
 }

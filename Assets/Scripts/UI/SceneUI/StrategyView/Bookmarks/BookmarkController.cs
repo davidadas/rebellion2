@@ -219,7 +219,7 @@ public sealed class BookmarkController
         if (bookmark?.Planet == null)
             return string.Empty;
 
-        return bookmark.Planet.Planet?.GetDisplayName() ?? string.Empty;
+        return bookmark.Planet.Planet?.LocalizedName() ?? string.Empty;
     }
 
     /// <summary>

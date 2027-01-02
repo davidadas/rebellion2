@@ -24,7 +24,7 @@ public sealed class LoadingScreenView : MonoBehaviour
         TerminalFailure,
     }
 
-    private const string _loadingText = "LOADING, PLEASE WAIT...";
+    private static string LoadingText => GameText.Label("LOADING, PLEASE WAIT...");
     private const string _shuttleRelativePath =
         "Application/Loading/Models/lambda-imperial-shuttle.glb";
     private const string _exhaustShaderName = "Custom/LoadingShuttleExhaust";
@@ -142,7 +142,7 @@ public sealed class LoadingScreenView : MonoBehaviour
             );
         }
 
-        statusText.text = _loadingText;
+        statusText.text = LoadingText;
         failureDetailText.gameObject.SetActive(false);
         continueButton.onClick.AddListener(RequestContinue);
         continueButton.gameObject.SetActive(false);
@@ -192,7 +192,10 @@ public sealed class LoadingScreenView : MonoBehaviour
         if (presentationState == PresentationState.Loading)
         {
             int dotCount = 1 + Mathf.FloorToInt(time * 2.25f) % 3;
-            statusText.text = $"LOADING, PLEASE WAIT{new string('.', dotCount)}";
+            statusText.text = GameText.Format(
+                "Common.Loading",
+                $"LOADING, PLEASE WAIT{new string('.', dotCount)}"
+            );
             statusText.alpha = Mathf.Lerp(0.72f, 1f, (Mathf.Sin(time * 3.2f) + 1f) * 0.5f);
         }
         if (CanContinue && IsKeyboardContinuePressed())
@@ -319,13 +322,13 @@ public sealed class LoadingScreenView : MonoBehaviour
     internal void PrepareEntrance()
     {
         presentationState = PresentationState.Loading;
-        statusText.text = _loadingText;
+        statusText.text = LoadingText;
         if (loadingStatusPosition is Vector2 position)
             statusText.rectTransform.anchoredPosition = position;
         statusText.alpha = 1f;
         failureDetailText.gameObject.SetActive(false);
-        continueLabel.text = "CONTINUE";
-        continueKeyboardHint.text = "PRESS ENTER";
+        continueLabel.text = GameText.Label("CONTINUE");
+        continueKeyboardHint.text = GameText.Label("PRESS ENTER");
         continueButton.interactable = true;
         continueButton.gameObject.SetActive(false);
         ResetFlightInteraction();
@@ -368,7 +371,10 @@ public sealed class LoadingScreenView : MonoBehaviour
     internal void ShowLoadFailure(string details = null)
     {
         presentationState = PresentationState.Failed;
-        ShowFailureText("LOAD FAILED\nRESTORING MAIN MENU...", details);
+        ShowFailureText(
+            GameText.Get("Common.RestoringMenu", "LOAD FAILED\nRESTORING MAIN MENU..."),
+            details
+        );
         continueButton.gameObject.SetActive(false);
     }
 
@@ -378,8 +384,8 @@ public sealed class LoadingScreenView : MonoBehaviour
     internal void ShowRecoveryReady()
     {
         presentationState = PresentationState.RecoveryReady;
-        statusText.text = "LOAD FAILED";
-        ShowContinueButton("RETURN TO MENU");
+        statusText.text = GameText.Label("LOAD FAILED");
+        ShowContinueButton(GameText.Label("RETURN TO MENU"));
     }
 
     /// <summary>
@@ -389,8 +395,8 @@ public sealed class LoadingScreenView : MonoBehaviour
     internal void ShowTerminalFailure(string details = null)
     {
         presentationState = PresentationState.TerminalFailure;
-        ShowFailureText("APPLICATION RECOVERY FAILED", details);
-        ShowContinueButton("QUIT");
+        ShowFailureText(GameText.Label("APPLICATION RECOVERY FAILED"), details);
+        ShowContinueButton(GameText.Label("QUIT"));
     }
 
     /// <summary>
@@ -400,7 +406,7 @@ public sealed class LoadingScreenView : MonoBehaviour
     internal void ShowStartupFailure(string details)
     {
         ShowTerminalFailure(details);
-        statusText.text = "GAME STARTUP FAILED";
+        statusText.text = GameText.Label("GAME STARTUP FAILED");
     }
 
     /// <summary>
@@ -412,7 +418,7 @@ public sealed class LoadingScreenView : MonoBehaviour
         statusText.text = string.Empty;
         statusText.alpha = 1f;
         failureDetailText.gameObject.SetActive(false);
-        ShowContinueButton("CONTINUE");
+        ShowContinueButton(GameText.Label("CONTINUE"));
     }
 
     /// <summary>
@@ -443,7 +449,7 @@ public sealed class LoadingScreenView : MonoBehaviour
     private void ShowContinueButton(string label)
     {
         continueLabel.text = label;
-        continueKeyboardHint.text = "PRESS ENTER";
+        continueKeyboardHint.text = GameText.Label("PRESS ENTER");
         continueButton.onClick.RemoveListener(RequestContinue);
         continueButton.onClick.AddListener(RequestContinue);
         continueButton.interactable = true;
@@ -489,7 +495,10 @@ public sealed class LoadingScreenView : MonoBehaviour
     {
         const int maximumLength = 360;
         string normalized = string.IsNullOrWhiteSpace(details)
-            ? "The game could not finish loading. See Player.log for details."
+            ? GameText.Get(
+                "Common.StartupFailed",
+                "The game could not finish loading. See Player.log for details."
+            )
             : details.Trim();
         return normalized.Length <= maximumLength
             ? normalized

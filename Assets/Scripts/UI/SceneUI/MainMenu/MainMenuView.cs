@@ -366,7 +366,9 @@ public sealed class MainMenuView : MonoBehaviour
     /// <param name="condition">The selected victory condition.</param>
     /// <returns>The title shown on the cockpit panel.</returns>
     internal static string GetVictoryConditionTitle(GameVictoryCondition condition) =>
-        condition == GameVictoryCondition.Headquarters ? "Headquarters Victory" : "Standard Game";
+        condition == GameVictoryCondition.Headquarters
+            ? GameText.Label("Headquarters Victory")
+            : GameText.Label("Standard Game");
 
     /// <summary>
     /// Replaces editor-only preview sprites with assets loaded from the installation content.
@@ -795,7 +797,7 @@ public sealed class MainMenuView : MonoBehaviour
     /// </summary>
     private void ShowExitConfirmation()
     {
-        exitConfirmationDialog.Show("Are you sure you want to quit?");
+        exitConfirmationDialog.Show(GameText.Label("Are you sure you want to quit?"));
     }
 
     /// <summary>

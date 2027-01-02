@@ -250,11 +250,11 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             _tooltip = new HoverTooltip(_frame, "Tactical tooltip", 200, true);
             string[] systemTooltips =
             {
-                "Shield Recharge",
-                "Weapon Recharge",
-                "Tractor Beam Power",
-                "Engines",
-                "Hyperspace Engines",
+                GameText.Label("Shield Recharge"),
+                GameText.Label("Weapon Recharge"),
+                GameText.Label("Tractor Beam Power"),
+                GameText.Label("Engines"),
+                GameText.Label("Hyperspace Engines"),
             };
             for (int index = 0; index < _systemIcons.Length; index++)
                 _systemIcons[index]
@@ -808,7 +808,7 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
         /// <returns>The authored label, when present.</returns>
         internal string GetFighterLabel(string typeID) =>
             _images.TryGetValue("fighter-preview-" + typeID, out TacticalCombatHudImage image)
-                ? image.Label
+                ? GameText.Label(image.Label)
                 : null;
 
         /// <summary>

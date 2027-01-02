@@ -1097,6 +1097,7 @@ public static class MenuControlPrefabBuilder
     private static void Save(GameObject root, string path)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path));
+        CommonUIPrefabBuilder.BindLocalizedLabels(root);
         PrefabUtility.SaveAsPrefabAsset(root, path);
         Object.DestroyImmediate(root);
     }

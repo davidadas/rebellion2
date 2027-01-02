@@ -30,7 +30,9 @@ public sealed class StrategyMissionChoice
             throw new ArgumentNullException(nameof(option));
         MissionTypeID = option.MissionTypeID;
         Discipline = option.Discipline;
-        Name = isRepeating ? option.DisplayName + " (Repeat)" : option.DisplayName;
+        Name = isRepeating
+            ? GameText.Label(option.DisplayName) + GameText.Label(" (Repeat)")
+            : GameText.Label(option.DisplayName);
         IconKey = MissionIconKeys.GetMissionIconKey(option.MissionTypeID, option.Discipline);
         TargetKind = option.TargetKind;
         IsRepeating = isRepeating;

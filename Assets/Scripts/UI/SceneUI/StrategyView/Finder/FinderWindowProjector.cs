@@ -157,10 +157,14 @@ public static class FinderWindowProjector
     {
         return mode switch
         {
-            FinderMode.Systems => "Planetary System Finder",
-            FinderMode.Fleets => panel ? "Ship Finder" : "Fleet Finder",
-            FinderMode.Troops => "Troop Finder",
-            FinderMode.Personnel => panel ? "Special Forces Finder" : "Personnel Finder",
+            FinderMode.Systems => GameText.Label("Planetary System Finder"),
+            FinderMode.Fleets => panel
+                ? GameText.Label("Ship Finder")
+                : GameText.Label("Fleet Finder"),
+            FinderMode.Troops => GameText.Label("Troop Finder"),
+            FinderMode.Personnel => panel
+                ? GameText.Label("Special Forces Finder")
+                : GameText.Label("Personnel Finder"),
             _ => string.Empty,
         };
     }
@@ -175,10 +179,12 @@ public static class FinderWindowProjector
     {
         return mode switch
         {
-            FinderMode.Systems => "System Name",
-            FinderMode.Fleets => panel ? "Ship Name" : "Fleet Name",
-            FinderMode.Troops => "Troop Location",
-            FinderMode.Personnel => panel ? "System Name" : "Personnel Name",
+            FinderMode.Systems => GameText.Label("System Name"),
+            FinderMode.Fleets => panel ? GameText.Label("Ship Name") : GameText.Label("Fleet Name"),
+            FinderMode.Troops => GameText.Label("Troop Location"),
+            FinderMode.Personnel => panel
+                ? GameText.Label("System Name")
+                : GameText.Label("Personnel Name"),
             _ => string.Empty,
         };
     }
@@ -454,22 +460,33 @@ public static class FinderWindowProjector
         if (tab == null)
             return string.Empty;
         if (tab.IsAll)
-            return mode == FinderMode.Fleets && panel ? "All Ships" : GetAllTabText(mode);
+            return mode == FinderMode.Fleets && panel
+                ? GameText.Label("All Ships")
+                : GetAllTabText(mode);
         if (tab.IsNeutral)
-            return "Neutral Systems";
+            return GameText.Label("Neutral Systems");
         if (tab.IsUnexplored)
-            return "Unexplored Systems";
+            return GameText.Label("Unexplored Systems");
 
         FinderWindowTheme theme = GetFinderTheme(uiContext, tab.FactionInstanceId);
         string factionName = tab.FactionDisplayName;
         return mode switch
         {
-            FinderMode.Systems => GetThemeText(theme?.SystemsText, factionName + " Systems"),
+            FinderMode.Systems => GetThemeText(
+                theme?.SystemsText,
+                factionName + GameText.Label(" Systems")
+            ),
             FinderMode.Fleets => panel
-                ? GetThemeText(theme?.ShipsText, factionName + " Ships")
-                : GetThemeText(theme?.FleetsText, factionName + " Fleets"),
-            FinderMode.Troops => GetThemeText(theme?.TroopsText, factionName + " Troops"),
-            FinderMode.Personnel => GetThemeText(theme?.PersonnelText, factionName + " Personnel"),
+                ? GetThemeText(theme?.ShipsText, factionName + GameText.Label(" Ships"))
+                : GetThemeText(theme?.FleetsText, factionName + GameText.Label(" Fleets")),
+            FinderMode.Troops => GetThemeText(
+                theme?.TroopsText,
+                factionName + GameText.Label(" Troops")
+            ),
+            FinderMode.Personnel => GetThemeText(
+                theme?.PersonnelText,
+                factionName + GameText.Label(" Personnel")
+            ),
             _ => string.Empty,
         };
     }
@@ -483,8 +500,8 @@ public static class FinderWindowProjector
     {
         return mode switch
         {
-            FinderMode.Systems => "All Systems",
-            FinderMode.Fleets => "All Fleets",
+            FinderMode.Systems => GameText.Label("All Systems"),
+            FinderMode.Fleets => GameText.Label("All Fleets"),
             _ => string.Empty,
         };
     }
@@ -497,7 +514,7 @@ public static class FinderWindowProjector
     /// <returns>The configured text or fallback.</returns>
     private static string GetThemeText(string text, string fallback)
     {
-        return string.IsNullOrEmpty(text) ? fallback : text;
+        return string.IsNullOrEmpty(text) ? fallback : GameText.Label(text);
     }
 
     /// <summary>

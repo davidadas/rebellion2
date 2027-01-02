@@ -500,6 +500,7 @@ through the ownership-verifying installer.
 
 ## Guides
 
+- [Translating the game](Localization.md)
 - [Building a gameplay mod in C#](Scripting/Index.md#c-gameplay-mods) · [LastArrival example](../../Tools/Modding/Examples/LastArrival.cs)
 - [Creating game events](Scripting/Events/Index.md)
 

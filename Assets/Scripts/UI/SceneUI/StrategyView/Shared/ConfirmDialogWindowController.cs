@@ -12,13 +12,17 @@ using UnityEngine;
 /// </summary>
 public sealed class ConfirmDialogWindowController
 {
-    private const string _moveTransitLabel = "Transit Time in Days";
-    private const string _retirePrompt = "Retire these personnel?";
-    private const string _scrappedChildPrefix = "  Also scrapped: ";
-    private const string _scrapPrompt = "Scrap these units?";
-    private const string _missionAbortPrompt = "Are you sure you want to abort this mission?";
-    private const string _stopConstructionPrompt =
-        "Are you sure you want to stop construction of the following?";
+    private static string MoveTransitLabel => GameText.Label("Transit Time in Days");
+    private static string RetirePrompt => GameText.Label("Retire these personnel?");
+    private static string ScrappedChildPrefix => GameText.Label("  Also scrapped: ");
+    private static string ScrapPrompt => GameText.Label("Scrap these units?");
+    private static string MissionAbortPrompt =>
+        GameText.Label("Are you sure you want to abort this mission?");
+    private static string StopConstructionPrompt =>
+        GameText.Get(
+            "Strategy.StopConstruction",
+            "Are you sure you want to stop construction of the following?"
+        );
 
     private readonly HashSet<ConfirmDialogWindowView> boundViews =
         new HashSet<ConfirmDialogWindowView>();
@@ -330,13 +334,13 @@ public sealed class ConfirmDialogWindowController
 
         foreach (ISceneNode item in session.Items)
         {
-            lines.Add(item?.GetDisplayName() ?? string.Empty);
+            lines.Add(item?.LocalizedName() ?? string.Empty);
             if (session.Kind != ConfirmDialogKind.Scrap)
                 continue;
 
             lines.AddRange(
                 GetScrappedChildren(item)
-                    .Select(child => $"{_scrappedChildPrefix}{child.GetDisplayName()}")
+                    .Select(child => $"{ScrappedChildPrefix}{child.LocalizedName()}")
             );
         }
 
@@ -380,15 +384,17 @@ public sealed class ConfirmDialogWindowController
     {
         return session.Kind switch
         {
-            ConfirmDialogKind.Scrap => _scrapPrompt,
-            ConfirmDialogKind.Retire => _retirePrompt,
-            ConfirmDialogKind.StopConstruction => _stopConstructionPrompt,
-            ConfirmDialogKind.MissionAbort when session.Items.Count > 1 =>
-                $"Are you sure you want to abort these {session.Items.Count} missions?",
-            ConfirmDialogKind.MissionAbort => _missionAbortPrompt,
+            ConfirmDialogKind.Scrap => ScrapPrompt,
+            ConfirmDialogKind.Retire => RetirePrompt,
+            ConfirmDialogKind.StopConstruction => StopConstructionPrompt,
+            ConfirmDialogKind.MissionAbort when session.Items.Count > 1 => GameText.Format(
+                "Strategy.AbortMissions",
+                $"Are you sure you want to abort these {session.Items.Count} missions?"
+            ),
+            ConfirmDialogKind.MissionAbort => MissionAbortPrompt,
             ConfirmDialogKind.Move when session.TransitTimeInDays >= 0 =>
-                $"{_moveTransitLabel} {session.TransitTimeInDays}",
-            _ => _moveTransitLabel,
+                $"{MoveTransitLabel} {session.TransitTimeInDays}",
+            _ => MoveTransitLabel,
         };
     }
 

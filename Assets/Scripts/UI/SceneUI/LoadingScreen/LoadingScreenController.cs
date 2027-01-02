@@ -76,10 +76,14 @@ internal sealed class LoadingScreenController : MonoBehaviour
         controller._loadInProgress = true;
         controller._view.ShowStartupFailure(
             codeMod
-                ? "Disable the affected mod in the editor Library and restart.\n\n"
-                    + exception.Message
-                : "Reopen the launcher to check and repair your installation.\n\n"
-                    + exception.GetBaseException().Message
+                ? GameText.Get(
+                    "Common.DisableMod",
+                    "Disable the affected mod in the editor Library and restart.\n\n"
+                ) + exception.Message
+                : GameText.Get(
+                    "Common.RepairContent",
+                    "Reopen the launcher to check and repair your installation.\n\n"
+                ) + exception.GetBaseException().Message
         );
         controller._view.SetVisible(true);
     }
@@ -572,7 +576,11 @@ internal sealed class LoadingScreenController : MonoBehaviour
         _loadInProgress = true;
         string details = exception?.GetBaseException().Message;
         if (_operation.RequiresContentRestart)
-            details = "Couldn't restore your previous setup. Please restart the game.\n" + details;
+            details =
+                GameText.Get(
+                    "Common.RestoreFailed",
+                    "Couldn't restore your previous setup. Please restart the game.\n"
+                ) + details;
         _view?.ShowTerminalFailure(details);
     }
 

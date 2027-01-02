@@ -26,34 +26,34 @@ internal static class OfficerCommandMenuBuilder
 
         return new StrategyMenuCommand(
             StrategyMenuAction.Command,
-            "Command",
+            GameText.Label("Command"),
             commandMenuEnabled,
             submenuCommands: new List<StrategyMenuCommand>
             {
                 BuildRankCommand(
                     StrategyMenuAction.CommandNone,
-                    "None",
+                    GameText.Label("None"),
                     OfficerRank.None,
                     officer,
                     commandMenuEnabled
                 ),
                 BuildRankCommand(
                     StrategyMenuAction.CommandAdmiral,
-                    "Admiral",
+                    GameText.Label("Admiral"),
                     OfficerRank.Admiral,
                     officer,
                     commandMenuEnabled
                 ),
                 BuildRankCommand(
                     StrategyMenuAction.CommandGeneral,
-                    "General",
+                    GameText.Label("General"),
                     OfficerRank.General,
                     officer,
                     commandMenuEnabled
                 ),
                 BuildRankCommand(
                     StrategyMenuAction.CommandCommander,
-                    "Commander",
+                    GameText.Label("Commander"),
                     OfficerRank.Commander,
                     officer,
                     commandMenuEnabled

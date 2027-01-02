@@ -573,56 +573,56 @@ public sealed class StrategyAdvisorController : IContextMenuReceiver
         {
             new StrategyMenuCommand(
                 StrategyMenuAction.AdvisorBuildShips,
-                "Build Ships",
+                GameText.Label("Build Ships"),
                 faction != null
             ),
             new StrategyMenuCommand(
                 StrategyMenuAction.AdvisorBuildTroops,
-                "Build Troops",
+                GameText.Label("Build Troops"),
                 faction != null
             ),
             new StrategyMenuCommand(
                 StrategyMenuAction.AdvisorBuildFacilities,
-                "Build Facilities",
+                GameText.Label("Build Facilities"),
                 faction != null
             ),
             new StrategyMenuCommand(
                 StrategyMenuAction.AdvisorGalaxyOverview,
-                "Galaxy Overview",
+                GameText.Label("Galaxy Overview"),
                 faction != null
             ),
             new StrategyMenuCommand(
                 StrategyMenuAction.AdvisorObjectives,
-                "Objectives",
+                GameText.Label("Objectives"),
                 faction != null
             ),
             CreateToggleCommand(
                 StrategyMenuAction.AdvisorManageGarrisons,
-                "Manage Garrisons",
+                GameText.Label("Manage Garrisons"),
                 faction != null,
                 faction?.ManageGarrisons == true
             ),
             CreateToggleCommand(
                 StrategyMenuAction.AdvisorManageProduction,
-                "Manage Production",
+                GameText.Label("Manage Production"),
                 faction != null,
                 faction?.ManageProduction == true
             ),
             CreateToggleCommand(
                 StrategyMenuAction.AdvisorManageNaming,
-                "Manage Naming",
+                GameText.Label("Manage Naming"),
                 faction != null,
                 faction?.ManageNaming == true
             ),
             CreateToggleCommand(
                 StrategyMenuAction.AdvisorTranslateCounterpart,
-                "Translate Counterpart",
+                GameText.Label("Translate Counterpart"),
                 faction != null,
                 faction?.TranslateCounterpart == true
             ),
             CreateToggleCommand(
                 StrategyMenuAction.AdvisorAgentAdvice,
-                "Agent Advice",
+                GameText.Label("Agent Advice"),
                 faction != null,
                 faction?.AgentAdvice == true
             ),
@@ -641,78 +641,78 @@ public sealed class StrategyAdvisorController : IContextMenuReceiver
             alerts,
             faction,
             StrategyMenuAction.AdvisorLoyaltyMessages,
-            "Loyalty",
+            GameText.Label("Loyalty"),
             MessageType.PopularSupport
         );
         AddMessageCommand(
             alerts,
             faction,
             StrategyMenuAction.AdvisorFleetMessages,
-            "Fleets",
+            GameText.Label("Fleets"),
             MessageType.Fleet
         );
         AddMessageCommand(
             alerts,
             faction,
             StrategyMenuAction.AdvisorMissionMessages,
-            "Mission",
+            GameText.Label("Mission"),
             MessageType.Mission
         );
         AddMessageCommand(
             alerts,
             faction,
             StrategyMenuAction.AdvisorResourceMessages,
-            "Resources",
+            GameText.Label("Resources"),
             MessageType.Resource
         );
         AddMessageCommand(
             alerts,
             faction,
             StrategyMenuAction.AdvisorManufacturingMessages,
-            "Manufacturing",
+            GameText.Label("Manufacturing"),
             MessageType.Manufacturing
         );
         AddMessageCommand(
             alerts,
             faction,
             StrategyMenuAction.AdvisorDefenseMessages,
-            "Defense",
+            GameText.Label("Defense"),
             MessageType.Defense
         );
         AddMessageCommand(
             alerts,
             faction,
             StrategyMenuAction.AdvisorConflictMessages,
-            "Conflict",
+            GameText.Label("Conflict"),
             MessageType.Conflict
         );
         AddMessageCommand(
             alerts,
             faction,
             StrategyMenuAction.AdvisorAdviceMessages,
-            "Advice",
+            GameText.Label("Advice"),
             MessageType.Advice
         );
         AddMessageCommand(
             alerts,
             faction,
             StrategyMenuAction.AdvisorStoryMessages,
-            "Story",
+            GameText.Label("Story"),
             MessageType.Story
         );
         return new List<StrategyMenuCommand>
         {
             new StrategyMenuCommand(
                 StrategyMenuAction.AdvisorMessages,
-                "Messages",
+                GameText.Label("Messages"),
                 faction != null
             ),
             new StrategyMenuCommand(
                 StrategyMenuAction.AdvisorMarkAllMessagesRead,
-                "Mark All Read",
+                GameText.Label("Mark All Read"),
                 faction?.HasUnreadMessages() == true
             ),
-            new StrategyMenuCommand("Message Alerts", faction != null, alerts),
+            new StrategyMenuCommand(GameText.Label("Message Alerts"), faction != null, alerts),
         };
     }
 

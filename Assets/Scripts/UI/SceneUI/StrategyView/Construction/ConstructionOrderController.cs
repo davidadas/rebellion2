@@ -54,7 +54,7 @@ public sealed class ConstructionOrderController
             .GetUnlockedManufacturables(manufacturingType.Value, playerFactionId)
             .Where(item => BelongsToManufacturingTab(item, manufacturingTab))
             .Where(item => IManufacturable.CanBeManufacturedBy(item, playerFactionId))
-            .OrderBy(item => item.GetDisplayName(), StringComparer.CurrentCultureIgnoreCase)
+            .OrderBy(item => item.LocalizedName(), StringComparer.CurrentCultureIgnoreCase)
             .ToList()
             .AsReadOnly();
     }

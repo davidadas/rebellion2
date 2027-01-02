@@ -7323,6 +7323,7 @@ public static class StrategyViewPrefabBuilder
             Path.GetFileNameWithoutExtension(path)
         );
         Directory.CreateDirectory(Path.GetDirectoryName(path));
+        CommonUIPrefabBuilder.BindLocalizedLabels(root);
         GameObject saved = PrefabUtility.SaveAsPrefabAsset(root, path, out bool success);
         if (!success || saved == null)
             throw new System.InvalidOperationException(

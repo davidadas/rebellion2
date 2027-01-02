@@ -323,8 +323,16 @@ public sealed class ConstructionWindowController
         bool hasSelection = session.SelectedItem != null;
         List<StrategyMenuCommand> commands = new List<StrategyMenuCommand>
         {
-            new StrategyMenuCommand(StrategyMenuAction.Encyclopedia, "Encyclopedia", hasSelection),
-            new StrategyMenuCommand(StrategyMenuAction.Status, "Status", hasSelection),
+            new StrategyMenuCommand(
+                StrategyMenuAction.Encyclopedia,
+                GameText.Label("Encyclopedia"),
+                hasSelection
+            ),
+            new StrategyMenuCommand(
+                StrategyMenuAction.Status,
+                GameText.Label("Status"),
+                hasSelection
+            ),
         };
         request = new ContextMenuRequest(
             context,

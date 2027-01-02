@@ -87,11 +87,11 @@ namespace Rebellion.Multiplayer
                         )
                     )
                 );
-                SetStatus("Game loaded; waiting for the host state");
+                SetStatus(GameText.Label("Game loaded; waiting for the host state"));
             }
             else
             {
-                SetStatus("Game loaded; waiting for the other player");
+                SetStatus(GameText.Label("Game loaded; waiting for the other player"));
                 TrySendInitialSnapshot();
             }
         }
@@ -123,7 +123,7 @@ namespace Rebellion.Multiplayer
         {
             if (!_synchronizationReady || _turnProtocol == null)
                 return Task.FromResult(
-                    new PlayerRequestOutcome(false, "Waiting for the other player.")
+                    new PlayerRequestOutcome(false, GameText.Label("Waiting for the other player."))
                 );
             return _turnProtocol.ExecuteAsync(action);
         }
@@ -232,7 +232,7 @@ namespace Rebellion.Multiplayer
                         snapshot?.Payload
                     )
                 );
-                SetStatus("Synchronizing the game");
+                SetStatus(GameText.Label("Synchronizing the game"));
             }
             catch (Exception exception)
             {
@@ -457,7 +457,7 @@ namespace Rebellion.Multiplayer
             _sessionManager?.BlockGameOperations();
             _sessionManager?.GetActiveGameManager()?.ApplyGameSpeed(TickSpeed.Paused);
             GameLogger.LogException(exception);
-            SetStatus("Game synchronization stopped.");
+            SetStatus(GameText.Label("Game synchronization stopped."));
         }
 
         /// <summary>

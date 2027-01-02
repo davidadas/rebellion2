@@ -59,7 +59,7 @@ public sealed class AdvisorCommandController : ITargetingReceiver
     {
         targetingController.Begin(
             new TargetingRequest(
-                "Select construction destination",
+                GameText.Label("Select construction destination"),
                 new AdvisorConstructionTargetingSource(manufacturingType),
                 this
             ),

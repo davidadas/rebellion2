@@ -134,12 +134,14 @@ public sealed class LegalDocumentsView : MonoBehaviour, ICancelable
         _acceptButton.gameObject.SetActive(mode != DocumentMode.ReadOnly);
         _closeLabel.text = mode switch
         {
-            DocumentMode.Agreement => "QUIT",
-            DocumentMode.Multiplayer => "BACK",
-            _ => "CLOSE",
+            DocumentMode.Agreement => GameText.Label("QUIT"),
+            DocumentMode.Multiplayer => GameText.Label("BACK"),
+            _ => GameText.Label("CLOSE"),
         };
         _status.text =
-            mode == DocumentMode.ReadOnly ? string.Empty : "Read each document and select Agree.";
+            mode == DocumentMode.ReadOnly
+                ? string.Empty
+                : GameText.Label("Read each document and select Agree.");
         ShowAgreement();
         EventSystem.current?.SetSelectedGameObject(_agreementButton.gameObject);
     }
@@ -179,7 +181,7 @@ public sealed class LegalDocumentsView : MonoBehaviour, ICancelable
     /// </summary>
     private void ShowAgreement()
     {
-        ShowDocument("PLAYER AGREEMENT", Agreement.Text, false);
+        ShowDocument(GameText.Label("PLAYER AGREEMENT"), Agreement.Text, false);
     }
 
     /// <summary>
@@ -187,7 +189,7 @@ public sealed class LegalDocumentsView : MonoBehaviour, ICancelable
     /// </summary>
     private void ShowPrivacyNotice()
     {
-        ShowDocument("PRIVACY NOTICE", Agreement.PrivacyNotice, true);
+        ShowDocument(GameText.Label("PRIVACY NOTICE"), Agreement.PrivacyNotice, true);
     }
 
     /// <summary>
@@ -203,7 +205,7 @@ public sealed class LegalDocumentsView : MonoBehaviour, ICancelable
         bool bothAgreed = _agreementAccepted && _privacyAccepted;
         _acceptButton.interactable = !agreed || bothAgreed;
         _acceptButton.GetComponentInChildren<TMP_Text>(true).text =
-            agreed && !bothAgreed ? "AGREED" : "AGREE";
+            agreed && !bothAgreed ? GameText.Label("AGREED") : GameText.Label("AGREE");
         _heading.text = heading;
         _body.text = text;
         float width = _scrollArea.ViewportWidth;

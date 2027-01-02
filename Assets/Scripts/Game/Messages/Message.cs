@@ -24,6 +24,12 @@ namespace Rebellion.Game.Messages
     [PersistableObject]
     public abstract class Message : BaseGameEntity
     {
+        [PersistableIgnore]
+        internal ReportText TitleSource { get; set; }
+
+        [PersistableIgnore]
+        internal ReportText BodySource { get; set; }
+
         [PersistableMember(Name = nameof(Type))]
         private MessageType _type;
 
@@ -211,6 +217,8 @@ namespace Rebellion.Game.Messages
             base.CopyStateTo(copy);
             copy._type = _type;
             copy._resultType = _resultType;
+            copy.TitleSource = TitleSource;
+            copy.BodySource = BodySource;
             copy._title = _title;
             copy._body = _body;
             copy._backgroundImageKey = _backgroundImageKey;

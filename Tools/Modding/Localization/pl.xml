@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Localization Language="pl">
+  <!-- Sample entries for testing a partial translation. -->
+  <String Key="OPTIONS">OPCJE</String>
+  <String Key="LANGUAGE">JĘZYK</String>
+  <String Key="Language">Język</String>
+  <String Key="APPLY">ZASTOSUJ</String>
+  <String Key="Tutorial.Skip">Czy chcesz pominąć samouczek?</String>
+  <String Key="Briefing.Title">Odprawa</String>
+  <String Key="Status.Day">Dzień {0}</String>
+  <String Key="Online.FoundGames">Znaleziono {0} {0:plural:grę|gry|gier}</String>
+  <String Key="Fleet arrives at {system}">Przybycie floty do układu {system}</String>
+  <String Key="{fleet} has arrived at {system}.">Do układu {system} przybywa {fleet}.</String>
+  <Pack ID="classic-galactic-civil-war">
+    <String Key="OFAL004.EncyclopediaDescription">Przykładowy opis postaci do sprawdzenia tłumaczenia.</String>
+  </Pack>
+</Localization>

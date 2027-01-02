@@ -25,9 +25,9 @@ internal sealed class IdleBarEntry
     internal IdleBarEntry(ISceneNode entity, Texture2D texture)
     {
         Entity = entity;
-        Name = entity?.GetDisplayName() ?? string.Empty;
+        Name = entity?.LocalizedName() ?? string.Empty;
         Planet planet = entity is Planet ? null : entity?.GetParentOfType<Planet>();
-        string planetName = planet?.GetDisplayName();
+        string planetName = planet?.LocalizedName();
         HoverText =
             string.IsNullOrEmpty(Name) || string.IsNullOrEmpty(planetName)
                 ? Name

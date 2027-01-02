@@ -52,7 +52,7 @@ public static class FinderWindowTabCatalog
                 !string.Equals(faction.InstanceID, playerFactionId, StringComparison.Ordinal)
             )
             .Select(faction =>
-                FinderWindowTab.Faction(faction.InstanceID, faction.GetDisplayName())
+                FinderWindowTab.Faction(faction.InstanceID, faction.LocalizedName())
             );
     }
 }

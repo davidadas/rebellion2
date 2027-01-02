@@ -268,8 +268,16 @@ public sealed class StrategyContextMenuRouter : ICancelable
                 contextMenuPresenter.Layout.FallbackMenuWidth,
                 new List<StrategyMenuCommand>
                 {
-                    new StrategyMenuCommand(StrategyMenuAction.Encyclopedia, "Encyclopedia", false),
-                    new StrategyMenuCommand(StrategyMenuAction.Status, "Status", false),
+                    new StrategyMenuCommand(
+                        StrategyMenuAction.Encyclopedia,
+                        GameText.Label("Encyclopedia"),
+                        false
+                    ),
+                    new StrategyMenuCommand(
+                        StrategyMenuAction.Status,
+                        GameText.Label("Status"),
+                        false
+                    ),
                 }
             )
         );

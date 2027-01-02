@@ -547,7 +547,7 @@ public sealed class DefenseWindowController
             commands.Add(
                 new StrategyMenuCommand(
                     StrategyMenuAction.ToggleIdleBarTracking,
-                    "Tracked",
+                    GameText.Label("Tracked"),
                     true,
                     idleBarTrackingActions.IsIdleBarTracked(trackingItem)
                         ? StrategyContextMenuIconKeys.CheckMark

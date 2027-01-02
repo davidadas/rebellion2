@@ -83,16 +83,16 @@ internal static class MessagesTabCatalog
     {
         return tab switch
         {
-            MessagesTab.All => "All Messages",
-            MessagesTab.Support => "Popular Support Messages",
-            MessagesTab.Fleet => "Fleet Messages",
-            MessagesTab.Mission => "Mission Messages",
-            MessagesTab.Resource => "Resource Messages",
-            MessagesTab.Manufacturing => "Manufacturing Messages",
-            MessagesTab.Defense => "Defense Messages",
-            MessagesTab.Conflict => "Conflict Messages",
-            MessagesTab.Story => "Story messages",
-            MessagesTab.Advice => "Advice Messages",
+            MessagesTab.All => GameText.Label("All Messages"),
+            MessagesTab.Support => GameText.Label("Popular Support Messages"),
+            MessagesTab.Fleet => GameText.Label("Fleet Messages"),
+            MessagesTab.Mission => GameText.Label("Mission Messages"),
+            MessagesTab.Resource => GameText.Label("Resource Messages"),
+            MessagesTab.Manufacturing => GameText.Label("Manufacturing Messages"),
+            MessagesTab.Defense => GameText.Label("Defense Messages"),
+            MessagesTab.Conflict => GameText.Label("Conflict Messages"),
+            MessagesTab.Story => GameText.Label("Story messages"),
+            MessagesTab.Advice => GameText.Label("Advice Messages"),
             _ => string.Empty,
         };
     }

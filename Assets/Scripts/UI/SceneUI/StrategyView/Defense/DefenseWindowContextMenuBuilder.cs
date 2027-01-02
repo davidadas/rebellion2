@@ -31,8 +31,12 @@ internal static class DefenseWindowContextMenuBuilder
         {
             return new List<StrategyMenuCommand>
             {
-                new StrategyMenuCommand(StrategyMenuAction.Encyclopedia, "Encyclopedia", false),
-                new StrategyMenuCommand(StrategyMenuAction.Status, "Status", false),
+                new StrategyMenuCommand(
+                    StrategyMenuAction.Encyclopedia,
+                    GameText.Label("Encyclopedia"),
+                    false
+                ),
+                new StrategyMenuCommand(StrategyMenuAction.Status, GameText.Label("Status"), false),
             };
         }
 
@@ -40,11 +44,15 @@ internal static class DefenseWindowContextMenuBuilder
         {
             List<StrategyMenuCommand> commands = new List<StrategyMenuCommand>
             {
-                new StrategyMenuCommand(StrategyMenuAction.Move, "Move", canMove),
-                new StrategyMenuCommand(StrategyMenuAction.MoveConfirm, "Confirmed Move", canMove),
+                new StrategyMenuCommand(StrategyMenuAction.Move, GameText.Label("Move"), canMove),
+                new StrategyMenuCommand(
+                    StrategyMenuAction.MoveConfirm,
+                    GameText.Label("Confirmed Move"),
+                    canMove
+                ),
                 new StrategyMenuCommand(
                     StrategyMenuAction.CreateMission,
-                    "Mission",
+                    GameText.Label("Mission"),
                     canCreateMission
                 ),
             };
@@ -52,10 +60,22 @@ internal static class DefenseWindowContextMenuBuilder
                 commands.Add(OfficerCommandMenuBuilder.Build(officer, playerControlsItem));
 
             commands.Add(
-                new StrategyMenuCommand(StrategyMenuAction.Encyclopedia, "Encyclopedia", true)
+                new StrategyMenuCommand(
+                    StrategyMenuAction.Encyclopedia,
+                    GameText.Label("Encyclopedia"),
+                    true
+                )
             );
-            commands.Add(new StrategyMenuCommand(StrategyMenuAction.Status, "Status", true));
-            commands.Add(new StrategyMenuCommand(StrategyMenuAction.Retire, "Retire", canRetire));
+            commands.Add(
+                new StrategyMenuCommand(StrategyMenuAction.Status, GameText.Label("Status"), true)
+            );
+            commands.Add(
+                new StrategyMenuCommand(
+                    StrategyMenuAction.Retire,
+                    GameText.Label("Retire"),
+                    canRetire
+                )
+            );
             return commands;
         }
 
@@ -64,13 +84,21 @@ internal static class DefenseWindowContextMenuBuilder
             bool underConstruction = AreUnderConstruction(selectedItems);
             return new List<StrategyMenuCommand>
             {
-                new StrategyMenuCommand(StrategyMenuAction.Move, "Move", canMove),
-                new StrategyMenuCommand(StrategyMenuAction.MoveConfirm, "Confirmed Move", canMove),
-                new StrategyMenuCommand(StrategyMenuAction.Encyclopedia, "Encyclopedia", true),
-                new StrategyMenuCommand(StrategyMenuAction.Status, "Status", true),
+                new StrategyMenuCommand(StrategyMenuAction.Move, GameText.Label("Move"), canMove),
+                new StrategyMenuCommand(
+                    StrategyMenuAction.MoveConfirm,
+                    GameText.Label("Confirmed Move"),
+                    canMove
+                ),
+                new StrategyMenuCommand(
+                    StrategyMenuAction.Encyclopedia,
+                    GameText.Label("Encyclopedia"),
+                    true
+                ),
+                new StrategyMenuCommand(StrategyMenuAction.Status, GameText.Label("Status"), true),
                 new StrategyMenuCommand(
                     underConstruction ? StrategyMenuAction.Stop : StrategyMenuAction.Scrap,
-                    underConstruction ? "Stop" : "Scrap",
+                    underConstruction ? GameText.Label("Stop") : GameText.Label("Scrap"),
                     underConstruction ? playerControlsItem : canMove
                 ),
             };
@@ -79,11 +107,15 @@ internal static class DefenseWindowContextMenuBuilder
         bool selectionUnderConstruction = AreUnderConstruction(selectedItems);
         return new List<StrategyMenuCommand>
         {
-            new StrategyMenuCommand(StrategyMenuAction.Encyclopedia, "Encyclopedia", true),
-            new StrategyMenuCommand(StrategyMenuAction.Status, "Status", true),
+            new StrategyMenuCommand(
+                StrategyMenuAction.Encyclopedia,
+                GameText.Label("Encyclopedia"),
+                true
+            ),
+            new StrategyMenuCommand(StrategyMenuAction.Status, GameText.Label("Status"), true),
             new StrategyMenuCommand(
                 selectionUnderConstruction ? StrategyMenuAction.Stop : StrategyMenuAction.Scrap,
-                selectionUnderConstruction ? "Stop" : "Scrap",
+                selectionUnderConstruction ? GameText.Label("Stop") : GameText.Label("Scrap"),
                 playerControlsItem
             ),
         };

@@ -179,11 +179,11 @@ public sealed class NewGameSettingsView : MonoBehaviour, IContentInitializable
     {
         string[] captions =
         {
-            "GAME SETUP",
-            "DIFFICULTY",
-            "WORLD SETTINGS",
-            "FACTION MODIFIERS",
-            "PRESETS",
+            GameText.Label("GAME SETUP"),
+            GameText.Label("DIFFICULTY"),
+            GameText.Label("WORLD SETTINGS"),
+            GameText.Label("FACTION MODIFIERS"),
+            GameText.Label("PRESETS"),
         };
         while (tabs.Length < captions.Length)
         {
@@ -218,7 +218,7 @@ public sealed class NewGameSettingsView : MonoBehaviour, IContentInitializable
         if (header == null)
             return;
 
-        header.text = "CUSTOMIZE";
+        header.text = GameText.Label("CUSTOMIZE");
         header.alignment = TextAlignmentOptions.Midline;
     }
 
@@ -320,7 +320,7 @@ public sealed class NewGameSettingsView : MonoBehaviour, IContentInitializable
         this.optionsMenuPrefab = optionsPrefab ?? this.optionsMenuPrefab;
         this.presetManager = presetManager ?? this.presetManager;
         EnsurePresetPage();
-        applyButton.GetComponentInChildren<TMP_Text>().text = "START GAME";
+        applyButton.GetComponentInChildren<TMP_Text>().text = GameText.Label("START GAME");
         RefreshPresetSlots(true);
         SelectCategory(
             this.optionsMenuPrefab == null
@@ -541,11 +541,11 @@ public sealed class NewGameSettingsView : MonoBehaviour, IContentInitializable
     {
         return category switch
         {
-            NewGameSettingsCategory.GameSetup => "GAME SETUP",
-            NewGameSettingsCategory.DifficultyModifiers => "DIFFICULTY MODIFIERS",
-            NewGameSettingsCategory.WorldGeneration => "WORLD GENERATION",
-            NewGameSettingsCategory.FactionModifiers => "FACTION MODIFIERS",
-            NewGameSettingsCategory.SaveLoad => "GAME SETTINGS PRESETS",
+            NewGameSettingsCategory.GameSetup => GameText.Label("GAME SETUP"),
+            NewGameSettingsCategory.DifficultyModifiers => GameText.Label("DIFFICULTY MODIFIERS"),
+            NewGameSettingsCategory.WorldGeneration => GameText.Label("WORLD GENERATION"),
+            NewGameSettingsCategory.FactionModifiers => GameText.Label("FACTION MODIFIERS"),
+            NewGameSettingsCategory.SaveLoad => GameText.Label("GAME SETTINGS PRESETS"),
             _ => throw new ArgumentOutOfRangeException(nameof(category), category, null),
         };
     }
@@ -562,17 +562,20 @@ public sealed class NewGameSettingsView : MonoBehaviour, IContentInitializable
         int rowIndex = 0;
 
         GameObject campaignSection = GetGenerationSectionRow(sectionIndex++);
-        ConfigureGenerationSectionRow(campaignSection, "CAMPAIGN", contentOffset);
+        ConfigureGenerationSectionRow(campaignSection, GameText.Label("CAMPAIGN"), contentOffset);
         contentOffset += _sectionStride;
         contentOffset += ConfigureSetupRow(
             rowIndex++,
             contentOffset,
             "content-pack",
-            "Game pack",
-            "Selects the game setup, including its units, rules, and scenarios.",
+            GameText.Label("Game pack"),
+            GameText.Get(
+                "Setup.GamePack",
+                "Selects the game setup, including its units, rules, and scenarios."
+            ),
             string.IsNullOrWhiteSpace(settingsSession.Pack.Definition.DisplayName)
                 ? settingsSession.Pack.Definition.ID
-                : settingsSession.Pack.Definition.DisplayName,
+                : GameText.Label(settingsSession.Pack.Definition.DisplayName),
             CycleContentPack
         );
         if (settingsSession.Pack.Scenarios.Count > 1)
@@ -580,17 +583,19 @@ public sealed class NewGameSettingsView : MonoBehaviour, IContentInitializable
                 rowIndex++,
                 contentOffset,
                 "Scenario",
-                "Scenario",
+                GameText.Label("Scenario"),
                 string.Empty,
-                settingsSession.Pack.Scenario.DisplayName ?? settingsSession.Pack.Scenario.ID,
+                GameText.Label(
+                    settingsSession.Pack.Scenario.DisplayName ?? settingsSession.Pack.Scenario.ID
+                ),
                 CycleScenario
             );
         contentOffset += ConfigureSetupRow(
             rowIndex++,
             contentOffset,
             "faction",
-            "Player Faction",
-            "Selects the faction controlled by the player.",
+            GameText.Label("Player Faction"),
+            GameText.Label("Selects the faction controlled by the player."),
             GetFactionDisplayName(settingsSession.Draft.PlayerFactionID),
             CycleFaction
         );
@@ -598,27 +603,33 @@ public sealed class NewGameSettingsView : MonoBehaviour, IContentInitializable
             rowIndex++,
             contentOffset,
             "difficulty",
-            "Base Difficulty",
-            "Sets the starting values. You can change them afterward.",
-            settingsSession.Draft.Difficulty.ToString(),
+            GameText.Label("Base Difficulty"),
+            GameText.Get(
+                "Setup.Difficulty",
+                "Sets the starting values. You can change them afterward."
+            ),
+            GameText.Label(settingsSession.Draft.Difficulty.ToString()),
             CycleDifficulty
         );
         contentOffset += ConfigureSetupRow(
             rowIndex++,
             contentOffset,
             "galaxy-size",
-            "Galaxy Size",
-            "Selects the generated galaxy extent.",
-            settingsSession.Draft.GalaxySize.ToString(),
+            GameText.Label("Galaxy Size"),
+            GameText.Label("Selects the generated galaxy extent."),
+            GameText.Label(settingsSession.Draft.GalaxySize.ToString()),
             CycleGalaxySize
         );
         contentOffset += ConfigureSetupRow(
             rowIndex++,
             contentOffset,
             "victory-condition",
-            "Victory Condition",
-            "Selects the condition required to win the campaign.",
-            settingsSession.Draft.VictoryCondition.ToString(),
+            GameText.Label("Victory Condition"),
+            GameText.Get(
+                "Setup.VictoryCondition",
+                "Selects the condition required to win the campaign."
+            ),
+            GameText.Label(settingsSession.Draft.VictoryCondition.ToString()),
             CycleVictoryCondition
         );
         contentOffset += ConfigureSeedRow(rowIndex++, contentOffset);
@@ -627,7 +638,7 @@ public sealed class NewGameSettingsView : MonoBehaviour, IContentInitializable
         {
             contentOffset += _sectionSpacing - _rowSpacing;
             GameObject eventsSection = GetGenerationSectionRow(sectionIndex++);
-            ConfigureGenerationSectionRow(eventsSection, "EVENTS", contentOffset);
+            ConfigureGenerationSectionRow(eventsSection, GameText.Label("EVENTS"), contentOffset);
             contentOffset += _sectionStride;
 
             foreach (GameEventCategory category in settingsSession.EventCategories)
@@ -658,7 +669,11 @@ public sealed class NewGameSettingsView : MonoBehaviour, IContentInitializable
 
         contentOffset += _sectionSpacing - _rowSpacing;
         GameObject intelligenceSection = GetGenerationSectionRow(sectionIndex++);
-        ConfigureGenerationSectionRow(intelligenceSection, "STARTING INTELLIGENCE", contentOffset);
+        ConfigureGenerationSectionRow(
+            intelligenceSection,
+            GameText.Label("STARTING INTELLIGENCE"),
+            contentOffset
+        );
         contentOffset += _sectionStride;
         for (int index = 0; index < settingsSession.StartingIntelligenceEntries.Count; index++)
         {
@@ -708,8 +723,11 @@ public sealed class NewGameSettingsView : MonoBehaviour, IContentInitializable
         float rowAdvance = ConfigureTextRow(
             row,
             contentOffset,
-            "Seed",
-            "Controls deterministic world generation. Enter an integer or generate a new one.",
+            GameText.Label("Seed"),
+            GameText.Get(
+                "Setup.Seed",
+                "Controls deterministic world generation. Enter an integer or generate a new one."
+            ),
             _defaultLabelWidth
         );
         SetDifficultyControlsVisible(row.transform, false);
@@ -916,9 +934,9 @@ public sealed class NewGameSettingsView : MonoBehaviour, IContentInitializable
     {
         return category switch
         {
-            GameEventCategory.Story => "Story Events",
-            GameEventCategory.Disaster => "Disaster Events",
-            _ => category + " Events",
+            GameEventCategory.Story => GameText.Label("Story Events"),
+            GameEventCategory.Disaster => GameText.Label("Disaster Events"),
+            _ => category + GameText.Label(" Events"),
         };
     }
 
@@ -931,9 +949,13 @@ public sealed class NewGameSettingsView : MonoBehaviour, IContentInitializable
     {
         return category switch
         {
-            GameEventCategory.Story => "Disables all story events in the game.",
-            GameEventCategory.Disaster => "Disables all disaster events in the game.",
-            _ => "Disables all " + category.ToString().ToLowerInvariant() + " events in the game.",
+            GameEventCategory.Story => GameText.Label("Disables all story events in the game."),
+            GameEventCategory.Disaster => GameText.Label(
+                "Disables all disaster events in the game."
+            ),
+            _ => GameText.Label("Disables all ")
+                + category.ToString().ToLowerInvariant()
+                + GameText.Label(" events in the game."),
         };
     }
 
@@ -1051,7 +1073,7 @@ public sealed class NewGameSettingsView : MonoBehaviour, IContentInitializable
         Faction faction = settingsSession.Pack.GameData.Factions.Single(candidate =>
             candidate.InstanceID == factionID
         );
-        return faction.GetDisplayName();
+        return faction.LocalizedName();
     }
 
     /// <summary>
@@ -1085,7 +1107,7 @@ public sealed class NewGameSettingsView : MonoBehaviour, IContentInitializable
             .FirstOrDefault(text => text.name == "SavedGamesLabel");
         if (description != null)
         {
-            description.text = "Save and reuse your custom game settings.";
+            description.text = GameText.Label("Save and reuse your custom game settings.");
             description.fontSize = _descriptionFontSize;
             description.color = new Color(0.573f, 0.635f, 0.706f);
         }
@@ -1129,7 +1151,9 @@ public sealed class NewGameSettingsView : MonoBehaviour, IContentInitializable
                 .Where(entry => settingsSession.Pack.MatchesContentIdentity(entry.Summary))
         );
         presetSlots.Clear();
-        presetSlots.Add(new OptionsSaveSlot("CREATE NEW PRESET", string.Empty, null, true, null));
+        presetSlots.Add(
+            new OptionsSaveSlot(GameText.Label("CREATE NEW PRESET"), string.Empty, null, true, null)
+        );
         foreach (CustomGamePresetEntry entry in presetEntries)
         {
             presetSlots.Add(
@@ -1139,7 +1163,7 @@ public sealed class NewGameSettingsView : MonoBehaviour, IContentInitializable
                     ResolveFactionIcon(entry.Summary.PlayerFactionID),
                     false,
                     entry.FileName,
-                    entry.Summary.Difficulty.ToString()
+                    GameText.Label(entry.Summary.Difficulty.ToString())
                 )
             );
         }
@@ -1231,7 +1255,7 @@ public sealed class NewGameSettingsView : MonoBehaviour, IContentInitializable
     {
         GameSummary snapshot = settingsSession.CreateSummarySnapshot();
         RequestPresetConfirm(
-            $"Overwrite \"{entry.DisplayName}\"?",
+            GameText.Format("Setup.Overwrite", $"Overwrite \"{entry.DisplayName}\"?"),
             () =>
             {
                 presetManager.SavePreset(entry.FileName, displayName, snapshot);
@@ -1274,7 +1298,7 @@ public sealed class NewGameSettingsView : MonoBehaviour, IContentInitializable
 
         CustomGamePresetEntry entry = presetEntries[slot - 1];
         RequestPresetConfirm(
-            $"Delete \"{entry.DisplayName}\"?",
+            GameText.Format("Setup.Delete", $"Delete \"{entry.DisplayName}\"?"),
             () =>
             {
                 presetManager.DeletePreset(entry.FileName);

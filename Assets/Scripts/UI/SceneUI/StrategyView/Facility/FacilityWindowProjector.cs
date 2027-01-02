@@ -75,7 +75,7 @@ internal sealed class FacilityWindowProjector
                     ? FactionMaskColor.ActiveWindowTitleColorHex
                     : FactionMaskColor.InactiveWindowTitleColorHex
             ),
-            source?.GetDisplayName(),
+            source?.LocalizedName(),
             activeTab,
             tabs,
             uiContext.GetTexture(controlTabTheme?.GetImagePath((int)controlState)),
@@ -210,9 +210,10 @@ internal sealed class FacilityWindowProjector
             current?.GetConstructionCost() ?? 0,
             GetManufacturingTitle(type),
             GetManufacturingEmptyText(type),
-            current?.GetDisplayName(),
-            current == null ? string.Empty : "Building " + Math.Max(1, queue.Count),
-            "Destination: " + GetDestinationName(planet, type, current, destinationNames),
+            current?.LocalizedName(),
+            current == null ? string.Empty : GameText.Label("Building ") + Math.Max(1, queue.Count),
+            GameText.Label("Destination: ")
+                + GetDestinationName(planet, type, current, destinationNames),
             $"{activeFacilityCount}:{facilities.Count}",
             current != null
         );
@@ -273,13 +274,13 @@ internal sealed class FacilityWindowProjector
     )
     {
         if (current?.GetManufacturingDestination() is ISceneNode destination)
-            return destination.GetDisplayName();
+            return destination.LocalizedName();
 
         return
             destinationNames?.TryGetValue(type, out string destinationName) == true
             && !string.IsNullOrEmpty(destinationName)
             ? destinationName
-            : planet?.GetDisplayName() ?? string.Empty;
+            : planet?.LocalizedName() ?? string.Empty;
     }
 
     /// <summary>
@@ -383,9 +384,9 @@ internal sealed class FacilityWindowProjector
     {
         return type switch
         {
-            ManufacturingType.Ship => "Ship Construction",
-            ManufacturingType.Troop => "Troops in Training",
-            ManufacturingType.Building => "Facilities Under Construction",
+            ManufacturingType.Ship => GameText.Label("Ship Construction"),
+            ManufacturingType.Troop => GameText.Label("Troops in Training"),
+            ManufacturingType.Building => GameText.Label("Facilities Under Construction"),
             _ => string.Empty,
         };
     }
@@ -399,9 +400,9 @@ internal sealed class FacilityWindowProjector
     {
         return type switch
         {
-            ManufacturingType.Ship => "No Ships are being built",
-            ManufacturingType.Troop => "No Troops in training",
-            ManufacturingType.Building => "No Facilities are being built",
+            ManufacturingType.Ship => GameText.Label("No Ships are being built"),
+            ManufacturingType.Troop => GameText.Label("No Troops in training"),
+            ManufacturingType.Building => GameText.Label("No Facilities are being built"),
             _ => string.Empty,
         };
     }
@@ -415,11 +416,11 @@ internal sealed class FacilityWindowProjector
     {
         return activeTab switch
         {
-            FacilityWindowTab.Shipyards => "Shipyards",
-            FacilityWindowTab.Training => "Training Facilities",
-            FacilityWindowTab.Construction => "Construction Yards",
-            FacilityWindowTab.Refineries => "Refineries",
-            FacilityWindowTab.Mines => "Mines",
+            FacilityWindowTab.Shipyards => GameText.Label("Shipyards"),
+            FacilityWindowTab.Training => GameText.Label("Training Facilities"),
+            FacilityWindowTab.Construction => GameText.Label("Construction Yards"),
+            FacilityWindowTab.Refineries => GameText.Label("Refineries"),
+            FacilityWindowTab.Mines => GameText.Label("Mines"),
             _ => string.Empty,
         };
     }

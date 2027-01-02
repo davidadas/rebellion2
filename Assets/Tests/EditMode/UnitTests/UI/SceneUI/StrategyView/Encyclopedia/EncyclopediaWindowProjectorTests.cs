@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using NUnit.Framework;
 using Rebellion.Game;
 using Rebellion.Game.Encyclopedia;
@@ -103,6 +104,47 @@ namespace Rebellion.Tests.UI.SceneUI.StrategyView.Encyclopedia
             Assert.Throws<ArgumentNullException>(() =>
                 EncyclopediaWindowProjector.CreateRenderData(_uiContext, _window, false, null)
             );
+        }
+
+        [Test]
+        public void CreateRenderData_LocalizedEntry_KeepsSharedCatalogUnchanged()
+        {
+            string root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+            string path = Directory.CreateDirectory(Path.Combine(root, "Localization")).FullName;
+            string description = _secondEntry.Description;
+            try
+            {
+                File.WriteAllText(
+                    Path.Combine(path, "pl.xml"),
+                    "<Localization Language=\"pl\"><String Key=\"second.DisplayName\">Test B</String>"
+                        + "<String Key=\"second.EncyclopediaDescription\">Opis</String></Localization>"
+                );
+                GameText.Load(root, "test", "pl");
+                var session = new EncyclopediaWindowSession(_window);
+                session.SelectTab(EncyclopediaWindowTab.Ships);
+                session.SetProjectedEntries(
+                    EncyclopediaWindowProjector.FilterEntries(
+                        new[] { _firstEntry, _secondEntry },
+                        "test b"
+                    )
+                );
+                session.ActivateRow(_secondEntry.TypeID);
+                var data = EncyclopediaWindowProjector.CreateRenderData(
+                    _uiContext,
+                    _window,
+                    false,
+                    session
+                );
+                Assert.AreEqual("Test B", data.Detail.Title);
+                StringAssert.EndsWith("Opis", data.Detail.Text);
+                Assert.AreEqual("B-Wing", _secondEntry.DisplayName);
+                Assert.AreEqual(description, _secondEntry.Description);
+            }
+            finally
+            {
+                GameText.Clear();
+                Directory.Delete(root, true);
+            }
         }
 
         [Test]

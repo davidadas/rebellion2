@@ -344,9 +344,9 @@ public sealed class StrategyHudController : IContextMenuReceiver
             ),
             saveIndicatorText: data.SaveKind switch
             {
-                SaveGameKind.Automatic => "Autosaving...",
-                SaveGameKind.Quick => "Quicksaving...",
-                SaveGameKind.Manual => "Saving...",
+                SaveGameKind.Automatic => GameText.Label("Autosaving..."),
+                SaveGameKind.Quick => GameText.Label("Quicksaving..."),
+                SaveGameKind.Manual => GameText.Label("Saving..."),
                 _ => string.Empty,
             },
             saveIndicatorAnimation: CreateSaveIndicatorAnimation(theme?.SaveIndicatorAnimation),
@@ -381,7 +381,7 @@ public sealed class StrategyHudController : IContextMenuReceiver
     /// <returns>PAUSED or the current tick.</returns>
     internal static string GetTickCounterText(StrategyHudRenderData data)
     {
-        return data.Speed == TickSpeed.Paused ? "PAUSED" : data.TickText;
+        return data.Speed == TickSpeed.Paused ? GameText.Label("PAUSED") : data.TickText;
     }
 
     /// <summary>
@@ -418,8 +418,10 @@ public sealed class StrategyHudController : IContextMenuReceiver
             : request.Name
                 + (
                     request.Speed == TickSpeed.Paused
-                        ? " is requesting a pause"
-                        : " is requesting " + GetSpeedName(request.Speed) + " speed"
+                        ? GameText.Label(" is requesting a pause")
+                        : GameText.Label(" is requesting ")
+                            + GetSpeedName(request.Speed)
+                            + GameText.Label(" speed")
                 );
     }
 
@@ -461,7 +463,7 @@ public sealed class StrategyHudController : IContextMenuReceiver
     /// <param name="speed">The selected supported speed.</param>
     /// <returns>The readable speed label.</returns>
     private static string GetSpeedName(TickSpeed speed) =>
-        speed == TickSpeed.VerySlow ? "Very slow" : speed.ToString();
+        speed == TickSpeed.VerySlow ? GameText.Label("Very slow") : speed.ToString();
 
     /// <summary>
     /// Enumerates all HUD artwork that can appear for one faction theme.
@@ -826,7 +828,7 @@ public sealed class StrategyHudController : IContextMenuReceiver
         {
             new StrategyMenuCommand(
                 StrategyMenuAction.GameSpeedPause,
-                "Pause",
+                GameText.Label("Pause"),
                 true,
                 StrategyContextMenuIconKeys.GetSpeedIconKey(GetSourceSpeed(TickSpeed.Paused)),
                 selected: selectedSpeed == TickSpeed.Paused,
@@ -835,7 +837,7 @@ public sealed class StrategyHudController : IContextMenuReceiver
             ),
             new StrategyMenuCommand(
                 StrategyMenuAction.GameSpeedVerySlow,
-                "Very Slow",
+                GameText.Label("Very Slow"),
                 true,
                 StrategyContextMenuIconKeys.GetSpeedIconKey(GetSourceSpeed(TickSpeed.VerySlow)),
                 selected: selectedSpeed == TickSpeed.VerySlow,
@@ -844,7 +846,7 @@ public sealed class StrategyHudController : IContextMenuReceiver
             ),
             new StrategyMenuCommand(
                 StrategyMenuAction.GameSpeedSlow,
-                "Slow",
+                GameText.Label("Slow"),
                 true,
                 StrategyContextMenuIconKeys.GetSpeedIconKey(GetSourceSpeed(TickSpeed.Slow)),
                 selected: selectedSpeed == TickSpeed.Slow,
@@ -853,7 +855,7 @@ public sealed class StrategyHudController : IContextMenuReceiver
             ),
             new StrategyMenuCommand(
                 StrategyMenuAction.GameSpeedMedium,
-                "Medium",
+                GameText.Label("Medium"),
                 true,
                 StrategyContextMenuIconKeys.GetSpeedIconKey(GetSourceSpeed(TickSpeed.Medium)),
                 selected: selectedSpeed == TickSpeed.Medium,
@@ -862,7 +864,7 @@ public sealed class StrategyHudController : IContextMenuReceiver
             ),
             new StrategyMenuCommand(
                 StrategyMenuAction.GameSpeedFast,
-                "Fast",
+                GameText.Label("Fast"),
                 true,
                 StrategyContextMenuIconKeys.GetSpeedIconKey(GetSourceSpeed(TickSpeed.Fast)),
                 selected: selectedSpeed == TickSpeed.Fast,

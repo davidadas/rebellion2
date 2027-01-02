@@ -1087,13 +1087,13 @@ public sealed class FacilityWindowController
             session.GetDestination(type, out string planetId, out string itemId);
             if (!string.IsNullOrEmpty(itemId) && findVisibleNode(itemId) is ISceneNode item)
             {
-                names[type] = item.GetDisplayName();
+                names[type] = item.LocalizedName();
                 continue;
             }
 
             Planet planet = findVisibleNode(planetId) as Planet;
             if (planet != null)
-                names[type] = planet.GetDisplayName();
+                names[type] = planet.LocalizedName();
         }
 
         return names;

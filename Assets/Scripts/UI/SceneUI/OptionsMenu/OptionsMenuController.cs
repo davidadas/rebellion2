@@ -289,7 +289,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
                     )
             )
         )
-            statusMessage = "Pending Apply";
+            statusMessage = GameText.Label("Pending Apply");
         _view.Render(
             new OptionsMenuRenderData(
                 _window.X,
@@ -313,7 +313,8 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
                 _settingsSession.UserInterface.IdleBarLocation,
                 _settingsSession.Gameplay.GameLaunchSpeed,
                 mods,
-                GetSelectedPack()?.DisplayName ?? _bootstrap.GetContentPack().Definition.ID,
+                GameText.Label(GetSelectedPack()?.DisplayName)
+                    ?? _bootstrap.GetContentPack().Definition.ID,
                 _showModsTab,
                 _settingsSession.GetGraphicsValues(),
                 _settingsSession.Analytics.IsEnabled,
@@ -322,7 +323,8 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
                 canLoad: _allowSaveLoad,
                 inputSettings: _settingsSession.Input,
                 inTacticalCombat: _inTacticalCombat,
-                chatSoundsEnabled: _settingsSession.Audio.ChatSoundsEnabled
+                chatSoundsEnabled: _settingsSession.Audio.ChatSoundsEnabled,
+                language: _settingsSession.UserInterface.Language
             )
         );
     }
@@ -586,7 +588,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
             || !_selectedDisabledModIDs.SetEquals(_initialDisabledModIDs)
         )
             RequestConfirm(
-                "Discard the unapplied mod changes for this pack?",
+                GameText.Label("Discard the unapplied mod changes for this pack?"),
                 () => SelectPack(nextIndex)
             );
         else
@@ -861,7 +863,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
 
         if (_selectedModResolver == null || !string.IsNullOrWhiteSpace(_selectedPackError))
         {
-            SetStatus(BuildContentErrorStatus("Game pack"), true);
+            SetStatus(BuildContentErrorStatus(GameText.Label("Game pack")), true);
             return;
         }
 
@@ -870,14 +872,14 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         );
         if (blocked != null)
         {
-            SetStatus("Resolve the mod errors before applying.", true);
+            SetStatus(GameText.Label("Resolve the mod errors before applying."), true);
             return;
         }
 
         InstalledContentPack selectedPack = GetSelectedPack();
         if (selectedPack == null || !_bootstrap.CanReloadContent)
         {
-            SetStatus("Content settings could not be applied.", true);
+            SetStatus(GameText.Label("Content settings could not be applied."), true);
             return;
         }
         if (!CheckCodeApproval(ApplyContentSelection, out string codeIdentity))
@@ -890,7 +892,10 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         if (codeIdentity != CodeModRuntime.Identity)
         {
             RequestConfirm(
-                "Changing code mods requires a restart.\nSave changes and quit?",
+                GameText.Get(
+                    "Options.RestartForMods",
+                    "Changing code mods requires a restart.\nSave changes and quit?"
+                ),
                 () => SaveModsAndQuit(selectedPack, codeIdentity, reviewedMods, priority)
             );
             return;
@@ -906,7 +911,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         )
             Close();
         else
-            SetStatus("Content settings could not be applied.", true);
+            SetStatus(GameText.Label("Content settings could not be applied."), true);
     }
 
     /// <summary>
@@ -928,7 +933,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         _pendingRestart = pending;
         try
         {
-            _view.ShowProgress("Checking mods...");
+            _view.ShowProgress(GameText.Label("Checking mods..."));
             await operation.PrepareContentReloadAsync(
                 pack.ID,
                 _selectedDisabledModIDs,
@@ -942,7 +947,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
                 return;
             if (!_bootstrap.CanReloadContent)
             {
-                SetStatus("Content settings could not be applied.", true);
+                SetStatus(GameText.Label("Content settings could not be applied."), true);
                 return;
             }
             operation.Complete(operation.Pack, _bootstrap.GetUserSettingsManager());
@@ -986,7 +991,10 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
     /// <returns>A concise failure message containing the player log filename.</returns>
     private static string BuildContentErrorStatus(string contentType)
     {
-        return $"{contentType} could not be loaded. See Player.log for details.";
+        return GameText.Format(
+            "Options.LoadError",
+            $"{contentType} could not be loaded. See Player.log for details."
+        );
     }
 
     /// <summary>
@@ -1054,6 +1062,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         target.ChatSoundsToggleRequested += HandleChatSoundsToggle;
         target.UserInterfaceToggleRequested += HandleUserInterfaceToggle;
         target.IdleBarLocationRequested += HandleIdleBarLocationRequested;
+        target.LanguageRequested += HandleLanguageRequested;
         target.GameLaunchSpeedRequested += HandleGameLaunchSpeedRequested;
         target.ModToggleRequested += HandleModToggle;
         target.ModMoveRequested += HandleModMove;
@@ -1088,7 +1097,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         if (_settingsSession.IsDirty || IsContentSelectionDirty())
         {
             RequestConfirm(
-                "Discard unsaved changes?",
+                GameText.Label("Discard unsaved changes?"),
                 () =>
                 {
                     _settingsSession.Revert();
@@ -1216,7 +1225,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         string fileName = _saveSlots[slot].FileName;
         string label = _saveSlots[slot].Name;
         RequestConfirm(
-            $"Delete \"{label}\"?",
+            GameText.Format("Options.Delete", $"Delete \"{label}\"?"),
             () =>
             {
                 _saveGameManager.DeleteSave(fileName);
@@ -1252,7 +1261,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         string fileName = slot.FileName;
         UIWindow requestedWindow = _window;
         RequestConfirm(
-            $"Overwrite \"{slot.Name}\"?",
+            GameText.Format("Options.Overwrite", $"Overwrite \"{slot.Name}\"?"),
             async () =>
             {
                 if (_persistencePending)
@@ -1294,7 +1303,10 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
             return;
         }
 
-        RequestConfirm("Load game? Any unsaved progress will be lost.", () => LoadSave(fileName));
+        RequestConfirm(
+            GameText.Label("Load game? Any unsaved progress will be lost."),
+            () => LoadSave(fileName)
+        );
     }
 
     /// <summary>
@@ -1348,7 +1360,15 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
     {
         _saveSlots.Clear();
         if (HasActiveGame())
-            _saveSlots.Add(new OptionsSaveSlot("Create New Save", string.Empty, null, true, null));
+            _saveSlots.Add(
+                new OptionsSaveSlot(
+                    GameText.Label("Create New Save"),
+                    string.Empty,
+                    null,
+                    true,
+                    null
+                )
+            );
 
         foreach (SaveGameEntry entry in _getSavedGames())
         {
@@ -1458,16 +1478,17 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         try
         {
             _settingsSession.Commit();
+            GameText.Select(_settingsSession.UserInterface.Language);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            SetStatus("Could not save settings. Press Apply to retry.", true);
+            SetStatus(GameText.Label("Could not save settings. Press Apply to retry."), true);
             GameLogger.Warning($"Could not save settings: {exception.Message}");
             return;
         }
         if (_showModsTab && !settings.MatchesSavedContent(previousContent))
             ResetContentSelection();
-        SetStatus("Settings applied.", false);
+        SetStatus(GameText.Label("Settings applied."), false);
     }
 
     /// <summary>
@@ -1478,27 +1499,40 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         switch (_activeTab)
         {
             case OptionsMenuTab.Gameplay:
-                RequestConfirm("Reset gameplay settings to their defaults?", ApplyActiveDefaults);
+                RequestConfirm(
+                    GameText.Label("Reset gameplay settings to their defaults?"),
+                    ApplyActiveDefaults
+                );
                 break;
             case OptionsMenuTab.UserInterface:
-                RequestConfirm("Reset interface settings to their defaults?", ApplyActiveDefaults);
+                RequestConfirm(
+                    GameText.Label("Reset interface settings to their defaults?"),
+                    ApplyActiveDefaults
+                );
                 break;
             case OptionsMenuTab.Graphics:
-                RequestConfirm("Reset display settings to their defaults?", ApplyActiveDefaults);
+                RequestConfirm(
+                    GameText.Label("Reset display settings to their defaults?"),
+                    ApplyActiveDefaults
+                );
                 break;
             case OptionsMenuTab.Audio:
-                RequestConfirm("Reset volume to defaults?", ApplyActiveDefaults);
+                RequestConfirm(GameText.Label("Reset volume to defaults?"), ApplyActiveDefaults);
                 break;
             case OptionsMenuTab.Controls:
                 if (!_view.Controls.CanResetTab)
                     return;
                 string bindingMap = _view.Controls.ActiveMap;
                 bool spaceCombat = bindingMap == "Tactical";
-                string tabName = bindingMap == "Global" ? "General" : "Strategy";
+                string tabName =
+                    bindingMap == "Global" ? GameText.Label("General") : GameText.Label("Strategy");
                 RequestConfirm(
                     spaceCombat
-                        ? "Reset space combat camera settings and shortcuts?"
-                        : $"Reset the {tabName} shortcuts to the selected preset?",
+                        ? GameText.Label("Reset space combat camera settings and shortcuts?")
+                        : GameText.Format(
+                            "Options.ResetPreset",
+                            $"Reset the {tabName} shortcuts to the selected preset?"
+                        ),
                     () =>
                     {
                         _bindingSession.RestoreMapDefaults(
@@ -1514,7 +1548,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
                 break;
             case OptionsMenuTab.Mods:
                 RequestConfirm(
-                    "Reset the game pack and mods to their defaults?",
+                    GameText.Label("Reset the game pack and mods to their defaults?"),
                     ApplyActiveDefaults
                 );
                 break;
@@ -1564,9 +1598,14 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
             return;
         }
 
-        string destination = HasActiveGame() ? "the game" : "the Main Menu";
+        string destination = HasActiveGame()
+            ? GameText.Label("the game")
+            : GameText.Label("the Main Menu");
         RequestConfirm(
-            $"Discard unsaved settings and return to {destination}?",
+            GameText.Format(
+                "Options.Discard",
+                $"Discard unsaved settings and return to {destination}?"
+            ),
             () =>
             {
                 ResetContentSelection();
@@ -1587,7 +1626,10 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         }
 
         RequestConfirm(
-            "Return to the Main Menu? Any unsaved progress will be lost.",
+            GameText.Get(
+                "Options.MainMenu",
+                "Return to the Main Menu? Any unsaved progress will be lost."
+            ),
             () => ExitWithoutSaving(ReturnToMainMenu),
             true
         );
@@ -1606,9 +1648,14 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
                 return;
         }
         string message =
-            HasActiveGame() ? "Quit to desktop? Any unsaved progress will be lost."
-            : _settingsSession.IsDirty ? "Quit to desktop? Unsaved settings will be lost."
-            : "Quit to desktop?";
+            HasActiveGame()
+                ? GameText.Get(
+                    "Options.Quit",
+                    "Quit to desktop? Any unsaved progress will be lost."
+                )
+            : _settingsSession.IsDirty
+                ? GameText.Label("Quit to desktop? Unsaved settings will be lost.")
+            : GameText.Label("Quit to desktop?");
 
         RequestConfirm(
             message,
@@ -1717,8 +1764,12 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
     private void HandlePresetRequested(bool original)
     {
         string name = original ? "Original Rebellion" : "Rebellion 2";
+        name = GameText.Label(name);
         RequestConfirm(
-            $"Replace shortcuts on all three tabs with {name} defaults? Custom keys will be cleared.",
+            GameText.Format(
+                "Options.ReplaceShortcuts",
+                $"Replace shortcuts on all three tabs with {name} defaults? Custom keys will be cleared."
+            ),
             () => _bindingSession.ApplyPreset(_settingsSession.Input, original)
         );
     }
@@ -1803,6 +1854,16 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
     private void HandleUserInterfaceToggle(UserInterfaceOption option)
     {
         _settingsSession.ToggleUserInterface(option);
+        MarkDirty();
+    }
+
+    /// <summary>
+    /// Stages the selected language until the player applies the draft.
+    /// </summary>
+    /// <param name="language">The language selected in the interface dropdown.</param>
+    private void HandleLanguageRequested(string language)
+    {
+        _settingsSession.SetLanguage(language);
         MarkDirty();
     }
 
@@ -1944,6 +2005,7 @@ public sealed class OptionsMenuController : ICancelable, IOptionsMenuPresenter
         destroyed.ChatSoundsToggleRequested -= HandleChatSoundsToggle;
         destroyed.UserInterfaceToggleRequested -= HandleUserInterfaceToggle;
         destroyed.IdleBarLocationRequested -= HandleIdleBarLocationRequested;
+        destroyed.LanguageRequested -= HandleLanguageRequested;
         destroyed.GameLaunchSpeedRequested -= HandleGameLaunchSpeedRequested;
         destroyed.ModToggleRequested -= HandleModToggle;
         destroyed.ModMoveRequested -= HandleModMove;

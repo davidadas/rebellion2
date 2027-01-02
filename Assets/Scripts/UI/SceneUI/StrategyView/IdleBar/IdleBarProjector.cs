@@ -64,7 +64,7 @@ internal sealed class IdleBarProjector
                     .Where(planet => planet.OwnerInstanceID == playerFactionId)
                     .Where(HasIdleManufacturing)
                     .OrderBy(
-                        candidate => candidate.GetDisplayName(),
+                        candidate => candidate.LocalizedName(),
                         StringComparer.OrdinalIgnoreCase
                     )
                     .ThenBy(candidate => candidate.InstanceID, StringComparer.Ordinal)
@@ -122,7 +122,7 @@ internal sealed class IdleBarProjector
                 ?.GetChildren<Fleet>(recursive: true)
                 .Where(fleet => fleet.OwnerInstanceID == playerFactionId)
                 .Where(fleet => fleet.Movement == null && fleet.HasOperationalCapitalShips())
-                .OrderBy(candidate => candidate.GetDisplayName(), StringComparer.OrdinalIgnoreCase)
+                .OrderBy(candidate => candidate.LocalizedName(), StringComparer.OrdinalIgnoreCase)
                 .ThenBy(candidate => candidate.InstanceID, StringComparer.Ordinal)
             ?? Enumerable.Empty<Fleet>();
     }
@@ -146,7 +146,7 @@ internal sealed class IdleBarProjector
                 .Where(IsAvailableParticipant)
                 .OfType<T>()
                 .Where(IsHealthyParticipant)
-                .OrderBy(candidate => candidate.GetDisplayName(), StringComparer.OrdinalIgnoreCase)
+                .OrderBy(candidate => candidate.LocalizedName(), StringComparer.OrdinalIgnoreCase)
                 .ThenBy(candidate => candidate.InstanceID, StringComparer.Ordinal)
             ?? Enumerable.Empty<T>();
     }

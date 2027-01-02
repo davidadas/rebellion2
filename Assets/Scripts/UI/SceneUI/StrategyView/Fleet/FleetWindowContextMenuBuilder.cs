@@ -93,8 +93,12 @@ internal static class FleetWindowContextMenuBuilder
         int itemCount = fleetCount + shipCount;
         List<StrategyMenuCommand> commands = new List<StrategyMenuCommand>
         {
-            new StrategyMenuCommand(StrategyMenuAction.Move, "Move", canMove),
-            new StrategyMenuCommand(StrategyMenuAction.MoveConfirm, "Confirmed Move", canMove),
+            new StrategyMenuCommand(StrategyMenuAction.Move, GameText.Label("Move"), canMove),
+            new StrategyMenuCommand(
+                StrategyMenuAction.MoveConfirm,
+                GameText.Label("Confirmed Move"),
+                canMove
+            ),
         };
 
         bool hasWaypoints = items.OfType<Fleet>().Any(fleet => fleet.HasWaypoints());
@@ -103,7 +107,7 @@ internal static class FleetWindowContextMenuBuilder
         commands.Add(
             new StrategyMenuCommand(
                 StrategyMenuAction.WaypointMove,
-                hasWaypoints ? "Clear Waypoints" : "Waypoint Move",
+                hasWaypoints ? GameText.Label("Clear Waypoints") : GameText.Label("Waypoint Move"),
                 playerControlsItems && (canMove || allFleetsAreMoving || hasWaypoints)
             )
         );
@@ -119,7 +123,7 @@ internal static class FleetWindowContextMenuBuilder
             commands.Add(
                 new StrategyMenuCommand(
                     StrategyMenuAction.PlanetaryAssault,
-                    "Planetary Assault",
+                    GameText.Label("Planetary Assault"),
                     playerControlsItems && canAssault
                 )
             );
@@ -127,21 +131,35 @@ internal static class FleetWindowContextMenuBuilder
         else if (fleetCount == 0)
         {
             commands.Add(
-                new StrategyMenuCommand(StrategyMenuAction.CreateFleet, "Create Fleet", canMove)
+                new StrategyMenuCommand(
+                    StrategyMenuAction.CreateFleet,
+                    GameText.Label("Create Fleet"),
+                    canMove
+                )
             );
         }
 
         commands.Add(
             new StrategyMenuCommand(
                 StrategyMenuAction.Rename,
-                "Rename",
+                GameText.Label("Rename"),
                 itemCount == 1 && playerControlsItems
             )
         );
         commands.Add(
-            new StrategyMenuCommand(StrategyMenuAction.Encyclopedia, "Encyclopedia", itemCount == 1)
+            new StrategyMenuCommand(
+                StrategyMenuAction.Encyclopedia,
+                GameText.Label("Encyclopedia"),
+                itemCount == 1
+            )
         );
-        commands.Add(new StrategyMenuCommand(StrategyMenuAction.Status, "Status", itemCount == 1));
+        commands.Add(
+            new StrategyMenuCommand(
+                StrategyMenuAction.Status,
+                GameText.Label("Status"),
+                itemCount == 1
+            )
+        );
         AddScrapOrStopCommand(commands, items, playerControlsItems, canMove);
         return commands;
     }
@@ -161,14 +179,22 @@ internal static class FleetWindowContextMenuBuilder
     {
         List<StrategyMenuCommand> commands = new List<StrategyMenuCommand>
         {
-            new StrategyMenuCommand(StrategyMenuAction.Move, "Move", canMove),
-            new StrategyMenuCommand(StrategyMenuAction.MoveConfirm, "Confirmed Move", canMove),
+            new StrategyMenuCommand(StrategyMenuAction.Move, GameText.Label("Move"), canMove),
+            new StrategyMenuCommand(
+                StrategyMenuAction.MoveConfirm,
+                GameText.Label("Confirmed Move"),
+                canMove
+            ),
             new StrategyMenuCommand(
                 StrategyMenuAction.Encyclopedia,
-                "Encyclopedia",
+                GameText.Label("Encyclopedia"),
                 items.Count == 1
             ),
-            new StrategyMenuCommand(StrategyMenuAction.Status, "Status", items.Count == 1),
+            new StrategyMenuCommand(
+                StrategyMenuAction.Status,
+                GameText.Label("Status"),
+                items.Count == 1
+            ),
         };
         AddScrapOrStopCommand(commands, items, playerControlsItems, canMove);
         return commands;
@@ -193,9 +219,17 @@ internal static class FleetWindowContextMenuBuilder
     {
         List<StrategyMenuCommand> commands = new List<StrategyMenuCommand>
         {
-            new StrategyMenuCommand(StrategyMenuAction.Move, "Move", canMove),
-            new StrategyMenuCommand(StrategyMenuAction.MoveConfirm, "Confirmed Move", canMove),
-            new StrategyMenuCommand(StrategyMenuAction.CreateMission, "Mission", canCreateMission),
+            new StrategyMenuCommand(StrategyMenuAction.Move, GameText.Label("Move"), canMove),
+            new StrategyMenuCommand(
+                StrategyMenuAction.MoveConfirm,
+                GameText.Label("Confirmed Move"),
+                canMove
+            ),
+            new StrategyMenuCommand(
+                StrategyMenuAction.CreateMission,
+                GameText.Label("Mission"),
+                canCreateMission
+            ),
         };
         if (personnel.Count == 1 && personnel[0] is Officer officer)
             commands.Add(OfficerCommandMenuBuilder.Build(officer, playerControlsItems));
@@ -203,14 +237,20 @@ internal static class FleetWindowContextMenuBuilder
         commands.Add(
             new StrategyMenuCommand(
                 StrategyMenuAction.Encyclopedia,
-                "Encyclopedia",
+                GameText.Label("Encyclopedia"),
                 personnel.Count == 1
             )
         );
         commands.Add(
-            new StrategyMenuCommand(StrategyMenuAction.Status, "Status", personnel.Count == 1)
+            new StrategyMenuCommand(
+                StrategyMenuAction.Status,
+                GameText.Label("Status"),
+                personnel.Count == 1
+            )
         );
-        commands.Add(new StrategyMenuCommand(StrategyMenuAction.Retire, "Retire ", canRetire));
+        commands.Add(
+            new StrategyMenuCommand(StrategyMenuAction.Retire, GameText.Label("Retire "), canRetire)
+        );
         return commands;
     }
 
@@ -222,8 +262,12 @@ internal static class FleetWindowContextMenuBuilder
     {
         return new List<StrategyMenuCommand>
         {
-            new StrategyMenuCommand(StrategyMenuAction.Encyclopedia, "Encyclopedia", false),
-            new StrategyMenuCommand(StrategyMenuAction.Status, "Status", false),
+            new StrategyMenuCommand(
+                StrategyMenuAction.Encyclopedia,
+                GameText.Label("Encyclopedia"),
+                false
+            ),
+            new StrategyMenuCommand(StrategyMenuAction.Status, GameText.Label("Status"), false),
         };
     }
 
@@ -244,7 +288,11 @@ internal static class FleetWindowContextMenuBuilder
         if (AreUnderConstruction(items))
         {
             commands.Add(
-                new StrategyMenuCommand(StrategyMenuAction.Stop, "Stop", playerControlsItems)
+                new StrategyMenuCommand(
+                    StrategyMenuAction.Stop,
+                    GameText.Label("Stop"),
+                    playerControlsItems
+                )
             );
             return;
         }
@@ -252,7 +300,7 @@ internal static class FleetWindowContextMenuBuilder
         commands.Add(
             new StrategyMenuCommand(
                 StrategyMenuAction.Scrap,
-                "Scrap",
+                GameText.Label("Scrap"),
                 canMove && StrategyContextMenuAvailability.CanScrapItems(items)
             )
         );

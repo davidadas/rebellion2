@@ -97,7 +97,9 @@ public sealed class ActionDialogView : MonoBehaviour, ICancelable
         float headerHeight = showHeading ? 64 : 0;
         canCancel = allowCancel;
         cancelButton.gameObject.SetActive(allowCancel);
-        cancelButton.GetComponentInChildren<TextMeshProUGUI>(true).text = cancelText;
+        cancelButton.GetComponentInChildren<TextMeshProUGUI>(true).text = GameText.Label(
+            cancelText
+        );
         Bind(primaryButton, primaryText, primary);
         Bind(secondaryButton, secondaryText, secondary);
         RectTransform panel = (RectTransform)message.transform.parent;

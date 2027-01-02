@@ -30,6 +30,7 @@ public enum IdleBarLocation
 [Serializable]
 public sealed class UserInterfaceSettings
 {
+    public string Language = "en";
     public bool QuickOpenMapItems;
     public bool ShowIdleBar = true;
     public bool KeepIdleBarOpen;
@@ -43,6 +44,8 @@ public sealed class UserInterfaceSettings
     /// </summary>
     public void Normalize()
     {
+        if (string.IsNullOrWhiteSpace(Language))
+            Language = "en";
         if (!Enum.IsDefined(typeof(IdleBarLocation), IdleBarLocation))
             IdleBarLocation = IdleBarLocation.TopRight;
     }
@@ -103,6 +106,7 @@ public sealed class UserInterfaceSettings
     /// </summary>
     public void RestoreDefaults()
     {
+        Language = "en";
         QuickOpenMapItems = false;
         ShowIdleBar = true;
         KeepIdleBarOpen = false;

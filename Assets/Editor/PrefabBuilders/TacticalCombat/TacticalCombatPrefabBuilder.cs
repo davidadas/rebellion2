@@ -155,6 +155,7 @@ public static class TacticalCombatPrefabBuilder
         Assign(view, "_selection", selection);
         Assign(view, "_battleRenderer", renderer);
         Directory.CreateDirectory(Path.GetDirectoryName(PrefabPath));
+        CommonUIPrefabBuilder.BindLocalizedLabels(root);
         PrefabUtility.SaveAsPrefabAsset(root, PrefabPath);
         Object.DestroyImmediate(root);
     }

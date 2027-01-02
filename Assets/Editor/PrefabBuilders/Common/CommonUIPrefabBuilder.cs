@@ -40,6 +40,28 @@ public static class CommonUIPrefabBuilder
     private const int _confirmationSurfaceHeight = 480;
 
     /// <summary>
+    /// Captures prefab labels before presenters and players can supply runtime text.
+    /// </summary>
+    /// <param name="root">The generated control or screen to prepare.</param>
+    internal static void BindLocalizedLabels(GameObject root)
+    {
+        foreach (TMP_Text label in root.GetComponentsInChildren<TMP_Text>(true))
+        {
+            if (string.IsNullOrWhiteSpace(label.text))
+                continue;
+            TMP_InputField input = label.GetComponentInParent<TMP_InputField>(true);
+            if (input != null && input.textComponent == label)
+                continue;
+            TMP_Dropdown dropdown = label.GetComponentInParent<TMP_Dropdown>(true);
+            if (dropdown != null && (dropdown.captionText == label || dropdown.itemText == label))
+                continue;
+            if (!label.TryGetComponent(out LocalizedLabel binding))
+                binding = label.gameObject.AddComponent<LocalizedLabel>();
+            binding.Bind(label);
+        }
+    }
+
+    /// <summary>
     /// Rebuilds every reusable generated control prefab.
     /// </summary>
     public static void RebuildSharedControlPrefabs()
@@ -465,6 +487,7 @@ public static class CommonUIPrefabBuilder
             Directory.CreateDirectory(directory);
             AssetDatabase.Refresh();
         }
+        CommonUIPrefabBuilder.BindLocalizedLabels(root);
         GameObject saved = PrefabUtility.SaveAsPrefabAsset(root, path, out bool success);
         UnityEngine.Object.DestroyImmediate(root);
         if (!success || saved == null)

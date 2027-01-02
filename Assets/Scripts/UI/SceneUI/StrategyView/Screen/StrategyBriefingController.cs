@@ -101,7 +101,7 @@ public sealed class StrategyBriefingController : IDisposable
         galaxyMapController.SetBriefingPresentation(
             new StrategyBriefingMapPresentation(
                 StrategyBriefingMapMode.Default,
-                "Briefing",
+                GameText.Get("Briefing.Title", "Briefing"),
                 null,
                 null,
                 playerFactionId,
@@ -322,9 +322,9 @@ public sealed class StrategyBriefingController : IDisposable
             );
         }
 
-        string label = segment.Label;
+        string label = GameText.Label(segment.Label);
         if (string.IsNullOrEmpty(label) && segment.Focus != StrategyBriefingFocus.None)
-            label = target?.DisplayName;
+            label = target?.LocalizedName();
         StrategyBriefingMapMode mapMode = segment.MapMode;
         if (mapMode == StrategyBriefingMapMode.Default && targetPlanet != null)
             mapMode = StrategyBriefingMapMode.Spotlight;

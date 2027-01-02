@@ -20,9 +20,10 @@ public sealed class MissionOddsRenderData
 
     public int FoilPercent { get; }
 
-    public string OverallSuccessLabel => $"SUCCESS\n~{OverallSuccessPercent}%";
+    public string OverallSuccessLabel =>
+        GameText.Format("Strategy.Success", $"SUCCESS\n~{OverallSuccessPercent}%");
 
-    public string FoilLabel => $"FOILED\n~{FoilPercent}%";
+    public string FoilLabel => GameText.Format("Strategy.Foiled", $"FOILED\n~{FoilPercent}%");
 
     /// <summary>
     /// Creates one icon-overlay snapshot from calculated mission probabilities.

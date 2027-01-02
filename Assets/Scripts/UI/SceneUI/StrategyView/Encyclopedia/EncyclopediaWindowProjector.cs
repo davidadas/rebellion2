@@ -59,8 +59,8 @@ internal static class EncyclopediaWindowProjector
                 CreateRows(session.ProjectedEntries, session.SelectedIndex)
             ),
             new EncyclopediaWindowDetailRenderData(
-                selectedEntry?.DisplayName,
-                selectedEntry?.GetInfoText(),
+                GetName(selectedEntry),
+                GetDetail(selectedEntry),
                 uiContext.GetTexture(selectedEntry?.ImagePath),
                 session.SelectedIndex <= 0,
                 session.SelectedIndex < 0
@@ -96,6 +96,43 @@ internal static class EncyclopediaWindowProjector
     }
 
     /// <summary>
+    /// Uses the same name for search, index rows and the detail title.
+    /// </summary>
+    /// <param name="entry">The entry to show.</param>
+    /// <returns>The local entry title.</returns>
+    private static string GetName(EncyclopediaEntry entry) =>
+        entry == null ? null : LocalizedNames.ContentName(entry.TypeID, entry.DisplayName);
+
+    /// <summary>
+    /// Formats translated statistics and prose without changing the shared catalog.
+    /// </summary>
+    /// <param name="entry">The selected entry.</param>
+    /// <returns>Translated details with per-field fallbacks.</returns>
+    private static string GetDetail(EncyclopediaEntry entry)
+    {
+        if (entry == null || !GameText.IsTranslated)
+            return entry?.GetInfoText();
+
+        var local = new EncyclopediaEntry
+        {
+            Description = GameText.Get(
+                entry.TypeID + ".EncyclopediaDescription",
+                entry.Description
+            ),
+            Stats = entry.Stats?.ConvertAll(stat =>
+                stat == null
+                    ? null
+                    : new EncyclopediaEntryStat
+                    {
+                        Label = GameText.Label(stat.Label),
+                        Value = GameText.Label(stat.Value),
+                    }
+            ),
+        };
+        return local.GetInfoText();
+    }
+
+    /// <summary>
     /// Filters Encyclopedia entries by display name without changing source order.
     /// </summary>
     /// <param name="source">The entries available under the active tab.</param>
@@ -114,7 +151,7 @@ internal static class EncyclopediaWindowProjector
         for (int i = 0; i < entries.Count; i++)
         {
             EncyclopediaEntry entry = entries[i];
-            if (entry?.DisplayName?.IndexOf(searchText, StringComparison.OrdinalIgnoreCase) >= 0)
+            if (GetName(entry)?.IndexOf(searchText, StringComparison.OrdinalIgnoreCase) >= 0)
                 filtered.Add(entry);
         }
 
@@ -141,7 +178,7 @@ internal static class EncyclopediaWindowProjector
             rows.Add(
                 new EncyclopediaWindowRowRenderData(
                     source[i]?.TypeID,
-                    source[i]?.DisplayName,
+                    GetName(source[i]),
                     i == selectedIndex
                 )
             );

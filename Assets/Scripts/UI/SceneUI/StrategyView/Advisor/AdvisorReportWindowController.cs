@@ -10,8 +10,8 @@ using UnityEngine;
 /// </summary>
 public sealed class AdvisorReportWindowController
 {
-    private const string _galaxyOverviewTitle = "Galaxy Overview";
-    private const string _objectivesTitle = "Objectives";
+    private static string GalaxyOverviewTitle => GameText.Label("Galaxy Overview");
+    private static string ObjectivesTitle => GameText.Label("Objectives");
 
     private readonly Action<UIWindow> closeWindow;
     private readonly Func<Vector2Int> getWindowPosition;
@@ -219,8 +219,8 @@ public sealed class AdvisorReportWindowController
     {
         return mode switch
         {
-            AdvisorReportMode.GalaxyOverview => _galaxyOverviewTitle,
-            AdvisorReportMode.Objectives => _objectivesTitle,
+            AdvisorReportMode.GalaxyOverview => GalaxyOverviewTitle,
+            AdvisorReportMode.Objectives => ObjectivesTitle,
             _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, null),
         };
     }

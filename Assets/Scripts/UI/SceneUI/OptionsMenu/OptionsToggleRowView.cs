@@ -115,7 +115,7 @@ public sealed class OptionsToggleRowView : MonoBehaviour, IContentInitializable
         _button.interactable = true;
         _toggleImage.sprite = enabled ? _onSprite : _offSprite;
         _labelTextField.color = enabled ? _onTextColor : _offTextColor;
-        _stateTextField.text = enabled ? "ON" : "OFF";
+        _stateTextField.text = enabled ? GameText.Label("ON") : GameText.Label("OFF");
         _stateTextField.color = enabled ? _onTextColor : _offTextColor;
     }
 
@@ -141,7 +141,7 @@ public sealed class OptionsToggleRowView : MonoBehaviour, IContentInitializable
         UILayout.SetTextContent(_labelTextField, label ?? string.Empty);
         _toggleImage.sprite = _offSprite;
         _labelTextField.color = _errorTextColor;
-        _stateTextField.text = "ERROR";
+        _stateTextField.text = GameText.Label("ERROR");
         _stateTextField.color = _errorTextColor;
         _button.interactable = false;
     }

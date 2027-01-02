@@ -538,10 +538,10 @@ public sealed class BattleAlertWindowController
         );
         dialog.Dismissed += () => CloseTacticalLaunchDialog(session);
         dialog.Show(
-            message + " You can still simulate this battle.",
-            "Run Simulation",
+            message + GameText.Label(" You can still simulate this battle."),
+            GameText.Label("Run Simulation"),
             () => HandleChoiceRequested(view, BattleAlertChoice.AutoResolve),
-            cancelText: "Back to Battle",
+            cancelText: GameText.Label("Back to Battle"),
             focusCancel: true,
             plainText: true
         );

@@ -245,6 +245,11 @@ public sealed class AppBootstrap : MonoBehaviour
             _analyticsManager
         );
         _userSettingsManager.Load(startupSettings, startupContent);
+        GameText.Load(
+            _contentPack.ContentRootPath,
+            _contentPack.Definition.ID,
+            _userSettingsManager.Settings.UserInterface.Language
+        );
         if (startupSettings != null && ContentRecoveryMessage == null)
             RememberStartupModOrder(startupContent);
         else if (
@@ -627,6 +632,7 @@ public sealed class AppBootstrap : MonoBehaviour
         }
         finally
         {
+            GameText.Clear();
             _graphicsManager?.Dispose();
             _contentModelCache?.Dispose();
             _contentAssets?.Dispose();

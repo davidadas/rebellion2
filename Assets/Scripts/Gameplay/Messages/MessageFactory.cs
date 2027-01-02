@@ -60,6 +60,8 @@ namespace Rebellion.Gameplay
             Message message = delivery.ExistingMessage ?? content;
             message.Type = content.Type;
             message.ResultType = content.ResultType;
+            message.TitleSource = content.TitleSource;
+            message.BodySource = content.BodySource;
             message.Title = content.Title;
             message.Body = content.Body;
             message.DisplayName = content.Title;
@@ -299,7 +301,7 @@ namespace Rebellion.Gameplay
                 result.Outcome == MissionOutcome.Success
                 && result.Mission?.ConfigKey == AbductionMission.MissionTypeID
                 && killedOfficerIDs.Contains(GetMissionTargetOfficerInstanceID(result.Mission));
-            string abductionResult = GetAbductionResultText(abductionTargetKilled, officerName);
+            ReportText abductionResult = GetAbductionResultText(abductionTargetKilled, officerName);
             string assassinationResult = GetAssassinationResultText(result, killedOfficerIDs);
             MessageResultOutcome alternativeOutcome = MessageResultOutcome.None;
             if (abductionTargetKilled)
@@ -325,14 +327,14 @@ namespace Rebellion.Gameplay
                 completionReason,
                 faction?.InstanceID
             );
-            string missionDetails = BuildMissionDetailList(
+            ReportText missionDetails = BuildMissionDetailList(
                 definition,
                 planetIntelligence?.AdditionalPlanets
             );
-            string personnelStatus = GetMissionPersonnelStatus(definition, result);
+            ReportText personnelStatus = GetMissionPersonnelStatus(definition, result);
             string targetOwnerName =
                 GetFaction(game, target?.GetOwnerInstanceID())?.GetDisplayName() ?? string.Empty;
-            string targetChange = GetMissionTargetChange(
+            ReportText targetChange = GetMissionTargetChange(
                 definition,
                 target?.GetOwnerInstanceID(),
                 targetOwnerName
@@ -354,12 +356,12 @@ namespace Rebellion.Gameplay
                         },
                         { "officer", string.IsNullOrEmpty(officerName) ? "target" : officerName },
                         { "target", string.IsNullOrEmpty(targetName) ? "target" : targetName },
-                        { "abduction_result", abductionResult },
+                        { "abduction_result", abductionResult.Text },
                         { "assassination_result", assassinationResult },
-                        { "details", missionDetails },
-                        { "personnel_status", personnelStatus },
+                        { "details", missionDetails.Text },
+                        { "personnel_status", personnelStatus.Text },
                         { "target_owner", targetOwnerName },
-                        { "target_change", targetChange },
+                        { "target_change", targetChange.Text },
                     },
                     overlayImagePath: reporter == null
                         ? GetMissionParticipantOverlayImagePath(result)
@@ -368,7 +370,14 @@ namespace Rebellion.Gameplay
                         ? null
                         : officerVoicePath,
                     subjectTemplate: reporter == null ? definition?.UnattributedSubject : null,
-                    bodyTemplate: reporter == null ? definition?.UnattributedBody : null
+                    bodyTemplate: reporter == null ? definition?.UnattributedBody : null,
+                    phrases: new Dictionary<string, ReportText>
+                    {
+                        { "abduction_result", abductionResult },
+                        { "details", missionDetails },
+                        { "personnel_status", personnelStatus },
+                        { "target_change", targetChange },
+                    }
                 ),
                 target,
                 GetMissionNavigationTarget(result, target, game),
@@ -393,19 +402,19 @@ namespace Rebellion.Gameplay
         /// <param name="targetOwnerInstanceId">The target's current owner instance ID.</param>
         /// <param name="targetOwnerName">The target owner's display name.</param>
         /// <returns>The configured ownership-change explanation.</returns>
-        private static string GetMissionTargetChange(
+        private static ReportText GetMissionTargetChange(
             MessageDefinition definition,
             string targetOwnerInstanceId,
             string targetOwnerName
         )
         {
             if (definition == null)
-                return string.Empty;
+                return new ReportText(string.Empty);
 
             string template = string.IsNullOrEmpty(targetOwnerInstanceId)
                 ? definition.TargetNeutralTemplate
                 : definition.TargetJoinedTemplate;
-            return MessageTemplateBuilder.Interpolate(
+            return new ReportText(
                 template,
                 new Dictionary<string, string> { { "target_owner", targetOwnerName } }
             );
@@ -417,17 +426,17 @@ namespace Rebellion.Gameplay
         /// <param name="definition">The selected mission message definition.</param>
         /// <param name="result">The completed mission result.</param>
         /// <returns>The personnel status text, or an empty string when no travel status applies.</returns>
-        private static string GetMissionPersonnelStatus(
+        private static ReportText GetMissionPersonnelStatus(
             MessageDefinition definition,
             MissionCompletedResult result
         )
         {
             if (definition == null || result?.CanContinue != false)
-                return string.Empty;
+                return new ReportText(string.Empty);
 
             if (result.ReturnDestination != null)
             {
-                return MessageTemplateBuilder.Interpolate(
+                return new ReportText(
                     definition.PersonnelReturningTemplate,
                     new Dictionary<string, string>
                     {
@@ -439,7 +448,7 @@ namespace Rebellion.Gameplay
                 );
             }
 
-            return definition.PersonnelLostTemplate ?? string.Empty;
+            return new ReportText(definition.PersonnelLostTemplate);
         }
 
         /// <summary>
@@ -448,28 +457,26 @@ namespace Rebellion.Gameplay
         /// <param name="definition">The definition.</param>
         /// <param name="planets">The planets.</param>
         /// <returns>The constructed mission detail list.</returns>
-        private static string BuildMissionDetailList(
+        private static ReportText BuildMissionDetailList(
             MessageDefinition definition,
             IEnumerable<Planet> planets
         )
         {
             Planet[] planetArray = planets?.Where(planet => planet != null).ToArray();
             if (definition == null || planetArray == null || planetArray.Length == 0)
-                return string.Empty;
+                return new ReportText(string.Empty);
 
-            string items = string.Concat(
-                planetArray.Select(planet =>
-                    MessageTemplateBuilder.Interpolate(
-                        definition.DetailListItemTemplate,
-                        new Dictionary<string, string>
-                        {
-                            { "system", planet.GetDisplayName() },
-                            { "sector", planet.GetDisplayName() },
-                        }
-                    )
-                )
+            var items = planetArray.Select(planet => new ReportText(
+                definition.DetailListItemTemplate,
+                new Dictionary<string, string>
+                {
+                    { "system", planet.GetDisplayName() },
+                    { "sector", planet.GetDisplayName() },
+                }
+            ));
+            return ReportText.Join(
+                items.Prepend(new ReportText(definition.DetailListHeaderTemplate))
             );
-            return (definition.DetailListHeaderTemplate ?? string.Empty) + items;
         }
 
         /// <summary>
@@ -1093,6 +1100,7 @@ namespace Rebellion.Gameplay
         /// <param name="overlayImagePath">The subject image candidate used when the definition enables it.</param>
         /// <param name="officerVoicePath">The optional officer voice line to play for this message.</param>
         /// <param name="subjectTemplate">The optional subject template override.</param>
+        /// <param name="phrases">The structured mission status and details, when applicable.</param>
         /// <param name="bodyTemplate">The optional body template override.</param>
         /// <returns>The created message, or null when the definition is missing.</returns>
         private MessageDelivery CreateMessage(
@@ -1104,7 +1112,8 @@ namespace Rebellion.Gameplay
             string overlayImagePath = null,
             string officerVoicePath = null,
             string subjectTemplate = null,
-            string bodyTemplate = null
+            string bodyTemplate = null,
+            IReadOnlyDictionary<string, ReportText> phrases = null
         )
         {
             return WithAdvisorNotification(
@@ -1117,7 +1126,8 @@ namespace Rebellion.Gameplay
                     definition?.ShowSubjectImage == true ? overlayImagePath : null,
                     officerVoicePath,
                     subjectTemplate,
-                    bodyTemplate
+                    bodyTemplate,
+                    phrases: phrases
                 ),
                 AdvisorNotificationPolicy.GetDefault(definition?.ResultType)
             );
@@ -1695,13 +1705,16 @@ namespace Rebellion.Gameplay
         /// <param name="targetKilled">Whether the successful abduction killed its target.</param>
         /// <param name="officerName">The resolved target officer display name.</param>
         /// <returns>The target-death status, or an empty string when the target survived.</returns>
-        private static string GetAbductionResultText(bool targetKilled, string officerName)
+        private static ReportText GetAbductionResultText(bool targetKilled, string officerName)
         {
             if (!targetKilled)
-                return string.Empty;
+                return new ReportText(string.Empty);
 
             string targetName = string.IsNullOrEmpty(officerName) ? "The target" : officerName;
-            return $"{targetName} was killed during the attempt.";
+            return new ReportText(
+                "{target} was killed during the attempt.",
+                new Dictionary<string, string> { { "target", targetName } }
+            );
         }
 
         /// <summary>
@@ -3218,12 +3231,21 @@ namespace Rebellion.Gameplay
                     "\n",
                     losses.Select(result => result.Fighter.GetDisplayName())
                 );
+                var loss = new ReportText(
+                    "The following squadrons were lost at {system} when this save was loaded. They had no reachable recovery destination.\n\n{squadrons}",
+                    new Dictionary<string, string>
+                    {
+                        { "system", planet.GetDisplayName() },
+                        { "squadrons", squadrons },
+                    }
+                );
                 var message = new StatusMessage(
                     MessageType.Fleet,
                     "Stranded squadrons lost",
-                    $"The following squadrons were lost at {planet.GetDisplayName()} when this save was loaded. They had no reachable recovery destination.\n\n{squadrons}"
+                    loss.Text
                 )
                 {
+                    BodySource = loss,
                     EventLocationInstanceID = planet.InstanceID,
                     NavigationTargetInstanceID = planet.InstanceID,
                 };

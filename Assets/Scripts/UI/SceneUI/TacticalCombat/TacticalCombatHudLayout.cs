@@ -25,13 +25,16 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
     /// </summary>
     public readonly struct TacticalCombatHudControl
     {
+        private readonly string _label;
+        private readonly string _tooltip;
+
         public TacticalCombatControl Control { get; }
         public TacticalCombatHudPanel Panel { get; }
         public RectInt Bounds { get; }
         public string ArtworkKey { get; }
-        public string Tooltip { get; }
+        public string Tooltip => GameText.Label(_tooltip);
         public int RepeatMilliseconds { get; }
-        public string Label { get; }
+        public string Label => GameText.Label(_label);
         public bool BitmapHitTest { get; }
 
         /// <summary>
@@ -60,9 +63,9 @@ namespace Rebellion.UI.SceneUI.TacticalCombat
             Panel = panel;
             Bounds = bounds;
             ArtworkKey = artworkKey;
-            Tooltip = tooltip;
+            _tooltip = tooltip;
             RepeatMilliseconds = repeatMilliseconds;
-            Label = label;
+            _label = label;
             BitmapHitTest = bitmapHitTest;
         }
     }
