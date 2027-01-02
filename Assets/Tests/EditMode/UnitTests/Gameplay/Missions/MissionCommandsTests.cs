@@ -209,13 +209,18 @@ namespace Rebellion.Tests.Gameplay
             );
         }
 
-        [TestCase(false)]
-        [TestCase(true)]
-        public void ProcessTick_UnobservedHostileTakeover_AbortsDiplomacyOnlyOnArrival(
-            bool hiddenUprising
+        [TestCase("rebels", false, MissionCompletionReason.TargetChangedSides)]
+        [TestCase("rebels", true, MissionCompletionReason.TargetChangedSides)]
+        [TestCase(null, true, MissionCompletionReason.Failure)]
+        public void ProcessTick_HiddenOuterRimChange_AbortsDiplomacyOnlyOnArrival(
+            string actualOwner,
+            bool hiddenUprising,
+            MissionCompletionReason expectedReason
         )
         {
-            var (game, faction, target, officer, movement, commands) = StartRemoteDiplomacy();
+            var (game, faction, target, officer, movement, commands) = StartRemoteDiplomacy(
+                actualOwner: actualOwner
+            );
             if (hiddenUprising)
                 target.BeginUprising();
             Mission mission = officer.GetParentOfType<Mission>();
@@ -239,9 +244,39 @@ namespace Rebellion.Tests.Gameplay
                 .ProcessMissionTick(game)
                 .OfType<MissionCompletedResult>()
                 .Single();
-            Assert.AreEqual(MissionCompletionReason.TargetChangedSides, result.CompletionReason);
-            Assert.AreEqual("rebels", result.ReportedTargetOwnerInstanceID);
+            Assert.AreEqual(expectedReason, result.CompletionReason);
+            Assert.AreEqual(actualOwner, result.ReportedTargetOwnerInstanceID);
             Assert.AreEqual(origin, result.ReturnDestination.InstanceID);
+        }
+
+        [TestCase(PlanetSectorType.OuterRim)]
+        [TestCase(PlanetSectorType.Core)]
+        public void ProcessTick_VisibleUprising_AbortsDiplomacyBeforeArrival(
+            PlanetSectorType sectorType
+        )
+        {
+            var (game, faction, target, officer, movement, commands) = StartRemoteDiplomacy(
+                actualOwner: null,
+                sectorType: sectorType
+            );
+            game.CurrentTick++;
+            movement.ProcessTick(game);
+            Assert.IsNotNull(officer.Movement);
+            target.BeginUprising();
+            if (sectorType == PlanetSectorType.OuterRim)
+                new FogOfWarCommands(game).ObservePlanet(faction, target);
+
+            Assert.AreEqual(
+                sectorType == PlanetSectorType.OuterRim,
+                faction.Fog.GetPlanetSnapshot(target.InstanceID).IsInUprising
+            );
+            MissionCompletedResult result = commands
+                .ProcessMissionTick(game)
+                .OfType<MissionCompletedResult>()
+                .Single();
+
+            Assert.AreEqual(MissionCompletionReason.Failure, result.CompletionReason);
+            Assert.AreSame(result.ReturnDestination, officer.GetParent());
         }
 
         [Test]
@@ -6428,6 +6463,7 @@ namespace Rebellion.Tests.Gameplay
         /// </summary>
         /// <param name="knownOwner">The owner recorded before the order was issued.</param>
         /// <param name="actualOwner">The owner when the diplomat departs.</param>
+        /// <param name="sectorType">The region determining whether uprisings are public.</param>
         /// <returns>The game, observer, destination, diplomat, and systems advancing the trip.</returns>
         private (
             GameRoot game,
@@ -6436,13 +6472,17 @@ namespace Rebellion.Tests.Gameplay
             Officer officer,
             MovementTickProcessor movement,
             MissionCommands commands
-        ) StartRemoteDiplomacy(string knownOwner = null, string actualOwner = "rebels")
+        ) StartRemoteDiplomacy(
+            string knownOwner = null,
+            string actualOwner = "rebels",
+            PlanetSectorType sectorType = PlanetSectorType.OuterRim
+        )
         {
             var (game, home, officer, movement) = BuildScene(factionOwnsPlanet: true);
             Faction faction = game.GetFactionByOwnerInstanceID(officer.OwnerInstanceID);
             game.GetFactions().Add(new Faction { InstanceID = "rebels" });
             PlanetSector sector = home.GetParentOfType<PlanetSector>();
-            sector.SectorType = PlanetSectorType.OuterRim;
+            sector.SectorType = sectorType;
             Planet target = new Planet
             {
                 InstanceID = "diplomacy-target",
